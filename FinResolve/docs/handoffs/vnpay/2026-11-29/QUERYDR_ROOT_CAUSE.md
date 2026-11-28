@@ -1,5 +1,7 @@
 # QueryDR — Isolated but unresolved
 
+Xem [điều tra cuối vòng client](FINAL_QUERYDR_INVESTIGATION.md) để đối chiếu lịch sử PowerMe, quyền Sandbox/SIT và điều kiện mở lại QueryDR.
+
 Client MiniStore trước đây đã gọi bốn probe cho giao dịch Sandbox có IPN thành công. Trong vòng điều tra riêng, bốn probe chỉ đọc dùng client độc lập, hàm trong ZIP Python chính thức và một biến thể JSON theo mẫu PHP. Tất cả nhận HTTP 200, mã 99, thiếu chữ ký trong các probe mới. Mẫu Python tái hiện trên cả giao dịch thành công và giao dịch đã hủy. Chưa đủ căn cứ để phân biệt lỗi backend, cấu hình merchant và chính sách IP.
 
 | Probe trước RC | Thay đổi được kiểm tra | Kết quả |
