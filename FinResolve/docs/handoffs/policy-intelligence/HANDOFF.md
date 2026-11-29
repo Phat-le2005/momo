@@ -8,6 +8,8 @@ Run CI cũ trả HTTP 500 ở `POST /api/v1/experience/scan`. Artifact của run
 
 Đường khóa này đã tồn tại nguyên vẹn trên baseline trước tính năng và trên `e351e6f`. Đây là lỗi cạnh tranh baseline tái hiện được ở cùng endpoint. Traceback của chính request CI cũ không còn trong artifacts nên nguyên nhân của request đó chưa đối chiếu được tuyệt đối. Bản sửa dùng `FOR NO KEY UPDATE` cho kiểm quota tạo case ở cả scan pull và luồng nhận sự kiện push. Cả hai vẫn tuần tự hóa các lượt tạo case cùng session và cho phép kiểm FK đồng thời. Điều kiện recovery, causal proof và assertion dùng đúng Runtime Acceptance hiện có. [Run lỗi cũ](https://github.com/Phat-le2005/momo/actions/runs/46253427448)
 
+Sau khi tích hợp Signature Experience qua main, Runtime Acceptance có thêm một HTTP 500 tại cùng endpoint. Stress LOCAL_MOCK trên commit `7293d6c` tái hiện một vòng khóa khác. Scan giữ khóa binding rồi chờ khóa case tại `_enqueue_reinvestigation_on_existing_case`. Worker giữ khóa case rồi chờ kiểm khóa ngoại từ `recovery_commands` tới binding. Bản sửa dùng `FOR NO KEY UPDATE` khi scan kiểm lease và world epoch của binding. Case lock, lease fencing và advisory lock theo binding vẫn được giữ. GitHub chạy lại commit trước bản sửa và qua, cho thấy lỗi phụ thuộc trình tự thực thi. [Lượt lỗi](https://github.com/Phat-le2005/momo/actions/runs/46282180494/attempts/1) · [Lượt chạy lại](https://github.com/Phat-le2005/momo/actions/runs/46282180494/attempts/2)
+
 ## Conflict resolution
 
 - `ai_core/context.py` giữ tool schemas và quy tắc intent, requested reference, replan của main cùng dữ liệu policy advisory riêng.
