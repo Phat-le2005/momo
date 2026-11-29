@@ -15,6 +15,7 @@ export interface BusinessChartsProps {
   overview: ExperienceOverviewResponse | null;
   timeWindow: AnalyticsWindow;
   onChangeWindow: (w: AnalyticsWindow) => void;
+  onSelectIncidentId?: (incidentId: string) => void;
   refreshTick?: number;
 }
 
@@ -60,6 +61,8 @@ function MiniSeriesChart({
   subtitle,
   unit,
   points,
+  markers = [],
+  onSelectIncidentId,
   color,
   fillColor,
   window,
@@ -68,7 +71,9 @@ function MiniSeriesChart({
   title: string;
   subtitle: string;
   unit: string;
-  points: Array<{ ts: string; ms: number; value: number }>;
+  points: Array<{ ts: string; ms: number; value: number | null; isGap?: boolean }>;
+  markers?: Array<{ incidentId: string; ms: number; lifecycle: string }>;
+  onSelectIncidentId?: (incidentId: string) => void;
   color: string;
   fillColor: string;
   window: AnalyticsWindow;
@@ -82,32 +87,53 @@ function MiniSeriesChart({
   const padX = 14;
   const padY = 14;
 
-  const latest = points.length > 0 ? points[points.length - 1] : null;
-  const maxVal = Math.max(1, ...points.map((p) => p.value));
+  const validPoints = points.filter(
+    (p): p is { ts: string; ms: number; value: number; isGap?: boolean } =>
+      typeof p.value === "number" && !p.isGap,
+  );
+  const latest = validPoints.length > 0 ? validPoints[validPoints.length - 1] : null;
+  const maxVal = Math.max(1, ...validPoints.map((p) => p.value));
 
   // Proportional timestamp X-axis (never falsely spaces uneven samples evenly)
-  const minMs = points.length > 0 ? points[0].ms : 0;
-  const maxMs = points.length > 0 ? points[points.length - 1].ms : 0;
+  const minMs = validPoints.length > 0 ? validPoints[0].ms : 0;
+  const maxMs = validPoints.length > 0 ? validPoints[validPoints.length - 1].ms : 0;
   const spanMs = Math.max(1, maxMs - minMs);
 
-  const coords = points.map((p, idx) => {
-    const x =
-      points.length === 1
-        ? w / 2
-        : maxMs > minMs
-          ? padX + ((p.ms - minMs) / spanMs) * (w - padX * 2)
-          : padX + (idx / Math.max(1, points.length - 1)) * (w - padX * 2);
+  const toX = (ms: number, fallbackIdx: number) =>
+    validPoints.length === 1
+      ? w / 2
+      : maxMs > minMs
+        ? padX + ((ms - minMs) / spanMs) * (w - padX * 2)
+        : padX + (fallbackIdx / Math.max(1, validPoints.length - 1)) * (w - padX * 2);
+
+  // Split into contiguous non-gap segments so missing intervals render as honest visual gaps
+  const segments: Array<Array<{ x: number; y: number; ts: string; ms: number; value: number }>> =
+    [];
+  let curSeg: Array<{ x: number; y: number; ts: string; ms: number; value: number }> = [];
+  let validIdx = 0;
+  for (const p of points) {
+    if (p.isGap || typeof p.value !== "number") {
+      if (curSeg.length > 0) {
+        segments.push(curSeg);
+        curSeg = [];
+      }
+      continue;
+    }
+    const x = toX(p.ms, validIdx++);
     const y = h - padY - (p.value / maxVal) * (h - padY * 2);
-    return { x, y, ...p };
-  });
+    curSeg.push({ x, y, ts: p.ts, ms: p.ms, value: p.value });
+  }
+  if (curSeg.length > 0) segments.push(curSeg);
 
-  const linePath = coords.map((c, idx) => `${idx === 0 ? "M" : "L"} ${c.x} ${c.y}`).join(" ");
-  const areaPath =
-    coords.length > 1
-      ? `${linePath} L ${coords[coords.length - 1].x} ${h - padY} L ${coords[0].x} ${h - padY} Z`
-      : "";
-
+  const coords = segments.flat();
   const activePoint = hoveredIdx !== null ? (coords[hoveredIdx] ?? latest) : latest;
+
+  const visibleMarkers =
+    maxMs > minMs
+      ? markers
+          .filter((m) => m.ms >= minMs && m.ms <= maxMs)
+          .map((m) => ({ ...m, x: padX + ((m.ms - minMs) / spanMs) * (w - padX * 2) }))
+      : [];
 
   return (
     <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-xs">
@@ -130,9 +156,9 @@ function MiniSeriesChart({
         </div>
       </div>
 
-      {loading && points.length === 0 ? (
+      {loading && validPoints.length === 0 ? (
         <div className="mt-4 h-[118px] animate-pulse rounded-xl bg-[#F1F5F9]" />
-      ) : points.length === 0 ? (
+      ) : validPoints.length === 0 ? (
         <div className="mt-4 flex h-[118px] items-center justify-center rounded-xl border border-dashed border-[#CBD5E1] bg-[#F5F8FD] px-4 text-center text-xs text-[#64748B]">
           Chưa có mẫu dữ liệu thực trong khung {window} (không tạo điểm giả).
         </div>
@@ -146,7 +172,7 @@ function MiniSeriesChart({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F1F5F9]">
-              {points
+              {validPoints
                 .slice()
                 .reverse()
                 .map((p) => (
@@ -167,7 +193,7 @@ function MiniSeriesChart({
             viewBox={`0 0 ${w} ${h}`}
             className="h-[118px] w-full overflow-visible"
             role="img"
-            aria-label={`${title}: ${points.length} mẫu quan sát thực trong khung ${window}`}
+            aria-label={`${title}: ${validPoints.length} mẫu quan sát thực trong khung ${window}`}
           >
             <line
               x1={padX}
@@ -186,17 +212,54 @@ function MiniSeriesChart({
               strokeWidth="1"
               strokeDasharray="3 3"
             />
-            {areaPath && <path d={areaPath} fill={fillColor} />}
-            {coords.length > 1 && (
-              <path
-                d={linePath}
-                fill="none"
-                stroke={color}
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            )}
+            {segments.map((seg, sIdx) => {
+              const segLine = seg
+                .map((c, idx) => `${idx === 0 ? "M" : "L"} ${c.x} ${c.y}`)
+                .join(" ");
+              const segArea =
+                seg.length > 1
+                  ? `${segLine} L ${seg[seg.length - 1].x} ${h - padY} L ${seg[0].x} ${h - padY} Z`
+                  : "";
+              return (
+                <g key={sIdx}>
+                  {segArea && <path d={segArea} fill={fillColor} />}
+                  {seg.length > 1 && (
+                    <path
+                      d={segLine}
+                      fill="none"
+                      stroke={color}
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+                </g>
+              );
+            })}
+            {/* Clickable Incident Annotation Markers */}
+            {visibleMarkers.map((mk) => (
+              <g
+                key={mk.incidentId}
+                className={onSelectIncidentId ? "cursor-pointer" : undefined}
+                onClick={() => onSelectIncidentId?.(mk.incidentId)}
+              >
+                <line
+                  x1={mk.x}
+                  y1={padY}
+                  x2={mk.x}
+                  y2={h - padY}
+                  stroke={mk.lifecycle === "RECOVERED" ? "#10B981" : "#EF4444"}
+                  strokeWidth="1.4"
+                  strokeDasharray="3 2"
+                />
+                <circle
+                  cx={mk.x}
+                  cy={padY}
+                  r={4}
+                  fill={mk.lifecycle === "RECOVERED" ? "#10B981" : "#EF4444"}
+                />
+              </g>
+            ))}
             {coords.map((c, idx) => (
               <circle
                 key={`${c.ts}-${idx}`}
@@ -213,14 +276,14 @@ function MiniSeriesChart({
             ))}
           </svg>
           <div className="mt-1 flex items-center justify-between text-[10px] text-[#64748B]">
-            <span>{formatAxisTime(points[0].ts, window)}</span>
+            <span>{formatAxisTime(validPoints[0].ts, window)}</span>
             <span>
-              {points.length} mẫu thực ({window})
+              {validPoints.length} mẫu thực ({window})
               {hoveredIdx !== null && coords[hoveredIdx]
                 ? ` · ${formatAxisTime(coords[hoveredIdx].ts, window)}`
                 : ""}
             </span>
-            <span>{formatAxisTime(points[points.length - 1].ts, window)}</span>
+            <span>{formatAxisTime(validPoints[validPoints.length - 1].ts, window)}</span>
           </div>
         </div>
       )}
@@ -239,6 +302,7 @@ export function BusinessCharts({
   overview,
   timeWindow,
   onChangeWindow,
+  onSelectIncidentId,
   refreshTick = 0,
 }: BusinessChartsProps) {
   const [fetchState, setFetchState] = useState<{
@@ -297,6 +361,17 @@ export function BusinessCharts({
   const errorMsg = isCurrent ? fetchState.errorMsg : null;
 
   const datapoints = series?.datapoints ?? [];
+  const chartMarkers = (series?.incident_markers ?? [])
+    .map((mk) => {
+      const ms = Date.parse(mk.detected_at);
+      if (Number.isNaN(ms)) return null;
+      return {
+        incidentId: mk.incident_id ?? mk.anomaly_id,
+        ms,
+        lifecycle: mk.lifecycle_state,
+      };
+    })
+    .filter((x): x is { incidentId: string; ms: number; lifecycle: string } => x !== null);
 
   const toSeries = (
     pick: (dp: (typeof datapoints)[number]) => number | null | undefined,
@@ -304,12 +379,18 @@ export function BusinessCharts({
   ) =>
     datapoints
       .map((dp) => {
-        const val = pick(dp);
         const ms = Date.parse(dp.timestamp);
-        if (typeof val !== "number" || !Number.isFinite(val) || Number.isNaN(ms)) return null;
-        return { ts: dp.timestamp, ms, value: roundFn(val) };
+        if (Number.isNaN(ms)) return null;
+        if (dp.is_gap) {
+          return { ts: dp.timestamp, ms, value: null, isGap: true };
+        }
+        const val = pick(dp);
+        if (typeof val !== "number" || !Number.isFinite(val)) return null;
+        return { ts: dp.timestamp, ms, value: roundFn(val), isGap: false };
       })
-      .filter((x): x is { ts: string; ms: number; value: number } => x !== null);
+      .filter(
+        (x): x is { ts: string; ms: number; value: number | null; isGap: boolean } => x !== null,
+      );
 
   const rpsPoints = toSeries(
     (dp) => dp.rps,
@@ -399,6 +480,8 @@ export function BusinessCharts({
           subtitle="Số yêu cầu mỗi giây đo từ hệ thống bán hàng"
           unit=" req/s"
           points={rpsPoints}
+          markers={chartMarkers}
+          onSelectIncidentId={onSelectIncidentId}
           color="#2563EB"
           fillColor="rgba(37, 99, 235, 0.10)"
           window={timeWindow}
@@ -406,9 +489,11 @@ export function BusinessCharts({
         />
         <MiniSeriesChart
           title="Độ trễ phản hồi (p95)"
-          subtitle="Thời gian phản hồi thực tế của dịch vụ cửa hàng"
+          subtitle="Đỉnh p95 quan sát được theo từng khung đo thực tế"
           unit=" ms"
           points={latencyPoints}
+          markers={chartMarkers}
+          onSelectIncidentId={onSelectIncidentId}
           color="#0EA5E9"
           fillColor="rgba(14, 165, 233, 0.10)"
           window={timeWindow}
@@ -419,6 +504,8 @@ export function BusinessCharts({
           subtitle="Số thông tin đang chờ đồng bộ giữa thanh toán và đơn hàng"
           unit=""
           points={outboxPoints}
+          markers={chartMarkers}
+          onSelectIncidentId={onSelectIncidentId}
           color="#F59E0B"
           fillColor="rgba(245, 158, 11, 0.12)"
           window={timeWindow}

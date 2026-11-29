@@ -7,6 +7,7 @@ import { BusinessCharts } from "@/components/BusinessCharts";
 import { GuardianBadge } from "@/components/GuardianBadge";
 import { GuardianFocusMode } from "@/components/GuardianFocusMode";
 import { IncidentDetailDrawer } from "@/components/IncidentDetailDrawer";
+import { IncidentManagementWorkspace } from "@/components/IncidentManagementWorkspace";
 import { LivingBusinessNetwork } from "@/components/LivingBusinessNetwork";
 import { SectionErrorBoundary } from "@/components/SectionErrorBoundary";
 import { useExperience } from "@/hooks/useExperience";
@@ -19,9 +20,11 @@ import {
 import {
   formatMetricOrEmpty,
   formatPercentOrEmpty,
+  getExperienceIncidentsSummary,
   translateBusinessEventVi,
   type AnalyticsWindow,
   type ExperienceAnomaly,
+  type ExperienceIncidentsSummaryResponse,
 } from "@/lib/experience-api";
 import {
   evaluateGuardianVisualState,
@@ -122,7 +125,13 @@ export function ExperienceCommandCenter() {
 
   const [view, setView] = useState<WorkspaceView>("guardian");
   const [section, setSection] = useState<SidebarSection>("overview");
-  const [selectedAnomalyId, setSelectedAnomalyId] = useState<string | null>(null);
+  const [selectedAnomalyId, setSelectedAnomalyId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("incident");
+  });
+  const [incidentSummary, setIncidentSummary] = useState<ExperienceIncidentsSummaryResponse | null>(
+    null,
+  );
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [operatorModalOpen, setOperatorModalOpen] = useState(false);
@@ -159,8 +168,35 @@ export function ExperienceCommandCenter() {
     return undefined;
   }, [visualSnapshot.nextTracker, visualSnapshot.freshEventIds.length, seenTracker]);
 
+  // Fetch executive incident summary whenever session or epoch updates
+  const overviewEpoch = overview?.world_epoch ?? 0;
+  const overviewUpdatedAt = overview?.updated_at ?? "";
+  useEffect(() => {
+    if (!sessionToken) return;
+    const controller = new AbortController();
+    getExperienceIncidentsSummary(sessionToken, controller.signal)
+      .then((res) => setIncidentSummary(res))
+      .catch(() => {
+        // non-blocking summary banner
+      });
+    return () => controller.abort();
+  }, [sessionToken, overviewEpoch, overviewUpdatedAt]);
+
+  const selectIncidentById = (id: string | null) => {
+    setSelectedAnomalyId(id);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (id) {
+        url.searchParams.set("incident", id);
+      } else {
+        url.searchParams.delete("incident");
+      }
+      window.history.replaceState(null, "", url.pathname + url.search);
+    }
+  };
+
   const setSelectedAnomaly = (anom: ExperienceAnomaly | null) => {
-    setSelectedAnomalyId(anom ? anom.id : null);
+    selectIncidentById(anom ? anom.id : null);
   };
 
   const toggleTrace = (id: string) => {
@@ -375,7 +411,7 @@ export function ExperienceCommandCenter() {
       <IncidentDetailDrawer
         anomalyId={selectedAnomalyId}
         sessionToken={sessionToken}
-        onClose={() => setSelectedAnomalyId(null)}
+        onClose={() => selectIncidentById(null)}
       />
 
       <div className="flex min-h-screen">
@@ -932,13 +968,50 @@ export function ExperienceCommandCenter() {
                   </div>
                 </section>
 
+                {/* Executive Summary Banner (Prompt 15.4 Command Center 4.0) */}
+                {incidentSummary && (
+                  <section
+                    aria-label="Tóm tắt điều hành"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#BFDBFE] bg-[#EAF3FF]/65 px-5 py-3.5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#1D4ED8]">
+                        Tình hình vận hành hiện tại
+                      </p>
+                      <p className="mt-0.5 text-sm font-bold text-[#0B1739]">
+                        {incidentSummary.executive_summary_vi}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSidebarClick("incidents")}
+                      className="shrink-0 rounded-xl bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#1D4ED8]"
+                    >
+                      Quản lý sự cố ({incidentSummary.counts.total}) →
+                    </button>
+                  </section>
+                )}
+
+                {/* Incident Management Workspace (Dedicated full server-side table when in Incidents tab) */}
+                {section === "incidents" && (
+                  <SectionErrorBoundary title="Quản lý sự cố chuyên nghiệp">
+                    <IncidentManagementWorkspace
+                      sessionToken={sessionToken}
+                      worldEpoch={overview?.world_epoch ?? 1}
+                      onSelectIncidentId={(id) => selectIncidentById(id)}
+                    />
+                  </SectionErrorBoundary>
+                )}
+
                 {/* Action Center ("Việc cần bạn xử lý") + Interactive Business Charts */}
-                <SectionErrorBoundary title="Việc cần bạn xử lý">
-                  <ActionCenterPanel
-                    overview={overview}
-                    onSelectAnomaly={(a) => setSelectedAnomaly(a)}
-                  />
-                </SectionErrorBoundary>
+                {section !== "incidents" && (
+                  <SectionErrorBoundary title="Việc cần bạn xử lý">
+                    <ActionCenterPanel
+                      overview={overview}
+                      onSelectAnomaly={(a) => setSelectedAnomaly(a)}
+                    />
+                  </SectionErrorBoundary>
+                )}
 
                 <SectionErrorBoundary title="Biểu đồ vận hành">
                   <BusinessCharts
@@ -946,6 +1019,7 @@ export function ExperienceCommandCenter() {
                     overview={overview}
                     timeWindow={timeWindow}
                     onChangeWindow={setTimeWindow}
+                    onSelectIncidentId={(id) => selectIncidentById(id)}
                   />
                 </SectionErrorBoundary>
 

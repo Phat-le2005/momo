@@ -298,15 +298,18 @@ export interface ExperienceAnalyticsDatapoint {
   error_rate: number | null;
   outbox_lag: number | null;
   unsynced_payments: number | null;
+  is_gap?: boolean;
 }
 
 export interface ExperienceAnalyticsIncidentMarker {
   anomaly_id: string;
+  incident_id?: string;
   detector_code: string;
   anomaly_type: string;
   detected_at: string;
   verified_at: string | null;
   lifecycle_state: string;
+  severity?: string;
 }
 
 export interface ExperienceAnalyticsTimeseriesResponse {
@@ -352,9 +355,184 @@ export interface ExperienceGuardianImpactResponse {
   };
 }
 
+export interface ObservedFact {
+  name_vi: string;
+  observed_value: string | number | boolean;
+  expected_or_threshold: string | number | null;
+  unit: string | null;
+  source: string;
+  observed_at: string;
+  evidence_ref: string | null;
+  verification_level: string;
+}
+
+export interface BusinessIncident {
+  incident_id: string;
+  anomaly_id: string;
+  occurrence_id: string;
+  occurrence_count: number;
+  is_recurring: boolean;
+  session_id: string;
+  merchant_id: string;
+  world_epoch: number;
+  detector_code: string;
+  anomaly_type: string;
+  category: string;
+  category_label_vi: string;
+  reason_code: string;
+  title_vi: string;
+  summary_vi: string;
+  groupable: boolean;
+  evidence_view_type: string;
+  severity: string;
+  severity_vi: string;
+  lifecycle_state: string;
+  lifecycle_state_vi: string;
+  affected_order_id: string | null;
+  affected_payment_id: string | null;
+  affected_entities: Array<{ type: string; id: string; label_vi: string }>;
+  observed_facts: ObservedFact[];
+  business_impact: {
+    status: "CONFIRMED" | "POTENTIAL" | "INSUFFICIENT_DATA" | string;
+    status_vi: string;
+    summary_vi: string;
+    affected_order_count: number;
+    affected_payment_count: number;
+    observed_transaction_value_vnd: number | null;
+  };
+  root_cause: {
+    status: "UNKNOWN" | "SUSPECTED" | "CONFIRMED" | string;
+    status_vi: string;
+    observed_symptom_vi: string;
+    hypothesis_vi: string | null;
+    confirmed_cause_vi: string | null;
+    note_vi: string;
+  };
+  recommended_action: {
+    bucket: "NEEDS_DECISION" | "NEEDS_INFO" | "MANUAL_SUPPORT" | "AI_HANDLING" | "COMPLETED" | string;
+    actor: string;
+    actor_label_vi: string;
+    action_vi: string;
+    reason_vi: string;
+    preconditions: string[];
+    requires_approval: boolean;
+    priority: string;
+    can_ai_handle: boolean;
+  };
+  investigation: {
+    linked_case_id: string | null;
+    case_state: string | null;
+    active_job_status: string | null;
+    pending_approval_count: number;
+  };
+  resolution: {
+    recovery_source: string | null;
+    recovery_commands: Array<{
+      id: string;
+      anomaly_id: string | null;
+      case_id: string | null;
+      command: string;
+      command_vi: string;
+      state: string;
+      state_vi: string;
+      policy_decision: string;
+      policy_decision_vi: string;
+      execution_certainty: string;
+      execution_certainty_vi: string;
+      linkage_confidence: "DIRECT_ANOMALY_ID" | "CASE_FALLBACK" | string;
+      http_status: number | null;
+      created_at: string;
+      updated_at: string;
+    }>;
+    verified_recovered_at: string | null;
+  };
+  verification: {
+    verdict: string | null;
+    verdict_vi: string;
+  };
+  before_after: Array<{ field_vi: string; before_vi: string; after_vi: string }> | null;
+  data_quality: {
+    freshness: string;
+    completeness: string;
+    evidence_available: boolean;
+    evidence_count: number;
+    source_available: boolean;
+  };
+  first_observed_at: string;
+  last_observed_at: string;
+  observed_at: string;
+}
+
+export interface BusinessIncidentGroup {
+  group_id: string;
+  relationship_type: "RELATED_ALERTS" | "SINGLE_INCIDENT" | string;
+  is_grouped: boolean;
+  category: string;
+  category_label_vi: string;
+  reason_code: string;
+  title_vi: string;
+  summary_vi: string;
+  severity: string;
+  severity_vi: string;
+  lifecycle_state: string;
+  lifecycle_state_vi: string;
+  total_alerts: number;
+  active_alerts: number;
+  recovered_alerts: number;
+  lead_incident_id: string;
+  recommended_action: BusinessIncident["recommended_action"];
+  first_observed_at: string;
+  last_observed_at: string;
+  members: BusinessIncident[];
+}
+
+export interface ExperienceIncidentsListResponse {
+  session_id: string;
+  world_epoch: number;
+  freshness: string;
+  source_available: boolean;
+  page: number;
+  page_size: number;
+  total: number;
+  total_groups: number;
+  has_more: boolean;
+  summary_counts: {
+    all: number;
+    needs_user: number;
+    ai_handling: number;
+    monitoring: number;
+    recovered: number;
+    needs_support: number;
+  };
+  items: BusinessIncident[];
+  groups: BusinessIncidentGroup[];
+  observed_at: string;
+}
+
+export interface ExperienceIncidentsSummaryResponse {
+  session_id: string;
+  world_epoch: number;
+  freshness: string;
+  source_available: boolean;
+  telemetry_available: boolean;
+  executive_summary_vi: string;
+  counts: {
+    total: number;
+    active: number;
+    needs_user: number;
+    ai_handling: number;
+    verified_recovered: number;
+    escalated: number;
+    by_category: Record<string, { total: number; active: number }>;
+  };
+  observed_at: string;
+}
+
 export interface ExperienceIncidentDetailResponse {
+  incident?: BusinessIncident;
   anomaly: {
     id: string;
+    merchant_id?: string;
     detector_code: string;
     anomaly_type: string;
     severity: string;
@@ -404,9 +582,14 @@ export interface ExperienceIncidentDetailResponse {
     anomaly_id: string | null;
     case_id: string | null;
     command: string;
+    command_vi?: string;
     state: string;
+    state_vi?: string;
     policy_decision: string;
+    policy_decision_vi?: string;
     execution_certainty: string;
+    execution_certainty_vi?: string;
+    linkage_confidence?: string;
     http_status: number | null;
     verification_json: Record<string, unknown>;
     created_at: string;
@@ -432,6 +615,49 @@ export interface ExperienceIncidentDetailResponse {
     technical_trace: Record<string, unknown>;
   }>;
   observed_at: string;
+}
+
+export function listExperienceIncidents(
+  token: string,
+  params: {
+    page?: number;
+    page_size?: number;
+    search?: string;
+    category?: string;
+    status_filter?: string;
+    severity?: string;
+    grouped?: boolean;
+    sort_by?: "priority" | "newest" | "oldest";
+  } = {},
+  signal?: AbortSignal,
+): Promise<ExperienceIncidentsListResponse> {
+  const qs = new URLSearchParams();
+  if (params.page) qs.set("page", String(params.page));
+  if (params.page_size) qs.set("page_size", String(params.page_size));
+  if (params.search && params.search.trim()) qs.set("search", params.search.trim());
+  if (params.category && params.category !== "ALL") qs.set("category", params.category);
+  if (params.status_filter && params.status_filter !== "ALL") {
+    qs.set("status_filter", params.status_filter);
+  }
+  if (params.severity && params.severity !== "ALL") qs.set("severity", params.severity);
+  if (params.grouped !== undefined) qs.set("grouped", String(params.grouped));
+  if (params.sort_by) qs.set("sort_by", params.sort_by);
+  const query = qs.toString();
+  return expFetch<ExperienceIncidentsListResponse>(
+    `/api/v1/experience/incidents${query ? `?${query}` : ""}`,
+    { method: "GET", token, signal },
+  );
+}
+
+export function getExperienceIncidentsSummary(
+  token: string,
+  signal?: AbortSignal,
+): Promise<ExperienceIncidentsSummaryResponse> {
+  return expFetch<ExperienceIncidentsSummaryResponse>("/api/v1/experience/incidents/summary", {
+    method: "GET",
+    token,
+    signal,
+  });
 }
 
 export function getExperienceIncidentDetail(
