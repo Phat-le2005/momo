@@ -117,7 +117,7 @@ def test_grouping_aggregates_mixed_execution_states_truthfully() -> None:
     )
     assert len(groups) == 1
     assert groups[0]["execution_state"] == "MIXED"
-    assert "1 đang xử lý" in groups[0]["execution_state_vi"]
+    assert "1 đang điều tra" in groups[0]["execution_state_vi"]
     assert "1 tạm dừng AI" in groups[0]["execution_state_vi"]
 
 

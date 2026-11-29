@@ -5,7 +5,11 @@ import {
   detectOverviewToasts,
   formatMetricOrEmpty,
   formatPercentOrEmpty,
+  formatVnd,
   isStaleResponse,
+  labelOrderStatusVi,
+  labelPaymentStatusVi,
+  labelRefundStatusVi,
   translateBusinessEventVi,
   type OverviewToastInput,
 } from "./experience-utils.ts";
@@ -48,23 +52,61 @@ test("Prompt 15: metric formatters never fabricate numbers for null/undefined va
   assert.equal(formatPercentOrEmpty(0.125), "12.5%");
 });
 
-test("Prompt 15: toast detector emits alerts only within same session & world_epoch", () => {
-  const prev = makeOverview();
-  const nextSame = makeOverview({
-    updated_at: "2026-11-26T12:00:10Z",
-    kpis: { ...prev.kpis, total_anomalies_detected: 1, verified_recoveries: 1 },
-  });
-  const toasts = detectOverviewToasts(prev, nextSame);
-  assert.equal(toasts.length, 2);
-  assert.equal(toasts[0].tone, "warning");
-  assert.equal(toasts[1].tone, "success");
+test("Prompt 15.6.1: exception-driven notification engine stays quiet on routine changes and fires on actionable exceptions", () => {
+  const prev = makeOverview({ anomalies: [], pending_approvals: [], source_available: true });
 
-  // Cross-epoch reset must not fire misleading toasts
+  // Routine counter bump without actionable HIGH/CRITICAL anomaly must NOT spam user
+  const routineNext = makeOverview({
+    updated_at: "2026-11-26T12:00:10Z",
+    kpis: { total_anomalies_detected: 1, verified_recoveries: 1 },
+    anomalies: [
+      { id: "ANOM-LOW-1", detector_code: "D08", severity: "LOW", lifecycle_state: "OBSERVED" },
+    ],
+    source_available: true,
+  });
+  assert.equal(detectOverviewToasts(prev, routineNext).length, 0);
+
+  // Actionable HIGH anomaly + pending approval + budget exhaustion fire deduped toasts
+  const actionableNext = makeOverview({
+    updated_at: "2026-11-26T12:00:20Z",
+    anomalies: [
+      {
+        id: "ANOM-D02-1",
+        detector_code: "D02",
+        severity: "CRITICAL",
+        lifecycle_state: "INVESTIGATING",
+        title_vi: "Thanh toán trên đơn đã hủy",
+        affected_order_id: "ORD-99",
+      },
+    ],
+    pending_approvals: [{ id: "PROP-1", action_type: "REFUND" }],
+    llm_budget_exhausted: true,
+    source_available: true,
+  });
+  const toasts = detectOverviewToasts(prev, actionableNext);
+  assert.equal(toasts.length, 3);
+  assert.equal(toasts[0].dedupFingerprint, "anom:sess_test_1:e1:ANOM-D02-1:INVESTIGATING");
+  assert.equal(toasts[0].href, "/experience/incidents/ANOM-D02-1");
+  assert.equal(toasts[1].reasonCode, "HUMAN_APPROVAL_REQUIRED");
+  assert.equal(toasts[2].reasonCode, "LLM_BUDGET_EXHAUSTED");
+
+  // Cross-epoch reset must NEVER fire misleading toasts
   const nextEpoch = makeOverview({
     world_epoch: 2,
-    kpis: { ...prev.kpis, total_anomalies_detected: 3 },
+    anomalies: actionableNext.anomalies,
   });
   assert.equal(detectOverviewToasts(prev, nextEpoch).length, 0);
+});
+
+test("Prompt 15.6.1: Vietnamese status contract never fabricates defaults for unknown or missing statuses", () => {
+  assert.equal(labelOrderStatusVi(null), "Chưa có dữ liệu");
+  assert.equal(labelOrderStatusVi("WEIRD_UNKNOWN_STATUS"), "Chưa xác định");
+  assert.equal(labelPaymentStatusVi(null), "Chưa có dữ liệu");
+  assert.equal(labelPaymentStatusVi("PAID"), "Đã thanh toán");
+  assert.equal(labelPaymentStatusVi("DUPLICATE_PAYMENT_CONFLICT"), "Trùng thanh toán cần đối soát");
+  assert.equal(labelPaymentStatusVi("UNKNOWN_NEW_CODE"), "Chưa xác định");
+  assert.equal(labelRefundStatusVi(undefined), "Chưa có dữ liệu");
+  assert.equal(formatVnd(null), "Chưa có dữ liệu");
 });
 
 test("Prompt 15: business event translation returns Vietnamese labels with safe fallback", () => {
