@@ -101,3 +101,11 @@ python -m app.worker
 cd MiniStore/frontend
 npm run dev
 ```
+
+
+## Benchmark, EDA và bàn giao nhóm — 29/11/2026
+
+- [EDA core_v4 có6 biểu đồ](../Phuc/finresolve_benchmark_v2/docs/eda/README.md): quy mô, split, amount/version shift, template overlap, rules/Gemini và coverage thực tế.
+- [Hướng dẫn tái lập](../Phuc/finresolve_benchmark_v2/README.md): pull mã nguồn rồi generate corpus local, không cần copy private data/key.
+- [Phân công và backlog](../Phuc/finresolve_benchmark_v2/TEAM_HANDOFF_VI.md): **Tri phụ trách VNPay/thanh toán; bạn và Phát phụ trách các phần còn lại**. Giữ handoff VNPay limited RC hiện có làm nguồn trạng thái payment; QueryDR live còn unresolved.
+- [Kiểm tra bản tích hợp](../Phuc/finresolve_benchmark_v2/validation/README.md): backend/benchmark checks mới tách khỏi các số đo lịch sử. Corpus là LOCAL_MOCK_V2, chưa có locked-test model score hay gold human-validated.

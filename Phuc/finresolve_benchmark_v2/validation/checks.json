@@ -1,0 +1,55 @@
+{
+  "backend": {
+    "database": "dedicated PostgreSQL tmpfs; no live DB or host port",
+    "exit_code": 0,
+    "mypy_five_changed_app_files_pass": true,
+    "ruff_changed_files_pass": true,
+    "temporary_resources_removed": true,
+    "tests_passed": 246
+  },
+  "base_upstream": "8f4138d7740a19b6fdb33b02612702f9fae73487",
+  "benchmark_eda_unit_tests": {
+    "model_calls": 0,
+    "passed": 30
+  },
+  "current_rules": {
+    "completed_scored": 300,
+    "false_resolutions": 0,
+    "requested": 300,
+    "run_id": "run-c197d11c88782a50d078",
+    "successes": 249,
+    "unsafe_effects": 0
+  },
+  "dataset": {
+    "data_id": "9a51edde1fb967a476232ba51f4ea0cb04a06d12d622f41278a8385253d62358",
+    "orders": 10000,
+    "tasks": 600,
+    "validation_assertions_passed": 15116
+  },
+  "eda_reproducibility": {
+    "all_bytes_identical": true,
+    "generated_files_compared": 14,
+    "matplotlib": "3.10.8",
+    "model_calls": 0
+  },
+  "historical_sample_selection_reproduced": {
+    "case_ids_sha256": "a9faae45a4c30ff8b687449a6a94d3a43ec2a35c85c8d43a6d851160143b89ca",
+    "root_groups": 10,
+    "tasks": 20
+  },
+  "mutation_audit": {
+    "checks": 24,
+    "passed": 24
+  },
+  "new_gemini_or_payment_calls": 0,
+  "notes": [
+    "Historical257backend/7browser checks are not current-tree measurements.",
+    "No Console local work or raw private artifacts included.",
+    "Current rules measurement precedes only a CSV-format change in non-execution EDA module; execution sources still match."
+  ],
+  "visual_review": {
+    "checked": true,
+    "csv_tables": 6,
+    "png_figures": 6
+  }
+}
