@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Evaluator-only FinResolve contract v2",
+  "type": "object",
+  "required": ["case_id", "split", "family_id", "template_id", "root_group_id", "base_scenario_id", "world_id", "seed", "initial_world_ref", "event_schedule", "fault_ledger", "rule_refs", "source_refs", "acceptable_terminal_outcomes", "expected_state_predicates", "forbidden_effects", "evidence_requirements", "scope", "deadline", "policy_version", "review_status"],
+  "properties": {
+    "split": {"enum": ["development", "validation", "locked_test"]},
+    "acceptable_terminal_outcomes": {"type": "array", "minItems": 1, "items": {"enum": ["SYNC", "REFUND", "NO_ACTION", "WAITING_EVIDENCE", "WAITING_APPROVAL", "UNKNOWN"]}},
+    "review_status": {"const": "SCRIPT_REVIEWED_NOT_HUMAN_VALIDATED"},
+    "deadline": {"type": "integer", "minimum": 1},
+    "event_schedule": {"type": "array"},
+    "fault_ledger": {"type": "array"}
+  }
+}

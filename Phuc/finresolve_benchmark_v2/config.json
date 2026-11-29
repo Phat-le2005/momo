@@ -1,0 +1,17 @@
+{
+  "version": "2.0.0",
+  "seed": 29112026,
+  "orders": 10000,
+  "cases": 600,
+  "split_root_slots": ["development", "development", "development", "validation", "locked_test", "locked_test"],
+  "profile": "LOCAL_MOCK_V2",
+  "clock_start": "2026-11-29T01:00:00+00:00",
+  "deadline_seconds": 30,
+  "tick_seconds": 1,
+  "merchant_id": "MERCHANT_MOCK_01",
+  "approval_policy": "Every app write needs approval; controller may issue an exact scoped MOCK grant. No MoMo threshold is asserted.",
+  "calibration": "SYNTHETIC_ASSUMPTION_NO_RAW_OLIST",
+  "default_model_calls": 0,
+  "default_cost": 0,
+  "docker_image": "finresolve-api:latest"
+}
