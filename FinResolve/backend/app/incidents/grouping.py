@@ -86,6 +86,41 @@ def group_business_incidents(incidents: list[dict[str, Any]]) -> list[dict[str, 
                     "(liên quan theo dấu hiệu quan sát, chưa kết luận chung nguyên nhân gốc)."
                 )
 
+        # Aggregate truthful member execution states (Prompt 15.6 Section 9)
+        exec_counts: dict[str, int] = {}
+        for m in members:
+            es = str(m.get("execution_state") or "UNKNOWN")
+            exec_counts[es] = exec_counts.get(es, 0) + 1
+
+        if total == 1:
+            group_exec_state = str(lead.get("execution_state") or "UNKNOWN")
+            group_exec_state_vi = str(
+                lead.get("execution_state_vi") or lead.get("lifecycle_state_vi") or "Đang theo dõi"
+            )
+        elif len(exec_counts) == 1:
+            group_exec_state = next(iter(exec_counts.keys()))
+            group_exec_state_vi = str(
+                lead.get("execution_state_vi") or lead.get("lifecycle_state_vi") or "Đang theo dõi"
+            )
+        else:
+            group_exec_state = "MIXED"
+            parts_exec: list[str] = []
+            inv_n = exec_counts.get("INVESTIGATING", 0) + exec_counts.get("RULE_BASED_CHECK", 0)
+            paused_n = exec_counts.get("BUDGET_EXHAUSTED", 0) + exec_counts.get(
+                "PROVIDER_UNAVAILABLE", 0
+            )
+            queued_n = exec_counts.get("QUEUED", 0)
+            ver_n = exec_counts.get("VERIFIED", 0)
+            if inv_n:
+                parts_exec.append(f"{inv_n} đang xử lý")
+            if queued_n:
+                parts_exec.append(f"{queued_n} đang chờ")
+            if paused_n:
+                parts_exec.append(f"{paused_n} tạm dừng AI")
+            if ver_n:
+                parts_exec.append(f"{ver_n} đã phục hồi")
+            group_exec_state_vi = ", ".join(parts_exec) if parts_exec else group_lifecycle_vi
+
         groups.append(
             {
                 "group_id": f"GRP-{lead.get('incident_id')}",
@@ -100,6 +135,8 @@ def group_business_incidents(incidents: list[dict[str, Any]]) -> list[dict[str, 
                 "severity_vi": lead.get("severity_vi"),
                 "lifecycle_state": group_lifecycle,
                 "lifecycle_state_vi": group_lifecycle_vi,
+                "execution_state": group_exec_state,
+                "execution_state_vi": group_exec_state_vi,
                 "total_alerts": total,
                 "active_alerts": active,
                 "recovered_alerts": recovered,

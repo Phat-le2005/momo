@@ -18,9 +18,11 @@ from app.incidents.intelligence import (
     resolve_truthful_execution_state,
 )
 from app.incidents.taxonomy import IncidentClassification, classify_anomaly
+from app.incidents.triage import TriageDecision, triage_anomaly
 
 __all__ = [
     "IncidentClassification",
+    "TriageDecision",
     "build_business_incident",
     "build_executive_summary_vi",
     "classify_anomaly",
@@ -32,4 +34,5 @@ __all__ = [
     "label_recovery_state_vi",
     "label_severity_vi",
     "resolve_truthful_execution_state",
+    "triage_anomaly",
 ]

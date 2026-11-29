@@ -54,11 +54,24 @@ def _fmt_duration(seconds: Any) -> str | None:
     secs = int(round(seconds))
     if secs < 60:
         return f"{secs} giây"
-    mins = secs // 60
-    rem = secs % 60
-    if rem == 0:
+    days, rem_day = divmod(secs, 86400)
+    hours, rem_hour = divmod(rem_day, 3600)
+    mins, rem_sec = divmod(rem_hour, 60)
+    if days > 0:
+        parts = [f"{days} ngày"]
+        if hours > 0:
+            parts.append(f"{hours} giờ")
+        if mins > 0:
+            parts.append(f"{mins} phút")
+        return " ".join(parts)
+    if hours > 0:
+        parts = [f"{hours} giờ"]
+        if mins > 0:
+            parts.append(f"{mins} phút")
+        return " ".join(parts)
+    if rem_sec == 0:
         return f"{mins} phút"
-    return f"{mins} phút {rem} giây"
+    return f"{mins} phút {rem_sec} giây"
 
 
 def classify_anomaly(
@@ -137,9 +150,10 @@ def classify_anomaly(
             title_vi=title,
             summary_vi=(
                 f"Đơn hàng {order_ref or 'cần kiểm tra'} giữ nguyên trạng thái {status_vi}"
-                f"{dur_part}, vượt ngưỡng thời gian vận hành tiêu chuẩn."
+                f"{dur_part}, vượt thời hạn xử lý theo cấu hình hiện tại (công việc vận hành, "
+                "chưa kết luận lỗi kỹ thuật)."
             ),
-            groupable=False,
+            groupable=True,
             evidence_view_type="OPERATIONAL",
         )
 
