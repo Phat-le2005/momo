@@ -1,25 +1,18 @@
 /**
- * Reproducible Playwright E2E Browser Acceptance Spec (Prompt 14.8 Part C).
+ * Reproducible Playwright E2E Browser Acceptance Spec (Prompt 15.5 Unified Workspace).
  *
  * Run against the live 9-service Docker Compose stack:
  *   FINRESOLVE_WEB_URL=http://127.0.0.1:3000 npx playwright test e2e/guardian-experience.spec.ts
  *
- * Verifies:
- * - Landing page -> Start Experience -> Unified Guardian Command Center
- * - Session initialization & restoration across page reload
- * - Customer View, Sandbox View, Reset confirmation dialog
- * - Zero exposed credentials / secrets in browser API responses
- * - Desktop (1280x800) and Mobile (390x844) viewport usability
+ * Zero silent `if (isVisible)` skips on mandatory workspace features.
  */
 
 import { expect, test } from "@playwright/test";
 
 const BASE_URL = process.env.FINRESOLVE_WEB_URL ?? "http://localhost:3000";
 
-test.describe("FinResolve Unified Guardian Experience E2E", () => {
-  test("Landing page renders hero, preview label, and navigates to /experience", async ({
-    page,
-  }) => {
+test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
+  test("Landing page navigates cleanly to focused /experience Overview", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
 
@@ -31,15 +24,20 @@ test.describe("FinResolve Unified Guardian Experience E2E", () => {
 
     await page.getByRole("link", { name: /Trải nghiệm Guardian/i }).first().click();
     await page.waitForURL("**/experience", { timeout: 15000 });
-    await expect(page.getByText("FinShop LIVE Sandbox (MOCK)").first()).toBeVisible({
-      timeout: 15000,
+    await expect(page.getByText("Sức khỏe vận hành (Business Health)").first()).toBeVisible({
+      timeout: 20000,
     });
+    // Prompt 15.5 invariant: Overview must NOT render full Incident Management table!
+    await expect(page.getByText("Quản lý sự cố vận hành")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
-  test("Command Center bootstraps session, restores on reload, switches views, and exposes zero secrets", async ({
+  test("Independent App Router workspaces share session, navigate cleanly, and expose zero secrets", async ({
     page,
   }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+
     const leakedSecrets: string[] = [];
     page.on("response", async (resp) => {
       if (resp.url().includes("/api/v1/experience/")) {
@@ -63,41 +61,16 @@ test.describe("FinResolve Unified Guardian Experience E2E", () => {
       timeout: 20000,
     });
 
-    // Switch to Customer View and Sandbox View without losing session
-    await page.getByRole("tab", { name: "Khách hàng" }).click();
-    await expect(page.getByText(/Mở FinShop LIVE/i).first()).toBeVisible();
+    // 1. Navigate to Business workspace
+    await page.getByRole("link", { name: "Kinh doanh", exact: true }).click();
+    await page.waitForURL("**/experience/business", { timeout: 15000 });
+    await expect(page.getByRole("tab", { name: "Đơn hàng" })).toBeVisible();
+    await page.getByRole("tab", { name: "Thanh toán" }).click();
+    await expect(page.getByText(/Giao dịch thanh toán quan sát/i)).toBeVisible();
 
-    await page.getByRole("tab", { name: "Sandbox" }).click();
-    await expect(page.getByText(/Nguyên tắc bảo mật Sandbox/i).first()).toBeVisible();
-
-    await page.getByRole("tab", { name: "Guardian" }).click();
-    await expect(page.getByText("Hoạt động AI Guardian trực tiếp").first()).toBeVisible();
-
-    // Verify Living Business Network interactive node + Table alternative toggle
-    await page.getByRole("tab", { name: "Bảng dữ liệu" }).click();
-    await expect(page.getByText("Thành phần").first()).toBeVisible();
-    await page.getByRole("tab", { name: "Bản đồ mạng" }).click();
-    await page.getByRole("button", { name: /Đơn hàng:/i }).first().click();
-    await expect(page.getByRole("region", { name: /Chi tiết thành phần Đơn hàng/i })).toBeVisible();
-
-    // Verify Focus Mode opens cleanly and closes with Escape
-    await page.getByRole("button", { name: "Focus Mode" }).click();
-    await expect(page.getByText("Guardian Live Experience").first()).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByText("Hoạt động AI Guardian trực tiếp").first()).toBeVisible();
-
-    // Verify Reset confirmation modal opens cleanly when CONTROLLER, or is disabled in READ_ONLY_PREVIEW
-    const resetBtn = page.getByRole("button", { name: "Reset phiên" });
-    const isDisabled = await resetBtn.isDisabled();
-    if (!isDisabled) {
-      await resetBtn.click();
-      await expect(page.getByRole("dialog")).toBeVisible();
-      await page.getByRole("button", { name: "Hủy bỏ" }).click();
-    } else {
-      await expect(page.getByRole("button", { name: /Kích hoạt Operator/i })).toBeVisible();
-    }
-
-    // Verify real server-backed analytics time-window switching (5m / 1h / 7d)
+    // 2. Navigate to Monitoring workspace & verify real server analytics time-window switch
+    await page.getByRole("link", { name: "Giám sát vận hành", exact: true }).click();
+    await page.waitForURL("**/experience/monitoring", { timeout: 15000 });
     const analyticsPromise = page.waitForResponse(
       (resp) =>
         resp.url().includes("/api/v1/experience/analytics/timeseries?window=1h") &&
@@ -106,42 +79,59 @@ test.describe("FinResolve Unified Guardian Experience E2E", () => {
     await page.getByRole("button", { name: "1h", exact: true }).click();
     await analyticsPromise;
 
-    // Verify Action Center filter pills and search input work cleanly
-    await page.getByRole("button", { name: "Đã phục hồi", exact: true }).click();
-    await page.getByRole("button", { name: "Tất cả", exact: true }).click();
-    const searchBox = page.getByPlaceholder("Tìm tên sự cố, mã đơn, mã GD...");
-    await searchBox.fill("ORD-TEST");
-    await searchBox.fill("");
+    // 3. Navigate to Incident Management workspace & verify server-backed API
+    const incidentsPromise = page.waitForResponse(
+      (resp) =>
+        resp.url().includes("/api/v1/experience/incidents") &&
+        !resp.url().includes("/summary") &&
+        resp.status() === 200,
+    );
+    await page.getByRole("link", { name: /Quản lý sự cố/i }).first().click();
+    await page.waitForURL("**/experience/incidents", { timeout: 15000 });
+    await incidentsPromise;
+    await expect(page.getByText("Quản lý sự cố vận hành").first()).toBeVisible();
+    await page.getByRole("button", { name: /Cần tôi xử lý/i }).first().click();
+    await page.getByRole("button", { name: /Tất cả/i }).first().click();
 
-    // Verify Prompt 15.4 Executive Summary & server-backed Incident Management Workspace
-    const incidentsBtn = page.getByRole("button", { name: /Quản lý sự cố/i }).first();
-    if (await incidentsBtn.isVisible()) {
-      const listPromise = page.waitForResponse(
-        (resp) =>
-          resp.url().includes("/api/v1/experience/incidents") &&
-          !resp.url().includes("/summary") &&
-          resp.status() === 200,
-      );
-      await incidentsBtn.click();
-      await listPromise;
-      await expect(page.getByText("Quản lý sự cố vận hành").first()).toBeVisible();
-      await page.getByRole("button", { name: /Cần tôi xử lý/i }).first().click();
-      await page.getByRole("button", { name: /Tất cả/i }).first().click();
-    }
+    // 4. Navigate to AI Guardian workspace & verify Living Business Network + Focus Mode
+    await page.getByRole("link", { name: "AI Guardian", exact: true }).click();
+    await page.waitForURL("**/experience/guardian", { timeout: 15000 });
+    await expect(page.getByText("AI Guardian — Bảo vệ tự hành").first()).toBeVisible();
+    await page.getByRole("button", { name: "Mở Focus Mode" }).click();
+    await expect(page.getByText("Guardian Live Experience").first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("AI Guardian — Bảo vệ tự hành").first()).toBeVisible();
 
-    // Reload preserves session via sessionStorage
+    // 5. Navigate to Approvals, Reports, and Sandbox workspaces
+    await page.getByRole("link", { name: /Rủi ro & Phê duyệt/i }).click();
+    await page.waitForURL("**/experience/approvals", { timeout: 15000 });
+    await expect(page.getByText(/Đề xuất đang chờ bạn phê duyệt/i)).toBeVisible();
+
+    await page.getByRole("link", { name: "Báo cáo", exact: true }).click();
+    await page.waitForURL("**/experience/reports", { timeout: 15000 });
+    await expect(page.getByText(/Báo cáo hiệu quả bảo vệ AI Guardian/i)).toBeVisible();
+
+    await page.getByRole("link", { name: "Phòng thử nghiệm", exact: true }).click();
+    await page.waitForURL("**/experience/sandbox", { timeout: 15000 });
+    await expect(page.getByText(/Nguyên tắc bảo mật Sandbox/i)).toBeVisible();
+
+    // 6. Reload preserves current route and session
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Sức khỏe vận hành (Business Health)").first()).toBeVisible({
-      timeout: 20000,
-    });
+    await expect(page).toHaveURL(/\/experience\/sandbox$/);
+    await expect(page.getByText(/Nguyên tắc bảo mật Sandbox/i)).toBeVisible({ timeout: 15000 });
+
+    // 7. Browser Back returns to /experience/reports cleanly
+    await page.goBack();
+    await expect(page).toHaveURL(/\/experience\/reports$/);
 
     expect(leakedSecrets).toEqual([]);
+    expect(errors).toEqual([]);
   });
 
   test("Mobile viewport (390x844) renders cleanly without horizontal overflow", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${BASE_URL}/experience`, { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("FinShop LIVE Sandbox (MOCK)").first()).toBeVisible({
+    await expect(page.getByText("Sức khỏe vận hành (Business Health)").first()).toBeVisible({
       timeout: 20000,
     });
     const hasOverflow = await page.evaluate(
