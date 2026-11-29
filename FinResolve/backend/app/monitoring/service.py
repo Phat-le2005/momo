@@ -21,8 +21,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -30,6 +33,8 @@ from typing import Any
 
 import httpx
 from sqlalchemy import func, select
+from sqlalchemy import text as sa_text
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -1467,6 +1472,36 @@ def _fetch_paginated_business_records(
     return list(orders_map.values()), list(payments_map.values()), obs_at, coverage
 
 
+@contextmanager
+def _binding_scan_lock(db: Session, binding_id: str) -> Iterator[None]:
+    """Serialize concurrent scans for the same binding via a dedicated PostgreSQL advisory lock.
+
+    Using a separate AUTOCOMMIT connection ensures the lock persists across internal `db.commit()`
+    calls inside `run_binding_scan`, preventing race conditions between the background
+    `monitor-worker` and manual `POST /api/v1/experience/scan` triggers.
+    """
+    bind = db.get_bind()
+    engine = bind.engine if hasattr(bind, "engine") else bind
+    if not isinstance(engine, Engine) or getattr(engine.dialect, "name", "") != "postgresql":
+        yield
+        return
+
+    lock_key = f"monitor_scan:{binding_id}"
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as lock_conn:
+        lock_conn.execute(sa_text("SELECT pg_advisory_lock(hashtext(:k))"), {"k": lock_key})
+        try:
+            yield
+        finally:
+            try:
+                lock_conn.execute(
+                    sa_text("SELECT pg_advisory_unlock(hashtext(:k))"), {"k": lock_key}
+                )
+            except Exception as unlock_exc:  # noqa: BLE001
+                logging.getLogger(__name__).debug(
+                    "advisory unlock skipped for %s: %s", binding_id, unlock_exc
+                )
+
+
 def run_binding_scan(
     db: Session,
     *,
@@ -1479,6 +1514,37 @@ def run_binding_scan(
     expected_world_epoch: int | None = None,
 ) -> ScanSummary:
     """Run one hardened autonomous monitoring scan with fencing, D06 ordering, and pagination."""
+    with _binding_scan_lock(db, binding.id):
+        try:
+            db.refresh(binding)
+        except Exception as refresh_exc:  # noqa: BLE001
+            logging.getLogger(__name__).debug(
+                "binding refresh skipped for %s: %s", binding.id, refresh_exc
+            )
+        return _run_binding_scan_locked(
+            db,
+            binding=binding,
+            connector=connector,
+            transport=transport,
+            service_key=service_key,
+            auto_create_cases=auto_create_cases,
+            lease_token=lease_token,
+            expected_world_epoch=expected_world_epoch,
+        )
+
+
+def _run_binding_scan_locked(
+    db: Session,
+    *,
+    binding: CommerceSourceBinding,
+    connector: CommerceReadConnector | None = None,
+    transport: httpx.BaseTransport | None = None,
+    service_key: str | None = None,
+    auto_create_cases: bool = True,
+    lease_token: str | None = None,
+    expected_world_epoch: int | None = None,
+) -> ScanSummary:
+    """Internal implementation of `run_binding_scan` executed under per-binding advisory lock."""
     settings = get_settings()
     summary = ScanSummary(binding_id=binding.id, connectivity_status=binding.connectivity_status)
     start_monotonic = time.monotonic()
@@ -1972,6 +2038,12 @@ def run_binding_scan(
         db.rollback()
         summary.connectivity_status = "LEASE_LOST"
         summary.error = str(exc)
+        return summary
+
+    except IntegrityError as exc:
+        db.rollback()
+        summary.connectivity_status = binding.connectivity_status or "CONNECTED"
+        summary.error = f"CONCURRENT_SCAN_CONFLICT: {str(exc)[:200]}"
         return summary
 
     except CommerceConnectorError as exc:

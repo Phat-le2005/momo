@@ -27,8 +27,8 @@ from app.core.config import LOCAL_DEV_ENVIRONMENTS, get_settings
 from app.core.rate_limit import enforce_session_creation_rate_limit
 from app.core.session import get_current_session
 from app.db.session import get_db
-from app.models.actions import ActionProposal
-from app.models.cases import Case, CaseEvent
+from app.models.actions import ActionProposal, Verification
+from app.models.cases import Case, CaseEvent, Evidence
 from app.models.enums import ActionProposalStatus, CaseState, SessionStatus
 from app.models.monitoring import AnomalyObservation, CommerceSourceBinding
 from app.models.open_world import BehavioralBaseline, BusinessObservation, RecoveryCommand
@@ -1143,7 +1143,8 @@ def get_experience_analytics_timeseries(
         )
     )
 
-    obs_rows = list(
+    # Query newest rows first up to 600 so long windows (1h/24h/7d) cover recent data up to `now`
+    raw_obs_desc = list(
         db.scalars(
             select(BusinessObservation)
             .where(
@@ -1152,12 +1153,14 @@ def get_experience_analytics_timeseries(
                 BusinessObservation.category == "OPERATIONAL",
                 BusinessObservation.observed_at >= window_start,
             )
-            .order_by(BusinessObservation.observed_at.asc())
-            .limit(120)
+            .order_by(BusinessObservation.observed_at.desc())
+            .limit(601)
         ).all()
     )
+    truncated_window = len(raw_obs_desc) > 600
+    obs_rows = list(reversed(raw_obs_desc[:600]))
 
-    datapoints: list[dict[str, Any]] = []
+    raw_datapoints: list[dict[str, Any]] = []
     seen_ts: set[str] = set()
     for row in obs_rows:
         ts_iso = row.observed_at.isoformat()
@@ -1167,7 +1170,7 @@ def get_experience_analytics_timeseries(
         attrs = row.attributes_json or {}
         raw_signals = attrs.get("signals")
         signals: dict[str, Any] = raw_signals if isinstance(raw_signals, dict) else attrs
-        datapoints.append(
+        raw_datapoints.append(
             {
                 "timestamp": ts_iso,
                 "rps": signals.get("rps"),
@@ -1178,20 +1181,41 @@ def get_experience_analytics_timeseries(
             }
         )
 
-    # Also include latest live scan snapshot if no BusinessObservation row exists yet
-    if not datapoints and binding and binding.last_scan_coverage_json:
+    # Evenly downsample to at most 120 chronological points preserving first and last point
+    max_points = 120
+    if len(raw_datapoints) > max_points:
+        step = (len(raw_datapoints) - 1) / (max_points - 1)
+        indices = sorted(
+            {min(len(raw_datapoints) - 1, int(round(i * step))) for i in range(max_points)}
+        )
+        datapoints = [raw_datapoints[idx] for idx in indices]
+    else:
+        datapoints = raw_datapoints
+
+    # Fallback to latest live scan snapshot ONLY if it actually occurred inside [window_start, now]
+    used_snapshot_fallback = False
+    if (
+        not datapoints
+        and binding
+        and binding.last_scan_coverage_json
+        and binding.last_successful_scan_at
+    ):
+        scan_dt = (
+            binding.last_successful_scan_at.replace(tzinfo=UTC)
+            if binding.last_successful_scan_at.tzinfo is None
+            else binding.last_successful_scan_at
+        )
         raw_ow = (binding.last_scan_coverage_json or {}).get("open_world")
-        if isinstance(raw_ow, dict) and raw_ow.get("telemetry_available"):
+        if (
+            scan_dt >= window_start
+            and isinstance(raw_ow, dict)
+            and raw_ow.get("telemetry_available")
+        ):
             raw_sig_ow = raw_ow.get("signals")
             sig: dict[str, Any] = raw_sig_ow if isinstance(raw_sig_ow, dict) else {}
-            snap_ts = (
-                binding.last_successful_scan_at.isoformat()
-                if binding.last_successful_scan_at
-                else now.isoformat()
-            )
             datapoints.append(
                 {
-                    "timestamp": snap_ts,
+                    "timestamp": scan_dt.isoformat(),
                     "rps": sig.get("rps"),
                     "p95_latency_ms": sig.get("p95_latency_ms"),
                     "error_rate": sig.get("error_rate"),
@@ -1199,6 +1223,7 @@ def get_experience_analytics_timeseries(
                     "unsynced_payments": sig.get("unsynced_payments"),
                 }
             )
+            used_snapshot_fallback = True
 
     anoms = list(
         db.scalars(
@@ -1224,6 +1249,30 @@ def get_experience_analytics_timeseries(
         for a in anoms
     ]
 
+    if not datapoints:
+        completeness = "EMPTY"
+    elif used_snapshot_fallback or len(datapoints) == 1:
+        completeness = "SNAPSHOT_ONLY"
+    elif truncated_window:
+        completeness = "PARTIAL"
+    else:
+        completeness = "COMPLETE"
+
+    freshness = "UNKNOWN"
+    if binding and binding.last_successful_scan_at:
+        last_scan = (
+            binding.last_successful_scan_at.replace(tzinfo=UTC)
+            if binding.last_successful_scan_at.tzinfo is None
+            else binding.last_successful_scan_at
+        )
+        age_sec = max(0.0, (now - last_scan).total_seconds())
+        if age_sec <= 60.0:
+            freshness = "FRESH"
+        elif age_sec <= 300.0:
+            freshness = "AGING"
+        else:
+            freshness = "STALE"
+
     return {
         "metadata": {
             "source": "BUSINESS_OBSERVATIONS_AND_MONITOR_SCAN",
@@ -1234,8 +1283,9 @@ def get_experience_analytics_timeseries(
             "window_end": now.isoformat(),
             "observed_at": now.isoformat(),
             "sample_count": len(datapoints),
-            "completeness": "COMPLETE" if len(datapoints) >= 2 else "SNAPSHOT_OR_EMPTY",
-            "freshness": "FRESH" if (binding and binding.last_successful_scan_at) else "UNKNOWN",
+            "raw_sample_count": len(raw_datapoints),
+            "completeness": completeness,
+            "freshness": freshness,
         },
         "datapoints": datapoints,
         "incident_markers": markers,
@@ -1348,4 +1398,249 @@ def get_experience_guardian_impact(
             "p95_ms": p95_ms,
             "sample_count": len(durations_ms),
         },
+    }
+
+
+@router.get(
+    "/incidents/{anomaly_id}",
+    summary="Read-only scoped incident detail (decoupled from overview list lifecycle)",
+)
+def get_experience_incident_detail(
+    anomaly_id: str,
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Return full, session-scoped details for a single anomaly incident.
+
+    Decoupled from `/experience/overview` pagination so opening a historical,
+    recovered, or escalated incident never fails with a blank or stale drawer.
+    """
+    sid = current_session.id
+    anom = db.scalar(
+        select(AnomalyObservation).where(
+            AnomalyObservation.id == anomaly_id,
+            AnomalyObservation.session_id == sid,
+        )
+    )
+    if anom is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="INCIDENT_NOT_FOUND",
+        )
+
+    linked_case: Case | None = None
+    if anom.linked_case_id:
+        linked_case = db.scalar(
+            select(Case).where(
+                Case.id == anom.linked_case_id,
+                Case.session_id == sid,
+            )
+        )
+
+    evidences: list[dict[str, Any]] = []
+    approvals: list[dict[str, Any]] = []
+    verifications: list[dict[str, Any]] = []
+    timeline_items: list[dict[str, Any]] = []
+
+    if linked_case is not None:
+        ev_rows = list(
+            db.scalars(
+                select(Evidence)
+                .where(
+                    Evidence.case_id == linked_case.id,
+                    Evidence.session_id == sid,
+                )
+                .order_by(Evidence.observed_at.asc())
+                .limit(50)
+            ).all()
+        )
+        for ev in ev_rows:
+            evidences.append(
+                {
+                    "id": ev.id,
+                    "kind": ev.kind,
+                    "source": ev.source,
+                    "source_ref": ev.source_ref,
+                    "confidence": ev.confidence,
+                    "observed_at": ev.observed_at.isoformat(),
+                    "payload_json": _scrub_sensitive_trace(ev.payload_json or {}),
+                }
+            )
+
+        prop_rows = list(
+            db.scalars(
+                select(ActionProposal)
+                .where(
+                    ActionProposal.case_id == linked_case.id,
+                    ActionProposal.session_id == sid,
+                )
+                .order_by(ActionProposal.created_at.desc())
+                .limit(20)
+            ).all()
+        )
+        for p in prop_rows:
+            approvals.append(
+                {
+                    "proposal_id": p.id,
+                    "case_id": p.case_id,
+                    "action_type": p.action_type,
+                    "risk_level": p.risk_level,
+                    "status": p.status,
+                    "expected_version": p.expected_version,
+                    "params_json": _scrub_sensitive_trace(p.params_json or {}),
+                    "evidence_refs": list(p.evidence_refs or []),
+                    "created_at": p.created_at.isoformat(),
+                }
+            )
+
+        verif_rows = list(
+            db.scalars(
+                select(Verification)
+                .where(Verification.case_id == linked_case.id)
+                .order_by(Verification.checked_at.desc())
+                .limit(10)
+            ).all()
+        )
+        for v in verif_rows:
+            verifications.append(
+                {
+                    "id": v.id,
+                    "case_version": v.case_version,
+                    "verdict": v.verdict,
+                    "postconditions_json": _scrub_sensitive_trace(v.postconditions_json or {}),
+                    "checked_at": v.checked_at.isoformat(),
+                }
+            )
+
+        acts = list(
+            db.scalars(
+                select(SupervisorActivity)
+                .where(
+                    SupervisorActivity.session_id == sid,
+                    SupervisorActivity.case_id == linked_case.id,
+                )
+                .order_by(SupervisorActivity.created_at.desc())
+                .limit(30)
+            ).all()
+        )
+        for act in acts:
+            timeline_items.append(
+                {
+                    "id": act.id,
+                    "kind": act.kind,
+                    "label_vi": HUMAN_EVENT_LABELS_VI.get(act.kind, act.title_vi or act.kind),
+                    "detail_vi": act.detail_vi,
+                    "timestamp": act.created_at.isoformat(),
+                    "technical_trace": _scrub_sensitive_trace(act.metadata_json or {}),
+                }
+            )
+
+        case_evs = list(
+            db.scalars(
+                select(CaseEvent)
+                .where(
+                    CaseEvent.session_id == sid,
+                    CaseEvent.case_id == linked_case.id,
+                )
+                .order_by(CaseEvent.created_at.desc())
+                .limit(30)
+            ).all()
+        )
+        for cev in case_evs:
+            timeline_items.append(
+                {
+                    "id": cev.id,
+                    "kind": cev.type,
+                    "label_vi": HUMAN_EVENT_LABELS_VI.get(cev.type, cev.type),
+                    "detail_vi": str(
+                        (cev.payload_json or {}).get("decision_summary")
+                        or (cev.payload_json or {}).get("detail")
+                        or (cev.payload_json or {}).get("rationale")
+                        or ""
+                    ),
+                    "timestamp": cev.created_at.isoformat(),
+                    "technical_trace": _scrub_sensitive_trace(cev.payload_json or {}),
+                }
+            )
+        timeline_items.sort(key=lambda item: str(item.get("timestamp") or ""), reverse=True)
+
+    # Strictly linked recovery commands (by anomaly_id OR linked_case_id)
+    rc_filter = (
+        or_(
+            RecoveryCommand.anomaly_id == anom.id,
+            RecoveryCommand.case_id == linked_case.id,
+        )
+        if linked_case is not None
+        else (RecoveryCommand.anomaly_id == anom.id)
+    )
+    rc_rows = list(
+        db.scalars(
+            select(RecoveryCommand)
+            .where(
+                RecoveryCommand.session_id == sid,
+                rc_filter,
+            )
+            .order_by(RecoveryCommand.created_at.desc())
+            .limit(20)
+        ).all()
+    )
+
+    return {
+        "anomaly": {
+            "id": anom.id,
+            "detector_code": anom.detector_code,
+            "anomaly_type": anom.anomaly_type,
+            "severity": anom.severity,
+            "lifecycle_state": anom.lifecycle_state,
+            "world_epoch": anom.world_epoch,
+            "affected_order_id": anom.affected_order_id,
+            "affected_payment_id": anom.affected_payment_id,
+            "affected_entities": _scrub_sensitive_trace(anom.affected_entities_json or {}),
+            "rationale": anom.rationale,
+            "evidence_refs": list(anom.evidence_refs_json or []),
+            "linked_case_id": anom.linked_case_id,
+            "recovery_source": anom.recovery_source,
+            "verification_verdict": anom.verification_verdict,
+            "occurrence_count": anom.occurrence_count,
+            "first_observed_at": anom.first_observed_at.isoformat(),
+            "last_observed_at": anom.last_observed_at.isoformat(),
+            "verified_recovered_at": (
+                anom.verified_recovered_at.isoformat() if anom.verified_recovered_at else None
+            ),
+        },
+        "case": (
+            {
+                "id": linked_case.id,
+                "type": linked_case.type,
+                "goal": linked_case.goal,
+                "state": linked_case.state,
+                "version": linked_case.version,
+                "source_system": linked_case.source_system,
+                "created_at": linked_case.created_at.isoformat(),
+                "updated_at": linked_case.updated_at.isoformat(),
+                "verifications": verifications,
+            }
+            if linked_case is not None
+            else None
+        ),
+        "evidences": evidences,
+        "recovery_commands": [
+            {
+                "id": rc.id,
+                "anomaly_id": rc.anomaly_id,
+                "case_id": rc.case_id,
+                "command": rc.command,
+                "state": rc.state,
+                "policy_decision": rc.policy_decision,
+                "execution_certainty": rc.execution_certainty,
+                "http_status": rc.http_status,
+                "verification_json": _scrub_sensitive_trace(rc.verification_json or {}),
+                "created_at": rc.created_at.isoformat(),
+                "updated_at": rc.updated_at.isoformat(),
+            }
+            for rc in rc_rows
+        ],
+        "approvals": approvals,
+        "timeline": timeline_items[:40],
+        "observed_at": datetime.now(UTC).isoformat(),
     }
