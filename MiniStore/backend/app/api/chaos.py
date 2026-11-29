@@ -497,7 +497,7 @@ def api_atomic_sandbox_action(
                 id=payload.commerce_session_id,
                 merchant_id=payload.merchant_id,
                 world_epoch=payload.world_epoch,
-                status="ACTIVE",
+                is_active=True,
             )
             db.add(csess)
             db.flush()
@@ -556,10 +556,9 @@ def api_atomic_sandbox_action(
             merchant_id=order.merchant_id,
             commerce_session_id=order.commerce_session_id,
             provider=PaymentProvider.LOCAL_MOCK.value,
-            provider_txn_ref=f"MOCK-AT-{uuid.uuid4().hex[:8].upper()}",
-            idempotency_key=f"ATOM-PAY-{uuid.uuid4().hex[:12]}",
+            provider_ref=f"MOCK-AT-{uuid.uuid4().hex[:8].upper()}",
+            correlation_id=order.correlation_id,
             amount_vnd=order.total_vnd,
-            currency="VND",
             status=payload.payment_outcome,
             is_synced_to_order=False,
         )
