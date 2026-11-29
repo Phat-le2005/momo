@@ -61,12 +61,29 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
       timeout: 20000,
     });
 
-    // 1. Navigate to Business workspace
+    // 1. Navigate to Business workspace & verify real /experience/business/* APIs
+    const bizSummaryPromise = page.waitForResponse(
+      (resp) =>
+        resp.url().includes("/api/v1/experience/business/summary") && resp.status() === 200,
+    );
     await page.getByRole("link", { name: "Kinh doanh", exact: true }).click();
     await page.waitForURL("**/experience/business", { timeout: 15000 });
-    await expect(page.getByRole("tab", { name: "Đơn hàng" })).toBeVisible();
+    await bizSummaryPromise;
+
+    const ordersPromise = page.waitForResponse(
+      (resp) => resp.url().includes("/api/v1/experience/business/orders") && resp.status() === 200,
+    );
+    await page.getByRole("tab", { name: "Đơn hàng" }).click();
+    await ordersPromise;
+    await expect(page.getByText(/Danh sách đơn hàng/i)).toBeVisible();
+
+    const paymentsPromise = page.waitForResponse(
+      (resp) =>
+        resp.url().includes("/api/v1/experience/business/payments") && resp.status() === 200,
+    );
     await page.getByRole("tab", { name: "Thanh toán" }).click();
-    await expect(page.getByText(/Giao dịch thanh toán quan sát/i)).toBeVisible();
+    await paymentsPromise;
+    await expect(page.getByText(/Giao dịch thanh toán/i)).toBeVisible();
 
     // 2. Navigate to Monitoring workspace & verify real server analytics time-window switch
     await page.getByRole("link", { name: "Giám sát vận hành", exact: true }).click();
