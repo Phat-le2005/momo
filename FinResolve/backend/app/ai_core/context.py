@@ -217,7 +217,7 @@ class ContextBuilder:
             if depth > 4:
                 return "[TRUNCATED]"
             if isinstance(val, str):
-                return val if len(val) <= 320 else val[:320] + "...[TRUNCATED]"
+                return val if len(val) <= 300 else val[:300] + "...[TRUNCATED]"
             if isinstance(val, list):
                 return [_compact_value(item, depth + 1) for item in val[:10]]
             if isinstance(val, dict):
@@ -251,7 +251,12 @@ class ContextBuilder:
                     "recommendation": lookup.get("recommendation"),
                     "missing_context": lookup.get("missing_context"),
                     "hits": [
-                        {key: hit.get(key) for key in ("ref", "lane", "title", "guidance")}
+                        {
+                            "ref": hit.get("ref"),
+                            "lane": hit.get("lane"),
+                            "title": _compact_value(hit.get("title")),
+                            "guidance": _compact_value(hit.get("guidance")),
+                        }
                         for hit in lookup.get("hits", [])[:7]
                     ],
                 }
