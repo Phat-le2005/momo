@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { syncExperienceSessionToLegacyStorage } from "@/lib/demo-session";
 import {
   bootstrapExperience,
   computeAdaptivePollIntervalMs,
@@ -154,6 +155,7 @@ export function useExperience(): UseExperienceState {
       if (typeof window !== "undefined") {
         window.sessionStorage.setItem(EXPERIENCE_TOKEN_STORAGE_KEY, boot.session.token);
       }
+      syncExperienceSessionToLegacyStorage(boot.session);
       setBootstrap(boot);
 
       const firstOverview = await fetchOverviewOnce(boot.session.token);
