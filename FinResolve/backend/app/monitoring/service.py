@@ -134,10 +134,12 @@ def _assert_binding_lease_in_txn(
     expected_world_epoch: int | None,
 ) -> CommerceSourceBinding:
     """Lock `CommerceSourceBinding` and verify active lease token & world epoch inside a txn."""
+    # Serialize lease updates without blocking recovery command FK checks while
+    # the scan waits for a Case row held by the recovery transaction.
     locked = db.scalar(
         select(CommerceSourceBinding)
         .where(CommerceSourceBinding.id == binding_id)
-        .with_for_update()
+        .with_for_update(key_share=True)
     )
     if locked is None:
         raise StaleLeaseError(f"Binding '{binding_id}' no longer exists")
@@ -493,8 +495,12 @@ def _create_commerce_case_and_job(
 ) -> tuple[str | None, str | None]:
     """Create 1 `Case(source_system="COMMERCE_HTTP")` + 1 `SupervisorJob` respecting quotas."""
     settings = get_settings()
+    # PostgreSQL FOR NO KEY UPDATE serializes case quota checks while allowing
+    # the FK KEY SHARE needed by a concurrent SupervisorActivity insert.
     sess = db.scalar(
-        select(DemoSession).where(DemoSession.id == binding.session_id).with_for_update()
+        select(DemoSession)
+        .where(DemoSession.id == binding.session_id)
+        .with_for_update(key_share=True)
     )
     if sess is None:
         return None, None

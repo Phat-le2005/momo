@@ -2175,6 +2175,7 @@ def process_next_supervisor_job(
                         expected_world_epoch=claimed_world_epoch,
                         run_started_at=inv_started_at,
                         is_fallback_mode=is_fallback or (model_mode_val == "DEMO_RULES"),
+                        cited_policy_refs=(step_traces[-1].plan.policy_refs if step_traces else []),
                         anomaly_id=(
                             str(claimed_payload.get("anomaly_id"))
                             if claimed_payload.get("anomaly_id")
@@ -2424,6 +2425,7 @@ def _run_commerce_post_investigation_recovery(
     expected_world_epoch: int | None = None,
     run_started_at: datetime | None = None,
     is_fallback_mode: bool = False,
+    cited_policy_refs: list[str] | None = None,
     anomaly_id: str | None = None,
     commerce_transport: Any = None,
 ) -> str | None:
@@ -2609,9 +2611,7 @@ def _run_commerce_post_investigation_recovery(
             "Authoritative state match",
         ],
         expected_postconditions=list(safety_plan.expected_postconditions),
-        policy_references=list(safety_plan.policy_references)
-        if hasattr(safety_plan, "policy_references")
-        else list(safety_plan.policy_ids),
+        policy_references=list(cited_policy_refs or []) if agent_action_prop is not None else [],
         uncertainty_summary=safety_plan.uncertainty_note,
         alternative_safe_outcomes=["REQUEST_MANUAL_REVIEW", "WAIT_FOR_OBSERVATION"],
         proposal_source=proposal_source,
@@ -2634,6 +2634,9 @@ def _run_commerce_post_investigation_recovery(
                 "proposed_command": structured_prop.proposed_command,
                 "proposal_source": structured_prop.proposal_source,
                 "policy_ids": structured_prop.policy_references,
+                "cited_policy_refs": structured_prop.policy_references,
+                "retrieved_policy_refs": safety_plan.policy_ids,
+                "policy_lookup": safety_plan.policy_lookup,
                 "supporting_evidence_ids": structured_prop.supporting_evidence_ids,
                 "uncertainty_summary": structured_prop.uncertainty_summary,
             },

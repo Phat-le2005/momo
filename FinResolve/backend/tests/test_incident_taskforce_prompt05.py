@@ -381,6 +381,33 @@ def test_i03_shared_incident_and_single_child_resolution_never_auto_resolves_oth
         sibling_cases = list(db.scalars(select(Case).where(Case.id.in_(other_11_ids))).all())
         assert all(c.state == CaseState.NEW.value for c in sibling_cases)
 
+    for sibling_id in other_11_ids:
+        investigation = client.post(f"/api/v1/cases/{sibling_id}/investigate", headers=headers)
+        assert investigation.status_code == 200
+        proposal_id = investigation.json()["proposed_action_ids"][0]
+        approval = client.post(
+            f"/api/v1/actions/{proposal_id}/simulate-demo-approval",
+            headers=headers,
+            json={"reason": "Phê duyệt độc lập cho từng hồ sơ trong Incident"},
+        )
+        assert approval.status_code == 200
+        execution = client.post(
+            f"/api/v1/actions/{proposal_id}/execute",
+            headers={**headers, "X-Idempotency-Key": f"EXEC-INC-CHILD-{sibling_id}"},
+        )
+        assert execution.status_code == 200
+        assert execution.json()["case_state"] == CaseState.RESOLVED.value
+        assert execution.json()["verification"]["verdict"] == VerificationVerdict.PASSED.value
+
+    with maker() as db:
+        verified = db.scalars(
+            select(Verification.case_id).where(
+                Verification.case_id.in_(correlated_ids),
+                Verification.verdict == VerificationVerdict.PASSED.value,
+            )
+        ).all()
+        assert sorted(verified) == sorted(correlated_ids)
+
 
 def test_i04_capability_registry_strict_scopes_and_accurate_checked_vs_unchecked_unknown_tracking(
     client: TestClient, active_session: dict[str, str]

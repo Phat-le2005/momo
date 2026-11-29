@@ -12,7 +12,8 @@ import { SiteHeader } from "./SiteHeader";
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const isFullBleed = pathname === "/" || pathname.startsWith("/experience");
+  const isFullBleed = pathname === "/" || pathname.startsWith("/experience") ||
+    pathname === "/policies" || pathname.startsWith("/policies/");
 
   if (isFullBleed) {
     return (

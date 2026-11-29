@@ -2,7 +2,7 @@
 
 Integrates:
 - Authoritative multi-source evidence retrieval (`CommerceReadConnector`).
-- Advisory Policy RAG (`retrieve_applicable_policies`).
+- Scoped advisory policy lookup.
 - Merchant-scoped verified Incident Experience Memory (`retrieve_similar_experiences`).
 - Durable `RecoveryCommand` execution (`execute_and_verify_commerce_recovery`).
 - Independent post-action verification & verified experience recording.
@@ -32,11 +32,14 @@ from app.knowledge.experience_memory import (
     record_verified_experience,
     retrieve_similar_experiences,
 )
-from app.knowledge.policy_rag import retrieve_applicable_policies
+from app.knowledge.policy_context import context_from_payment
+from app.knowledge.policy_lookup import PolicyLookupArgs, lookup_policy
+from app.knowledge.policy_registry import Operation
 from app.models.cases import Evidence
 from app.models.enums import EvidenceKind
 from app.models.monitoring import AnomalyObservation, CommerceSourceBinding
 from app.monitoring.service import build_connector_for_binding
+from app.policy.contracts import POLICY_VERSION
 
 PROPOSABLE_RECOVERY_COMMANDS: frozenset[str] = frozenset(
     {
@@ -104,6 +107,7 @@ class StructuredRecoveryPlan:
     missing_evidence: list[str] = field(default_factory=list)
     uncertainty_note: str = ""
     planning_mode: str = "DETERMINISTIC_SAFETY_BASELINE"
+    policy_lookup: dict[str, Any] = field(default_factory=dict)
 
 
 def build_evidence_driven_recovery_plan(
@@ -133,7 +137,18 @@ def build_evidence_driven_recovery_plan(
             pass
 
     query = f"{obs.anomaly_type} {obs.rationale}"
-    policies = retrieve_applicable_policies(query, top_k=3)
+    operation: Operation = "EVENT_REVIEW" if obs.detector_code == "D03" else "PAYMENT_VERIFY"
+    scoped_policies = lookup_policy(
+        context_from_payment(
+            operation=operation,
+            simulator=False,
+            order=order_data,
+            payment=pay_data,
+        ),
+        PolicyLookupArgs(query=query[:320]),
+    )
+    policy_trace = scoped_policies.model_dump(mode="json")
+    policies = policy_trace["hits"]
     experiences = retrieve_similar_experiences(
         db,
         session_id=obs.session_id,
@@ -266,6 +281,7 @@ def build_evidence_driven_recovery_plan(
         evidence_refs=evidence_refs,
         hypotheses=hypotheses,
         applicable_policies=policies,
+        policy_lookup=policy_trace,
         similar_experiences=experiences,
         proposed_command=proposed_cmd,
         risk_level=risk_level,
@@ -325,9 +341,7 @@ def execute_autonomous_recovery_plan(
             evidence_refs=plan.evidence_refs or [f"ANOM:{obs.id}"],
             actions_attempted=[plan.proposed_command],
             verified_recovery_steps=[f"{plan.proposed_command} -> VERIFIED_RECOVERY"],
-            policy_version=(
-                str(plan.applicable_policies[0]["version"]) if plan.applicable_policies else "2.0"
-            ),
+            policy_version=POLICY_VERSION,
         )
     return plan, exec_res
 
@@ -663,10 +677,6 @@ def validate_and_execute_agent_proposal(
             evidence_refs=list(proposal.supporting_evidence_ids),
             actions_attempted=[norm_cmd],
             verified_recovery_steps=[f"{norm_cmd} -> VERIFIED_RECOVERY"],
-            policy_version=(
-                proposal.policy_references[0]
-                if proposal.policy_references
-                else "FinResolve-Policy-v1.2"
-            ),
+            policy_version=POLICY_VERSION,
         )
     return proposal, exec_res

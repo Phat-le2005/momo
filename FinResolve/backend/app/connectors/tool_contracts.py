@@ -8,6 +8,10 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from pydantic import ValidationError
+
+from app.knowledge.policy_lookup import PolicyLookupArgs
+
 
 def _schema(
     strings: tuple[str, ...], identifiers: tuple[str, ...] = (), *, integers: tuple[str, ...] = ()
@@ -51,7 +55,7 @@ READ_TOOL_INPUT_SCHEMAS = {
     "get_inventory": _schema(
         ("order_id", "product_id", "sku", "warehouse_id"), ("order_id", "product_id", "sku")
     ),
-    "get_policy": _schema(("category",)),
+    "get_policy": PolicyLookupArgs.model_json_schema(),
     "get_order_events": _schema(
         ("order_id", "customer_phone"), ("order_id", "customer_phone"), integers=("limit",)
     ),
@@ -65,6 +69,15 @@ def read_tool_input_schemas() -> dict[str, Any]:
 
 
 def argument_errors(tool_name: str, args: dict[str, Any]) -> list[str]:
+    if tool_name == "get_policy":
+        try:
+            PolicyLookupArgs.model_validate(args)
+        except ValidationError as exc:
+            return [
+                f"{'.'.join(map(str, issue['loc']))}: {issue['msg']}"
+                for issue in exc.errors(include_input=False, include_url=False)
+            ]
+        return []
     schema = READ_TOOL_INPUT_SCHEMAS[tool_name]
     errors = []
     supplied = {key: value for key, value in args.items() if value is not None}

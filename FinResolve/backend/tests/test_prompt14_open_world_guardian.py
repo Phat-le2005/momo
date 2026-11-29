@@ -19,7 +19,9 @@ Covers Section 42:
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Event
 from typing import Any
 
 import httpx
@@ -36,8 +38,13 @@ from app.knowledge.experience_memory import (
     retrieve_similar_experiences,
 )
 from app.knowledge.policy_rag import retrieve_applicable_policies
-from app.models.monitoring import AnomalyObservation
+from app.models.cases import Case
+from app.models.monitoring import AnomalyObservation, CommerceSourceBinding
 from app.models.open_world import RecoveryCommand
+from app.models.session import DemoSession
+from app.models.supervisor import SupervisorState
+from app.monitoring import service as monitoring
+from app.monitoring.detectors import DetectedAnomaly
 from app.monitoring.recovery_planner import execute_autonomous_recovery_plan
 from app.monitoring.service import ensure_commerce_binding, run_binding_scan
 from app.observability.baseline import (
@@ -54,8 +61,138 @@ from app.observability.receipt_verifier import (
     validate_receipt_upload,
     verify_payment_claim_against_records,
 )
+from app.supervisor.service import ensure_supervisor_state, record_activity
 
 COMMERCE_BASE = "http://commerce-mock.local"
+
+
+def test_monitor_case_creation_does_not_deadlock_with_activity_insert(
+    active_session: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_id = active_session["id"]
+    maker = get_sessionmaker()
+    with maker() as db:
+        ensure_supervisor_state(db, session_id)
+        binding_id = ensure_commerce_binding(db, session_id=session_id, base_url=COMMERCE_BASE).id
+
+    ready = Event()
+    resume = Event()
+    enqueue = monitoring.enqueue_case_investigation_job
+
+    def synchronized_enqueue(*args: Any, **kwargs: Any) -> Any:
+        ready.set()
+        assert resume.wait(timeout=10)
+        return enqueue(*args, **kwargs)
+
+    monkeypatch.setattr(monitoring, "enqueue_case_investigation_job", synchronized_enqueue)
+    candidate = DetectedAnomaly(
+        detector_code="D01",
+        anomaly_type="PAYMENT_SYNC_MISMATCH",
+        fingerprint="D01-concurrent-session-fk",
+        severity="HIGH",
+        affected_order_id="ORD-LOCK-FIXTURE",
+        affected_payment_id="PAY-LOCK-FIXTURE",
+        affected_entities={},
+        evidence_refs=[],
+        rationale="Synthetic paid but unsynchronized order.",
+    )
+
+    def create_monitor_case() -> bool:
+        with maker() as db:
+            binding = db.get(monitoring.CommerceSourceBinding, binding_id)
+            assert binding is not None
+            _, created = monitoring.record_or_update_anomaly(
+                db, binding=binding, candidate=candidate
+            )
+            return created
+
+    with ThreadPoolExecutor(max_workers=1) as executor, maker() as db:
+        state = db.scalar(
+            select(SupervisorState)
+            .where(SupervisorState.session_id == session_id)
+            .with_for_update()
+        )
+        assert state is not None
+        future = executor.submit(create_monitor_case)
+        try:
+            assert ready.wait(timeout=10)
+            # Reproduce the FK lock used by SupervisorActivity without relying on scheduling.
+            assert (
+                db.scalar(
+                    select(DemoSession.id)
+                    .where(DemoSession.id == session_id)
+                    .with_for_update(read=True, key_share=True, nowait=True)
+                )
+                == session_id
+            )
+            resume.set()
+            record_activity(
+                db,
+                session_id=session_id,
+                world_epoch=state.world_epoch,
+                kind="MONITOR_RECOVERY_VERIFIED",
+                title_vi="Verified activity fixture",
+            )
+            db.commit()
+        finally:
+            db.rollback()
+            resume.set()
+        assert future.result(timeout=10) is True
+
+
+def test_monitor_binding_fence_allows_recovery_command_foreign_key(
+    active_session: dict[str, str],
+) -> None:
+    session_id = active_session["id"]
+    maker = get_sessionmaker()
+    with maker() as db:
+        binding_id = ensure_commerce_binding(db, session_id=session_id, base_url=COMMERCE_BASE).id
+        _, created = monitoring.record_or_update_anomaly(
+            db,
+            binding=db.get_one(CommerceSourceBinding, binding_id),
+            candidate=DetectedAnomaly(
+                detector_code="D01",
+                anomaly_type="PAYMENT_SYNC_MISMATCH",
+                fingerprint="D01-binding-fk",
+                severity="HIGH",
+                affected_order_id="ORD-BINDING-LOCK",
+                affected_payment_id="PAY-BINDING-LOCK",
+                affected_entities={},
+                evidence_refs=[],
+                rationale="Synthetic paid but unsynchronized order.",
+            ),
+        )
+        assert created
+        case_id = db.scalar(select(Case.id).where(Case.session_id == session_id))
+        assert case_id is not None
+
+    binding_locked = Event()
+
+    def scan_locks_binding_then_case() -> None:
+        with maker() as db:
+            monitoring._assert_binding_lease_in_txn(
+                db, binding_id=binding_id, lease_token=None, expected_world_epoch=1
+            )
+            binding_locked.set()
+            assert db.scalar(select(Case.id).where(Case.id == case_id).with_for_update()) == case_id
+
+    with ThreadPoolExecutor(max_workers=1) as executor, maker() as db:
+        assert db.scalar(select(Case.id).where(Case.id == case_id).with_for_update()) == case_id
+        scan = executor.submit(scan_locks_binding_then_case)
+        try:
+            assert binding_locked.wait(timeout=10)
+            # A recovery command insert checks this foreign key with KEY SHARE.
+            assert (
+                db.scalar(
+                    select(CommerceSourceBinding.id)
+                    .where(CommerceSourceBinding.id == binding_id)
+                    .with_for_update(read=True, key_share=True, nowait=True)
+                )
+                == binding_id
+            )
+        finally:
+            db.rollback()
+        scan.result(timeout=10)
 
 
 # --- 1. Canonical Observation Contract & Adaptive Baseline Contamination Protection ---

@@ -338,8 +338,8 @@ def ingest_normalized_business_event(
     )
 
     if should_investigate:
-        # Enforce atomic session case quota under FOR UPDATE lock
-        db.refresh(session_obj, with_for_update=True)
+        # Preserve the quota mutex without blocking FK readers of the session row.
+        db.refresh(session_obj, with_for_update={"key_share": True})
         if session_obj.case_count >= session_obj.max_cases:
             db.rollback()
             raise AppError(

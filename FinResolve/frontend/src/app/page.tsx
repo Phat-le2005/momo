@@ -1,6 +1,19 @@
 import Link from "next/link";
+import { connection } from "next/server";
+import { Suspense } from "react";
 import { GuardianCore } from "@/components/GuardianCore";
 import { LandingScrollStory } from "@/components/LandingScrollStory";
+import { fetchPolicyMeta } from "@/lib/policy-center-server";
+
+async function LandingPolicyCoverage() {
+  await connection();
+  const meta = await fetchPolicyMeta().catch(() => null);
+  return meta && (
+    <p className="text-sm font-medium text-slate-700">
+      {meta.active.records} bản ghi nghiên cứu · {meta.active.sources} nguồn · {meta.active.packs.MOMO ?? 0} bản ghi về MoMo
+    </p>
+  );
+}
 
 const HERO_STREAMS = [
   { name: "Orders", labelVi: "Đơn hàng", x: "8%", y: "14%" },
@@ -68,6 +81,12 @@ export default function LandingPage() {
               Kiến trúc bảo vệ
             </a>
             <Link
+              href="/policies"
+              className="text-sm font-medium text-[#475569] transition hover:text-[#2563EB]"
+            >
+              Chính sách &amp; tri thức
+            </Link>
+            <Link
               href="/experience"
               className="text-sm font-medium text-[#475569] transition hover:text-[#2563EB]"
             >
@@ -92,6 +111,10 @@ export default function LandingPage() {
           </div>
         </div>
       </header>
+
+      <div className="border-b border-blue-100 bg-white px-4 py-2 md:hidden">
+        <Link href="/policies" className="text-sm font-semibold text-blue-800">Chính sách &amp; tri thức</Link>
+      </div>
 
       {/* Above-the-Fold Split-Screen Editorial Hero */}
       <section className="relative overflow-hidden border-b border-[#DBEAFE]/80 bg-gradient-to-b from-[#EAF3FF]/85 via-[#F8FAFF] to-white">
@@ -243,6 +266,21 @@ export default function LandingPage() {
 
       {/* 6-Chapter Scroll Storytelling */}
       <LandingScrollStory />
+      <section className="border-y border-blue-100 bg-[#edf5ff]">
+        <div className="mx-auto grid max-w-6xl gap-5 px-4 py-10 sm:px-6 md:grid-cols-[1fr_auto] md:items-center">
+          <div className="space-y-3">
+            <h2 className="text-2xl font-bold tracking-tight">Chính sách &amp; tri thức</h2>
+            <p className="max-w-2xl text-sm leading-relaxed text-slate-700">
+              Tra cứu nguồn, phạm vi và phiên bản của tài liệu MoMo cùng các nguồn thanh toán, thương mại.
+              Kho nghiên cứu do FinResolve biên soạn độc lập.
+            </p>
+            <Suspense fallback={null}><LandingPolicyCoverage/></Suspense>
+          </div>
+          <Link href="/policies" className="w-fit rounded-xl bg-blue-800 px-4 py-2 text-sm font-semibold text-white">
+            Mở kho tri thức <span aria-hidden="true">→</span>
+          </Link>
+        </div>
+      </section>
 
       {/* Editorial Core Capabilities (3 Spacious Pillars, Zero Card Clutter) */}
       <section id="capabilities" className="mx-auto max-w-6xl px-4 py-20 sm:px-6 lg:py-24">

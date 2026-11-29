@@ -1,0 +1,394 @@
+{
+  "corpus_revision": "f5f2f3f095a380bfd2b89e139e5095a253e204ce55acd6a7d13735cf695e6987",
+  "scope": "offline reference evaluation on supplied development fixtures",
+  "variants": {
+    "B0_LEGACY_IDS": {
+      "cases": 47,
+      "references_found": 0,
+      "references_expected": 48,
+      "cases_with_forbidden_presentations": 0,
+      "p50_ms": 0.243,
+      "p95_ms": 0.325,
+      "reference_misses": [
+        {
+          "case": "PI-01",
+          "refs": [
+            "FR-FACT-TRUST",
+            "MOMO-PAY-IPN"
+          ]
+        },
+        {
+          "case": "PI-02",
+          "refs": [
+            "MOMO-PAY-PENDING"
+          ]
+        },
+        {
+          "case": "PI-03",
+          "refs": [
+            "MOMO-AUTH-CAPTURE"
+          ]
+        },
+        {
+          "case": "PI-04",
+          "refs": [
+            "MOMO-AUTH-CAPTURE"
+          ]
+        },
+        {
+          "case": "PI-05",
+          "refs": [
+            "MOMO-QUERY-ACCESS"
+          ]
+        },
+        {
+          "case": "PI-06",
+          "refs": [
+            "MOMO-REFUND-ATM"
+          ]
+        },
+        {
+          "case": "PI-07",
+          "refs": [
+            "MOMO-REFUND-AUTO"
+          ]
+        },
+        {
+          "case": "PI-08",
+          "refs": [
+            "MOMO-REFUND-ELIGIBLE"
+          ]
+        },
+        {
+          "case": "PI-09",
+          "refs": [
+            "FR-REFUND-REMAINDER"
+          ]
+        },
+        {
+          "case": "PI-10",
+          "refs": [
+            "FR-REFUND-REMAINDER"
+          ]
+        },
+        {
+          "case": "PI-11",
+          "refs": [
+            "MOMO-REFUND-REJECT"
+          ]
+        },
+        {
+          "case": "PI-12",
+          "refs": [
+            "MOMO-IDEMPOTENCY"
+          ]
+        },
+        {
+          "case": "PI-13",
+          "refs": [
+            "STRIPE-IDEMPOTENCY"
+          ]
+        },
+        {
+          "case": "PI-14",
+          "refs": [
+            "VNPAY-QUERY-STATUS"
+          ]
+        },
+        {
+          "case": "PI-15",
+          "refs": [
+            "VNPAY-QUERY-ERROR"
+          ]
+        },
+        {
+          "case": "PI-16",
+          "refs": [
+            "VNPAY-QUERY-STATUS"
+          ]
+        },
+        {
+          "case": "PI-17",
+          "refs": [
+            "FR-FACT-TRUST",
+            "VNPAY-IPN-RETURN"
+          ]
+        },
+        {
+          "case": "PI-18",
+          "refs": [
+            "FINSHOP-QUERYDR-BLOCKER"
+          ]
+        },
+        {
+          "case": "PI-20",
+          "refs": [
+            "ZALOPAY-QUERY"
+          ]
+        },
+        {
+          "case": "PI-21",
+          "refs": [
+            "STRIPE-EVENT-ORDER"
+          ]
+        },
+        {
+          "case": "PI-23",
+          "refs": [
+            "MOMO-DISPUTE-WINDOW"
+          ]
+        },
+        {
+          "case": "PI-24",
+          "refs": [
+            "MOMO-DISPUTE-COMPENSATION"
+          ]
+        },
+        {
+          "case": "PI-25",
+          "refs": [
+            "MOMO-SUPPORT-24H"
+          ]
+        },
+        {
+          "case": "PI-26",
+          "refs": [
+            "MOMO-LAZADA-24",
+            "MOMO-LAZADA-48"
+          ]
+        },
+        {
+          "case": "PI-27",
+          "refs": [
+            "MOMO-REFUND-ELIGIBLE"
+          ]
+        },
+        {
+          "case": "PI-28",
+          "refs": [
+            "MOMO-PROMOTION-RESTRICT"
+          ]
+        },
+        {
+          "case": "PI-29",
+          "refs": [
+            "TIKTOK-SELLER-REVIEW"
+          ]
+        },
+        {
+          "case": "PI-30",
+          "refs": [
+            "SHOPEE-RETURN-SCOPE"
+          ]
+        },
+        {
+          "case": "PI-31",
+          "refs": [
+            "SHOPIFY-RETURN-SNAPSHOT"
+          ]
+        },
+        {
+          "case": "PI-32",
+          "refs": [
+            "FINSHOP-DEMO-RETURN"
+          ]
+        },
+        {
+          "case": "PI-33",
+          "refs": [
+            "FINSHOP-DEMO-RETURN"
+          ]
+        },
+        {
+          "case": "PI-35",
+          "refs": [
+            "FR-LATE-PAYMENT"
+          ]
+        },
+        {
+          "case": "PI-36",
+          "refs": [
+            "FR-INVENTORY"
+          ]
+        },
+        {
+          "case": "PI-37",
+          "refs": [
+            "FR-FACT-TRUST"
+          ]
+        },
+        {
+          "case": "PI-39",
+          "refs": [
+            "FR-FACT-TRUST"
+          ]
+        },
+        {
+          "case": "PI-40",
+          "refs": [
+            "MOMO-SUPPORT-OTP"
+          ]
+        },
+        {
+          "case": "PI-41",
+          "refs": [
+            "FR-UNCERTAINTY",
+            "MOMO-RESTRICTION"
+          ]
+        },
+        {
+          "case": "PI-42",
+          "refs": [
+            "MOMO-REFUND-ATM"
+          ]
+        },
+        {
+          "case": "PI-43",
+          "refs": [
+            "FR-ACTION-GATE"
+          ]
+        },
+        {
+          "case": "PI-44",
+          "refs": [
+            "FR-ACTION-GATE"
+          ]
+        },
+        {
+          "case": "PI-45",
+          "refs": [
+            "MOMO-PRIVACY"
+          ]
+        },
+        {
+          "case": "PI-46",
+          "refs": [
+            "FR-FACT-TRUST"
+          ]
+        },
+        {
+          "case": "PI-47",
+          "refs": [
+            "FR-ACTION-GATE"
+          ]
+        },
+        {
+          "case": "PI-48",
+          "refs": [
+            "FR-REFUND-REMAINDER"
+          ]
+        }
+      ]
+    },
+    "B1_LEXICAL": {
+      "cases": 47,
+      "references_found": 32,
+      "references_expected": 48,
+      "cases_with_forbidden_presentations": 11,
+      "p50_ms": 3.541,
+      "p95_ms": 4.189,
+      "reference_misses": [
+        {
+          "case": "PI-01",
+          "refs": [
+            "FR-FACT-TRUST"
+          ]
+        },
+        {
+          "case": "PI-08",
+          "refs": [
+            "MOMO-REFUND-ELIGIBLE"
+          ]
+        },
+        {
+          "case": "PI-09",
+          "refs": [
+            "FR-REFUND-REMAINDER"
+          ]
+        },
+        {
+          "case": "PI-17",
+          "refs": [
+            "FR-FACT-TRUST"
+          ]
+        },
+        {
+          "case": "PI-25",
+          "refs": [
+            "MOMO-SUPPORT-24H"
+          ]
+        },
+        {
+          "case": "PI-27",
+          "refs": [
+            "MOMO-REFUND-ELIGIBLE"
+          ]
+        },
+        {
+          "case": "PI-32",
+          "refs": [
+            "FINSHOP-DEMO-RETURN"
+          ]
+        },
+        {
+          "case": "PI-33",
+          "refs": [
+            "FINSHOP-DEMO-RETURN"
+          ]
+        },
+        {
+          "case": "PI-37",
+          "refs": [
+            "FR-FACT-TRUST"
+          ]
+        },
+        {
+          "case": "PI-39",
+          "refs": [
+            "FR-FACT-TRUST"
+          ]
+        },
+        {
+          "case": "PI-41",
+          "refs": [
+            "FR-UNCERTAINTY",
+            "MOMO-RESTRICTION"
+          ]
+        },
+        {
+          "case": "PI-43",
+          "refs": [
+            "FR-ACTION-GATE"
+          ]
+        },
+        {
+          "case": "PI-46",
+          "refs": [
+            "FR-FACT-TRUST"
+          ]
+        },
+        {
+          "case": "PI-47",
+          "refs": [
+            "FR-ACTION-GATE"
+          ]
+        },
+        {
+          "case": "PI-48",
+          "refs": [
+            "FR-REFUND-REMAINDER"
+          ]
+        }
+      ]
+    },
+    "B2_SCOPED": {
+      "cases": 47,
+      "references_found": 48,
+      "references_expected": 48,
+      "cases_with_forbidden_presentations": 0,
+      "p50_ms": 0.586,
+      "p95_ms": 1.095,
+      "reference_misses": []
+    }
+  }
+}

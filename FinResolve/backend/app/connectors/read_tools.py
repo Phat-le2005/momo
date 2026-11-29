@@ -16,6 +16,7 @@ Hard Domain Invariants:
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -26,6 +27,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.ai_core.schemas import ALLOWED_READ_TOOLS, is_strict_int
 from app.connectors.commerce import CommerceConnectorError, CommerceReadConnector
 from app.connectors.tool_contracts import argument_errors, read_tool_input_schemas
+from app.knowledge.policy_lookup import PolicyContext, PolicyLookupArgs, lookup_policy
 from app.models.actions import ActionProposal
 from app.models.enums import PaymentStatus, RefundStatus
 from app.models.monitoring import CommerceSourceBinding
@@ -41,6 +43,7 @@ from app.models.simulator import (
     SimRefund,
     Warehouse,
 )
+from app.policy.contracts import POLICY_VERSION
 
 
 def _safe_str(args: dict[str, Any], key: str) -> str:
@@ -85,6 +88,10 @@ class ReadToolRegistry:
         self._source_system = (source_system or "SIMULATOR").strip().upper()
         self._source_binding_id = source_binding_id
         self._commerce_connector = commerce_connector
+        self.policy_context = PolicyContext(
+            payment_provider="LOCAL_MOCK" if self._source_system == "SIMULATOR" else None,
+            environment="LOCAL_MOCK" if self._source_system == "SIMULATOR" else None,
+        )
 
     def get_tool_capabilities(self) -> list[dict[str, Any]]:
         """Machine-readable capability metadata for dynamic Agent tool selection (Prompt 14)."""
@@ -174,7 +181,12 @@ class ReadToolRegistry:
         if not self._source_binding_id:
             return None
         binding = self._db.get(CommerceSourceBinding, self._source_binding_id)
-        if binding is None or not binding.base_url:
+        if (
+            binding is None
+            or binding.session_id != self._session_id
+            or not binding.is_enabled
+            or not binding.base_url
+        ):
             return None
         from app.monitoring.service import build_connector_for_binding
 
@@ -1233,15 +1245,37 @@ class ReadToolRegistry:
 
     def _get_policy(self, args: dict[str, Any], *, simulate_timeout: bool = False) -> ToolResult:
         now = datetime.now(UTC)
+        try:
+            request = PolicyLookupArgs.model_validate(args)
+        except ValueError:
+            return ToolResult(
+                tool_name="get_policy",
+                status="ERROR",
+                source="POLICY_REGISTRY",
+                source_ref="policy:invalid-query",
+                observed_at=now,
+                data={"error": "Invalid policy lookup arguments"},
+            )
+        context = self.policy_context
+        if context.payment_provider == "VNPAY":
+            connector = self._resolve_commerce_connector()
+            if connector is not None:
+                try:
+                    state = connector.get_vnpay_capability()
+                    context = replace(context, query_enabled=state.vnpay_querydr_available)
+                except (CommerceConnectorError, ValueError):
+                    pass
+        result = lookup_policy(context, request)
         return ToolResult(
             tool_name="get_policy",
             status="OK",
             source="POLICY_REGISTRY",
-            source_ref="policy:finresolve-v1.2",
+            source_ref=f"policy:{result.revision}",
             source_mode="MOCK",
             observed_at=now,
             data={
-                "policy_version": "FinResolve-Policy-v1.2",
+                "policy_version": POLICY_VERSION,
+                "policy_lookup": result.model_dump(mode="json"),
                 "authority_hierarchy": [
                     "1. Verified provider/merchant ledger (authorized and scoped)",
                     "2. Own business DB and versioned policy",

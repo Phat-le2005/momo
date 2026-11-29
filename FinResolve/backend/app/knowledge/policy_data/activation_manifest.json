@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "snapshot_revision": "f5f2f3f095a380bfd2b89e139e5095a253e204ce55acd6a7d13735cf695e6987",
+  "excluded": {
+    "MOMO-REFUND-AUTO@research-2026-11-29": "c121862fea2345db94bf739b5d3eaebd2caced64bbba8002aaf73e6033c982ad",
+    "MOMO-REFUND-REJECT@research-2026-11-29": "0692a88a1d058c19e6e4d072d4926cf7cb4af17492775a87056a6d88eaa67d68",
+    "FR-REFUND-REMAINDER@1.2": "0252b02885bd385b3a4ffa6c42e704c2a96b2736b6ff2453a89c98d74cc085f0"
+  }
+}

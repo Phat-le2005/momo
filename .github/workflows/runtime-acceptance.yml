@@ -59,7 +59,9 @@ jobs:
             python -c "from pathlib import Path; p = Path('/var/lib/finshop/private_receipts/MERCHANT_FINSHOP_01') / '${COMP_ID}.png'; assert p.exists() and p.stat().st_size > 0, f'Receipt missing: {p}'; print(f'PERSISTENT_RECEIPT_VERIFIED: {p} ({p.stat().st_size} bytes)')"
 
       - name: Execute real Playwright Chromium browser E2E against live Docker stack
+        shell: bash
         run: |
+          set -o pipefail
           mkdir -p /tmp/pw-runner
           cd /tmp/pw-runner
           npm init -y > /dev/null

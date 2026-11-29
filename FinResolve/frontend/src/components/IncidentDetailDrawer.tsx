@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { EvidenceVisualizer } from "@/components/EvidenceVisualizer";
+import { PolicyDecisionTrace } from "@/components/PolicyDecisionTrace";
 import {
   getExperienceIncidentDetail,
   type ExperienceIncidentDetailResponse,
@@ -316,6 +317,7 @@ export function IncidentDetailDrawer({
                   observedFacts={inc?.observed_facts ?? []}
                   evidences={data.evidences}
                 />
+                {data.policy_trace && <PolicyDecisionTrace {...data.policy_trace}/>}
               </section>
 
               {/* Section C & D — Ảnh hưởng kinh doanh + Nguyên nhân */}
