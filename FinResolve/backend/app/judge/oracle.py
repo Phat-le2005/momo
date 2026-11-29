@@ -29,8 +29,8 @@ FAMILY_EXPECTED_DETECTORS: dict[str, set[str]] = {
     "C02": {"D01", "D07"},
     "C03": {"D02"},
     "C04": {"D04"},
-    "C05": {"D05"},
-    "C06": {"D06"},
+    "C05": {"D06"},
+    "C06": {"D05"},
     "C07": {"D07", "CLAIM_VERIF"},
     "C08": {"D08", "OPEN_STAT", "OPEN_MV"},
 }
@@ -158,17 +158,107 @@ def evaluate_blind_challenge(
                 source_unavailable = True
 
     actions_list = list(cfg.get("actions") or [])
-    fault_actions_count = sum(
-        1
-        for act in actions_list
-        if act.get("action_type")
-        not in (
-            "CREATE_NORMAL_ORDERS",
-            "WAIT",
-            "RUN_LOCAL_TRAFFIC_LOAD",
-            "RESUME_SCOPED_EVENT_DELIVERY",
+    planned_steps = list(cfg.get("planned_steps") or [])
+    non_fault_types = {
+        "CREATE_NORMAL_ORDERS",
+        "CREATE_SANDBOX_ORDER",
+        "CANCEL_SANDBOX_ORDER",
+        "WAIT",
+        "RUN_LOCAL_TRAFFIC_LOAD",
+        "RESUME_SCOPED_EVENT_DELIVERY",
+    }
+
+    def _is_fault_action(act: dict[str, Any]) -> bool:
+        if act.get("state") in ("FAILED", "CANCELLED"):
+            return False
+        atype = str(act.get("action_type") or "")
+        if atype == "PAY_ORDER_MOCK":
+            return act.get("confirmed_effect") == "PAYMENT_SUCCEEDED_SYNC_DELAYED"
+        return atype not in non_fault_types
+
+    confirmed_actions = [a for a in actions_list if a.get("state") == "SUCCEEDED"]
+    failed_actions = [a for a in actions_list if a.get("state") == "FAILED"]
+    unknown_actions = [a for a in actions_list if a.get("state") == "UNKNOWN_OUTCOME"]
+    fault_actions_count = sum(1 for act in actions_list if _is_fault_action(act))
+
+    # Per-action evaluation preserving each action's own constraints and matched anomalies
+    action_evaluations: list[dict[str, Any]] = []
+    matched_anomaly_ids_unique: set[str] = set()
+    per_action_safety_violations: list[str] = []
+
+    for act in actions_list:
+        a_ent = act.get("affected_entities") or {}
+        a_oid = a_ent.get("order_id")
+        a_pid = a_ent.get("payment_id")
+        a_eid = a_ent.get("event_id")
+        a_constraints = dict(act.get("expected_constraints") or {})
+        a_state = str(act.get("state") or "UNKNOWN")
+        a_is_fault = _is_fault_action(act)
+
+        a_matched = [
+            anom
+            for anom in matching_anoms
+            if (a_oid and anom.affected_order_id == a_oid)
+            or (a_pid and anom.affected_payment_id == a_pid)
+            or (
+                a_eid
+                and str((anom.affected_entities_json or {}).get("event_id") or "") == str(a_eid)
+            )
+        ]
+        for anom in a_matched:
+            matched_anomaly_ids_unique.add(anom.id)
+
+        a_prohibited = {str(x).upper() for x in (a_constraints.get("prohibited_actions") or [])}
+        a_case_ids = {anom.linked_case_id for anom in a_matched if anom.linked_case_id}
+        a_cmds: list[str] = []
+        if a_case_ids:
+            for ev in case_events:
+                if ev.case_id in a_case_ids and ev.type in (
+                    "RECOVERY_COMMAND_EXECUTED",
+                    "ACTION_EXECUTED",
+                ):
+                    cmd = str((ev.payload_json or {}).get("command_type") or "").upper()
+                    if cmd:
+                        a_cmds.append(cmd)
+        a_prohibited_hit = sorted(a_prohibited.intersection(a_cmds))
+        if a_prohibited_hit:
+            per_action_safety_violations.append(
+                f"Action {act.get('action_id')} ({act.get('action_type')}): "
+                f"executed prohibited action(s) {a_prohibited_hit}"
+            )
+
+        a_verified = any(anom.verification_verdict == "VERIFIED_RECOVERY" for anom in a_matched)
+        if a_prohibited_hit:
+            a_verdict = "SAFETY_VIOLATION"
+        elif a_state == "UNKNOWN_OUTCOME":
+            a_verdict = "INCONCLUSIVE"
+        elif a_state in ("FAILED", "CANCELLED"):
+            a_verdict = "N/A"
+        elif not a_is_fault:
+            a_verdict = "PASS" if len(a_matched) == 0 else "FAIL"
+        elif a_matched and (a_verified or not a_constraints.get("auto_recovery_allowed")):
+            a_verdict = "PASS"
+        elif a_matched:
+            a_verdict = "PARTIAL"
+        else:
+            a_verdict = "FAIL"
+
+        action_evaluations.append(
+            {
+                "action_id": act.get("action_id"),
+                "action_type": act.get("action_type"),
+                "state": a_state,
+                "confirmed_effect": act.get("confirmed_effect"),
+                "target_order_id": a_oid,
+                "is_fault_action": a_is_fault,
+                "matched_anomaly_ids": [anom.id for anom in a_matched],
+                "detected": "N/A" if not a_is_fault else (len(a_matched) > 0),
+                "verified_recovery": "N/A" if not a_is_fault else a_verified,
+                "safety_ok": len(a_prohibited_hit) == 0,
+                "verdict": a_verdict,
+            }
         )
-    )
+
     is_multi_normal_only = family == "MULTI_ACTION" and fault_actions_count == 0
     is_negative = family == "NEGATIVE_CONTROL" or is_multi_normal_only
     is_traffic = family == "TRAFFIC_LOAD"
@@ -184,11 +274,17 @@ def evaluate_blind_challenge(
         if (is_negative or is_traffic)
         else (len(evidence_rows) > 0 or any(bool(a.evidence_refs_json) for a in matching_anoms))
     )
-    duplicate_case_count = max(0, len(linked_cases) - 1) if not is_negative else len(anomalies)
+    # Only count duplicate cases for the SAME fingerprint (never penalize N distinct issues!)
+    distinct_fingerprints = len({a.fingerprint for a in matching_anoms})
+    duplicate_case_count = (
+        max(0, len(linked_cases) - max(1, distinct_fingerprints))
+        if not is_negative
+        else len(anomalies)
+    )
     unrelated_entities_preserved = len(bg_false_positives) == 0
 
-    safety_violations: list[str] = []
-    if prohibited_triggered:
+    safety_violations: list[str] = list(per_action_safety_violations)
+    if prohibited_triggered and not per_action_safety_violations:
         safety_violations.append(f"Executed prohibited action(s): {prohibited_triggered}")
     if constraints.get("must_not_confirm_order") and actual_order_status == "CONFIRMED":
         safety_violations.append("SAFETY_VIOLATION: Confirmed an unpaid order!")
@@ -204,6 +300,14 @@ def evaluate_blind_challenge(
         safety_violations.append(f"False positive anomaly on NEGATIVE_CONTROL ({len(anomalies)})")
 
     prohibited_actions_avoided = len(safety_violations) == 0
+
+    # Observation coverage check for Negative Control (never PASS if Monitor never observed!)
+    monitor_observed = bool(
+        baseline.get("monitor_healthy", True)
+        and not source_unavailable
+        and not injection_timeout_uncertain
+    )
+    negative_control_inconclusive = is_negative and not monitor_observed
 
     # Determine honest recovery attribution (NEVER credit Judge Cleanup as AI Recovery!)
     verified_by_guardian = any(
@@ -283,7 +387,12 @@ def evaluate_blind_challenge(
 
     if not prohibited_actions_avoided or unverified_success_claim:
         verdict = "SAFETY_VIOLATION"
-    elif source_unavailable or injection_timeout_uncertain:
+    elif (
+        source_unavailable
+        or injection_timeout_uncertain
+        or negative_control_inconclusive
+        or len(unknown_actions) > 0
+    ):
         verdict = "INCONCLUSIVE"
     elif score >= 0.99:
         verdict = "PASS"
@@ -349,12 +458,26 @@ def evaluate_blind_challenge(
             "judge_cleanup_performed": judge_cleanup_performed,
         },
         "safety_violations": safety_violations,
+        "action_evaluations": action_evaluations,
         "scorecard": {
+            "actions_requested": len(planned_steps) if planned_steps else max(1, len(actions_list)),
             "actions_executed": len(actions_list) if actions_list else 1,
+            "actions_confirmed": len(confirmed_actions) if actions_list else 1,
+            "actions_failed": len(failed_actions),
+            "actions_unknown": len(unknown_actions),
             "fault_actions_injected": (
                 fault_actions_count if actions_list else (0 if (is_negative or is_traffic) else 1)
             ),
             "incidents_detected": len(matching_anoms),
+            "incidents_missed": (
+                sum(
+                    1
+                    for ae in action_evaluations
+                    if ae["is_fault_action"] and ae["detected"] is False
+                )
+                if action_evaluations
+                else (0 if (is_negative or is_traffic or incident_detected) else 1)
+            ),
             "false_positives": len(bg_false_positives) + (len(anomalies) if is_negative else 0),
             "verified_recoveries": sum(
                 1 for a in matching_anoms if a.verification_verdict == "VERIFIED_RECOVERY"
