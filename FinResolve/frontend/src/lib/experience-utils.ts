@@ -12,6 +12,15 @@ export type GuardianVisualStateValue =
   | "DEGRADED"
   | "DISCONNECTED";
 
+export type OverviewToastAnomaly = {
+  id: string;
+  detector_code?: string;
+  severity?: string;
+  lifecycle_state?: string;
+  title_vi?: string;
+  affected_order_id?: string | null;
+};
+
 export type OverviewToastInput = {
   session_id: string;
   world_epoch: number;
@@ -20,13 +29,23 @@ export type OverviewToastInput = {
     total_anomalies_detected: number;
     verified_recoveries: number;
   };
+  anomalies?: OverviewToastAnomaly[];
+  pending_approvals?: Array<{ id: string; action_type?: string }>;
+  llm_budget_exhausted?: boolean;
+  source_available?: boolean;
 };
 
 export type ExperienceToast = {
   id: string;
+  dedupFingerprint?: string;
+  reasonCode?: string;
+  severity?: "INFO" | "MEDIUM" | "HIGH" | "CRITICAL";
+  actionability?: "ACTION_REQUIRED" | "AWARENESS";
+  href?: string;
   tone: "info" | "success" | "warning";
   title: string;
   detail: string;
+  timestamp?: string;
 };
 
 /** Adaptive poll interval:
@@ -114,9 +133,17 @@ const PAYMENT_STATUS_VI: Record<string, string> = {
   PENDING: "Đang chờ thanh toán",
   INITIATED: "Đã khởi tạo",
   SUCCEEDED: "Thanh toán thành công",
+  PAID: "Đã thanh toán",
+  UNPAID: "Chưa thanh toán",
   FAILED: "Thanh toán thất bại",
+  CANCELLED: "Đã hủy thanh toán",
+  EXPIRED: "Hết hạn thanh toán",
   UNKNOWN: "Chưa rõ kết quả",
+  UNKNOWN_OUTCOME: "Chưa rõ kết quả",
+  PARTIALLY_REFUNDED: "Hoàn tiền một phần",
   REFUNDED: "Đã hoàn tiền",
+  DUPLICATE_PAYMENT_CONFLICT: "Trùng thanh toán cần đối soát",
+  CONFLICT: "Mâu thuẫn thanh toán",
 };
 
 const REFUND_STATUS_VI: Record<string, string> = {
@@ -133,21 +160,21 @@ export function translateBusinessEventVi(eventType: string): string {
 }
 
 export function labelOrderStatusVi(status: string | null | undefined): string {
-  if (!status) return "Chưa cập nhật";
+  if (!status || !status.trim()) return "Chưa có dữ liệu";
   const norm = status.trim().toUpperCase();
-  return ORDER_STATUS_VI[norm] ?? "Đang xử lý";
+  return ORDER_STATUS_VI[norm] ?? "Chưa xác định";
 }
 
 export function labelPaymentStatusVi(status: string | null | undefined): string {
-  if (!status) return "Chưa thanh toán";
+  if (!status || !status.trim()) return "Chưa có dữ liệu";
   const norm = status.trim().toUpperCase();
-  return PAYMENT_STATUS_VI[norm] ?? "Đang cập nhật";
+  return PAYMENT_STATUS_VI[norm] ?? "Chưa xác định";
 }
 
 export function labelRefundStatusVi(status: string | null | undefined): string {
-  if (!status) return "Đang xử lý";
+  if (!status || !status.trim()) return "Chưa có dữ liệu";
   const norm = status.trim().toUpperCase();
-  return REFUND_STATUS_VI[norm] ?? "Đang cập nhật";
+  return REFUND_STATUS_VI[norm] ?? "Chưa xác định";
 }
 
 export function formatVnd(amount: number | null | undefined): string {
@@ -157,6 +184,13 @@ export function formatVnd(amount: number | null | undefined): string {
   return `${Math.round(amount).toLocaleString("vi-VN")} ₫`;
 }
 
+/**
+ * Exception-Driven Notification Policy (Prompt 15.6.1 Section 17):
+ * - Quiet during normal orders, payments, and silent minor auto-recoveries.
+ * - Notifies ONLY on actionable new anomalies (HIGH/CRITICAL/ESCALATED), pending human
+ *   approvals, LLM budget exhaustion transitions, or monitoring source disconnection.
+ * - Uses stable deduplication fingerprints instead of `overview.updated_at`.
+ */
 export function detectOverviewToasts(
   prev: OverviewToastInput | null,
   next: OverviewToastInput,
@@ -165,23 +199,94 @@ export function detectOverviewToasts(
     return [];
   }
   const toasts: ExperienceToast[] = [];
-  if (next.kpis.total_anomalies_detected > prev.kpis.total_anomalies_detected) {
-    const diff = next.kpis.total_anomalies_detected - prev.kpis.total_anomalies_detected;
+  const scopePrefix = `${next.session_id}:e${next.world_epoch}`;
+
+  // 1. New actionable anomalies (HIGH/CRITICAL or ESCALATED/UNKNOWN_OUTCOME)
+  if (Array.isArray(next.anomalies)) {
+    const prevMap = new Map((prev.anomalies ?? []).map((a) => [a.id, a]));
+    for (const anom of next.anomalies) {
+      const lc = (anom.lifecycle_state ?? "").toUpperCase();
+      if (lc === "RECOVERED" || lc === "CLOSED") continue;
+      const sev = (anom.severity ?? "MEDIUM").toUpperCase();
+      const prevAnom = prevMap.get(anom.id);
+      const isNew = !prevAnom;
+      const becameEscalated = prevAnom && prevAnom.lifecycle_state !== "ESCALATED" && lc === "ESCALATED";
+      const isActionable = sev === "CRITICAL" || sev === "HIGH" || lc === "ESCALATED";
+      if ((isNew || becameEscalated) && isActionable) {
+        const fp = `anom:${scopePrefix}:${anom.id}:${lc}`;
+        toasts.push({
+          id: fp,
+          dedupFingerprint: fp,
+          reasonCode: becameEscalated ? "INCIDENT_ESCALATED" : (anom.detector_code ?? "NEW_INCIDENT"),
+          severity: sev === "CRITICAL" ? "CRITICAL" : "HIGH",
+          actionability: "ACTION_REQUIRED",
+          href: `/experience/incidents/${encodeURIComponent(anom.id)}`,
+          tone: "warning",
+          title: anom.title_vi || `Sự cố mới cần chú ý (${anom.detector_code ?? anom.id})`,
+          detail: anom.affected_order_id
+            ? `Ảnh hưởng đơn ${anom.affected_order_id}. Mở hồ sơ sự cố để kiểm tra chi tiết.`
+            : "Mở hồ sơ sự cố để xem bằng chứng và hành động cần thực hiện.",
+          timestamp: next.updated_at,
+        });
+      }
+    }
+  }
+
+  // 2. New pending human approval
+  if (Array.isArray(next.pending_approvals)) {
+    const prevIds = new Set((prev.pending_approvals ?? []).map((p) => p.id));
+    for (const prop of next.pending_approvals) {
+      if (!prevIds.has(prop.id)) {
+        const fp = `appr:${scopePrefix}:${prop.id}`;
+        toasts.push({
+          id: fp,
+          dedupFingerprint: fp,
+          reasonCode: "HUMAN_APPROVAL_REQUIRED",
+          severity: "HIGH",
+          actionability: "ACTION_REQUIRED",
+          href: "/experience/approvals",
+          tone: "warning",
+          title: "Cần xác nhận phê duyệt hành động khắc phục",
+          detail: `Đề xuất ${prop.id} đang chờ quyết định từ người vận hành.`,
+          timestamp: next.updated_at,
+        });
+      }
+    }
+  }
+
+  // 3. Single aggregate notice when LLM budget becomes exhausted
+  if (next.llm_budget_exhausted && !prev.llm_budget_exhausted) {
+    const fp = `budget:${scopePrefix}`;
     toasts.push({
-      id: `anom-${next.updated_at}`,
+      id: fp,
+      dedupFingerprint: fp,
+      reasonCode: "LLM_BUDGET_EXHAUSTED",
+      severity: "MEDIUM",
+      actionability: "AWARENESS",
+      href: "/experience/guardian",
       tone: "warning",
-      title: `Phát hiện ${diff} bất thường mới`,
-      detail: "AI Guardian đã ghi nhận tín hiệu mới và bắt đầu kiểm tra bằng chứng.",
+      title: "Phân tích AI chuyên sâu tạm dừng do hết ngân sách phiên",
+      detail: "Giám sát xác định vẫn tiếp tục hoạt động bình thường.",
+      timestamp: next.updated_at,
     });
   }
-  if (next.kpis.verified_recoveries > prev.kpis.verified_recoveries) {
-    const diff = next.kpis.verified_recoveries - prev.kpis.verified_recoveries;
+
+  // 4. Monitoring source disconnected
+  if (next.source_available === false && prev.source_available !== false) {
+    const fp = `source_down:${scopePrefix}`;
     toasts.push({
-      id: `rec-${next.updated_at}`,
-      tone: "success",
-      title: `Đã xác minh ${diff} phục hồi thành công`,
-      detail: "Independent Verifier xác nhận trạng thái nghiệp vụ đã trở lại ổn định.",
+      id: fp,
+      dedupFingerprint: fp,
+      reasonCode: "MONITORING_SOURCE_UNAVAILABLE",
+      severity: "CRITICAL",
+      actionability: "ACTION_REQUIRED",
+      href: "/experience/monitoring",
+      tone: "warning",
+      title: "Mất kết nối nguồn dữ liệu cửa hàng",
+      detail: "Dữ liệu hiển thị có thể đã cũ cho đến khi kết nối được khôi phục.",
+      timestamp: next.updated_at,
     });
   }
+
   return toasts;
 }

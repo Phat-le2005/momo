@@ -81,6 +81,7 @@ export default function ExperienceBusinessPage() {
   const [paymentsRes, setPaymentsRes] = useState<ExperienceBusinessPaymentsResponse | null>(null);
   const [refundsRes, setRefundsRes] = useState<ExperienceBusinessRefundsResponse | null>(null);
   const [inventoryRes, setInventoryRes] = useState<ExperienceBusinessInventoryResponse | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const setTab = (next: BusinessTab) => {
     router.replace(`/experience/business?tab=${encodeURIComponent(next)}`);
@@ -91,13 +92,22 @@ export default function ExperienceBusinessPage() {
   useEffect(() => {
     if (!sessionToken) return;
     const controller = new AbortController();
+    const handleErr = (err: unknown) => {
+      if (controller.signal.aborted) return;
+      setLoadError(
+        err instanceof Error ? err.message : "Không thể tải dữ liệu kinh doanh từ hệ thống nguồn.",
+      );
+    };
     if (tab === "overview") {
       getExperienceBusinessSummary(sessionToken, controller.signal)
-        .then(setSummary)
-        .catch(() => {});
+        .then((res) => {
+          setLoadError(null);
+          setSummary(res);
+        })
+        .catch(handleErr);
       listExperienceBusinessOrders(sessionToken, { page: 1, page_size: 8 }, controller.signal)
         .then(setOrdersRes)
-        .catch(() => {});
+        .catch(handleErr);
     } else if (tab === "orders") {
       listExperienceBusinessOrders(
         sessionToken,
@@ -110,24 +120,36 @@ export default function ExperienceBusinessPage() {
         },
         controller.signal,
       )
-        .then(setOrdersRes)
-        .catch(() => {});
+        .then((res) => {
+          setLoadError(null);
+          setOrdersRes(res);
+        })
+        .catch(handleErr);
     } else if (tab === "payments") {
       listExperienceBusinessPayments(
         sessionToken,
         { page: payPage, page_size: 15, search: paySearch.trim() || undefined },
         controller.signal,
       )
-        .then(setPaymentsRes)
-        .catch(() => {});
+        .then((res) => {
+          setLoadError(null);
+          setPaymentsRes(res);
+        })
+        .catch(handleErr);
     } else if (tab === "refunds") {
       listExperienceBusinessRefunds(sessionToken, controller.signal)
-        .then(setRefundsRes)
-        .catch(() => {});
+        .then((res) => {
+          setLoadError(null);
+          setRefundsRes(res);
+        })
+        .catch(handleErr);
     } else if (tab === "inventory") {
       listExperienceBusinessInventory(sessionToken, controller.signal)
-        .then(setInventoryRes)
-        .catch(() => {});
+        .then((res) => {
+          setLoadError(null);
+          setInventoryRes(res);
+        })
+        .catch(handleErr);
     }
     return () => controller.abort();
   }, [
@@ -147,6 +169,14 @@ export default function ExperienceBusinessPage() {
 
   return (
     <div className="space-y-5">
+      {loadError && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs text-[#991B1B]"
+        >
+          <strong>Không thể làm mới dữ liệu kinh doanh:</strong> {loadError}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" aria-label="Phân mục kinh doanh" className="flex flex-wrap gap-1.5">
           {TABS.map((t) => (
@@ -184,7 +214,10 @@ export default function ExperienceBusinessPage() {
               {
                 label: "Tổng số đơn hàng",
                 val: counts?.total_orders ?? "—",
-                note: summary?.truncated_at_limit ? "Trong 200 đơn gần nhất" : "Dữ liệu thực tế",
+                note:
+                  summary?.completeness === "TRUNCATED"
+                    ? "Tập con trong giới hạn truy vấn"
+                    : "Toàn bộ đơn hàng trong phiên",
               },
               {
                 label: "Thanh toán đã xác nhận",
@@ -364,7 +397,10 @@ export default function ExperienceBusinessPage() {
             </table>
           </div>
 
-          {tab === "orders" && ordersRes && ordersRes.total > ordersRes.page_size && (
+          {tab === "orders" &&
+            ordersRes &&
+            ordersRes.total !== null &&
+            ordersRes.total > ordersRes.page_size && (
             <div className="mt-3 flex items-center justify-between text-xs text-[#64748B]">
               <span>
                 Trang {ordersRes.page} · Tổng {ordersRes.total} đơn hàng

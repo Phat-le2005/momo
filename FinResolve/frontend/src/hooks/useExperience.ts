@@ -86,9 +86,42 @@ export function useExperience(): UseExperienceState {
         appliedSeqRef.current = mySeq;
         consecutiveErrorsRef.current = 0;
 
-        const newToasts = detectOverviewToasts(overviewRef.current, data);
+        const toToastInput = (ov: ExperienceOverviewResponse | null) =>
+          ov
+            ? {
+                session_id: ov.session_id,
+                world_epoch: ov.world_epoch,
+                updated_at: ov.updated_at,
+                kpis: ov.kpis,
+                anomalies: (ov.anomalies ?? []).map((a) => ({
+                  id: a.id,
+                  detector_code: a.detector_code,
+                  severity: a.severity,
+                  lifecycle_state: a.lifecycle_state,
+                  title_vi: a.rationale,
+                  affected_order_id: a.affected_order_id,
+                })),
+                pending_approvals: (ov.approvals ?? [])
+                  .filter((p) => p.status === "PROPOSED")
+                  .map((p) => ({
+                    id: p.proposal_id,
+                    action_type: p.action_type,
+                  })),
+                llm_budget_exhausted: Boolean(ov.llm_budget?.exhausted),
+                source_available: ov.guardian.connectivity_status !== "DISCONNECTED",
+              }
+            : null;
+
+        const newToasts = detectOverviewToasts(
+          toToastInput(overviewRef.current),
+          toToastInput(data)!,
+        );
         if (newToasts.length > 0) {
-          setToasts((prev) => [...newToasts, ...prev].slice(0, 4));
+          setToasts((prev) => {
+            const seen = new Set(prev.map((t) => t.dedupFingerprint ?? t.id));
+            const fresh = newToasts.filter((t) => !seen.has(t.dedupFingerprint ?? t.id));
+            return [...fresh, ...prev].slice(0, 4);
+          });
         }
 
         overviewRef.current = data;

@@ -713,15 +713,23 @@ export function getExperienceGuardianImpact(
 export interface ExperienceBusinessSummaryResponse {
   source_available: boolean;
   world_epoch: number;
+  completeness?: "COMPLETE" | "TRUNCATED" | "UNAVAILABLE";
   truncated_at_limit?: boolean;
   counts: {
     total_orders: number | null;
+    orders_by_status?: Record<string, number>;
     confirmed_payments_count: number | null;
+    total_payment_attempts?: number | null;
     confirmed_payments_value_vnd: number | null;
     payment_success_rate_pct?: number | null;
+    payment_attempt_success_rate_pct?: number | null;
+    paid_orders_count?: number | null;
+    paid_orders_rate_pct?: number | null;
     pending_orders: number | null;
     refunds_count: number | null;
     refunds_value_vnd: number | null;
+    completed_refunds_value_vnd?: number | null;
+    pending_refunds_value_vnd?: number | null;
     orders_with_active_issues: number;
     inventory_items: number | null;
   };
@@ -733,10 +741,13 @@ export interface BusinessOrderRow {
   order_id: string;
   status: string;
   payment_status: string;
-  total_amount_vnd: number;
+  payment_attempts_count?: number;
+  payment_contradiction?: boolean;
+  payment_contradiction_reason?: string | null;
+  total_amount_vnd: number | null;
   currency: string;
   customer_name: string;
-  items_count: number;
+  items_count: number | null;
   reconciliation_status: string | null;
   created_at: string | null;
   updated_at: string | null;
@@ -751,18 +762,39 @@ export interface BusinessOrderRow {
 
 export interface ExperienceBusinessOrdersResponse {
   source_available: boolean;
+  completeness?: "COMPLETE" | "TRUNCATED" | "UNAVAILABLE";
   page: number;
   page_size: number;
-  total: number;
+  total: number | null;
   has_more: boolean;
   items: BusinessOrderRow[];
   observed_at: string;
 }
 
 export interface ExperienceBusinessOrderDetailResponse {
+  world_epoch?: number;
   order: Record<string, unknown>;
   payments: Array<Record<string, unknown>>;
+  refunds?: Array<Record<string, unknown>>;
+  payment_reconciliation?: {
+    status: string;
+    total_succeeded_vnd: number;
+    total_refunded_vnd: number;
+    pending_refund_vnd: number;
+    attempts_count: number;
+    succeeded_count: number;
+    failed_count: number;
+    pending_count: number;
+    unknown_count: number;
+    has_contradiction: boolean;
+    contradiction_reason: string | null;
+  };
   timeline: Array<Record<string, unknown>>;
+  partial_errors?: {
+    payments: boolean;
+    timeline: boolean;
+    refunds: boolean;
+  };
   active_incidents: BusinessIncident[];
   historical_incidents: BusinessIncident[];
   observed_at: string;
@@ -771,12 +803,13 @@ export interface ExperienceBusinessOrderDetailResponse {
 export interface BusinessPaymentRow {
   payment_id: string;
   order_id: string | null;
-  amount_vnd: number;
+  amount_vnd: number | null;
   provider: string;
   status: string;
   is_synced_to_order: boolean;
   reconciliation_required: boolean;
   refunded_amount_vnd: number;
+  pending_refund_amount_vnd?: number;
   confirmed_at: string | null;
   active_incidents: Array<{ incident_id: string; title_vi: string; severity: string }>;
   historical_incidents_count: number;
@@ -784,9 +817,10 @@ export interface BusinessPaymentRow {
 
 export interface ExperienceBusinessPaymentsResponse {
   source_available: boolean;
+  completeness?: "COMPLETE" | "TRUNCATED" | "UNAVAILABLE";
   page: number;
   page_size: number;
-  total: number;
+  total: number | null;
   has_more: boolean;
   items: BusinessPaymentRow[];
   observed_at: string;
@@ -796,7 +830,7 @@ export interface BusinessRefundRow {
   refund_id: string;
   payment_id: string | null;
   order_id: string | null;
-  amount_vnd: number;
+  amount_vnd: number | null;
   status: string;
   reason: string | null;
   created_at: string | null;
@@ -805,7 +839,11 @@ export interface BusinessRefundRow {
 
 export interface ExperienceBusinessRefundsResponse {
   source_available: boolean;
-  total: number;
+  completeness?: "COMPLETE" | "TRUNCATED" | "UNAVAILABLE";
+  page?: number;
+  page_size?: number;
+  total: number | null;
+  has_more?: boolean;
   items: BusinessRefundRow[];
   observed_at: string;
 }
@@ -823,7 +861,8 @@ export interface BusinessInventoryRow {
 
 export interface ExperienceBusinessInventoryResponse {
   source_available: boolean;
-  total: number;
+  completeness?: "COMPLETE" | "TRUNCATED" | "UNAVAILABLE";
+  total: number | null;
   items: BusinessInventoryRow[];
   observed_at: string;
 }
