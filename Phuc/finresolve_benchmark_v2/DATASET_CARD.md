@@ -1,0 +1,23 @@
+# Dataset card — FinResolve synthetic v2
+
+Current release: **core_v4 / protocol2.2**, data ID `9a51edde1fb967a476232ba51f4ea0cb04a06d12d622f41278a8385253d62358`. See [EDA](docs/eda/README.md) and [team handoff](TEAM_HANDOFF_VI.md). The 600-task design below is implemented and validates15116 assertions; gold remains script-reviewed, not human validated.
+
+The six context slots are assigned to splits: development amounts199999/200000/200001 and versions1/2/3; validation300001/version4; locked600000/999999 and versions5/6. Amount and version therefore identify split. This is a disclosed financial/version context shift with shared templates, not an IID split or novel-family evaluation. Thirty original readable gold fixtures are available after local generation. Raw gold is excluded from Git, with aggregate EDA and deterministic generator committed for reproducibility.
+
+Validation performance was exposed while repairing trajectory-dependent temporal fixtures, so reuse is an engineering regression. V4 validation is partial due daily provider quota; locked200 NOT_RUN. Two historical raw runs are quarantined in aggregate evidence, not pooled into current quality scores. Historical performance is not a certification of the newly integrated Git tree; current checks are recorded separately.
+
+Intended use: development of source-grounded, scoped payment/commerce case handling. Not production payments, fraud classification, OCR accuracy or a public validated leaderboard.
+
+Planned core: 10000 background synthetic orders, 600 tasks, five equal primary families. Each family has 60 development, 20 validation and 40 locked-test tasks. There are 50 templates, 300 root groups, six financial/version contexts per template, and two arms per root. Group/world split assignment precedes arm generation. Shared-template generalization is the only supported test interpretation; no novel-family or statistical-independence claim.
+
+Orders are partitioned across root worlds, with the target and scoped background records per trial. Paired tasks reuse their root's order reference and usually the same request so a source change is isolated. Healthy negative controls add a stale conflicting receipt while the current query remains authoritative. This is deliberate, not exact-text leakage across splits. Structural logic signatures remove IDs/amounts to report repeated patterns honestly; see validation output for actual counts. Six contexts differ in VND amounts around 200000 and version, not merely names, but they remain variants of shared business logic.
+
+Families cover healthy/non-action, successful-payment mismatches, missing/conflicting evidence, refund validity/idempotency/balance, and timeout/approval. Primary family labels do not require every arm to have the same expected decision: counterfactual controls may move from SYNC to WAIT, for example. Duplicate/stale IPN delivery is an assumed MOCK event profile. Pending/final status uses explicit mock-flow status/code, never an unverified global MoMo mapping.
+
+All text/IDs/customers and amounts are synthetic. Receipts are MOCK text CLAIM attachments. There are no evaluated images, OCR outputs, real bank records or personal credentials. Vietnamese requests include accented, unaccented, abbreviated and adversarial customer content. Request phrasing is kept even when the deterministic target misunderstands it.
+
+Provenance: local Product Contract and explicit merchant assumptions; external evaluation-design references and Stripe design inspiration are recorded in sources_registry.json/rule_catalog.json. Four MoMo URLs were attempted and returned 403; associated normative rules remain UNVERIFIED and are not grading authority. Olist raw CSV was not downloaded, so calibration is SOURCE_UNAVAILABLE and all financial distribution choices are assumptions. No DATA_DERIVED label or external raw-data statistics are asserted.
+
+Gold comes from authored treatments, independent source-state predicates and forbidden effects. It is script-reviewed, not HUMAN_VALIDATED. Thirty private readable fixtures await domain review. The old 26 D01/D08 cases and 50 answer-reading reference tasks are retained solely as their original regression/sanity evidence; none are relabeled as hidden Agent data.
+
+Versioning: choose a new output directory for every generation. SHA256 manifest covers public/private inputs, configuration, provenance and coverage files. Runtime results live outside the dataset. Generation and validation are offline; source refresh and paid APIs are separate actions. Never publish evaluator_private or the owner's private prompt/guide accidentally.
