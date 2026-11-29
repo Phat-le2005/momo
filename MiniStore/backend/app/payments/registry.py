@@ -10,8 +10,10 @@ from typing import Any
 
 from app.core.config import get_settings
 from app.core.errors import CommerceError, ErrorCode
-from app.models.enums import PaymentProvider
+from app.models.enums import HOSTED_SANDBOX_PROVIDERS, PaymentProvider
 from app.payments.adapter import PaymentAdapter
+from app.payments.hosted import HostedSandboxAdapter
+from app.payments.hosted_protocol import STRIPE, ZALOPAY, configured_binding
 from app.payments.mock import MockPaymentAdapter
 from app.payments.vnpay.adapter import VNPaySandboxAdapter
 from app.payments.vnpay.client import VNPayHttpClient
@@ -28,18 +30,20 @@ def get_payment_adapter(
         return MockPaymentAdapter()
     if norm == PaymentProvider.VNPAY_SANDBOX.value:
         return VNPaySandboxAdapter(http_client=vnpay_http_client)
+    if norm in HOSTED_SANDBOX_PROVIDERS:
+        return HostedSandboxAdapter(norm)
     raise CommerceError(
         ErrorCode.BAD_REQUEST,
-        f"Unsupported payment provider '{provider}'. Supported: LOCAL_MOCK, VNPAY_SANDBOX.",
+        "Unsupported payment provider.",
         status_code=400,
     )
 
 
-def list_payment_methods() -> list[dict[str, Any]]:
+def list_payment_methods(merchant_id: str | None = None) -> list[dict[str, Any]]:
     """Return storefront payment method availability derived strictly from server config."""
     settings = get_settings()
     vnpay_ready = settings.is_vnpay_configured
-    return [
+    methods: list[dict[str, Any]] = [
         {
             "id": PaymentProvider.LOCAL_MOCK.value,
             "label_vi": "Thanh toán thử nghiệm nội bộ (LOCAL_MOCK — mô phỏng)",
@@ -60,3 +64,19 @@ def list_payment_methods() -> list[dict[str, Any]]:
             "refund_enabled": vnpay_ready and settings.vnpay_refund_enabled,
         },
     ]
+    if not settings.vnpay_only_checkout:
+        for provider, label in ((STRIPE, "Stripe Sandbox"), (ZALOPAY, "ZaloPay Sandbox")):
+            binding = configured_binding(settings, provider)
+            available = bool(binding and binding.checkout and binding.merchant_id == merchant_id)
+            methods.append(
+                {
+                    "id": provider,
+                    "label_vi": f"{label} — không tiền thật"
+                    + ("" if available else " · Chưa khả dụng"),
+                    "available": available,
+                    "is_mock": False,
+                    "supports_redirect": available,
+                    "refund_enabled": False,
+                }
+            )
+    return methods

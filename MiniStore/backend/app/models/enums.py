@@ -23,12 +23,21 @@ class ReconciliationStatus(StrEnum):
 class PaymentProvider(StrEnum):
     LOCAL_MOCK = "LOCAL_MOCK"
     VNPAY_SANDBOX = "VNPAY_SANDBOX"
+    STRIPE_SANDBOX = "STRIPE_SANDBOX"
+    ZALOPAY_SANDBOX = "ZALOPAY_SANDBOX"
 
 
 class ObservationProvenance(StrEnum):
     LOCAL_MOCK = "LOCAL_MOCK"
     TEST_FIXTURE = "TEST_FIXTURE"
     VNPAY_SANDBOX = "VNPAY_SANDBOX"
+    STRIPE_SANDBOX = "STRIPE_SANDBOX"
+    ZALOPAY_SANDBOX = "ZALOPAY_SANDBOX"
+
+
+HOSTED_SANDBOX_PROVIDERS = frozenset(
+    {PaymentProvider.STRIPE_SANDBOX.value, PaymentProvider.ZALOPAY_SANDBOX.value}
+)
 
 
 class PaymentStatus(StrEnum):

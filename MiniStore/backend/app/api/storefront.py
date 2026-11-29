@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
+from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import (
     CUSTOMER_COOKIE_NAME,
@@ -24,6 +25,7 @@ from app.core.errors import CommerceError, ErrorCode
 from app.core.rate_limit import (
     enforce_auth_rate_limit,
     enforce_checkout_rate_limit,
+    enforce_hosted_callback_rate_limit,
     enforce_payment_rate_limit,
     enforce_vnpay_ipn_rate_limit,
 )
@@ -53,6 +55,8 @@ from app.models.enums import (
     RefundRequestStatus,
 )
 from app.payments.adapter import MockPaymentAdapter
+from app.payments.hosted import HostedSandboxAdapter
+from app.payments.hosted_protocol import STRIPE, ZALOPAY, ProtocolError
 from app.payments.registry import list_payment_methods
 from app.payments.vnpay.adapter import VNPaySandboxAdapter
 from app.payments.vnpay.signing import verify_vnpay_params_signature
@@ -116,8 +120,15 @@ def _to_payment_response(p: Payment) -> PaymentResponse:
         provider_transaction_status=p.provider_transaction_status,
         observation_source=p.observation_source,
         signature_verified=p.signature_verified,
+        verification_method=p.verification_method,
+        hosted_create_state=(p.hosted_create or {}).get("state"),
         last_observed_at=p.last_observed_at,
-        redirect_url=p.redirect_url,
+        redirect_url=(
+            p.redirect_url
+            if not p.provider_binding_id
+            or (p.status == "PENDING" and not p.reconciliation_required)
+            else None
+        ),
         correlation_id=p.correlation_id,
         amount_vnd=p.amount_vnd,
         refunded_amount_vnd=p.refunded_amount_vnd,
@@ -328,7 +339,7 @@ def store_bootstrap(db: Session = Depends(get_db)) -> dict[str, Any]:
             "world_epoch": csess.world_epoch if csess else 1,
         },
         "categories": categories,
-        "payment_methods": list_payment_methods(),
+        "payment_methods": list_payment_methods(DEFAULT_MERCHANT_ID),
     }
 
 
@@ -901,6 +912,8 @@ def checkout_order(
     )
     if replay:
         response.status_code = status.HTTP_200_OK
+    if payment.provider in {STRIPE, ZALOPAY}:
+        payment = HostedSandboxAdapter(payment.provider).dispatch_create(db, payment_id=payment.id)
 
     loaded = db.scalar(
         select(Order)
@@ -913,6 +926,103 @@ def checkout_order(
         payment=_to_payment_response(payment),
         idempotent_replay=replay,
     )
+
+
+def _owned_hosted_payment(
+    db: Session, order_id: str, principal: CustomerPrincipal
+) -> tuple[Order, Payment]:
+    row = db.execute(
+        select(Order, Payment)
+        .join(Payment, Payment.order_id == Order.id)
+        .where(
+            Order.id == order_id,
+            Order.customer_id == principal.customer.id,
+            Order.merchant_id == principal.merchant_id,
+            Order.commerce_session_id == principal.session.id,
+            Order.world_epoch == principal.session.world_epoch,
+            Payment.merchant_id == Order.merchant_id,
+            Payment.commerce_session_id == Order.commerce_session_id,
+            Payment.provider.in_((STRIPE, ZALOPAY)),
+        )
+    ).first()
+    if row is None:
+        raise CommerceError(
+            ErrorCode.NOT_FOUND, "Không tìm thấy thanh toán Sandbox", status_code=404
+        )
+    return row[0], row[1]
+
+
+@router.get("/store/orders/{order_id}/hosted-payment")
+def hosted_payment_status(
+    order_id: str,
+    principal: CustomerPrincipal = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    order, payment = _owned_hosted_payment(db, order_id, principal)
+    return {"order_status": order.status, "payment": _to_payment_response(payment)}
+
+
+@router.post("/store/orders/{order_id}/hosted-payment/resume")
+def hosted_payment_resume(
+    order_id: str,
+    _rl: None = Depends(enforce_payment_rate_limit),
+    principal: CustomerPrincipal = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    order, payment = _owned_hosted_payment(db, order_id, principal)
+    payment = HostedSandboxAdapter(payment.provider).dispatch_create(db, payment_id=payment.id)
+    return {"order_status": order.status, "payment": _to_payment_response(payment)}
+
+
+async def _hosted_callback(provider: str, request: Request, db: Session) -> None:
+    signatures = request.headers.getlist("stripe-signature")
+    if provider == STRIPE and (len(signatures) != 1 or len(signatures[0]) > 2048):
+        raise ProtocolError("INVALID_SIGNATURE_HEADER")
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > 131072:
+            raise ProtocolError("CALLBACK_BODY_LIMIT")
+        raw.extend(chunk)
+    await run_in_threadpool(
+        HostedSandboxAdapter(provider).handle_callback,
+        db,
+        raw=bytes(raw),
+        header=signatures[0] if provider == STRIPE else "",
+    )
+
+
+@router.post("/payments/stripe/webhook", status_code=204, response_class=Response)
+async def stripe_sandbox_webhook(
+    request: Request,
+    _rl: None = Depends(enforce_hosted_callback_rate_limit),
+    db: Session = Depends(get_db),
+) -> Response:
+    try:
+        await _hosted_callback(STRIPE, request, db)
+    except ProtocolError as exc:
+        db.rollback()
+        status_code = 503 if str(exc).startswith(("HTTP_", "TRANSPORT_")) else 400
+        raise CommerceError(
+            ErrorCode.BAD_REQUEST, "Stripe event not accepted", status_code=status_code
+        ) from exc
+    except CommerceError as exc:
+        if exc.status_code != 404:
+            raise
+    return Response(status_code=204)
+
+
+@router.post("/payments/zalopay/callback")
+async def zalopay_sandbox_callback(
+    request: Request,
+    _rl: None = Depends(enforce_hosted_callback_rate_limit),
+    db: Session = Depends(get_db),
+) -> dict[str, int | str]:
+    try:
+        await _hosted_callback(ZALOPAY, request, db)
+    except (ProtocolError, CommerceError):
+        db.rollback()
+        return {"return_code": 2, "return_message": "Invalid"}
+    return {"return_code": 1, "return_message": "Success"}
 
 
 @router.get("/store/orders", response_model=list[OrderResponse])

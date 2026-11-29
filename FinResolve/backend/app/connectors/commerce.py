@@ -66,10 +66,49 @@ class CommerceMetricsSnapshot(BaseModel):
     outbox_lag_count: int = 0
 
 
+class CommerceHostedCapability(BaseModel):
+    configured: StrictBool
+    checkout_enabled: StrictBool
+    query_enabled: StrictBool
+    callback_enabled: StrictBool
+    verified_sources: list[str]
+    refund_enabled: Literal[False]
+
+
 class CommerceVnpayCapability(BaseModel):
     vnpay_configured: StrictBool | None = None
     vnpay_querydr_available: StrictBool | None = None
     vnpay_evidence_sources: list[Literal["VNPAY_IPN", "VNPAY_QUERYDR"]] | None = None
+    hosted_sandbox: (
+        dict[Literal["STRIPE_SANDBOX", "ZALOPAY_SANDBOX"], CommerceHostedCapability] | None
+    ) = None
+
+
+HOSTED_OBSERVATION_SOURCES = {
+    "STRIPE_SANDBOX": ("STRIPE_QUERY", "STRIPE_WEBHOOK", "STRIPE_CLI_WEBHOOK"),
+    "ZALOPAY_SANDBOX": ("ZALOPAY_QUERY", "ZALOPAY_CALLBACK"),
+}
+
+
+def is_verified_hosted_payment(payment: dict[str, Any]) -> bool:
+    provider = payment.get("provider")
+    sources = HOSTED_OBSERVATION_SOURCES.get(provider) if isinstance(provider, str) else None
+    if (
+        not sources
+        or payment.get("provider_environment") != provider
+        or payment.get("status") != "SUCCEEDED"
+        or payment.get("authority_verified") is not True
+        or payment.get("credential_scope") != "OWNED_SANDBOX"
+    ):
+        return False
+    source, method = payment.get("observation_source"), payment.get("verification_method")
+    if method == "AUTHENTICATED_PROVIDER_API":
+        return source == sources[0] and payment.get("signature_verified") is False
+    return (
+        method == "SIGNED_CALLBACK"
+        and source in sources[1:]
+        and payment.get("signature_verified") is True
+    )
 
 
 def validate_approved_commerce_url(base_url: str) -> str:

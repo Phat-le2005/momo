@@ -34,6 +34,14 @@ logger = logging.getLogger("uvicorn.error").getChild("finshop.gateway")
 # The standalone gateway handles signed URLs. HTTPX logs full URLs at INFO.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 IPN_PATH = "/api/v1/payments/vnpay/ipn"
+STRIPE_WEBHOOK_PATH = "/api/v1/payments/stripe/webhook"
+HOSTED_CALLBACK_PATHS = {STRIPE_WEBHOOK_PATH, "/api/v1/payments/zalopay/callback"}
+HOSTED_STOREFRONT_ROUTES = {
+    "GET": re.compile(
+        r"/(?:payment/(?:stripe|zalopay)/return|api/v1/store/orders/[^/]+/hosted-payment)"
+    ),
+    "POST": re.compile(r"/api/v1/store/orders/[^/]+/hosted-payment/resume"),
+}
 CANONICAL_PATH = re.compile(r"/[A-Za-z0-9_./~-]*")
 MAX_STOREFRONT_INFLIGHT = 24
 MAX_IPN_INFLIGHT = 8
@@ -177,6 +185,9 @@ def create_gateway_app(
     )
     storefront_slots = BoundedSemaphore(MAX_STOREFRONT_INFLIGHT)
     ipn_slots = BoundedSemaphore(MAX_IPN_INFLIGHT)
+    hosted_callback_slots = {
+        path: BoundedSemaphore(MAX_IPN_INFLIGHT) for path in HOSTED_CALLBACK_PATHS
+    }
 
     @gw.middleware("http")
     async def public_response_policy(
@@ -229,6 +240,10 @@ def create_gateway_app(
         path = "/" + full_path
         allowed, upstream_kind = is_route_allowed(request.method, path)
         is_ipn = path == IPN_PATH
+        is_hosted_callback = path in HOSTED_CALLBACK_PATHS
+        hosted_routes_enabled = (
+            settings.hosted_callback_gateway_enabled and not settings.vnpay_only_checkout
+        )
         if settings.public_ipn_host:
             hosts = request.headers.getlist("host")
             shop_host = urlsplit(settings.public_base_url).hostname
@@ -241,6 +256,26 @@ def create_gateway_app(
             )
         if settings.public_ipn_host and VNPAY_ONLY_BLOCKED.fullmatch(path):
             allowed = False
+        hosts = request.headers.getlist("host")
+        hosted_host = settings.hosted_callback_gateway_host.strip().lower()
+        shop_host = urlsplit(settings.public_base_url).hostname
+        if is_hosted_callback:
+            allowed = bool(
+                hosted_routes_enabled
+                and hosted_host
+                and hosted_host not in {shop_host, settings.public_ipn_host}
+                and len(hosts) == 1
+                and hosts[0].lower() == hosted_host
+                and request.method == "POST"
+            )
+            upstream_kind = "api"
+        elif hosted_routes_enabled and hosted_host and any(h.lower() == hosted_host for h in hosts):
+            allowed = False
+        elif hosted_routes_enabled:
+            route = HOSTED_STOREFRONT_ROUTES.get(request.method)
+            if route and route.fullmatch(path):
+                allowed = bool(shop_host and len(hosts) == 1 and hosts[0].lower() == shop_host)
+                upstream_kind = "api" if path.startswith("/api/") else "web"
         if not allowed or not _is_canonical_path(path, request.scope.get("raw_path", b"")):
             return JSONResponse(
                 status_code=403,
@@ -258,6 +293,14 @@ def create_gateway_app(
             return JSONResponse(status_code=414, content={"error": {"code": "QUERY_TOO_LONG"}})
         if any(char < 33 or char > 126 for char in query) or b"#" in query:
             return JSONResponse(status_code=400, content={"error": {"code": "INVALID_QUERY"}})
+        if is_hosted_callback and (
+            query
+            or (
+                path == STRIPE_WEBHOOK_PATH
+                and len(request.headers.getlist("stripe-signature")) != 1
+            )
+        ):
+            return JSONResponse(status_code=400, content={"error": {"code": "INVALID_CALLBACK"}})
         if is_ipn and (
             request.headers.get("content-length", "0") != "0"
             or "transfer-encoding" in request.headers
@@ -265,6 +308,8 @@ def create_gateway_app(
             return JSONResponse(status_code=400, content={"error": {"code": "INVALID_IPN_BODY"}})
 
         slots = ipn_slots if is_ipn else storefront_slots
+        if is_hosted_callback:
+            slots = hosted_callback_slots[path]
         if not slots.acquire(blocking=False):
             return JSONResponse(
                 status_code=503,
@@ -302,11 +347,23 @@ def create_gateway_app(
         fwd_headers = {k: v for k, v in request.headers.items() if k.lower() in request_headers}
         if path == IPN_PATH:
             fwd_headers.clear()
+        elif path in HOSTED_CALLBACK_PATHS:
+            fwd_headers = {
+                name: value for name, value in fwd_headers.items() if name == "content-type"
+            }
+            if path == STRIPE_WEBHOOK_PATH and "stripe-signature" not in _connection_tokens(
+                request.headers.getlist("connection")
+            ):
+                fwd_headers["stripe-signature"] = request.headers["stripe-signature"]
         elif upstream_kind == "web":
             for name in CLIENT_CREDENTIAL_HEADERS:
                 fwd_headers.pop(name, None)
 
-        route_class = "vnpay-ipn" if path == IPN_PATH else upstream_kind
+        route_class = (
+            "vnpay-ipn"
+            if path == IPN_PATH
+            else ("hosted-callback" if path in HOSTED_CALLBACK_PATHS else upstream_kind)
+        )
         logger.info("Gateway forward %s %s", request.method, route_class)
 
         transport = api_transport if upstream_kind == "api" else web_transport

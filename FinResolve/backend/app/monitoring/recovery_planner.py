@@ -22,7 +22,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.connectors.commerce import CommerceConnectorError, CommerceReadConnector
+from app.connectors.commerce import (
+    HOSTED_OBSERVATION_SOURCES,
+    CommerceConnectorError,
+    CommerceReadConnector,
+    is_verified_hosted_payment,
+)
 from app.connectors.commerce_write import (
     RecoveryExecutionResult,
     execute_and_verify_commerce_recovery,
@@ -183,7 +188,22 @@ def build_evidence_driven_recovery_plan(
         if isinstance(o_ver, int):
             expected_version = o_ver
 
-        if (
+        if p_provider in HOSTED_OBSERVATION_SOURCES:
+            if is_verified_hosted_payment(pay_data):
+                hypotheses.append(
+                    {
+                        "cause": "Verified external payment requires Commerce reconciliation",
+                        "evidence_support": "AUTHORITATIVE_STATE_MATCH",
+                        "supported_by": evidence_refs,
+                        "contradicting_evidence": [],
+                    }
+                )
+                preconditions_met = True
+                rationale = "Route verified Sandbox evidence to Commerce for review."
+            else:
+                missing_evidence.append("authoritative_provider_confirmation")
+                rationale = "Collect provider evidence before proposing a financial outcome."
+        elif (
             o_status == "PENDING_PAYMENT"
             and p_status == "SUCCEEDED"
             and not p_synced

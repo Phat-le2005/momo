@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.ai_core.schemas import IntentCategory
+from app.connectors.commerce import is_verified_hosted_payment
 from app.knowledge.policy_lookup import PolicyContext
 from app.knowledge.policy_registry import Operation
 
@@ -65,5 +66,14 @@ def context_from_payment(
                 and payment.get("status") == "SUCCEEDED"
                 and payment.get("observation_source") in {"VNPAY_IPN", "VNPAY_QUERYDR"},
             },
+        )
+    if provider == environment and provider in ("STRIPE_SANDBOX", "ZALOPAY_SANDBOX"):
+        return PolicyContext(
+            operation=operation,
+            payment_provider="STRIPE" if provider == "STRIPE_SANDBOX" else "ZALOPAY",
+            product="V2_CHECKOUT" if provider == "ZALOPAY_SANDBOX" else None,
+            environment=provider,
+            query_enabled=query_enabled,
+            facts={**facts, "verified_payment": is_verified_hosted_payment(payment)},
         )
     return PolicyContext(operation=operation, facts=facts)

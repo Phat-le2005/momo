@@ -12,6 +12,7 @@ import {
   type PaymentMethodDTO,
   commerceFetch,
   ensureCustomerBootstrap,
+  hostedPaymentReturnPath,
 } from "@/lib/commerce-api";
 import { formatVnd, orderStatusLabelVi, paymentStatusLabelVi } from "@/lib/commerce-utils";
 
@@ -133,8 +134,11 @@ function CheckoutContent() {
       idempKeyRef.current = "";
       setCreatedOrder(res.order);
       setCreatedPayment(res.payment);
-      if (res.payment.provider === "VNPAY_SANDBOX" && res.payment.redirect_url) {
+      const returnPath = hostedPaymentReturnPath(res.payment.provider, res.order.id);
+      if ((res.payment.provider === "VNPAY_SANDBOX" || returnPath) && res.payment.redirect_url) {
         window.location.assign(res.payment.redirect_url);
+      } else if (returnPath) {
+        window.location.assign(returnPath);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không thể tạo đơn hàng");
@@ -178,7 +182,12 @@ function CheckoutContent() {
   }
 
   return (
-    <StoreShell customerName={customer?.display_name}>
+    <StoreShell
+      customerName={customer?.display_name}
+      hostedSandbox={paymentMethods.some((method) =>
+        method.available && ["STRIPE_SANDBOX", "ZALOPAY_SANDBOX"].includes(method.id)
+      )}
+    >
       <h1 className="mb-4 text-lg font-extrabold text-slate-900">Thanh toán đơn hàng</h1>
 
       {error && (
@@ -382,8 +391,8 @@ function CheckoutContent() {
                             {pm.id === "LOCAL_MOCK"
                               ? "Mô phỏng SUCCEEDED / PENDING / FAILED / UNKNOWN nội bộ"
                               : pm.available
-                                ? "Chuyển hướng tới cổng thử nghiệm VNPAY Sandbox (API 2.1.0)"
-                                : "Cần cấu hình COMMERCE_VNPAY_TMN_CODE & HASH_SECRET ở backend"}
+                                ? "Mở trang thanh toán do nhà cung cấp vận hành"
+                                : "Chưa có cấu hình Sandbox cho cửa hàng này"}
                           </p>
                         </div>
                       </div>

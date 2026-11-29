@@ -103,6 +103,8 @@ def record_commerce_event(
         "SANDBOX",
         "TEST_FIXTURE",
         "VNPAY_SANDBOX",
+        "STRIPE_SANDBOX",
+        "ZALOPAY_SANDBOX",
         "PRODUCTION",
     ):
         if payment_id:
@@ -116,6 +118,8 @@ def record_commerce_event(
         "SANDBOX",
         "TEST_FIXTURE",
         "VNPAY_SANDBOX",
+        "STRIPE_SANDBOX",
+        "ZALOPAY_SANDBOX",
         "PRODUCTION",
     ):
         derived_source_mode = get_settings().source_mode.strip().upper() or "MOCK"

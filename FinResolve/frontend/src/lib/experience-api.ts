@@ -31,6 +31,14 @@ export type ExperienceBootstrapResponse = {
     connectivity_status: "CONNECTED" | "DISCONNECTED" | "UNCONFIGURED" | "READ_ONLY_PREVIEW" | string;
     storefront_url: string;
     vnpay_enabled: boolean | null;
+    hosted_sandbox?: Partial<Record<"STRIPE_SANDBOX" | "ZALOPAY_SANDBOX", {
+      configured: boolean;
+      checkout_enabled: boolean;
+      query_enabled: boolean;
+      callback_enabled: boolean;
+      verified_sources: string[];
+      refund_enabled: false;
+    }>> | null;
   };
   guardian: {
     worker_healthy: boolean;

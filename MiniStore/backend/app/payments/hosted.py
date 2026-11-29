@@ -1,0 +1,562 @@
+"""Durable hosted checkout and scoped provider observations over the shared ledger."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.errors import CommerceError, ErrorCode
+from app.models.entities import (
+    CommerceSession,
+    Order,
+    Payment,
+    PaymentQueryAttempt,
+    RefundRequest,
+    RefundTransaction,
+)
+from app.models.enums import HOSTED_SANDBOX_PROVIDERS, OrderStatus, PaymentStatus
+from app.payments.adapter import (
+    PaymentCapabilities,
+    PaymentObservation,
+    apply_authoritative_payment_observation,
+    build_payment_observation,
+    ensure_no_active_payment_for_order,
+)
+from app.payments.hosted_protocol import (
+    CALLBACK_METHOD,
+    QUERY_METHOD,
+    SOURCES,
+    STRIPE,
+    ZALOPAY,
+    HostedBinding,
+    HostedClient,
+    ProtocolError,
+    configured_binding,
+    create_parameters,
+    stripe_event,
+    transaction_reference,
+    zalo_event,
+    zalo_transaction,
+)
+
+CLAIM_TTL = timedelta(seconds=45)
+PENDING = (PaymentStatus.INITIATED.value, PaymentStatus.PENDING.value, PaymentStatus.UNKNOWN.value)
+
+
+def hosted_payment_verified(payment: Payment) -> bool:
+    sources = SOURCES.get(payment.provider)
+    if not sources or not payment.provider_binding_id or not payment.provider_txn_no:
+        return False
+    return (
+        payment.provider_environment == payment.provider
+        and payment.status == PaymentStatus.SUCCEEDED.value
+        and (
+            payment.verification_method == QUERY_METHOD
+            and not payment.signature_verified
+            and payment.observation_source == sources[0]
+            or payment.verification_method == CALLBACK_METHOD
+            and payment.signature_verified
+            and payment.observation_source in sources[1:]
+        )
+    )
+
+
+def _error(message: str, code: int = 409) -> CommerceError:
+    if code == 503:
+        error = ErrorCode.BAD_REQUEST
+    elif code == 404:
+        error = ErrorCode.NOT_FOUND
+    else:
+        error = ErrorCode.CONFLICT
+    return CommerceError(error, message, status_code=code)
+
+
+def _lock(db: Session, payment_id: str) -> tuple[Order, Payment]:
+    order_id = db.scalar(select(Payment.order_id).where(Payment.id == payment_id))
+    order = db.scalar(
+        select(Order)
+        .where(Order.id == order_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    payment = db.scalar(
+        select(Payment)
+        .where(Payment.id == payment_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if order is None or payment is None:
+        raise _error("Hosted payment not found", 404)
+    return order, payment
+
+
+def _fingerprint(parameters: dict[str, Any]) -> str:
+    return hashlib.sha256(
+        json.dumps(parameters, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    ).hexdigest()
+
+
+def _time(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+class HostedSandboxAdapter:
+    def __init__(self, provider: str, transport: httpx.BaseTransport | None = None):
+        self.provider_name = provider
+        self.binding = configured_binding(get_settings(), provider)
+        self.transport = transport
+
+    @property
+    def capabilities(self) -> PaymentCapabilities:
+        binding = self.binding
+        return PaymentCapabilities(
+            self.provider_name,
+            bool(binding and binding.checkout),
+            bool(binding and binding.callback),
+            bool(binding and binding.query),
+            False,
+            False,
+            False,
+        )
+
+    def _matches(self, payment: Payment) -> HostedBinding:
+        binding = self.binding
+        if (
+            not binding
+            or payment.provider != binding.provider
+            or payment.provider_binding_id != binding.identity
+            or payment.provider_environment != binding.provider
+            or payment.merchant_id != binding.merchant_id
+        ):
+            raise _error("Hosted sandbox credential binding unavailable", 503)
+        return binding
+
+    def create_payment(
+        self,
+        db: Session,
+        *,
+        order: Order,
+        correlation_id: str,
+        client_ip: str = "127.0.0.1",
+        return_url: str | None = None,
+    ) -> Payment:
+        binding = self.binding
+        if not binding or not binding.checkout or binding.merchant_id != order.merchant_id:
+            raise _error("Hosted sandbox checkout unavailable", 503)
+        if order.total_vnd <= 0:
+            raise _error("Hosted sandbox requires a positive VND total")
+        ensure_no_active_payment_for_order(db, order_id=order.id)
+        now = datetime.now(UTC)
+        ref = transaction_reference(binding.provider, uuid.uuid4().hex, now)
+        parameters = create_parameters(binding, ref, order.id, order.total_vnd, now)
+        payment = Payment(
+            id=f"PAY-{uuid.uuid4().hex[:12].upper()}",
+            order_id=order.id,
+            merchant_id=order.merchant_id,
+            commerce_session_id=order.commerce_session_id,
+            provider=binding.provider,
+            provider_environment=binding.provider,
+            provider_ref=ref,
+            provider_binding_id=binding.identity,
+            amount_vnd=order.total_vnd,
+            correlation_id=correlation_id,
+            status=PaymentStatus.INITIATED.value,
+            hosted_create={
+                "state": "INTENT",
+                "parameters": parameters,
+                "digest": _fingerprint(parameters),
+                "dispatches": 0,
+            },
+            created_at=now,
+        )
+        db.add(payment)
+        db.flush()
+        return payment
+
+    def dispatch_create(self, db: Session, *, payment_id: str) -> Payment:
+        order, payment = _lock(db, payment_id)
+        if self.binding is None or not self.binding.checkout:
+            db.commit()
+            return payment
+        binding = self._matches(payment)
+        world = db.get(CommerceSession, order.commerce_session_id)
+        intent = payment.hosted_create or {}
+        dispatches = int(intent.get("dispatches", 0))
+        now = datetime.now(UTC)
+        fresh_claim = int(intent.get("claim_until", 0)) > int(now.timestamp())
+        stripe_replay = (
+            binding.provider == STRIPE
+            and dispatches == 1
+            and not fresh_claim
+            and now - _time(payment.created_at) < timedelta(minutes=3)
+        )
+        if (
+            world is None
+            or world.world_epoch != order.world_epoch
+            or order.status != OrderStatus.PENDING_PAYMENT.value
+            or payment.status not in PENDING
+            or payment.remote_checkout_ref
+            or fresh_claim
+            or (dispatches and not stripe_replay)
+        ):
+            db.commit()
+            return payment
+        parameters = intent.get("parameters")
+        if not isinstance(parameters, dict) or _fingerprint(parameters) != intent.get("digest"):
+            raise _error("Hosted attempt parameters changed")
+        token, ref, amount = uuid.uuid4().hex, payment.provider_ref, payment.amount_vnd
+        payment.hosted_create = intent | {
+            "state": "IN_FLIGHT",
+            "dispatches": dispatches + 1,
+            "claim": token,
+            "claim_until": int((now + CLAIM_TTL).timestamp()),
+        }
+        payment.status = PaymentStatus.UNKNOWN.value
+        order.payment_status = PaymentStatus.UNKNOWN.value
+        if payment.querydr_next_attempt_at is None:
+            payment.querydr_next_attempt_at = now + timedelta(
+                seconds=900 if binding.provider == ZALOPAY else 60
+            )
+        db.commit()
+
+        remote = None
+        failure = None
+        try:
+            remote = HostedClient(binding, self.transport).create(ref, parameters, amount)
+        except ProtocolError as exc:
+            failure = str(exc)
+        order, payment = _lock(db, payment_id)
+        self._matches(payment)
+        current = payment.hosted_create or {}
+        if current.get("claim") != token:
+            db.commit()
+            return payment
+        payment.hosted_create = current | {
+            "state": "BOUND" if remote else "UNKNOWN",
+            "claim": None,
+            "claim_until": 0,
+            "error": failure,
+        }
+        if remote:
+            payment.remote_checkout_ref = remote.ref
+            payment.redirect_url = (
+                remote.url
+                if order.status == OrderStatus.PENDING_PAYMENT.value and payment.status in PENDING
+                else None
+            )
+            if (
+                payment.status == PaymentStatus.UNKNOWN.value
+                and payment.verification_method is None
+            ):
+                payment.status = PaymentStatus.PENDING.value
+                order.payment_status = PaymentStatus.PENDING.value
+        if payment.querydr_next_attempt_at is None:
+            payment.querydr_next_attempt_at = now + timedelta(
+                seconds=900 if binding.provider == ZALOPAY else 60
+            )
+        db.commit()
+        return payment
+
+    def _apply(
+        self,
+        db: Session,
+        binding: HostedBinding,
+        *,
+        payment: Payment,
+        transaction: str,
+        source: str,
+        method: str,
+        event_id: str | None = None,
+        lease: str | None = None,
+    ) -> Payment:
+        identity = (payment.provider_ref, payment.order_id, payment.amount_vnd)
+        ref, order_id, amount = identity
+        try:
+            result, _ = apply_authoritative_payment_observation(
+                db,
+                expected_provider=binding.provider,
+                provider_ref=ref,
+                notification_id=event_id,
+                merchant_id=binding.merchant_id,
+                order_id=order_id,
+                amount_vnd=amount,
+                target_status=PaymentStatus.SUCCEEDED,
+                observation_source=source,
+                signature_verified=method == CALLBACK_METHOD,
+                provider_environment=binding.provider,
+                provider_txn_no=transaction,
+                expected_provider_binding=binding.identity,
+                verification_method=method,
+                expected_querydr_claim_token=lease,
+            )
+        except IntegrityError as exc:
+            db.rollback()
+            raise _error("Hosted provider object already bound") from exc
+        return result
+
+    def handle_callback(self, db: Session, *, raw: bytes, header: str = "") -> None:
+        binding = self.binding
+        if not binding or not binding.callback:
+            raise _error("Hosted callback disabled", 503)
+        if binding.provider == STRIPE:
+            event = stripe_event(raw, header, binding.callback_key)
+            if "account" in event and event["account"] != binding.account:
+                raise ProtocolError("STRIPE_EVENT_ACCOUNT_MISMATCH")
+            if event.get("type") != "checkout.session.completed":
+                return
+            data = event.get("data")
+            obj = data.get("object") if isinstance(data, dict) else None
+            if not isinstance(obj, dict):
+                raise ProtocolError("STRIPE_MALFORMED_EVENT")
+            ref, event_id = obj.get("client_reference_id"), event.get("id")
+            if not isinstance(event_id, str) or not re.fullmatch(
+                r"evt_[A-Za-z0-9]{8,80}", event_id
+            ):
+                raise ProtocolError("STRIPE_INVALID_EVENT_ID")
+        else:
+            obj = zalo_event(raw, binding.callback_key)
+            ref, event_id = obj.get("app_trans_id"), None
+        if not isinstance(ref, str) or len(ref) > 128:
+            raise ProtocolError("INVALID_REFERENCE")
+        payment = db.scalar(
+            select(Payment).where(
+                Payment.provider_ref == ref,
+                Payment.provider == binding.provider,
+                Payment.provider_binding_id == binding.identity,
+                Payment.merchant_id == binding.merchant_id,
+            )
+        )
+        if payment is None:
+            raise _error("Hosted payment not found", 404)
+        self._matches(payment)
+        intent = payment.hosted_create or {}
+        if not intent.get("dispatches"):
+            raise _error("Hosted intent has not been dispatched")
+        if type(obj.get("amount_total" if binding.provider == STRIPE else "amount")) is not int:
+            raise ProtocolError("INVALID_CALLBACK_AMOUNT")
+        if binding.provider == STRIPE:
+            remote, amount = payment.remote_checkout_ref, payment.amount_vnd
+            if not remote:
+                raise _error("Hosted checkout binding pending")
+            if (
+                obj.get("id") != remote
+                or obj.get("amount_total") != amount
+                or obj.get("livemode") is not False
+                or obj.get("currency") != "vnd"
+            ):
+                raise ProtocolError("STRIPE_EVENT_MISMATCH")
+            payment_id = payment.id
+            db.rollback()
+            observation = HostedClient(binding, self.transport).query(ref, remote, amount)
+            if not observation.transaction or obj.get("payment_intent") != observation.transaction:
+                raise ProtocolError("STRIPE_EVENT_NOT_CONFIRMED")
+            payment = db.get(Payment, payment_id)
+            if payment is None:
+                raise _error("Hosted payment not found", 404)
+            transaction = observation.transaction
+            source = (
+                "STRIPE_CLI_WEBHOOK"
+                if binding.callback_transport == "CLI_FORWARDED"
+                else "STRIPE_WEBHOOK"
+            )
+        else:
+            if (
+                type(obj.get("app_id")) is not int
+                or obj["app_id"] != int(binding.account)
+                or obj["amount"] != payment.amount_vnd
+                or type(obj.get("discount_amount", 0)) is not int
+                or obj.get("discount_amount", 0) != 0
+                or ("app_time" in obj and obj["app_time"] != intent["parameters"]["app_time"])
+                or ("app_user" in obj and obj["app_user"] != intent["parameters"]["app_user"])
+            ):
+                raise ProtocolError("ZALOPAY_CALLBACK_MISMATCH")
+            transaction = zalo_transaction(obj.get("zp_trans_id"))
+            source, event_id = "ZALOPAY_CALLBACK", f"{binding.identity[:32]}:{transaction}"
+        self._apply(
+            db,
+            binding,
+            payment=payment,
+            transaction=transaction,
+            source=source,
+            method=CALLBACK_METHOD,
+            event_id=event_id,
+        )
+
+    def query_payment_status(self, db: Session, *, payment_id: str) -> PaymentObservation:
+        _, payment = _lock(db, payment_id)
+        binding = self._matches(payment)
+        now = datetime.now(UTC)
+        intent = payment.hosted_create or {}
+        age = now - _time(payment.created_at)
+        remote = payment.remote_checkout_ref or (
+            payment.provider_ref if binding.provider == ZALOPAY else ""
+        )
+        if (
+            not binding.query
+            or not remote
+            or not intent.get("dispatches")
+            or payment.status not in PENDING
+            or payment.querydr_exhausted
+            or age >= timedelta(hours=48)
+            or (binding.provider == ZALOPAY and age < timedelta(minutes=15))
+            or (payment.querydr_next_attempt_at and _time(payment.querydr_next_attempt_at) > now)
+            or (payment.querydr_locked_until and _time(payment.querydr_locked_until) > now)
+        ):
+            raise _error("Hosted payment query unavailable or not yet eligible")
+        count = (
+            db.scalar(
+                select(func.count())
+                .select_from(PaymentQueryAttempt)
+                .where(
+                    PaymentQueryAttempt.payment_id == payment.id,
+                )
+            )
+            or 0
+        )
+        if count >= 5:
+            payment.querydr_exhausted = True
+            db.commit()
+            raise _error("Hosted query budget exhausted")
+        token = uuid.uuid4().hex
+        payment.querydr_claim_token = token
+        payment.querydr_locked_until = now + CLAIM_TTL
+        payment.querydr_next_attempt_at = now + timedelta(minutes=1)
+        attempt_id, ref, amount = "PQA-" + token, payment.provider_ref, payment.amount_vnd
+        db.add(
+            PaymentQueryAttempt(
+                id=attempt_id,
+                payment_id=payment.id,
+                order_id=payment.order_id,
+                merchant_id=payment.merchant_id,
+                provider=binding.provider,
+                request_id=token,
+                command="hosted-query",
+                observation_provenance=binding.provider,
+                error_message="IN_FLIGHT",
+            )
+        )
+        db.commit()
+        result = None
+        error = None
+        try:
+            result = HostedClient(binding, self.transport).query(ref, remote, amount)
+            if result.transaction:
+                observed_payment = db.get(Payment, payment_id)
+                if observed_payment is None:
+                    raise _error("Hosted payment not found", 404)
+                self._apply(
+                    db,
+                    binding,
+                    payment=observed_payment,
+                    transaction=result.transaction,
+                    source=SOURCES[binding.provider][0],
+                    method=QUERY_METHOD,
+                    lease=token,
+                )
+        except ProtocolError as exc:
+            error = str(exc)
+            db.rollback()
+        except CommerceError:
+            error = "LOCAL_BINDING_OR_LEASE_CONFLICT"
+            db.rollback()
+        _, payment = _lock(db, payment_id)
+        attempt = db.get(PaymentQueryAttempt, attempt_id)
+        if attempt is not None:
+            attempt.error_message = error
+            attempt.http_status = 200 if result is not None else None
+            attempt.provider_response_code = result.code if result else None
+            attempt.mapped_payment_status = (
+                PaymentStatus.SUCCEEDED.value
+                if result and result.transaction and not error
+                else PaymentStatus.UNKNOWN.value
+            )
+            attempt.response_json = (
+                {"verification_method": QUERY_METHOD} if result and not error else {}
+            )
+        if payment.querydr_claim_token == token:
+            payment.querydr_claim_token = None
+            payment.querydr_locked_until = None
+            payment.querydr_exhausted = count + 1 >= 5
+        db.commit()
+        return build_payment_observation(db, payment=payment)
+
+    def get_authoritative_observation(self, db: Session, *, payment_id: str) -> PaymentObservation:
+        payment = db.get(Payment, payment_id)
+        if payment is None or payment.provider != self.provider_name:
+            raise _error("Hosted payment not found", 404)
+        return build_payment_observation(db, payment=payment)
+
+    def verify_provider_signature(self, *, payload: dict[str, Any], signature: str | None) -> bool:
+        # The inherited dictionary verifier is intentionally unavailable for raw-byte protocols.
+        return False
+
+    def request_refund(
+        self,
+        db: Session,
+        *,
+        refund_request: RefundRequest,
+        idempotency_key: str,
+        operator_id: str = "merchant_operator",
+        client_ip: str = "127.0.0.1",
+    ) -> RefundTransaction:
+        raise _error("Hosted sandbox refunds are disabled", 503)
+
+    def query_refund_status(self, db: Session, *, refund_txn_id: str) -> RefundTransaction:
+        raise _error("Hosted sandbox refunds are disabled", 503)
+
+
+def reconcile_hosted_payments(db: Session, *, limit: int = 5) -> int:
+    now = datetime.now(UTC)
+    scopes = []
+    for provider in sorted(HOSTED_SANDBOX_PROVIDERS):
+        binding = HostedSandboxAdapter(provider).binding
+        if binding is None or not binding.query:
+            continue
+        eligible = (
+            Payment.remote_checkout_ref.is_not(None)
+            if provider == STRIPE
+            else Payment.created_at <= now - timedelta(minutes=15)
+        )
+        scopes.append(
+            and_(
+                Payment.provider == provider,
+                Payment.provider_environment == provider,
+                Payment.merchant_id == binding.merchant_id,
+                Payment.provider_binding_id == binding.identity,
+                eligible,
+            )
+        )
+    if not scopes:
+        return 0
+    rows = db.execute(
+        select(Payment.id, Payment.provider)
+        .where(
+            or_(*scopes),
+            Payment.status.in_(PENDING),
+            Payment.querydr_next_attempt_at <= now,
+            Payment.created_at > now - timedelta(hours=48),
+            Payment.querydr_exhausted.is_(False),
+            or_(Payment.querydr_locked_until.is_(None), Payment.querydr_locked_until <= now),
+        )
+        .order_by(Payment.querydr_next_attempt_at)
+        .limit(limit)
+    ).all()
+    db.commit()
+    count = 0
+    for payment_id, provider in rows:
+        try:
+            HostedSandboxAdapter(provider).query_payment_status(db, payment_id=payment_id)
+            count += 1
+        except CommerceError:
+            db.rollback()
+    return count

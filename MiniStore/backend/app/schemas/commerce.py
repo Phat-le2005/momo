@@ -163,6 +163,8 @@ class PaymentResponse(BaseModel):
     provider_transaction_status: str | None = None
     observation_source: str = "INTERNAL_LEDGER"
     signature_verified: bool = False
+    verification_method: str | None = None
+    hosted_create_state: str | None = None
     last_observed_at: datetime | None = None
     redirect_url: str | None = None
     correlation_id: str

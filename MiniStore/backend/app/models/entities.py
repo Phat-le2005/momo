@@ -535,6 +535,12 @@ class Payment(Base):
         CheckConstraint("amount_vnd >= 0", name="ck_payments_amount_nonneg"),
         CheckConstraint("refunded_amount_vnd >= 0", name="ck_payments_refunded_nonneg"),
         CheckConstraint("refunded_amount_vnd <= amount_vnd", name="ck_payments_refunded_le_amount"),
+        UniqueConstraint(
+            "provider_binding_id", "remote_checkout_ref", name="uq_payment_hosted_checkout"
+        ),
+        UniqueConstraint(
+            "provider_binding_id", "provider_txn_no", name="uq_payment_hosted_transaction"
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -552,6 +558,10 @@ class Payment(Base):
         String(32), default="LOCAL_MOCK", nullable=False
     )
     provider_ref: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
+    provider_binding_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    remote_checkout_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    hosted_create: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    verification_method: Mapped[str | None] = mapped_column(String(40), nullable=True)
     provider_txn_no: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
     provider_txn_date: Mapped[str | None] = mapped_column(String(20), nullable=True)
     provider_create_date: Mapped[str | None] = mapped_column(String(20), nullable=True)
