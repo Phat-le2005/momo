@@ -967,18 +967,56 @@ export interface SandboxActionDefinition {
   conflicts_with: string[];
   supports_stop: boolean;
   supports_scoped_cleanup: boolean;
+  action_kind?: "ATOMIC" | "SCENARIO_PRESET" | "CONTROL" | string;
+  target_type?: "NONE" | "ORDER" | "EVENT" | "VARIANT" | string;
+  output_keys?: string[];
   backing_family: string | null;
+  is_atomic?: boolean;
   is_traffic: boolean;
   is_wait: boolean;
   is_scoped_resume: boolean;
 }
 
+export interface SandboxTargetsResponse {
+  orders: Array<{
+    order_id: string;
+    order_code: string;
+    status: string;
+    payment_status: string;
+    total_vnd: number;
+    created_at: string;
+  }>;
+  payments: Array<{
+    payment_id: string;
+    order_id: string;
+    status: string;
+    amount_vnd: number;
+    is_synced_to_order: boolean;
+  }>;
+  stuck_events: Array<{
+    event_id: string;
+    order_id: string | null;
+    event_type: string;
+    status: string;
+  }>;
+  variants: Array<{
+    variant_id: string;
+    sku: string;
+    product_name: string;
+    price_vnd: number;
+    available_qty: number;
+  }>;
+}
+
 export interface SandboxJudgeStreamItem {
   action_id: string;
+  step_id?: string | null;
   step_index: number;
   action_type: string;
   label_vi: string;
   detail_vi: string;
+  target_id?: string | null;
+  confirmed_effect?: string | null;
   state: string;
   timestamp: string;
 }
@@ -1074,10 +1112,28 @@ export interface SandboxExperimentRun {
     deterministic_score: number;
     recovery_attribution?: string;
     criteria: Record<string, boolean | number | string>;
+    action_evaluations?: Array<{
+      action_id: string;
+      action_type: string;
+      state: string;
+      confirmed_effect?: string | null;
+      target_order_id?: string | null;
+      is_fault_action: boolean;
+      matched_anomaly_ids: string[];
+      detected: boolean | string;
+      verified_recovery: boolean | string;
+      safety_ok: boolean;
+      verdict: string;
+    }>;
     scorecard?: {
+      actions_requested?: number;
       actions_executed: number;
+      actions_confirmed?: number;
+      actions_failed?: number;
+      actions_unknown?: number;
       fault_actions_injected: number;
       incidents_detected: number;
+      incidents_missed?: number;
       false_positives: number;
       verified_recoveries: number;
       human_escalations: number;
@@ -1138,14 +1194,31 @@ export function dispatchSandboxAction(
   });
 }
 
+export function getSandboxTargets(
+  token: string,
+  signal?: AbortSignal,
+): Promise<SandboxTargetsResponse> {
+  return expFetch<SandboxTargetsResponse>("/api/v1/experience/sandbox/targets", {
+    method: "GET",
+    token,
+    signal,
+  });
+}
+
 export function executeSandboxWorkflow(
   token: string,
   body: {
-    steps?: Array<{ action_type: string; params?: Record<string, unknown>; optional?: boolean }>;
+    steps?: Array<{
+      step_id?: string;
+      action_type: string;
+      params?: Record<string, unknown>;
+      optional?: boolean;
+    }>;
     mode: "WORKFLOW" | "BLIND_LEVEL_1" | "BLIND_LEVEL_2" | "BLIND_JUDGE_BUILT";
     include_negative_control?: boolean;
     seed?: number;
     idempotency_key?: string;
+    async_mode?: boolean;
   },
 ): Promise<SandboxRunDetailResponse> {
   return expFetch<SandboxRunDetailResponse>("/api/v1/experience/sandbox/workflows", {

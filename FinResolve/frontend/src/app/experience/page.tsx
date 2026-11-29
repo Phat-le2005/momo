@@ -80,13 +80,13 @@ export default function ExperienceOverviewPage() {
         {[
           {
             label: "Đơn hàng quan sát",
-            value: kpis ? String(kpis.orders_observed) : "—",
+            value: kpis?.orders_observed != null ? String(kpis.orders_observed) : "—",
             note: "Trong phiên hiện tại",
             tone: "text-[#0B1739]",
           },
           {
             label: "Giao dịch thanh toán",
-            value: kpis ? String(kpis.payments_observed) : "—",
+            value: kpis?.payments_observed != null ? String(kpis.payments_observed) : "—",
             note: "Đã ghi nhận từ cửa hàng",
             tone: "text-[#0B1739]",
           },
