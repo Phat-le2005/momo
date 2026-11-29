@@ -1,0 +1,412 @@
+{
+  "commit": "de0b49bac4e3ed6938ab2e3f833d7cae37e8e88f",
+  "tested_at": "2026-11-30",
+  "model_mode": "DEMO_RULES",
+  "internet_status": "NOT_VERIFIED",
+  "providers": [
+    {
+      "provider": "STRIPE_SANDBOX",
+      "credential_scope": "OWNED_SANDBOX",
+      "checkout": "OFFLINE_PASS",
+      "query": "OFFLINE_PASS",
+      "callback": "OFFLINE_PASS",
+      "e2e": "OFFLINE_PASS",
+      "request_count": 4,
+      "blockers": [
+        "Unclaimed private Sandbox restricts card Checkout. Two HTTP 400 responses named payment_method_types. Owner must claim the Sandbox or provide an entitled owned Sandbox. No live Checkout Session or webhook."
+      ]
+    },
+    {
+      "provider": "ZALOPAY_SANDBOX",
+      "credential_scope": "NONE",
+      "checkout": "OFFLINE_PASS",
+      "query": "OFFLINE_PASS",
+      "callback": "OFFLINE_PASS",
+      "e2e": "OFFLINE_PASS",
+      "request_count": 0,
+      "blockers": [
+        "Owned Gateway v2 AppID, Key1 and Key2 and payment instrument unavailable. Sandbox HTTPS callback requires separate owner approval."
+      ]
+    }
+  ],
+  "case_results": [
+    {
+      "id": "DP001",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Default checkout availability test, VNPAY Limited tests, and local Compose overlay config."
+    },
+    {
+      "id": "DP002",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Unknown and disabled providers rejected before checkout reservation. No fixture transport invoked."
+    },
+    {
+      "id": "DP003",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Live key rejected locally; original test account matched in G0. Expired credential and wrong account injections not separately run."
+    },
+    {
+      "id": "DP004",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Outbound hosts pinned with no redirects; callback HTTPS requires exact independently set hostname/path. Individual production/misconfiguration probes not run."
+    },
+    {
+      "id": "DP005",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Known public AppID does not configure a binding; a shared-key callback was not submitted."
+    },
+    {
+      "id": "DP006",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Provider fixture asserted exact persisted total. A separate malicious-client price/currency test was not run against both providers."
+    },
+    {
+      "id": "DP007",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Concurrent same-key replay returned original attempt; single outbound create and concurrent same-stock checkout progressed."
+    },
+    {
+      "id": "DP008",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Same checkout key switched to different provider returned 409 using original order."
+    },
+    {
+      "id": "DP009",
+      "result": "NOT_RUN",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Normal durable intent and post-commit dispatch covered. Crash immediately before first dispatch not injected."
+    },
+    {
+      "id": "DP010",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Stripe fixture raised transport timeout; resume sent exact same body and idempotency key, then bound original attempt."
+    },
+    {
+      "id": "DP011",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Single exact replay within three minutes is coded. Expired window and Stripe cached 500 were not separately forced."
+    },
+    {
+      "id": "DP012",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "On ZaloPay create timeout, resume sent zero creates and query used original app_trans_id. Exact -68 response not injected."
+    },
+    {
+      "id": "DP013",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "While Stripe POST held MockTransport, concurrent same-stock mock checkout completed and replay returned without waiting on provider."
+    },
+    {
+      "id": "DP014",
+      "result": "NOT_RUN",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Response host/schema/amount validated in implementation. Malformed create cases were not each executed."
+    },
+    {
+      "id": "DP015",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Stripe wire VND equals authoritative persisted amount across create and query; HMAC create vector includes 104000 VND."
+    },
+    {
+      "id": "DP016",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Complete/unpaid Session stayed PENDING. Alternate PaymentIntent states were not independently probed."
+    },
+    {
+      "id": "DP017",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Checkout Session and PaymentIntent verified by mock transport; service surfaced authenticated API, false signature flag, booked once."
+    },
+    {
+      "id": "DP018",
+      "result": "NOT_RUN",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Wrong linked Stripe PaymentIntent and wrong account success cases not run individually."
+    },
+    {
+      "id": "DP019",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Stale, wrong key and altered bytes fail raw signature tests; altered signed event HTTP 400. Missing gateway Stripe header fails validation."
+    },
+    {
+      "id": "DP020",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Signed event fixture verified matching Session and Intent; mismatch variants not independently run."
+    },
+    {
+      "id": "DP021",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Same signed event produced one inbox record. Distinct Stripe event IDs and late pending were not separately injected."
+    },
+    {
+      "id": "DP022",
+      "result": "NOT_RUN",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Late cancelled order verified in ZaloPay fixture and VNPAY regression, Stripe-specific late capture not run."
+    },
+    {
+      "id": "DP023",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Wrong endpoint key failed raw Stripe signature validation; fixture callback persisted STRIPE_CLI_WEBHOOK provenance."
+    },
+    {
+      "id": "DP024",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Published synthetic Key1 create vector matches exact Unicode JSON. HTTP fixture accepted signed v2 form values in JSON."
+    },
+    {
+      "id": "DP025",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Vietnam timezone rollover asserted. Stored original app_time matched in callback fixture."
+    },
+    {
+      "id": "DP026",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Synthetic Key1 query HMAC vector matched. Actual fixture requests used original reference."
+    },
+    {
+      "id": "DP027",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "return_code 3 processing fixture preserved prior UNKNOWN."
+    },
+    {
+      "id": "DP028",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "return_code 2 fixture with one error code preserved UNKNOWN; full provider subcode matrix not run."
+    },
+    {
+      "id": "DP029",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Wrong amount rejected before success; missing transaction and discount or binding query cases not separately replayed."
+    },
+    {
+      "id": "DP030",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Successful authenticated ZaloPay query persisted ledger and was read through Commerce HTTP; callback signature flag remained false."
+    },
+    {
+      "id": "DP031",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Exact ZaloPay callback strings validated; altered whitespace rejected; non-order type rejected."
+    },
+    {
+      "id": "DP032",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Wrong app, wrong type, amount, discount and conflicting txn rejected. Other identity variants were not each sent."
+    },
+    {
+      "id": "DP033",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Signed successful ZaloPay callback and replay acknowledged 1; conflicting txn rejected 2; already-cancelled order and inventory were preserved."
+    },
+    {
+      "id": "DP034",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Worker tests used synthetic timestamps for 15 min eligibility, 60 sec interval, 48 h window and five attempts."
+    },
+    {
+      "id": "DP035",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Expired query lease fenced against a successful result and retry counted. Simultaneous signed callback vs query was not forced."
+    },
+    {
+      "id": "DP036",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Ledger unique constraints and type/scope checks exist; concurrent cross-scope collisions not forced."
+    },
+    {
+      "id": "DP037",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Cancelled/expired order and late callback covered with preserved history; concurrent epoch reset not exercised."
+    },
+    {
+      "id": "DP038",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Timeout and HTTP 503 exercised with capped retries. Other status, malformed response and TLS error variants not injected."
+    },
+    {
+      "id": "DP039",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Unauthenticated merchant query rejected, minute budget enforced. Forged merchant/epoch manual query not exercised separately."
+    },
+    {
+      "id": "DP040",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Exact route, methods, hosts, query/encoding, headers and body tested using ASGI. Hosted saturation/body-size variants not run individually."
+    },
+    {
+      "id": "DP041",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Disabled callback route rejected; legacy public gateway and VNPAY Limited tests passed; protected service paths rejected."
+    },
+    {
+      "id": "DP042",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Browser fixture ignores success=true and rejects provider mismatch. Real scoped Commerce API rejects foreign customer and GET had no provider effects."
+    },
+    {
+      "id": "DP043",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Real Chromium checkout reads enabled Stripe/disabled ZaloPay fixture configuration. Radios reflect server result and no card fields are added."
+    },
+    {
+      "id": "DP044",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Real loopback Commerce HTTP and PostgreSQL with both provider transports stubbed: query → ledger → one worker sync; exact stock and provider event attribution verified."
+    },
+    {
+      "id": "DP045",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Service payment read rejects wrong world epoch; VNPAY scope regression passed. New-provider query history and capabilities scope mismatch variants not all called."
+    },
+    {
+      "id": "DP046",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Shared demo fixture treated as unverified by FinResolve detector, Agent and planner; pending fixture preserved. Unknown provider cases not all run."
+    },
+    {
+      "id": "DP047",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "FinResolve reads Stripe query observations and derived STRIPE policy scope on injected competing provider terms; P0 activation tests passed."
+    },
+    {
+      "id": "DP048",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "FinResolve context identifies ZALOPAY/V2_CHECKOUT from server; query and shared scope fixtures preserve verified versus unverified evidence and read-only review."
+    },
+    {
+      "id": "DP049",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Public Policy Center and P0 registry tests passed with 57 active advisory records and 72 V2 candidates, including historical links."
+    },
+    {
+      "id": "DP050",
+      "result": "NOT_IMPLEMENTED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Merchant and worker have scoped query paths. Agent only consumes durable evidence."
+    },
+    {
+      "id": "DP051",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Both provider fixtures through real Commerce HTTP produced dedicated Guardian review hints and REQUEST_MANUAL_REVIEW; no provider calls made by FinResolve."
+    },
+    {
+      "id": "DP052",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "PostgreSQL fresh upgrade, empty baseline downgrade and re-upgrade passed. Historical legacy-row upgrade sample not run."
+    },
+    {
+      "id": "DP053",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Local MOCK acceptance and FinResolve policy / monitor suites passed. Full multi-service runtime acceptance pending GitHub Actions."
+    },
+    {
+      "id": "DP054",
+      "result": "PASS",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "VNPAY Limited tests covered PAY, signed IPN and degraded QueryDR; test suites made no live VNPAY request. Existing deployment profile untouched."
+    },
+    {
+      "id": "DP055",
+      "result": "BLOCKED",
+      "mode": "LIVE_SANDBOX",
+      "evidence": "Unclaimed Stripe Sandbox HTTP 400 in payment_method_types; no Checkout Session was created."
+    },
+    {
+      "id": "DP056",
+      "result": "BLOCKED",
+      "mode": "LIVE_SANDBOX",
+      "evidence": "Stripe webhook implementation tested offline; no matching live Checkout Session."
+    },
+    {
+      "id": "DP057",
+      "result": "BLOCKED",
+      "mode": "LIVE_SANDBOX",
+      "evidence": "ZaloPay owned sandbox app credentials and sandbox test instrument unavailable. No provider request."
+    },
+    {
+      "id": "DP058",
+      "result": "BLOCKED",
+      "mode": "LIVE_SANDBOX",
+      "evidence": "Owned ZaloPay app unavailable and HTTPS callback has no deployment authorization."
+    },
+    {
+      "id": "DP059",
+      "result": "NOT_RUN",
+      "mode": "LIVE_SHARED_DEMO",
+      "evidence": "Official shared demo connectivity intentionally skipped; any public profile would be non-authoritative."
+    },
+    {
+      "id": "DP060",
+      "result": "BLOCKED",
+      "mode": "LIVE_SANDBOX",
+      "evidence": "Live Stripe checkout prerequisite unavailable. Loopback fixture integration passed separately."
+    },
+    {
+      "id": "DP061",
+      "result": "BLOCKED",
+      "mode": "LIVE_SANDBOX",
+      "evidence": "Live ZaloPay app credentials unavailable. Loopback fixture integration passed separately."
+    },
+    {
+      "id": "DP062",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Chromium checked checkout, both return pages and Stripe resume with mock API responses. Competition policy/guest tests observed via targeted backend, full browser suite pending CI."
+    },
+    {
+      "id": "DP063",
+      "result": "NOT_VERIFIED",
+      "mode": "OFFLINE_FIXTURE",
+      "evidence": "Local targeted verification passed. See branch Actions for final commit CI and Runtime Acceptance."
+    }
+  ]
+}
