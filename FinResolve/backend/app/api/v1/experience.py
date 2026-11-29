@@ -3214,6 +3214,30 @@ class ExecuteSandboxWorkflowRequest(BaseModel):
     include_negative_control: bool = True
     seed: int | None = Field(default=None, ge=0, le=2_147_483_647)
     idempotency_key: str | None = Field(default=None, max_length=128)
+    async_mode: bool = True
+
+
+@router.get(
+    "/sandbox/targets",
+    summary="List valid target entities (orders, payments, stuck events, variants) in scope",
+)
+def get_experience_sandbox_targets(
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.judge.orchestrator import list_sandbox_targets
+
+    sup_state = ensure_supervisor_state(db, current_session.id)
+    binding = db.scalar(
+        select(CommerceSourceBinding).where(
+            CommerceSourceBinding.session_id == current_session.id,
+            CommerceSourceBinding.world_epoch == sup_state.world_epoch,
+            CommerceSourceBinding.is_enabled.is_(True),
+        )
+    )
+    if binding is None or not binding.base_url:
+        return {"orders": [], "payments": [], "stuck_events": [], "variants": []}
+    return list_sandbox_targets(binding)
 
 
 @router.post(
@@ -3253,6 +3277,8 @@ def dispatch_experience_sandbox_action(
             "action_id": action_rec.get("action_id"),
             "action_type": action_rec.get("action_type"),
             "title_vi": action_rec.get("title_vi"),
+            "target_id": action_rec.get("target_id"),
+            "confirmed_effect": action_rec.get("confirmed_effect"),
             "state": action_rec.get("state"),
             "result_summary_vi": action_rec.get("result_summary_vi"),
         },
@@ -3315,6 +3341,7 @@ def execute_experience_sandbox_workflow(
         is_blind=is_blind,
         seed=eff_seed,
         idempotency_key=payload.idempotency_key,
+        async_mode=payload.async_mode,
     )
     dual = build_dual_stream_timeline(db, run=run)
     return {
