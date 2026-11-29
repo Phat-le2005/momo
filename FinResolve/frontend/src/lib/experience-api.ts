@@ -710,6 +710,213 @@ export function getExperienceGuardianImpact(
   });
 }
 
+export interface ExperienceBusinessSummaryResponse {
+  source_available: boolean;
+  world_epoch: number;
+  truncated_at_limit?: boolean;
+  counts: {
+    total_orders: number | null;
+    confirmed_payments_count: number | null;
+    confirmed_payments_value_vnd: number | null;
+    payment_success_rate_pct?: number | null;
+    pending_orders: number | null;
+    refunds_count: number | null;
+    refunds_value_vnd: number | null;
+    orders_with_active_issues: number;
+    inventory_items: number | null;
+  };
+  note_vi: string;
+  observed_at: string;
+}
+
+export interface BusinessOrderRow {
+  order_id: string;
+  status: string;
+  payment_status: string;
+  total_amount_vnd: number;
+  currency: string;
+  customer_name: string;
+  items_count: number;
+  reconciliation_status: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  active_incidents: Array<{
+    incident_id: string;
+    title_vi: string;
+    severity: string;
+    execution_state_vi: string;
+  }>;
+  historical_incidents_count: number;
+}
+
+export interface ExperienceBusinessOrdersResponse {
+  source_available: boolean;
+  page: number;
+  page_size: number;
+  total: number;
+  has_more: boolean;
+  items: BusinessOrderRow[];
+  observed_at: string;
+}
+
+export interface ExperienceBusinessOrderDetailResponse {
+  order: Record<string, unknown>;
+  payments: Array<Record<string, unknown>>;
+  timeline: Array<Record<string, unknown>>;
+  active_incidents: BusinessIncident[];
+  historical_incidents: BusinessIncident[];
+  observed_at: string;
+}
+
+export interface BusinessPaymentRow {
+  payment_id: string;
+  order_id: string | null;
+  amount_vnd: number;
+  provider: string;
+  status: string;
+  is_synced_to_order: boolean;
+  reconciliation_required: boolean;
+  refunded_amount_vnd: number;
+  confirmed_at: string | null;
+  active_incidents: Array<{ incident_id: string; title_vi: string; severity: string }>;
+  historical_incidents_count: number;
+}
+
+export interface ExperienceBusinessPaymentsResponse {
+  source_available: boolean;
+  page: number;
+  page_size: number;
+  total: number;
+  has_more: boolean;
+  items: BusinessPaymentRow[];
+  observed_at: string;
+}
+
+export interface BusinessRefundRow {
+  refund_id: string;
+  payment_id: string | null;
+  order_id: string | null;
+  amount_vnd: number;
+  status: string;
+  reason: string | null;
+  created_at: string | null;
+  active_incidents: Array<{ incident_id: string; title_vi: string }>;
+}
+
+export interface ExperienceBusinessRefundsResponse {
+  source_available: boolean;
+  total: number;
+  items: BusinessRefundRow[];
+  observed_at: string;
+}
+
+export interface BusinessInventoryRow {
+  variant_id: string;
+  sku: string | null;
+  product_name: string;
+  on_hand_qty: number;
+  reserved_qty: number;
+  available_qty: number | null;
+  has_discrepancy: boolean;
+  scope: string;
+}
+
+export interface ExperienceBusinessInventoryResponse {
+  source_available: boolean;
+  total: number;
+  items: BusinessInventoryRow[];
+  observed_at: string;
+}
+
+export function getExperienceBusinessSummary(
+  token: string,
+  signal?: AbortSignal,
+): Promise<ExperienceBusinessSummaryResponse> {
+  return expFetch<ExperienceBusinessSummaryResponse>("/api/v1/experience/business/summary", {
+    method: "GET",
+    token,
+    signal,
+  });
+}
+
+export function listExperienceBusinessOrders(
+  token: string,
+  params: {
+    page?: number;
+    page_size?: number;
+    search?: string;
+    status_filter?: string;
+    only_issues?: boolean;
+  } = {},
+  signal?: AbortSignal,
+): Promise<ExperienceBusinessOrdersResponse> {
+  const qs = new URLSearchParams();
+  if (params.page) qs.set("page", String(params.page));
+  if (params.page_size) qs.set("page_size", String(params.page_size));
+  if (params.search && params.search.trim()) qs.set("search", params.search.trim());
+  if (params.status_filter && params.status_filter !== "ALL") {
+    qs.set("status_filter", params.status_filter);
+  }
+  if (params.only_issues) qs.set("only_issues", "true");
+  const query = qs.toString();
+  return expFetch<ExperienceBusinessOrdersResponse>(
+    `/api/v1/experience/business/orders${query ? `?${query}` : ""}`,
+    { method: "GET", token, signal },
+  );
+}
+
+export function getExperienceBusinessOrderDetail(
+  token: string,
+  orderId: string,
+  signal?: AbortSignal,
+): Promise<ExperienceBusinessOrderDetailResponse> {
+  return expFetch<ExperienceBusinessOrderDetailResponse>(
+    `/api/v1/experience/business/orders/${encodeURIComponent(orderId)}`,
+    { method: "GET", token, signal },
+  );
+}
+
+export function listExperienceBusinessPayments(
+  token: string,
+  params: { page?: number; page_size?: number; search?: string; status_filter?: string } = {},
+  signal?: AbortSignal,
+): Promise<ExperienceBusinessPaymentsResponse> {
+  const qs = new URLSearchParams();
+  if (params.page) qs.set("page", String(params.page));
+  if (params.page_size) qs.set("page_size", String(params.page_size));
+  if (params.search && params.search.trim()) qs.set("search", params.search.trim());
+  if (params.status_filter && params.status_filter !== "ALL") {
+    qs.set("status_filter", params.status_filter);
+  }
+  const query = qs.toString();
+  return expFetch<ExperienceBusinessPaymentsResponse>(
+    `/api/v1/experience/business/payments${query ? `?${query}` : ""}`,
+    { method: "GET", token, signal },
+  );
+}
+
+export function listExperienceBusinessRefunds(
+  token: string,
+  signal?: AbortSignal,
+): Promise<ExperienceBusinessRefundsResponse> {
+  return expFetch<ExperienceBusinessRefundsResponse>("/api/v1/experience/business/refunds", {
+    method: "GET",
+    token,
+    signal,
+  });
+}
+
+export function listExperienceBusinessInventory(
+  token: string,
+  signal?: AbortSignal,
+): Promise<ExperienceBusinessInventoryResponse> {
+  return expFetch<ExperienceBusinessInventoryResponse>("/api/v1/experience/business/inventory", {
+    method: "GET",
+    token,
+    signal,
+  });
+}
+
 export {
   computeAdaptivePollIntervalMs,
   detectOverviewToasts,
