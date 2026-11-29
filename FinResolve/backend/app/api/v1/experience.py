@@ -3029,7 +3029,8 @@ def get_experience_sandbox_run_detail(
     current_session: DemoSession = Depends(get_current_session),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    from app.judge.controller import build_experiment_timeline, sanitize_run_for_arena
+    from app.judge.controller import sanitize_run_for_arena
+    from app.judge.orchestrator import build_dual_stream_timeline
     from app.models.judge import BlindChallengeRun
 
     run = db.scalar(
@@ -3040,11 +3041,14 @@ def get_experience_sandbox_run_detail(
     )
     if run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="EXPERIMENT_NOT_FOUND")
-    timeline, incidents = build_experiment_timeline(db, run=run)
+    dual = build_dual_stream_timeline(db, run=run)
     return {
         "run": sanitize_run_for_arena(run),
-        "timeline": timeline,
-        "incidents": incidents,
+        "timeline": dual["unified_timeline"],
+        "judge_stream": dual["judge_stream"],
+        "guardian_stream": dual["guardian_stream"],
+        "incidents": dual["incidents"],
+        "resource_budget": dual["resource_budget"],
         "observed_at": datetime.now(UTC).isoformat(),
     }
 
@@ -3193,3 +3197,131 @@ def cleanup_experience_sandbox_run(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="EXPERIMENT_NOT_FOUND")
     cleanup_res = cleanup_challenge_run_scoped(db, run=run, binding=binding)
     return {"run": sanitize_run_for_arena(run), "cleanup": cleanup_res}
+
+
+class DispatchSandboxActionRequest(BaseModel):
+    action_type: str = Field(..., min_length=2, max_length=64)
+    params: dict[str, Any] = Field(default_factory=dict)
+    run_id: str | None = Field(default=None, max_length=64)
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+
+class ExecuteSandboxWorkflowRequest(BaseModel):
+    steps: list[dict[str, Any]] = Field(default_factory=list)
+    mode: str = Field(
+        default="WORKFLOW", pattern="^(WORKFLOW|BLIND_LEVEL_1|BLIND_LEVEL_2|BLIND_JUDGE_BUILT)$"
+    )
+    include_negative_control: bool = True
+    seed: int | None = Field(default=None, ge=0, le=2_147_483_647)
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+
+@router.post(
+    "/sandbox/actions",
+    summary="Live Control Room: dispatch an atomic sandbox action while Guardian is active",
+)
+def dispatch_experience_sandbox_action(
+    payload: DispatchSandboxActionRequest,
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.judge.controller import sanitize_run_for_arena
+    from app.judge.orchestrator import build_dual_stream_timeline, dispatch_live_playground_action
+
+    sup_state = ensure_supervisor_state(db, current_session.id)
+    binding = _require_active_controller_binding(
+        db, current_session=current_session, sup_state=sup_state
+    )
+    if binding is None or not binding.base_url:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="COMMERCE_SANDBOX_UNCONFIGURED",
+        )
+    run, action_rec = dispatch_live_playground_action(
+        db,
+        session_id=current_session.id,
+        binding=binding,
+        action_type=payload.action_type,
+        params=payload.params,
+        run_id=payload.run_id,
+        idempotency_key=payload.idempotency_key,
+    )
+    dual = build_dual_stream_timeline(db, run=run)
+    return {
+        "run": sanitize_run_for_arena(run),
+        "action": {
+            "action_id": action_rec.get("action_id"),
+            "action_type": action_rec.get("action_type"),
+            "title_vi": action_rec.get("title_vi"),
+            "state": action_rec.get("state"),
+            "result_summary_vi": action_rec.get("result_summary_vi"),
+        },
+        "timeline": dual["unified_timeline"],
+        "judge_stream": dual["judge_stream"],
+        "guardian_stream": dual["guardian_stream"],
+        "incidents": dual["incidents"],
+        "resource_budget": dual["resource_budget"],
+    }
+
+
+@router.post(
+    "/sandbox/workflows",
+    summary="Scenario Builder & Multi-Action Blind Challenge server-side workflow execution",
+)
+def execute_experience_sandbox_workflow(
+    payload: ExecuteSandboxWorkflowRequest,
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    import random
+
+    from app.judge.controller import sanitize_run_for_arena
+    from app.judge.orchestrator import (
+        build_composed_blind_steps,
+        build_dual_stream_timeline,
+        execute_composed_workflow,
+    )
+
+    sup_state = ensure_supervisor_state(db, current_session.id)
+    binding = _require_active_controller_binding(
+        db, current_session=current_session, sup_state=sup_state
+    )
+    if binding is None or not binding.base_url:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="COMMERCE_SANDBOX_UNCONFIGURED",
+        )
+    eff_seed = (
+        payload.seed if payload.seed is not None else random.SystemRandom().randint(1, 999_999)
+    )
+    is_blind = payload.mode in ("BLIND_LEVEL_1", "BLIND_LEVEL_2")
+    if payload.mode == "BLIND_LEVEL_1":
+        steps = build_composed_blind_steps(
+            seed=eff_seed, level=1, include_negative_control=payload.include_negative_control
+        )
+    elif payload.mode == "BLIND_LEVEL_2":
+        steps = build_composed_blind_steps(
+            seed=eff_seed, level=2, include_negative_control=payload.include_negative_control
+        )
+    else:
+        steps = payload.steps
+
+    run = execute_composed_workflow(
+        db,
+        session_id=current_session.id,
+        binding=binding,
+        steps=steps,
+        mode=payload.mode,
+        is_blind=is_blind,
+        seed=eff_seed,
+        idempotency_key=payload.idempotency_key,
+    )
+    dual = build_dual_stream_timeline(db, run=run)
+    return {
+        "run": sanitize_run_for_arena(run),
+        "timeline": dual["unified_timeline"],
+        "judge_stream": dual["judge_stream"],
+        "guardian_stream": dual["guardian_stream"],
+        "incidents": dual["incidents"],
+        "resource_budget": dual["resource_budget"],
+    }

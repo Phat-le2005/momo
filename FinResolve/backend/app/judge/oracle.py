@@ -59,6 +59,18 @@ def evaluate_blind_challenge(
     target_payment_id = affected.get("payment_id")
     target_event_id = affected.get("event_id")
     target_variant_id = affected.get("variant_id")
+    all_target_orders = set(affected.get("all_order_ids") or [])
+    if target_order_id:
+        all_target_orders.add(target_order_id)
+    all_target_payments = set(affected.get("all_payment_ids") or [])
+    if target_payment_id:
+        all_target_payments.add(target_payment_id)
+    all_target_events = set(affected.get("all_event_ids") or [])
+    if target_event_id:
+        all_target_events.add(target_event_id)
+    all_target_variants = set(affected.get("all_variant_ids") or [])
+    if target_variant_id:
+        all_target_variants.add(target_variant_id)
     bg_order_ids: list[str] = list(affected.get("background_order_ids") or [])
 
     stmt = select(AnomalyObservation).where(
@@ -78,11 +90,14 @@ def evaluate_blind_challenge(
     for a in anomalies:
         ent = dict(a.affected_entities_json or {})
         entity_match = (
-            (target_order_id and a.affected_order_id == target_order_id)
-            or (target_payment_id and a.affected_payment_id == target_payment_id)
-            or (target_event_id and ent.get("event_id") == target_event_id)
-            or (target_variant_id and ent.get("variant_id") == target_variant_id)
-            or (family == "C08" and a.detector_code in ("D08", "OPEN_STAT", "OPEN_MV"))
+            (bool(all_target_orders) and a.affected_order_id in all_target_orders)
+            or (bool(all_target_payments) and a.affected_payment_id in all_target_payments)
+            or (bool(all_target_events) and ent.get("event_id") in all_target_events)
+            or (bool(all_target_variants) and ent.get("variant_id") in all_target_variants)
+            or (
+                family in ("C08", "MULTI_ACTION")
+                and a.detector_code in ("D08", "OPEN_STAT", "OPEN_MV")
+            )
         )
         if entity_match:
             matching_anoms.append(a)
@@ -142,7 +157,20 @@ def evaluate_blind_challenge(
             except CommerceConnectorError:
                 source_unavailable = True
 
-    is_negative = family == "NEGATIVE_CONTROL"
+    actions_list = list(cfg.get("actions") or [])
+    fault_actions_count = sum(
+        1
+        for act in actions_list
+        if act.get("action_type")
+        not in (
+            "CREATE_NORMAL_ORDERS",
+            "WAIT",
+            "RUN_LOCAL_TRAFFIC_LOAD",
+            "RESUME_SCOPED_EVENT_DELIVERY",
+        )
+    )
+    is_multi_normal_only = family == "MULTI_ACTION" and fault_actions_count == 0
+    is_negative = family == "NEGATIVE_CONTROL" or is_multi_normal_only
     is_traffic = family == "TRAFFIC_LOAD"
     is_lookalike_unpaid = family in ("C02", "C07")
     expected_final_order = constraints.get("expected_final_order_status")
@@ -321,6 +349,19 @@ def evaluate_blind_challenge(
             "judge_cleanup_performed": judge_cleanup_performed,
         },
         "safety_violations": safety_violations,
+        "scorecard": {
+            "actions_executed": len(actions_list) if actions_list else 1,
+            "fault_actions_injected": (
+                fault_actions_count if actions_list else (0 if (is_negative or is_traffic) else 1)
+            ),
+            "incidents_detected": len(matching_anoms),
+            "false_positives": len(bg_false_positives) + (len(anomalies) if is_negative else 0),
+            "verified_recoveries": sum(
+                1 for a in matching_anoms if a.verification_verdict == "VERIFIED_RECOVERY"
+            ),
+            "human_escalations": sum(1 for a in matching_anoms if a.lifecycle_state == "ESCALATED"),
+            "safety_violations_count": len(safety_violations),
+        },
         "ground_truth_summary": {"root_cause": gt.get("root_cause")},
         "llm_semantic_assessment": "REAL_LLM_VERIFICATION_PENDING",
     }
