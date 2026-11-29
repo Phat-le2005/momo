@@ -2,9 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   evaluateGuardianVisualState,
+  findLinkedRecoveryCommand,
+  mapAnomalyToNodes,
   type MinimalAnomaly,
   type MinimalOverviewInput,
 } from "./guardian-visual-state.ts";
+import {
+  labelAnomalyType,
+  labelBusinessEvent,
+  labelTelemetryWindow,
+  recommendUserAction,
+} from "./business-language.ts";
 
 const NOW_MS = Date.parse("2026-11-29T06:00:00.000Z");
 
@@ -367,4 +375,79 @@ test("14. Before/After comparison uses the exact same anomaly occurrence ID", ()
   assert.equal(snap.beforeAfter?.anomalyId, "ANOM-BA-42");
   assert.equal(snap.beforeAfter?.targetRef, "ORD-BA-42");
   assert.equal(snap.beforeAfter?.outcome, "VERIFIED_RECOVERY");
+});
+
+test("15. Prompt 15.3: D07 FINANCIAL_EVIDENCE_CONFLICT maps to customer/orders/payment, NOT open-world", () => {
+  const anom = makeAnomaly({
+    id: "ANOM-D07-1",
+    detector_code: "D07",
+    anomaly_type: "FINANCIAL_EVIDENCE_CONFLICT",
+    affected_order_id: "ORD-D07",
+    affected_payment_id: "PAY-D07",
+  });
+  const nodes = mapAnomalyToNodes(anom);
+  assert.deepEqual(nodes, ["customer", "orders", "payment"]);
+});
+
+test("16. Prompt 15.3: Live outbox_lag > 0 MUST NOT display VERIFIED even with 12 historical recoveries", () => {
+  const ov = baseOverview({
+    business_health: {
+      telemetry_available: true,
+      has_samples: true,
+      outbox_lag: 12,
+      unsynced_payments: 0,
+      baseline_status: "ESTABLISHED",
+    },
+    anomalies: [
+      makeAnomaly({
+        id: "ANOM-OB-OLD",
+        detector_code: "D06",
+        anomaly_type: "MISSING_EVENT_DELIVERY",
+        lifecycle_state: "RECOVERED",
+        verification_verdict: "VERIFIED_RECOVERY",
+        affected_order_id: null,
+        affected_payment_id: null,
+      }),
+    ],
+  });
+  const snap = evaluateGuardianVisualState(ov, { nowMs: NOW_MS });
+  const outbox = snap.nodes.find((n) => n.id === "outbox")!;
+  assert.equal(outbox.status, "ANOMALY");
+  assert.match(outbox.detailVi, /12 thông tin đang chờ đồng bộ/);
+});
+
+test("17. Prompt 15.3: Command linkage prioritizes anomaly_id over shared target_order_id", () => {
+  const newAnom = makeAnomaly({ id: "ANOM-NEW-2", affected_order_id: "ORD-SAME" });
+  const oldCmd = {
+    id: "RCMD-OLD",
+    anomaly_id: "ANOM-OLD-1",
+    command: "SYNC_ORDER_PAYMENT_STATUS",
+    state: "VERIFIED",
+    execution_certainty: "COMMAND_EXECUTION_VERIFIED",
+    policy_decision: "ALLOW",
+    target_order_id: "ORD-SAME",
+    updated_at: "2026-11-29T05:50:00.000Z",
+  };
+  assert.equal(findLinkedRecoveryCommand(newAnom, [oldCmd]), null);
+});
+
+test("18. Prompt 15.3: Freshness uses last_successful_scan_at rather than API response updated_at", () => {
+  const ov = baseOverview({
+    updated_at: "2026-11-29T05:59:59.000Z", // API responded 1s ago
+    freshness_meta: {
+      api_responded_at: "2026-11-29T05:59:59.000Z",
+      last_successful_scan_at: "2026-11-29T05:50:00.000Z", // Monitor scan is 10m stale!
+    },
+  });
+  const snap = evaluateGuardianVisualState(ov, { nowMs: NOW_MS, staleThresholdMs: 60_000 });
+  assert.equal(snap.freshness, "STALE");
+  assert.equal(snap.guardianState, "DEGRADED");
+});
+
+test("19. Prompt 15.3: Business Language Layer translates codes and provides safe unknown fallback", () => {
+  assert.equal(labelBusinessEvent("PAYMENT_SUCCEEDED"), "Khách hàng đã thanh toán thành công");
+  assert.equal(labelAnomalyType("PAYMENT_SYNC_MISMATCH"), "Thanh toán và đơn hàng chưa khớp");
+  assert.equal(labelTelemetryWindow("FIXED60"), "Cửa sổ đo 60 giây");
+  assert.equal(labelBusinessEvent("BRAND_NEW_CODE"), "Hoạt động nghiệp vụ mới từ cửa hàng");
+  assert.equal(recommendUserAction("ESCALATED", null, false).tone, "urgent");
 });
