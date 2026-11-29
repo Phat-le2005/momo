@@ -42,6 +42,7 @@ export function useExperience(): UseExperienceState {
   const [toasts, setToasts] = useState<ExperienceToast[]>([]);
 
   const tokenRef = useRef<string | null>(null);
+  const seenToastFingerprintsRef = useRef<Set<string>>(new Set());
   const seqRef = useRef(0);
   const appliedSeqRef = useRef(0);
   const consecutiveErrorsRef = useRef(0);
@@ -109,19 +110,37 @@ export function useExperience(): UseExperienceState {
                   })),
                 llm_budget_exhausted: Boolean(ov.llm_budget?.exhausted),
                 source_available: ov.guardian.connectivity_status !== "DISCONNECTED",
+                monitor_healthy:
+                  ov.guardian.worker_healthy &&
+                  ov.guardian.connectivity_status === "CONNECTED" &&
+                  Boolean(ov.guardian.last_scan_at),
               }
             : null;
 
+        if (
+          overviewRef.current &&
+          (overviewRef.current.session_id !== data.session_id ||
+            overviewRef.current.world_epoch !== data.world_epoch)
+        ) {
+          seenToastFingerprintsRef.current.clear();
+        }
         const newToasts = detectOverviewToasts(
           toToastInput(overviewRef.current),
           toToastInput(data)!,
+          seenToastFingerprintsRef.current,
         );
         if (newToasts.length > 0) {
-          setToasts((prev) => {
-            const seen = new Set(prev.map((t) => t.dedupFingerprint ?? t.id));
-            const fresh = newToasts.filter((t) => !seen.has(t.dedupFingerprint ?? t.id));
-            return [...fresh, ...prev].slice(0, 4);
-          });
+          for (const t of newToasts) {
+            if (t.dedupFingerprint) {
+              seenToastFingerprintsRef.current.add(t.dedupFingerprint);
+            }
+          }
+          // Bound dedup history to 200 entries so memory never grows unbounded
+          if (seenToastFingerprintsRef.current.size > 200) {
+            const recent = Array.from(seenToastFingerprintsRef.current).slice(-150);
+            seenToastFingerprintsRef.current = new Set(recent);
+          }
+          setToasts((prev) => [...newToasts, ...prev].slice(0, 4));
         }
 
         overviewRef.current = data;

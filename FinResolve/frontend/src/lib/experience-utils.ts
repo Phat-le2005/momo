@@ -17,6 +17,7 @@ export type OverviewToastAnomaly = {
   detector_code?: string;
   severity?: string;
   lifecycle_state?: string;
+  occurrence_count?: number;
   title_vi?: string;
   affected_order_id?: string | null;
 };
@@ -33,6 +34,7 @@ export type OverviewToastInput = {
   pending_approvals?: Array<{ id: string; action_type?: string }>;
   llm_budget_exhausted?: boolean;
   source_available?: boolean;
+  monitor_healthy?: boolean | null;
 };
 
 export type ExperienceToast = {
@@ -134,6 +136,8 @@ const PAYMENT_STATUS_VI: Record<string, string> = {
   INITIATED: "Đã khởi tạo",
   SUCCEEDED: "Thanh toán thành công",
   PAID: "Đã thanh toán",
+  UNDERPAID: "Thanh toán thiếu",
+  OVERPAID: "Thanh toán vượt mức",
   UNPAID: "Chưa thanh toán",
   FAILED: "Thanh toán thất bại",
   CANCELLED: "Đã hủy thanh toán",
@@ -143,6 +147,7 @@ const PAYMENT_STATUS_VI: Record<string, string> = {
   PARTIALLY_REFUNDED: "Hoàn tiền một phần",
   REFUNDED: "Đã hoàn tiền",
   DUPLICATE_PAYMENT_CONFLICT: "Trùng thanh toán cần đối soát",
+  PAYMENT_CONFLICT: "Mâu thuẫn thanh toán",
   CONFLICT: "Mâu thuẫn thanh toán",
 };
 
@@ -184,50 +189,80 @@ export function formatVnd(amount: number | null | undefined): string {
   return `${Math.round(amount).toLocaleString("vi-VN")} ₫`;
 }
 
+const SEVERITY_RANK: Record<string, number> = {
+  LOW: 1,
+  MEDIUM: 2,
+  HIGH: 3,
+  CRITICAL: 4,
+};
+
 /**
- * Exception-Driven Notification Policy (Prompt 15.6.1 Section 17):
+ * Exception-Driven Notification Policy (Prompt 15.6.2 Sections 10 & 11):
  * - Quiet during normal orders, payments, and silent minor auto-recoveries.
- * - Notifies ONLY on actionable new anomalies (HIGH/CRITICAL/ESCALATED), pending human
- *   approvals, LLM budget exhaustion transitions, or monitoring source disconnection.
- * - Uses stable deduplication fingerprints instead of `overview.updated_at`.
+ * - Notifies on actionable new anomalies (HIGH/CRITICAL/ESCALATED), severity escalation
+ *   (e.g. MEDIUM -> HIGH -> CRITICAL even when lifecycle is unchanged), serious recurrence,
+ *   pending human approvals, truthful budget+monitor status, or source disconnection.
+ * - Respects caller's persistent `seenFingerprints` set so dismissed toasts never reappear.
  */
 export function detectOverviewToasts(
   prev: OverviewToastInput | null,
   next: OverviewToastInput,
+  seenFingerprints?: ReadonlySet<string>,
 ): ExperienceToast[] {
   if (!prev || prev.session_id !== next.session_id || prev.world_epoch !== next.world_epoch) {
     return [];
   }
   const toasts: ExperienceToast[] = [];
   const scopePrefix = `${next.session_id}:e${next.world_epoch}`;
+  const isSeen = (fp: string) => Boolean(seenFingerprints?.has(fp));
 
-  // 1. New actionable anomalies (HIGH/CRITICAL or ESCALATED/UNKNOWN_OUTCOME)
+  // 1. New actionable anomalies, severity escalation, or serious recurrence
   if (Array.isArray(next.anomalies)) {
     const prevMap = new Map((prev.anomalies ?? []).map((a) => [a.id, a]));
     for (const anom of next.anomalies) {
       const lc = (anom.lifecycle_state ?? "").toUpperCase();
       if (lc === "RECOVERED" || lc === "CLOSED") continue;
       const sev = (anom.severity ?? "MEDIUM").toUpperCase();
+      const occ = anom.occurrence_count ?? 1;
       const prevAnom = prevMap.get(anom.id);
+      const prevSev = (prevAnom?.severity ?? "LOW").toUpperCase();
+      const prevOcc = prevAnom?.occurrence_count ?? 1;
+
       const isNew = !prevAnom;
-      const becameEscalated = prevAnom && prevAnom.lifecycle_state !== "ESCALATED" && lc === "ESCALATED";
+      const severityEscalated =
+        Boolean(prevAnom) && (SEVERITY_RANK[sev] ?? 0) > (SEVERITY_RANK[prevSev] ?? 0);
+      const becameEscalated =
+        Boolean(prevAnom) && prevAnom?.lifecycle_state !== "ESCALATED" && lc === "ESCALATED";
+      const recurred = Boolean(prevAnom) && occ > prevOcc;
       const isActionable = sev === "CRITICAL" || sev === "HIGH" || lc === "ESCALATED";
-      if ((isNew || becameEscalated) && isActionable) {
-        const fp = `anom:${scopePrefix}:${anom.id}:${lc}`;
-        toasts.push({
-          id: fp,
-          dedupFingerprint: fp,
-          reasonCode: becameEscalated ? "INCIDENT_ESCALATED" : (anom.detector_code ?? "NEW_INCIDENT"),
-          severity: sev === "CRITICAL" ? "CRITICAL" : "HIGH",
-          actionability: "ACTION_REQUIRED",
-          href: `/experience/incidents/${encodeURIComponent(anom.id)}`,
-          tone: "warning",
-          title: anom.title_vi || `Sự cố mới cần chú ý (${anom.detector_code ?? anom.id})`,
-          detail: anom.affected_order_id
-            ? `Ảnh hưởng đơn ${anom.affected_order_id}. Mở hồ sơ sự cố để kiểm tra chi tiết.`
-            : "Mở hồ sơ sự cố để xem bằng chứng và hành động cần thực hiện.",
-          timestamp: next.updated_at,
-        });
+
+      if ((isNew || severityEscalated || becameEscalated || recurred) && isActionable) {
+        const reason = severityEscalated
+          ? "SEVERITY_ESCALATED"
+          : becameEscalated
+            ? "INCIDENT_ESCALATED"
+            : recurred
+              ? "INCIDENT_RECURRED"
+              : (anom.detector_code ?? "NEW_INCIDENT");
+        const fp = `anom:${scopePrefix}:${anom.id}:occ${occ}:${sev}:${lc}`;
+        if (!isSeen(fp)) {
+          toasts.push({
+            id: fp,
+            dedupFingerprint: fp,
+            reasonCode: reason,
+            severity: sev === "CRITICAL" ? "CRITICAL" : "HIGH",
+            actionability: "ACTION_REQUIRED",
+            href: `/experience/incidents/${encodeURIComponent(anom.id)}`,
+            tone: "warning",
+            title: severityEscalated
+              ? `Mức độ sự cố tăng lên ${sev === "CRITICAL" ? "Khẩn cấp" : "Cao"}`
+              : anom.title_vi || `Sự cố mới cần chú ý (${anom.detector_code ?? anom.id})`,
+            detail: anom.affected_order_id
+              ? `Ảnh hưởng đơn ${anom.affected_order_id}. Mở hồ sơ sự cố để kiểm tra chi tiết.`
+              : "Mở hồ sơ sự cố để xem bằng chứng và hành động cần thực hiện.",
+            timestamp: next.updated_at,
+          });
+        }
       }
     }
   }
@@ -236,8 +271,8 @@ export function detectOverviewToasts(
   if (Array.isArray(next.pending_approvals)) {
     const prevIds = new Set((prev.pending_approvals ?? []).map((p) => p.id));
     for (const prop of next.pending_approvals) {
-      if (!prevIds.has(prop.id)) {
-        const fp = `appr:${scopePrefix}:${prop.id}`;
+      const fp = `appr:${scopePrefix}:${prop.id}`;
+      if (!prevIds.has(prop.id) && !isSeen(fp)) {
         toasts.push({
           id: fp,
           dedupFingerprint: fp,
@@ -254,38 +289,51 @@ export function detectOverviewToasts(
     }
   }
 
-  // 3. Single aggregate notice when LLM budget becomes exhausted
+  // 3. Truthful single aggregate notice when LLM budget becomes exhausted (Section 11)
   if (next.llm_budget_exhausted && !prev.llm_budget_exhausted) {
-    const fp = `budget:${scopePrefix}`;
-    toasts.push({
-      id: fp,
-      dedupFingerprint: fp,
-      reasonCode: "LLM_BUDGET_EXHAUSTED",
-      severity: "MEDIUM",
-      actionability: "AWARENESS",
-      href: "/experience/guardian",
-      tone: "warning",
-      title: "Phân tích AI chuyên sâu tạm dừng do hết ngân sách phiên",
-      detail: "Giám sát xác định vẫn tiếp tục hoạt động bình thường.",
-      timestamp: next.updated_at,
-    });
+    const fp = `budget:${scopePrefix}:${String(next.monitor_healthy ?? "unknown")}:${String(next.source_available ?? "unknown")}`;
+    if (!isSeen(fp)) {
+      let detail =
+        "Phân tích chuyên sâu đang tạm dừng. Chưa thể xác nhận tình trạng giám sát hiện tại.";
+      if (next.source_available === false) {
+        detail =
+          "Phân tích chuyên sâu đang tạm dừng và nguồn dữ liệu giám sát chưa khả dụng.";
+      } else if (next.monitor_healthy === true) {
+        detail =
+          "Phân tích chuyên sâu đang tạm dừng. Hệ thống vẫn tiếp tục giám sát và kiểm tra tự động.";
+      }
+      toasts.push({
+        id: fp,
+        dedupFingerprint: fp,
+        reasonCode: "LLM_BUDGET_EXHAUSTED",
+        severity: next.source_available === false ? "CRITICAL" : "MEDIUM",
+        actionability: next.source_available === false ? "ACTION_REQUIRED" : "AWARENESS",
+        href: "/experience/guardian",
+        tone: "warning",
+        title: "Phân tích AI chuyên sâu tạm dừng do hết ngân sách phiên",
+        detail,
+        timestamp: next.updated_at,
+      });
+    }
   }
 
   // 4. Monitoring source disconnected
   if (next.source_available === false && prev.source_available !== false) {
     const fp = `source_down:${scopePrefix}`;
-    toasts.push({
-      id: fp,
-      dedupFingerprint: fp,
-      reasonCode: "MONITORING_SOURCE_UNAVAILABLE",
-      severity: "CRITICAL",
-      actionability: "ACTION_REQUIRED",
-      href: "/experience/monitoring",
-      tone: "warning",
-      title: "Mất kết nối nguồn dữ liệu cửa hàng",
-      detail: "Dữ liệu hiển thị có thể đã cũ cho đến khi kết nối được khôi phục.",
-      timestamp: next.updated_at,
-    });
+    if (!isSeen(fp)) {
+      toasts.push({
+        id: fp,
+        dedupFingerprint: fp,
+        reasonCode: "MONITORING_SOURCE_UNAVAILABLE",
+        severity: "CRITICAL",
+        actionability: "ACTION_REQUIRED",
+        href: "/experience/monitoring",
+        tone: "warning",
+        title: "Mất kết nối nguồn dữ liệu cửa hàng",
+        detail: "Dữ liệu hiển thị có thể đã cũ cho đến khi kết nối được khôi phục.",
+        timestamp: next.updated_at,
+      });
+    }
   }
 
   return toasts;
