@@ -30,7 +30,9 @@ from app.ai_core.schemas import (
     PlanStepKind,
 )
 from app.ai_core.telemetry import (
+    BudgetExhaustedError,
     LlmInvocationRecord,
+    LlmRequestDescriptor,
     get_execution_context,
     sanitize_provider_error,
 )
@@ -86,6 +88,25 @@ class ModelAdapter(Protocol):
     def generate_structured_json(
         self, system_prompt: str, user_message: str
     ) -> StructuredJsonInvocationResult | None: ...
+
+
+class _OutputTruncatedError(ValueError):
+    """Raised when a provider stops at maxOutputTokens/max_tokens while still carrying usage."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        prompt_tokens: int = 0,
+        completion_tokens: int = 0,
+        thinking_tokens: int = 0,
+        total_tokens: int = 0,
+    ) -> None:
+        super().__init__(message)
+        self.prompt_tokens = prompt_tokens
+        self.completion_tokens = completion_tokens
+        self.thinking_tokens = thinking_tokens
+        self.total_tokens = total_tokens
 
 
 class LLMModelAdapter:
@@ -162,116 +183,164 @@ class LLMModelAdapter:
         system_prompt: str,
         user_message: str,
     ) -> tuple[str, int, int, int]:
-        """Single shared external LLM provider boundary protected by `llm_concurrency_guard()`,
-        bounded transient retry/backoff (429/500/503), optional verified fallback model, and
-        session/worker `RuntimeExecutionContext` budgets and telemetry."""
+        """Single shared external LLM provider boundary with per-attempt payload-aware
+        reservation, bounded transient retry/backoff (429/500/503), optional fallback model,
+        and exact per-attempt usage accounting."""
         exec_ctx = get_execution_context()
-        if exec_ctx is not None:
-            exec_ctx.before_llm_call()
-
-        try:
-            guard_cm = llm_concurrency_guard(
-                session_id=exec_ctx.session_id if exec_ctx is not None else None,
-                provider=self._provider,
-            )
-            guard_cm.__enter__()
-        except Exception:
-            if exec_ctx is not None and exec_ctx.release_llm_reservation is not None:
-                exec_ctx.release_llm_reservation()
-            raise
-
         self._last_used_model = self._model_name
         self._last_retry_count = 0
         self._last_fallback_reason = None
         deadline = time.monotonic() + max(self._timeout * 1.8, 15.0)
+        output_limit = 1024
 
+        client = self._http_client or httpx.Client(timeout=self._timeout)
+        close_client = self._http_client is None
         try:
-            client = self._http_client or httpx.Client(timeout=self._timeout)
-            close_client = self._http_client is None
-            try:
-                models_to_try = [self._model_name]
-                if self._fallback_model_name and self._fallback_model_name != self._model_name:
-                    models_to_try.append(self._fallback_model_name)
+            models_to_try = [self._model_name]
+            if self._fallback_model_name and self._fallback_model_name != self._model_name:
+                models_to_try.append(self._fallback_model_name)
 
-                last_exc: Exception | None = None
-                content = ""
-                p_tok = c_tok = t_tok = 0
-                succeeded = False
+            last_exc: Exception | None = None
+            content = ""
+            p_tok = c_tok = t_tok = 0
+            succeeded = False
+            global_attempt_num = 0
 
-                for idx, active_model in enumerate(models_to_try):
-                    if idx > 0 and last_exc is not None:
-                        self._last_fallback_reason = sanitize_provider_error(last_exc)
-                    retry_budget = self._max_retries if idx == 0 else min(1, self._max_retries)
-                    max_attempts = 1 + retry_budget
-                    for attempt in range(max_attempts):
-                        try:
-                            content, p_tok, c_tok, t_tok = self._dispatch_provider_once(
-                                client, system_prompt, user_message, active_model
-                            )
-                            self._last_used_model = active_model
-                            succeeded = True
-                            break
-                        except Exception as exc:
-                            last_exc = exc
-                            retryable, retry_after = self._is_retryable_status(exc)
-                            has_more_attempts = attempt + 1 < max_attempts
-                            remaining = deadline - time.monotonic()
-                            if retryable and has_more_attempts and remaining > 0.5:
-                                self._last_retry_count += 1
-                                base_delay = (
-                                    retry_after
-                                    if retry_after is not None
-                                    else min(0.6 * (2**attempt), 4.0)
-                                )
-                                jitter = random.uniform(0.05, 0.25)  # noqa: S311
-                                time.sleep(min(base_delay + jitter, max(0.1, remaining - 0.3)))
-                                continue
-                            break
-                    if succeeded:
-                        break
-                    # Only try fallback model on transient/overload/quota/not-found errors
-                    if last_exc is not None:
-                        retryable_fb, _ = self._is_retryable_status(last_exc)
-                        if not retryable_fb:
-                            break
-
-                if not succeeded and last_exc is not None:
-                    raise last_exc
-            except Exception as exc:
-                if exec_ctx is not None:
-                    is_timeout = isinstance(exc, (httpx.TimeoutException, TimeoutError))
-                    exec_ctx.record_llm_outcome(
-                        LlmInvocationRecord(
-                            provider=self._provider,
-                            model_name=self._last_used_model,
-                            succeeded=False,
-                            timed_out=is_timeout,
-                            is_fallback=False,
-                            error_summary=sanitize_provider_error(exc),
-                        )
+            for idx, active_model in enumerate(models_to_try):
+                if idx > 0 and last_exc is not None:
+                    self._last_fallback_reason = sanitize_provider_error(last_exc)
+                retry_budget = self._max_retries if idx == 0 else min(1, self._max_retries)
+                max_attempts = 1 + retry_budget
+                for attempt in range(max_attempts):
+                    global_attempt_num += 1
+                    descriptor = LlmRequestDescriptor(
+                        provider=self._provider,
+                        model=active_model,
+                        system_prompt=system_prompt,
+                        user_message=user_message,
+                        output_token_limit=output_limit,
+                        thinking_token_allowance=256
+                        if self._provider in ("gemini", "google", "google_gemini")
+                        else 0,
+                        attempt_number=global_attempt_num,
+                        is_fallback_model=idx > 0,
                     )
-                raise
-            finally:
-                if close_client:
-                    client.close()
-        finally:
-            guard_cm.__exit__(None, None, None)
+                    # Per-attempt atomic budget check & reservation BEFORE sending HTTP request
+                    if exec_ctx is not None:
+                        exec_ctx.before_llm_call(descriptor)
 
-        if exec_ctx is not None:
-            tokens_unknown = t_tok <= 0 and p_tok <= 0 and c_tok <= 0
-            exec_ctx.record_llm_outcome(
-                LlmInvocationRecord(
-                    provider=self._provider,
-                    model_name=self._last_used_model,
-                    succeeded=True,
-                    timed_out=False,
-                    is_fallback=False,
-                    prompt_tokens=p_tok if not tokens_unknown else None,
-                    completion_tokens=c_tok if not tokens_unknown else None,
-                    total_tokens=t_tok if not tokens_unknown else None,
-                    tokens_unknown=tokens_unknown,
-                )
-            )
+                    try:
+                        guard_cm = llm_concurrency_guard(
+                            session_id=exec_ctx.session_id if exec_ctx is not None else None,
+                            provider=self._provider,
+                        )
+                        guard_cm.__enter__()
+                    except Exception:
+                        if exec_ctx is not None and exec_ctx.release_llm_reservation is not None:
+                            exec_ctx.release_llm_reservation()
+                        raise
+
+                    try:
+                        content, p_tok, c_tok, t_tok = self._dispatch_provider_once(
+                            client, system_prompt, user_message, active_model
+                        )
+                        self._last_used_model = active_model
+                        succeeded = True
+                        if exec_ctx is not None:
+                            tokens_unknown = t_tok <= 0 and p_tok <= 0 and c_tok <= 0
+                            exec_ctx.record_llm_outcome(
+                                LlmInvocationRecord(
+                                    provider=self._provider,
+                                    model_name=active_model,
+                                    succeeded=True,
+                                    timed_out=False,
+                                    is_fallback=False,
+                                    prompt_tokens=p_tok if not tokens_unknown else None,
+                                    completion_tokens=c_tok if not tokens_unknown else None,
+                                    total_tokens=t_tok if not tokens_unknown else None,
+                                    tokens_unknown=tokens_unknown,
+                                )
+                            )
+                        break
+                    except Exception as exc:
+                        last_exc = exc
+                        self._last_used_model = active_model
+                        if exec_ctx is not None:
+                            is_timeout = isinstance(exc, (httpx.TimeoutException, TimeoutError))
+                            is_trunc = isinstance(exc, _OutputTruncatedError)
+                            if isinstance(exc, _OutputTruncatedError):
+                                fcat = "OUTPUT_TRUNCATED"
+                                rec_p = exc.prompt_tokens or None
+                                rec_c = exc.completion_tokens or None
+                                rec_th = exc.thinking_tokens or None
+                                rec_t = exc.total_tokens or None
+                            elif is_timeout:
+                                fcat = "TIMEOUT"
+                                rec_p = rec_c = rec_th = rec_t = None
+                            elif isinstance(
+                                exc, httpx.HTTPStatusError
+                            ) and exc.response.status_code in (
+                                400,
+                                401,
+                                403,
+                                429,
+                            ):
+                                fcat = "PROVIDER_REJECTED"
+                                rec_p = rec_c = rec_th = rec_t = None
+                            else:
+                                fcat = "PROVIDER_ERROR"
+                                rec_p = rec_c = rec_th = rec_t = None
+                            exec_ctx.record_llm_outcome(
+                                LlmInvocationRecord(
+                                    provider=self._provider,
+                                    model_name=active_model,
+                                    succeeded=False,
+                                    timed_out=is_timeout,
+                                    is_fallback=False,
+                                    prompt_tokens=rec_p,
+                                    completion_tokens=rec_c,
+                                    thinking_tokens=rec_th,
+                                    total_tokens=rec_t,
+                                    tokens_unknown=(
+                                        rec_t is None and fcat in ("TIMEOUT", "OUTPUT_TRUNCATED")
+                                    ),
+                                    output_truncated=is_trunc,
+                                    failure_category=fcat,
+                                    error_summary=sanitize_provider_error(exc),
+                                )
+                            )
+                        if isinstance(exc, BudgetExhaustedError):
+                            raise
+                        retryable, retry_after = self._is_retryable_status(exc)
+                        has_more_attempts = attempt + 1 < max_attempts
+                        remaining = deadline - time.monotonic()
+                        if retryable and has_more_attempts and remaining > 0.5:
+                            self._last_retry_count += 1
+                            base_delay = (
+                                retry_after
+                                if retry_after is not None
+                                else min(0.6 * (2**attempt), 4.0)
+                            )
+                            jitter = random.uniform(0.05, 0.25)  # noqa: S311
+                            time.sleep(min(base_delay + jitter, max(0.1, remaining - 0.3)))
+                            continue
+                        break
+                    finally:
+                        guard_cm.__exit__(None, None, None)
+
+                if succeeded:
+                    break
+                if last_exc is not None:
+                    retryable_fb, _ = self._is_retryable_status(last_exc)
+                    if not retryable_fb:
+                        break
+
+            if not succeeded and last_exc is not None:
+                raise last_exc
+        finally:
+            if close_client:
+                client.close()
+
         return content, p_tok, c_tok, t_tok
 
     def generate_plan(self, context: InvestigationContext) -> ModelInvocationResult:
@@ -363,17 +432,26 @@ class LLMModelAdapter:
                 {"role": "user", "content": user_message},
             ],
             "temperature": 0.1,
+            "max_tokens": 1024,
             "response_format": {"type": "json_object"},
         }
         response = client.post(url, headers=headers, json=payload)
         response.raise_for_status()
         body = response.json()
 
-        content = str(body["choices"][0]["message"]["content"])
+        choice = body["choices"][0]
         usage = body.get("usage") or {}
         p_tok = int(usage.get("prompt_tokens") or 0)
         c_tok = int(usage.get("completion_tokens") or 0)
         t_tok = int(usage.get("total_tokens") or (p_tok + c_tok))
+        if str(choice.get("finish_reason") or "").lower() == "length":
+            raise _OutputTruncatedError(
+                "OpenAI-compatible output truncated at max_tokens=1024; incomplete JSON",
+                prompt_tokens=p_tok,
+                completion_tokens=c_tok,
+                total_tokens=t_tok,
+            )
+        content = str(choice["message"]["content"])
         return content, p_tok, c_tok, t_tok
 
     def _call_gemini(
@@ -404,14 +482,20 @@ class LLMModelAdapter:
         body = response.json()
 
         cand = body["candidates"][0]
-        if str(cand.get("finishReason") or "").upper() == "MAX_TOKENS":
-            raise ValueError("Gemini output truncated at maxOutputTokens=1024; incomplete JSON")
-        content = str(cand["content"]["parts"][0]["text"])
         usage = body.get("usageMetadata") or {}
         p_tok = int(usage.get("promptTokenCount") or 0)
         c_tok = int(usage.get("candidatesTokenCount") or 0)
         thoughts_tok = int(usage.get("thoughtsTokenCount") or 0)
         t_tok = int(usage.get("totalTokenCount") or (p_tok + c_tok + thoughts_tok))
+        if str(cand.get("finishReason") or "").upper() == "MAX_TOKENS":
+            raise _OutputTruncatedError(
+                "Gemini output truncated at maxOutputTokens=1024; incomplete JSON",
+                prompt_tokens=p_tok,
+                completion_tokens=c_tok,
+                thinking_tokens=thoughts_tok,
+                total_tokens=t_tok,
+            )
+        content = str(cand["content"]["parts"][0]["text"])
         return content, p_tok, c_tok, t_tok
 
     def _call_anthropic(
@@ -439,11 +523,18 @@ class LLMModelAdapter:
         response.raise_for_status()
         body = response.json()
 
-        content = str(body["content"][0]["text"])
         usage = body.get("usage") or {}
         p_tok = int(usage.get("input_tokens") or 0)
         c_tok = int(usage.get("output_tokens") or 0)
         t_tok = p_tok + c_tok
+        if str(body.get("stop_reason") or "").lower() == "max_tokens":
+            raise _OutputTruncatedError(
+                "Anthropic output truncated at max_tokens=1024; incomplete JSON",
+                prompt_tokens=p_tok,
+                completion_tokens=c_tok,
+                total_tokens=t_tok,
+            )
+        content = str(body["content"][0]["text"])
         return content, p_tok, c_tok, t_tok
 
     @staticmethod
