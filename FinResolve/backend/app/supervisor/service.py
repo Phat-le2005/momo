@@ -85,14 +85,35 @@ CONSERVATIVE_LLM_TOKEN_RESERVATION = 1200
 def estimate_llm_request_tokens(
     prompt_chars: int = 0,
     *,
+    descriptor: Any | None = None,
     output_allowance: int = 1024,
     safety_margin: int = 256,
 ) -> int:
-    """Estimate conservative pre-call token reservation from payload size + output allowance.
+    """Estimate conservative pre-call token reservation from real payload descriptor or size.
 
     Never shrinks below CONSERVATIVE_LLM_TOKEN_RESERVATION so low remaining budget cannot
     sneak a full LLM call past the session token cap.
+    Method: conservative ~3.2 chars/token (Vietnamese + JSON) + output limit + thinking
+    allowance (Gemini) + 80 provider framing overhead + 15% safety margin.
     """
+    if descriptor is not None:
+        sys_len = len(str(getattr(descriptor, "system_prompt", "") or ""))
+        usr_len = len(str(getattr(descriptor, "user_message", "") or ""))
+        tool_len = int(getattr(descriptor, "tool_definitions_chars", 0) or 0)
+        total_chars = sys_len + usr_len + tool_len
+        out_lim = int(
+            getattr(descriptor, "output_token_limit", output_allowance) or output_allowance
+        )
+        provider_l = str(getattr(descriptor, "provider", "") or "").lower()
+        think_raw = getattr(descriptor, "thinking_token_allowance", None)
+        think_est = (
+            int(think_raw) if think_raw is not None else (256 if "gemini" in provider_l else 0)
+        )
+        prompt_est = max(120, int((total_chars + 2) // 3.2)) if total_chars > 0 else 120
+        provider_overhead = 80
+        raw_est = prompt_est + out_lim + think_est + provider_overhead
+        return max(CONSERVATIVE_LLM_TOKEN_RESERVATION, int(raw_est * 1.15))
+
     if prompt_chars <= 0:
         return CONSERVATIVE_LLM_TOKEN_RESERVATION
     estimated_input = max(256, (prompt_chars + 2) // 3)
@@ -1157,7 +1178,7 @@ def _build_execution_context(
             if job.status == SupervisorJobStatus.SUPERSEDED.value:
                 raise JobSupersededError("Job was superseded")
 
-    def _before_llm_call() -> None:
+    def _before_llm_call(descriptor: Any | None = None) -> None:
         _check_guard("before_llm_call")
         now = datetime.now(UTC)
         with maker() as bdb:
@@ -1171,7 +1192,14 @@ def _build_execution_context(
             effective_calls = state.llm_attempts_count + state.llm_reserved_calls
             effective_tokens = state.llm_tokens_used + state.llm_reserved_tokens
             remaining_tokens = max(0, state.llm_budget_tokens - effective_tokens)
-            required_tokens = estimate_llm_request_tokens()
+            required_tokens = estimate_llm_request_tokens(descriptor=descriptor)
+            prompt_chars = (
+                len(str(getattr(descriptor, "system_prompt", "") or ""))
+                + len(str(getattr(descriptor, "user_message", "") or ""))
+                + int(getattr(descriptor, "tool_definitions_chars", 0) or 0)
+                if descriptor is not None
+                else 0
+            )
             if (
                 effective_calls >= state.llm_budget_calls
                 or effective_tokens >= state.llm_budget_tokens
@@ -1204,6 +1232,7 @@ def _build_execution_context(
                         "llm_reserved_tokens": state.llm_reserved_tokens,
                         "llm_budget_tokens": state.llm_budget_tokens,
                         "required_tokens": required_tokens,
+                        "prompt_chars": prompt_chars,
                     },
                 )
                 bdb.commit()
@@ -1233,6 +1262,13 @@ def _build_execution_context(
                 metadata_json={
                     "attempt_number": state.llm_attempts_count + state.llm_reserved_calls,
                     "reserved_tokens": reserve_tok,
+                    "prompt_chars": prompt_chars,
+                    "model": getattr(descriptor, "model", None) if descriptor is not None else None,
+                    "is_fallback_model": (
+                        bool(getattr(descriptor, "is_fallback_model", False))
+                        if descriptor is not None
+                        else False
+                    ),
                 },
             )
             bdb.commit()
@@ -1319,6 +1355,15 @@ def _build_execution_context(
                     state.llm_failed_count += 1
                     if rec.timed_out:
                         state.llm_timeout_count += 1
+                    # Account for token usage on truncated/invalid/timed-out attempts!
+                    if rec.total_tokens is not None and rec.total_tokens > 0:
+                        state.llm_tokens_used += rec.total_tokens
+                    elif rec.failure_category in ("TIMEOUT", "OUTPUT_TRUNCATED", "INVALID_JSON"):
+                        state.llm_tokens_unknown_count += 1
+                        state.llm_tokens_used += min(
+                            reserve_tok if reserve_tok > 0 else UNKNOWN_USAGE_FALLBACK_TOKENS,
+                            UNKNOWN_USAGE_FALLBACK_TOKENS,
+                        )
                     state.last_llm_failed_at = now
                     state.last_llm_error = (rec.error_summary or "LLM provider error")[:500]
                     state.llm_execution_state = LlmExecutionState.LLM_CALL_FAILED.value
@@ -1333,12 +1378,20 @@ def _build_execution_context(
                         title_vi=(
                             "Lượt gọi LLM quá thời gian chờ (timeout)"
                             if rec.timed_out
-                            else "Lượt gọi LLM gặp lỗi từ nhà cung cấp"
+                            else (
+                                "Phản hồi LLM bị cắt tại giới hạn output"
+                                if rec.output_truncated
+                                else "Lượt gọi LLM gặp lỗi từ nhà cung cấp"
+                            )
                         ),
                         detail_vi=state.last_llm_error,
                         metadata_json={
                             "provider": rec.provider,
+                            "model_name": rec.model_name,
                             "timed_out": rec.timed_out,
+                            "output_truncated": rec.output_truncated,
+                            "failure_category": rec.failure_category,
+                            "total_tokens": rec.total_tokens,
                         },
                     )
             state.updated_at = now
@@ -1395,7 +1448,7 @@ def session_budget_context(session_id: str) -> Iterator[None]:
     pending_reservations: list[int] = []
     res_lock = threading.Lock()
 
-    def _before_llm_call() -> None:
+    def _before_llm_call(descriptor: Any | None = None) -> None:
         now = datetime.now(UTC)
         with maker() as bdb:
             state = bdb.scalar(
@@ -1408,7 +1461,7 @@ def session_budget_context(session_id: str) -> Iterator[None]:
             effective_calls = state.llm_attempts_count + state.llm_reserved_calls
             effective_tokens = state.llm_tokens_used + state.llm_reserved_tokens
             remaining_tokens = max(0, state.llm_budget_tokens - effective_tokens)
-            required_tokens = estimate_llm_request_tokens()
+            required_tokens = estimate_llm_request_tokens(descriptor=descriptor)
             if (
                 effective_calls >= state.llm_budget_calls
                 or effective_tokens >= state.llm_budget_tokens
@@ -1488,6 +1541,14 @@ def session_budget_context(session_id: str) -> Iterator[None]:
                     state.llm_failed_count += 1
                     if rec.timed_out:
                         state.llm_timeout_count += 1
+                    if rec.total_tokens is not None and rec.total_tokens > 0:
+                        state.llm_tokens_used += rec.total_tokens
+                    elif rec.failure_category in ("TIMEOUT", "OUTPUT_TRUNCATED", "INVALID_JSON"):
+                        state.llm_tokens_unknown_count += 1
+                        state.llm_tokens_used += min(
+                            reserve_tok if reserve_tok > 0 else UNKNOWN_USAGE_FALLBACK_TOKENS,
+                            UNKNOWN_USAGE_FALLBACK_TOKENS,
+                        )
                     state.last_llm_failed_at = now
                     state.last_llm_error = (rec.error_summary or "LLM provider error")[:500]
                     state.llm_execution_state = LlmExecutionState.LLM_CALL_FAILED.value
@@ -1985,39 +2046,108 @@ def process_next_supervisor_job(
                     )
             elif claimed_case_id:
                 inv_started_at = datetime.now(UTC)
-                inv_res = _run_case_with_honest_fallback(
-                    exec_db,
-                    case_id=claimed_case_id,
-                    session_id=claimed_session_id,
+                triage_route = str(claimed_payload.get("triage_route") or "")
+                skip_llm_first = bool(
+                    triage_route == "SAFE_AUTOMATIC_RECOVERY"
+                    and claimed_payload.get("skip_llm_if_deterministic")
                 )
-                run_id = inv_res.run_id
-                steps_executed = inv_res.steps_executed
-                total_tokens_used = inv_res.total_tokens_used
-                model_mode_val = inv_res.model_mode.value
-                is_fallback = inv_res.is_fallback
-                step_traces = list(inv_res.step_traces)
-                decision_summary = inv_res.decision_summary
+                det_recovered = False
+                if skip_llm_first:
+                    det_run_id = f"RUN-DET-{uuid.uuid4().hex[:8].upper()}"
+                    det_note = _run_commerce_post_investigation_recovery(
+                        exec_db,
+                        case_id=claimed_case_id,
+                        session_id=claimed_session_id,
+                        run_id=det_run_id,
+                        job_id=claimed_job_id,
+                        claim_token=claim_token,
+                        expected_world_epoch=claimed_world_epoch,
+                        run_started_at=inv_started_at,
+                        is_fallback_mode=True,
+                        anomaly_id=(
+                            str(claimed_payload.get("anomaly_id"))
+                            if claimed_payload.get("anomaly_id")
+                            else None
+                        ),
+                        commerce_transport=commerce_transport,
+                    )
+                    from app.models.monitoring import AnomalyObservation as _AnomObs
 
-                # Prompt 14.4 Fix 2: Fence proposals strictly to exact run_id & active claim_token
-                recovery_note = _run_commerce_post_investigation_recovery(
-                    exec_db,
-                    case_id=claimed_case_id,
-                    session_id=claimed_session_id,
-                    run_id=run_id,
-                    job_id=claimed_job_id,
-                    claim_token=claim_token,
-                    expected_world_epoch=claimed_world_epoch,
-                    run_started_at=inv_started_at,
-                    is_fallback_mode=is_fallback or (model_mode_val == "DEMO_RULES"),
-                    anomaly_id=(
-                        str(claimed_payload.get("anomaly_id"))
+                    anom_check = (
+                        exec_db.scalar(
+                            select(_AnomObs).where(
+                                _AnomObs.id == str(claimed_payload.get("anomaly_id")),
+                                _AnomObs.session_id == claimed_session_id,
+                            )
+                        )
                         if claimed_payload.get("anomaly_id")
                         else None
-                    ),
-                    commerce_transport=commerce_transport,
-                )
-                if recovery_note:
-                    decision_summary = f"{decision_summary} | {recovery_note}"
+                    )
+                    if anom_check is not None and anom_check.lifecycle_state == "RECOVERED":
+                        det_recovered = True
+                        run_id = det_run_id
+                        steps_executed = 1
+                        total_tokens_used = 0
+                        model_mode_val = "DETERMINISTIC_TRIAGE"
+                        is_fallback = False
+                        decision_summary = (
+                            "Phục hồi xác định qua Policy Engine & Verifier (0 token LLM)"
+                            + (f" | {det_note}" if det_note else "")
+                        )
+                        vj = dict(anom_check.verification_json or {})
+                        if isinstance(vj.get("triage"), dict):
+                            vj["triage"] = {
+                                **vj["triage"],
+                                "outcome": "RECOVERED_DETERMINISTICALLY",
+                            }
+                            anom_check.verification_json = vj
+                            exec_db.commit()
+                    elif anom_check is not None:
+                        vj = dict(anom_check.verification_json or {})
+                        if isinstance(vj.get("triage"), dict):
+                            vj["triage"] = {
+                                **vj["triage"],
+                                "outcome": "DETERMINISTIC_RECOVERY_FAILED",
+                                "escalated": True,
+                                "escalation_trigger": "DETERMINISTIC_RECOVERY_NOT_VERIFIED",
+                            }
+                            anom_check.verification_json = vj
+                            exec_db.commit()
+
+                if not det_recovered:
+                    inv_res = _run_case_with_honest_fallback(
+                        exec_db,
+                        case_id=claimed_case_id,
+                        session_id=claimed_session_id,
+                    )
+                    run_id = inv_res.run_id
+                    steps_executed = inv_res.steps_executed
+                    total_tokens_used = inv_res.total_tokens_used
+                    model_mode_val = inv_res.model_mode.value
+                    is_fallback = inv_res.is_fallback
+                    step_traces = list(inv_res.step_traces)
+                    decision_summary = inv_res.decision_summary
+
+                    # Prompt 14.4 Fix 2: Fence proposals strictly to exact run_id & claim_token
+                    recovery_note = _run_commerce_post_investigation_recovery(
+                        exec_db,
+                        case_id=claimed_case_id,
+                        session_id=claimed_session_id,
+                        run_id=run_id,
+                        job_id=claimed_job_id,
+                        claim_token=claim_token,
+                        expected_world_epoch=claimed_world_epoch,
+                        run_started_at=inv_started_at,
+                        is_fallback_mode=is_fallback or (model_mode_val == "DEMO_RULES"),
+                        anomaly_id=(
+                            str(claimed_payload.get("anomaly_id"))
+                            if claimed_payload.get("anomaly_id")
+                            else None
+                        ),
+                        commerce_transport=commerce_transport,
+                    )
+                    if recovery_note:
+                        decision_summary = f"{decision_summary} | {recovery_note}"
     except JobCancelledError as exc:
         terminal_outcome = "CANCELLED"
         exec_error = str(exc)

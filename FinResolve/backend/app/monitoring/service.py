@@ -488,6 +488,8 @@ def _create_commerce_case_and_job(
     binding: CommerceSourceBinding,
     obs: AnomalyObservation,
     candidate: DetectedAnomaly,
+    triage_route: str = "LLM_INVESTIGATION_REQUIRED",
+    triage_escalated: bool = False,
 ) -> tuple[str | None, str | None]:
     """Create 1 `Case(source_system="COMMERCE_HTTP")` + 1 `SupervisorJob` respecting quotas."""
     settings = get_settings()
@@ -586,7 +588,13 @@ def _create_commerce_case_and_job(
         session_id=sess.id,
         case_id=case.id,
         reason_vi=f"Autonomous Monitor [{candidate.detector_code}] {candidate.anomaly_type}",
-        payload_extra={"detector_code": candidate.detector_code, "anomaly_id": obs.id},
+        payload_extra={
+            "detector_code": candidate.detector_code,
+            "anomaly_id": obs.id,
+            "triage_route": triage_route,
+            "triage_escalated": triage_escalated,
+            "skip_llm_if_deterministic": triage_route == "SAFE_AUTOMATIC_RECOVERY",
+        },
     )
     record_activity(
         db,
@@ -608,6 +616,129 @@ def _create_commerce_case_and_job(
     return case.id, job.id
 
 
+def _apply_runtime_triage(
+    db: Session,
+    *,
+    binding: CommerceSourceBinding,
+    obs: AnomalyObservation,
+    candidate: DetectedAnomaly,
+    auto_create_case: bool,
+    now: datetime,
+) -> bool:
+    """Run Intelligent Triage, persist audit trail, and execute the decided route."""
+    from app.incidents.triage import build_triage_audit_record, triage_anomaly
+
+    verif_json = dict(obs.verification_json or {})
+    prev_triage = verif_json.get("triage") if isinstance(verif_json.get("triage"), dict) else None
+    prior_failed = bool(
+        obs.verification_verdict in ("STILL_INCONSISTENT", "UNKNOWN_OUTCOME")
+        or (prev_triage and prev_triage.get("outcome") == "DETERMINISTIC_RECOVERY_FAILED")
+    )
+
+    decision = triage_anomaly(
+        detector_code=candidate.detector_code,
+        anomaly_type=candidate.anomaly_type,
+        severity=candidate.severity,
+        evidence_refs=candidate.evidence_refs,
+        affected_entities=candidate.affected_entities,
+        observation_count=int(obs.observation_count or 1),
+        occurrence_count=int(obs.occurrence_count or 1),
+        prior_recovery_failed=prior_failed,
+    )
+
+    prev_rev = str(prev_triage.get("evidence_revision") or "") if prev_triage else ""
+    prev_route = str(prev_triage.get("route") or "") if prev_triage else ""
+    changed = (
+        prev_triage is None
+        or prev_rev != decision.evidence_revision
+        or prev_route != decision.route
+    )
+
+    created_case = False
+    outcome = "ROUTED"
+    should_enqueue = decision.route in ("SAFE_AUTOMATIC_RECOVERY", "LLM_INVESTIGATION_REQUIRED")
+
+    if (
+        auto_create_case
+        and should_enqueue
+        and obs.linked_case_id is None
+        and obs.lifecycle_state == "OBSERVED"
+    ):
+        cid, jid = _create_commerce_case_and_job(
+            db,
+            binding=binding,
+            obs=obs,
+            candidate=candidate,
+            triage_route=decision.route,
+            triage_escalated=decision.escalated,
+        )
+        if cid is not None:
+            obs.linked_case_id = cid
+            obs.linked_job_id = jid
+            obs.lifecycle_state = "INVESTIGATING"
+            created_case = True
+            outcome = (
+                "ENQUEUED_SAFE_AUTOMATIC_RECOVERY"
+                if decision.route == "SAFE_AUTOMATIC_RECOVERY"
+                else "ENQUEUED_LLM_INVESTIGATION"
+            )
+    elif decision.route == "HUMAN_REVIEW_REQUIRED":
+        obs.lifecycle_state = "ESCALATED"
+        outcome = "ESCALATED_FOR_HUMAN_REVIEW"
+    elif decision.route == "BUSINESS_ACTION_REQUIRED":
+        outcome = "ROUTED_TO_MERCHANT_TASK_NO_LLM"
+    elif decision.route == "DETERMINISTIC_CHECK":
+        outcome = "ROUTED_TO_DETERMINISTIC_CHECK_NO_LLM"
+    elif decision.route == "WATCH_ONLY":
+        outcome = "WATCH_ONLY_NO_LLM"
+    elif prev_triage and not changed:
+        outcome = str(prev_triage.get("outcome") or "ROUTED")
+
+    if changed or created_case:
+        audit_rec = build_triage_audit_record(
+            anomaly_id=obs.id,
+            occurrence_count=int(obs.occurrence_count or 1),
+            session_id=binding.session_id,
+            merchant_id=binding.merchant_id,
+            world_epoch=binding.world_epoch,
+            decision=decision,
+            evidence_refs=candidate.evidence_refs,
+            outcome=outcome,
+            decided_at=now,
+        )
+        verif_json["triage"] = audit_rec
+        history = list(verif_json.get("triage_history") or [])
+        history.append(audit_rec)
+        verif_json["triage_history"] = history[-10:]
+        obs.verification_json = verif_json
+
+        sup_state = ensure_supervisor_state(db, binding.session_id)
+        record_activity(
+            db,
+            session_id=binding.session_id,
+            world_epoch=sup_state.world_epoch,
+            kind="TRIAGE_DECISION",
+            title_vi=(
+                f"Phân loại [{candidate.detector_code}] -> {decision.route}"
+                + (" (Nâng cấp)" if decision.escalated else "")
+            ),
+            detail_vi=decision.reason_vi[:300],
+            case_id=obs.linked_case_id,
+            job_id=obs.linked_job_id,
+            metadata_json={
+                "anomaly_id": obs.id,
+                "detector_code": candidate.detector_code,
+                "route": decision.route,
+                "requires_llm": decision.requires_llm,
+                "escalated": decision.escalated,
+                "escalation_trigger": decision.escalation_trigger,
+                "evidence_revision": decision.evidence_revision,
+                "outcome": outcome,
+            },
+        )
+    return created_case
+
+
 def record_or_update_anomaly(
     db: Session,
     *,
@@ -617,7 +748,7 @@ def record_or_update_anomaly(
     lease_token: str | None = None,
     expected_world_epoch: int | None = None,
 ) -> tuple[AnomalyObservation, bool]:
-    """Durably upsert `AnomalyObservation` with lease fencing, row locking, and recurrence."""
+    """Durably upsert `AnomalyObservation` with lease fencing, locking, triage, and recurrence."""
     locked_binding = _assert_binding_lease_in_txn(
         db,
         binding_id=binding.id,
@@ -637,6 +768,8 @@ def record_or_update_anomaly(
     if existing is not None:
         existing.observation_count += 1
         existing.last_observed_at = now
+        existing.severity = candidate.severity
+        existing.affected_entities_json = candidate.affected_entities
         existing.evidence_refs_json = candidate.evidence_refs
         existing.rationale = candidate.rationale
         existing.updated_at = now
@@ -669,19 +802,14 @@ def record_or_update_anomaly(
             existing.verification_verdict = None
             existing.verified_recovered_at = None
 
-        if (
-            auto_create_case
-            and existing.linked_case_id is None
-            and existing.lifecycle_state == "OBSERVED"
-        ):
-            cid, jid = _create_commerce_case_and_job(
-                db, binding=locked_binding, obs=existing, candidate=candidate
-            )
-            if cid is not None:
-                existing.linked_case_id = cid
-                existing.linked_job_id = jid
-                existing.lifecycle_state = "INVESTIGATING"
-                created_case = True
+        created_case = _apply_runtime_triage(
+            db,
+            binding=locked_binding,
+            obs=existing,
+            candidate=candidate,
+            auto_create_case=auto_create_case,
+            now=now,
+        )
         db.commit()
         db.refresh(existing)
         return existing, created_case
@@ -731,16 +859,14 @@ def record_or_update_anomaly(
         db.refresh(existing2)
         return existing2, False
 
-    created_case = False
-    if auto_create_case:
-        cid, jid = _create_commerce_case_and_job(
-            db, binding=locked_binding, obs=obs, candidate=candidate
-        )
-        if cid is not None:
-            obs.linked_case_id = cid
-            obs.linked_job_id = jid
-            obs.lifecycle_state = "INVESTIGATING"
-            created_case = True
+    created_case = _apply_runtime_triage(
+        db,
+        binding=locked_binding,
+        obs=obs,
+        candidate=candidate,
+        auto_create_case=auto_create_case,
+        now=now,
+    )
 
     db.commit()
     db.refresh(obs)
