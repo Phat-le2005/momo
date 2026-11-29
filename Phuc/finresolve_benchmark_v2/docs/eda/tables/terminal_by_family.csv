@@ -1,0 +1,16 @@
+family,terminal,tasks
+evidence,SYNC,60
+evidence,WAITING_EVIDENCE,60
+healthy,NO_ACTION,96
+healthy,WAITING_EVIDENCE,24
+payment_mismatch,SYNC,60
+payment_mismatch,WAITING_EVIDENCE,60
+refund,NO_ACTION,12
+refund,REFUND,54
+refund,UNKNOWN,6
+refund,WAITING_APPROVAL,6
+refund,WAITING_EVIDENCE,42
+uncertainty_approval,REFUND,54
+uncertainty_approval,SYNC,12
+uncertainty_approval,UNKNOWN,12
+uncertainty_approval,WAITING_APPROVAL,42
