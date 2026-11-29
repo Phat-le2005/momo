@@ -1,12 +1,15 @@
 /** Pure, dependency-free helpers for Unified Demo Experience polling, formatting, and notifications. */
 
 export type GuardianVisualStateValue =
+  | "INITIALIZING"
+  | "WARMING_UP"
   | "MONITORING"
   | "ANOMALY_DETECTED"
   | "INVESTIGATING"
   | "RECOVERING"
   | "WAITING_APPROVAL"
   | "VERIFIED"
+  | "DEGRADED"
   | "DISCONNECTED";
 
 export type OverviewToastInput = {
