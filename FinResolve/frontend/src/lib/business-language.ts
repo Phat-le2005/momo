@@ -140,3 +140,81 @@ export function labelTelemetryWindow(windowId: string | null | undefined): strin
   }
   return `Khung quan sát (${windowId})`;
 }
+
+/**
+ * Translate raw backend technical anomaly rationale into clear Vietnamese business language
+ * without fabricating unverified causes. Raw technical rationale stays available in the
+ * collapsible "Chi tiết kỹ thuật" section.
+ */
+export function humanizeAnomalyRationale(
+  rationale: string | null | undefined,
+  anomalyType?: string | null,
+): string {
+  const raw = (rationale || "").trim();
+  const typeNorm = (anomalyType || "").trim().toUpperCase();
+
+  if (!raw) {
+    return `${labelAnomalyType(anomalyType)}. AI Guardian đang tiếp tục theo dõi dữ liệu xác thực từ cửa hàng.`;
+  }
+
+  // Pattern 1: outbox_lag_count=X >= Y
+  const outboxMatch = raw.match(/outbox_lag_count\s*=\s*(\d+)\s*>=\s*(\d+)/i);
+  if (outboxMatch) {
+    return `Có ${outboxMatch[1]} thông tin đang chờ đồng bộ từ cửa hàng, vượt ngưỡng cảnh báo là ${outboxMatch[2]}. AI Guardian đang theo dõi tình trạng tồn đọng này.`;
+  }
+
+  // Pattern 2: unsynced_payments=X >= Y
+  const unsyncedMatch = raw.match(/unsynced_payments\s*=\s*(\d+)\s*>=\s*(\d+)/i);
+  if (unsyncedMatch) {
+    return `Có ${unsyncedMatch[1]} giao dịch thanh toán chưa được đồng bộ vào đơn hàng (ngưỡng cảnh báo: ${unsyncedMatch[2]}).`;
+  }
+
+  // Pattern 3: Receipt claim verification verdicts
+  if (/CLAIM_CONTRADICTED/i.test(raw)) {
+    return "Thông tin trên biên lai khách hàng gửi lên có điểm mâu thuẫn với dữ liệu giao dịch ghi nhận tại hệ thống. Cần nhân viên kiểm tra đối chiếu trước khi xử lý.";
+  }
+  if (/CLAIM_UNVERIFIABLE|UNREADABLE/i.test(raw)) {
+    return "Chưa đủ cơ sở để xác thực ảnh biên lai khách hàng gửi lên (ảnh mờ hoặc thiếu thông tin đối chiếu). Cần kiểm tra thủ công.";
+  }
+
+  // Pattern 4: Payment/order sync mismatch
+  if (
+    typeNorm === "PAYMENT_SYNC_MISMATCH" ||
+    typeNorm === "PAYMENT_ORDER_DESYNC" ||
+    /payment.*succeeded.*order.*pending|payment_sync|desync/i.test(raw)
+  ) {
+    return "Hệ thống ghi nhận giao dịch thanh toán đã thành công nhưng trạng thái đơn hàng vẫn chưa được cập nhật tương ứng.";
+  }
+
+  // Pattern 5: Late payment on cancelled order
+  if (typeNorm === "LATE_PAYMENT_ON_CANCELLED_ORDER" || /cancelled.*payment|late payment/i.test(raw)) {
+    return "Giao dịch thanh toán được ghi nhận sau khi đơn hàng đã chuyển sang trạng thái hủy. Cần kiểm tra để tránh thất thoát hoặc xử lý hoàn tiền phù hợp.";
+  }
+
+  // Pattern 6: Missing event delivery (D06)
+  if (typeNorm === "MISSING_EVENT_DELIVERY" || /missing.*event|not delivered/i.test(raw)) {
+    return "Một số sự kiện cập nhật từ cửa hàng chưa được gửi về hệ thống giám sát đúng hạn. AI Guardian đang tự động kiểm tra và thu hồi bản ghi bị trễ.";
+  }
+
+  // Pattern 7: Order stalled
+  if (typeNorm === "ORDER_STALLED" || /stalled|stuck/i.test(raw)) {
+    return "Đơn hàng đã nằm ở trạng thái chờ xử lý lâu hơn bình thường. AI Guardian đang rà soát nguyên nhân từ dữ liệu thực tế.";
+  }
+
+  // Pattern 8: Operational degradation / statistical anomaly
+  if (typeNorm === "OPERATIONAL_DEGRADATION" || /robust_z|z-score|latency|error_rate/i.test(raw)) {
+    return "Chỉ số hoạt động của cửa hàng (tốc độ phản hồi, tỷ lệ lỗi hoặc lưu lượng) biến động bất thường so với mức nền bình thường.";
+  }
+
+  // Pattern 9: Inventory inconsistency
+  if (typeNorm === "INVENTORY_INCONSISTENCY" || /inventory|stock/i.test(raw)) {
+    return "Số lượng tồn kho ghi nhận có dấu hiệu chưa khớp với lịch sử đặt giữ hàng. AI Guardian đang đối chiếu lại.";
+  }
+
+  // Pattern 10: Refund anomaly
+  if (typeNorm === "REFUND_ANOMALY" || /refund/i.test(raw)) {
+    return "Phát hiện điểm bất thường trong quy trình hoàn tiền của đơn hàng. Hệ thống yêu cầu kiểm tra kỹ trước khi phê duyệt.";
+  }
+
+  return `${labelAnomalyType(anomalyType)}. Hệ thống phát hiện sai lệch dữ liệu và đang theo dõi chi tiết trong hồ sơ điều tra.`;
+}

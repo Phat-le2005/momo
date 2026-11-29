@@ -3,28 +3,28 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ActionCenterPanel } from "@/components/ActionCenterPanel";
-import { BusinessCharts, type TelemetryPoint } from "@/components/BusinessCharts";
+import { BusinessCharts } from "@/components/BusinessCharts";
 import { GuardianBadge } from "@/components/GuardianBadge";
 import { GuardianFocusMode } from "@/components/GuardianFocusMode";
+import { IncidentDetailDrawer } from "@/components/IncidentDetailDrawer";
 import { LivingBusinessNetwork } from "@/components/LivingBusinessNetwork";
 import { SectionErrorBoundary } from "@/components/SectionErrorBoundary";
 import { useExperience } from "@/hooks/useExperience";
 import {
+  humanizeAnomalyRationale,
   labelAnomalyType,
   labelLifecycleState,
-  labelRecoveryCommand,
-  labelVerificationVerdict,
-  recommendUserAction,
+  labelSeverity,
 } from "@/lib/business-language";
 import {
   formatMetricOrEmpty,
   formatPercentOrEmpty,
   translateBusinessEventVi,
+  type AnalyticsWindow,
   type ExperienceAnomaly,
 } from "@/lib/experience-api";
 import {
   evaluateGuardianVisualState,
-  findLinkedRecoveryCommand,
   type SignalTrackerState,
 } from "@/lib/guardian-visual-state";
 
@@ -130,14 +130,10 @@ export function ExperienceCommandCenter() {
   const [activatingOperator, setActivatingOperator] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
-  const [timeWindow, setTimeWindow] = useState<"5m" | "15m" | "1h" | "24h">("15m");
+  const [timeWindow, setTimeWindow] = useState<AnalyticsWindow>("15m");
   const [showOnboarding, setShowOnboarding] = useState(true);
-  const [telemetryHistory, setTelemetryHistory] = useState<{
-    scopeKey: string;
-    points: TelemetryPoint[];
-  }>({ scopeKey: "", points: [] });
-
   const [seenTracker, setSeenTracker] = useState<SignalTrackerState | null>(null);
+  const sessionToken = bootstrap?.session.token ?? null;
 
   const visualSnapshot = useMemo(
     () =>
@@ -162,41 +158,6 @@ export function ExperienceCommandCenter() {
     }
     return undefined;
   }, [visualSnapshot.nextTracker, visualSnapshot.freshEventIds.length, seenTracker]);
-
-  // Accumulate deduplicated real session telemetry samples for Business Charts (zero fake points!)
-  useEffect(() => {
-    if (!overview || !overview.business_health.telemetry_available) return;
-    const scopeKey = `${overview.session_id}:epoch:${overview.world_epoch}`;
-    const ts =
-      overview.freshness_meta?.last_successful_scan_at ??
-      overview.guardian.last_scan_at ??
-      overview.updated_at;
-    const nextPoint: TelemetryPoint = {
-      timestamp: ts,
-      rps: overview.business_health.rps,
-      p95_latency_ms: overview.business_health.p95_latency_ms,
-      error_rate: overview.business_health.error_rate,
-      outbox_lag: overview.business_health.outbox_lag,
-    };
-    const id = setTimeout(() => {
-      setTelemetryHistory((prev) => {
-        if (prev.scopeKey !== scopeKey) {
-          return { scopeKey, points: [nextPoint] };
-        }
-        if (prev.points.some((p) => p.timestamp === ts)) {
-          return prev;
-        }
-        return { scopeKey, points: [...prev.points, nextPoint].slice(-40) };
-      });
-    }, 0);
-    return () => clearTimeout(id);
-  }, [overview]);
-
-  // Live-updating selected anomaly (never freezes a stale snapshot in the drawer!)
-  const selectedAnomaly: ExperienceAnomaly | null = useMemo(() => {
-    if (!selectedAnomalyId || !overview) return null;
-    return overview.anomalies.find((a) => a.id === selectedAnomalyId) ?? null;
-  }, [overview, selectedAnomalyId]);
 
   const setSelectedAnomaly = (anom: ExperienceAnomaly | null) => {
     setSelectedAnomalyId(anom ? anom.id : null);
@@ -410,205 +371,12 @@ export function ExperienceCommandCenter() {
         </div>
       )}
 
-      {/* Incident Detail Drawer (z-[60] so it always opens cleanly above Focus Mode; auto-updates live!) */}
-      {selectedAnomaly && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Chi tiết sự cố"
-          className="fixed inset-0 z-[60] flex justify-end bg-slate-900/35 backdrop-blur-xs"
-          onClick={() => setSelectedAnomaly(null)}
-        >
-          <div
-            className="h-full w-full max-w-lg overflow-y-auto border-l border-[#E2E8F0] bg-white p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3 border-b border-[#E2E8F0] pb-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#2563EB]">
-                  Chi tiết bất thường
-                </p>
-                <h3 className="mt-1 text-lg font-bold text-[#0F172A]">
-                  {selectedAnomaly.anomaly_type}
-                </h3>
-                <p className="mt-0.5 font-mono text-xs text-[#64748B]">
-                  {selectedAnomaly.id} · {selectedAnomaly.detector_code}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedAnomaly(null)}
-                className="rounded-lg border border-[#E2E8F0] px-2.5 py-1 text-xs font-medium text-[#64748B] hover:bg-[#F8FAFC]"
-              >
-                Đóng
-              </button>
-            </div>
-
-            <div className="mt-4 flex flex-wrap gap-2">
-              <span
-                className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${severityPill(
-                  selectedAnomaly.severity,
-                )}`}
-              >
-                Mức độ: {selectedAnomaly.severity}
-              </span>
-              <span
-                className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${lifecyclePill(
-                  selectedAnomaly.lifecycle_state,
-                )}`}
-              >
-                Trạng thái: {selectedAnomaly.lifecycle_state}
-              </span>
-              {selectedAnomaly.verification_verdict && (
-                <span className="rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#047857]">
-                  Kiểm chứng: {selectedAnomaly.verification_verdict}
-                </span>
-              )}
-            </div>
-
-            <div className="mt-5 space-y-4">
-              {/* 1. Chuyện gì đang xảy ra? & 2. Doanh nghiệp bị ảnh hưởng thế nào? */}
-              <div className="rounded-2xl border border-[#DBEAFE] bg-[#F8FAFF] p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#1D4ED8]">
-                    1. Chuyện gì đang xảy ra?
-                  </p>
-                  <span className="rounded-full border border-[#E2E8F0] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#475569]">
-                    {labelLifecycleState(selectedAnomaly.lifecycle_state)}
-                  </span>
-                </div>
-                <p className="mt-1.5 text-sm font-bold text-[#0B1739]">
-                  {labelAnomalyType(selectedAnomaly.anomaly_type)}
-                </p>
-                <p className="mt-1 text-xs leading-relaxed text-[#475569]">
-                  {selectedAnomaly.rationale || "Hệ thống đang thu thập thông tin xác thực từ dữ liệu cửa hàng."}
-                </p>
-                <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
-                  <div className="rounded-xl border border-[#E2E8F0] bg-white p-2.5">
-                    <p className="text-[11px] text-[#64748B]">Đơn hàng liên quan</p>
-                    <p className="mt-0.5 font-semibold text-[#0B1739]">
-                      {selectedAnomaly.affected_order_id ?? "Không gắn đơn cụ thể"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[#E2E8F0] bg-white p-2.5">
-                    <p className="text-[11px] text-[#64748B]">Giao dịch liên quan</p>
-                    <p className="mt-0.5 font-semibold text-[#0B1739]">
-                      {selectedAnomaly.affected_payment_id ?? "Chưa có mã giao dịch"}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. AI đã phát hiện bằng chứng gì? */}
-              <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                    2. Bằng chứng xác thực ({selectedAnomaly.evidence_refs.length})
-                  </p>
-                  <span className="text-[11px] text-[#64748B]">
-                    {formatShortTime(selectedAnomaly.first_observed_at)} →{" "}
-                    {formatShortTime(selectedAnomaly.last_observed_at)}
-                  </span>
-                </div>
-                {selectedAnomaly.evidence_refs.length === 0 ? (
-                  <p className="mt-2 text-xs text-[#64748B]">
-                    Chưa có mã bằng chứng đính kèm; hệ thống giữ nguyên tắc không suy diễn nguyên nhân gốc.
-                  </p>
-                ) : (
-                  <ul className="mt-2 space-y-1.5">
-                    {selectedAnomaly.evidence_refs.map((ref) => (
-                      <li
-                        key={ref}
-                        className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFF] px-3 py-1.5 font-mono text-xs text-[#334155]"
-                      >
-                        {ref}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              {/* 4. Bạn cần làm gì? & 5. Hành động AI (Exact anomaly_id linkage!) */}
-              {(() => {
-                const linkedCmd = findLinkedRecoveryCommand(
-                  selectedAnomaly,
-                  overview?.recovery_commands ?? [],
-                );
-                const hasApproval = (overview?.approvals ?? []).some(
-                  (p) => p.case_id === selectedAnomaly.linked_case_id,
-                );
-                const rec = recommendUserAction(
-                  selectedAnomaly.lifecycle_state,
-                  selectedAnomaly.verification_verdict,
-                  hasApproval,
-                );
-                return (
-                  <>
-                    <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 text-xs">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
-                        3. Bạn cần làm gì &amp; Hành động của AI
-                      </p>
-                      <p className="mt-1.5 font-bold text-[#0B1739]">{rec.title}</p>
-                      {linkedCmd ? (
-                        <div className="mt-2 space-y-1 rounded-xl border border-[#EFF6FF] bg-[#F8FAFF] p-2.5 text-[#334155]">
-                          <p>
-                            <strong className="text-[#0B1739]">Hành động:</strong>{" "}
-                            {labelRecoveryCommand(linkedCmd.command)}
-                          </p>
-                          <p>
-                            <strong className="text-[#0B1739]">Kiểm soát an toàn:</strong>{" "}
-                            <span className="font-mono text-[#1D4ED8]">{linkedCmd.policy_decision}</span>
-                          </p>
-                          <p>
-                            <strong className="text-[#0B1739]">Độ chắc chắn:</strong>{" "}
-                            <span className="font-mono">{linkedCmd.execution_certainty}</span>
-                          </p>
-                        </div>
-                      ) : (
-                        <p className="mt-1.5 text-[#64748B]">
-                          Chưa có lệnh thay đổi trạng thái nào được liên kết trực tiếp với sự cố này.
-                        </p>
-                      )}
-                    </div>
-
-                    {/* 6. Kết quả cuối cùng (strictly distinguishes VERIFIED_RECOVERY != VERIFIED_ROOT_CAUSE) */}
-                    <div
-                      className={`rounded-2xl border p-4 text-xs ${
-                        selectedAnomaly.verification_verdict === "VERIFIED_RECOVERY"
-                          ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
-                          : "border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]"
-                      }`}
-                    >
-                      <p className="text-[11px] font-bold uppercase tracking-wider">
-                        4. Kết quả kiểm chứng sau xử lý
-                      </p>
-                      <p className="mt-1.5 font-semibold">
-                        {labelVerificationVerdict(selectedAnomaly.verification_verdict)}
-                      </p>
-                      <p className="mt-1 text-[11px]">
-                        {selectedAnomaly.verification_verdict === "VERIFIED_RECOVERY"
-                          ? "Verifier độc lập đã đọc lại trạng thái thực tế sau xử lý (chỉ xác minh phục hồi trạng thái, không tự suy diễn nguyên nhân gốc)."
-                          : "Chưa có xác minh phục hồi cuối cùng."}
-                      </p>
-                    </div>
-                  </>
-                );
-              })()}
-
-              {selectedAnomaly.linked_case_id && (
-                <div className="pt-1">
-                  <Link
-                    href={`/cases?caseId=${encodeURIComponent(selectedAnomaly.linked_case_id)}`}
-                    className="inline-flex w-full items-center justify-center rounded-xl bg-[#2563EB] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1D4ED8]"
-                  >
-                    Mở hồ sơ điều tra chi tiết ({selectedAnomaly.linked_case_id}) →
-                  </Link>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Standalone Incident Detail Drawer (fetches /incidents/{id} independently; z-[60]) */}
+      <IncidentDetailDrawer
+        anomalyId={selectedAnomalyId}
+        sessionToken={sessionToken}
+        onClose={() => setSelectedAnomalyId(null)}
+      />
 
       <div className="flex min-h-screen">
         {/* Collapsible Minimalist Desktop Sidebar */}
@@ -1174,12 +942,8 @@ export function ExperienceCommandCenter() {
 
                 <SectionErrorBoundary title="Biểu đồ vận hành">
                   <BusinessCharts
+                    sessionToken={sessionToken}
                     overview={overview}
-                    history={
-                      telemetryHistory.scopeKey === visualSnapshot.scopeKey
-                        ? telemetryHistory.points
-                        : []
-                    }
                     timeWindow={timeWindow}
                     onChangeWindow={setTimeWindow}
                   />
@@ -1409,7 +1173,7 @@ export function ExperienceCommandCenter() {
                                 <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
                                   {item.case_id && (
                                     <Link
-                                      href={`/cases?caseId=${encodeURIComponent(item.case_id)}`}
+                                      href={`/cases?case=${encodeURIComponent(item.case_id)}`}
                                       className="font-mono font-semibold text-[#2563EB] hover:underline"
                                     >
                                       Hồ sơ {item.case_id}
@@ -1487,25 +1251,25 @@ export function ExperienceCommandCenter() {
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="text-sm font-semibold text-[#0F172A]">
-                                    {a.anomaly_type}
+                                    {labelAnomalyType(a.anomaly_type)}
                                   </span>
                                   <span
                                     className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${severityPill(
                                       a.severity,
                                     )}`}
                                   >
-                                    {a.severity}
+                                    {labelSeverity(a.severity)}
                                   </span>
                                   <span
                                     className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${lifecyclePill(
                                       a.lifecycle_state,
                                     )}`}
                                   >
-                                    {a.lifecycle_state}
+                                    {labelLifecycleState(a.lifecycle_state)}
                                   </span>
                                 </div>
                                 <p className="mt-1 line-clamp-1 text-xs text-[#64748B]">
-                                  {a.rationale}
+                                  {humanizeAnomalyRationale(a.rationale, a.anomaly_type)}
                                 </p>
                               </div>
                               <div className="text-right text-xs text-[#64748B]">
@@ -1561,7 +1325,7 @@ export function ExperienceCommandCenter() {
                                 Case: {p.case_id}
                               </p>
                               <Link
-                                href={`/cases?caseId=${encodeURIComponent(p.case_id)}`}
+                                href={`/cases?case=${encodeURIComponent(p.case_id)}`}
                                 className="mt-2 inline-block font-semibold text-[#2563EB] hover:underline"
                               >
                                 Xem & Phê duyệt tại Hồ sơ →

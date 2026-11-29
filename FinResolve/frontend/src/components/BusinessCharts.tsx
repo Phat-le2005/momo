@@ -1,27 +1,58 @@
 "use client";
 
-import { useState } from "react";
-import type { ExperienceOverviewResponse } from "@/lib/experience-api";
-
-export interface TelemetryPoint {
-  timestamp: string;
-  rps: number | null;
-  p95_latency_ms: number | null;
-  error_rate: number | null;
-  outbox_lag: number | null;
-}
+import { useEffect, useRef, useState } from "react";
+import {
+  getExperienceAnalyticsTimeseries,
+  getExperienceGuardianImpact,
+  type AnalyticsWindow,
+  type ExperienceAnalyticsTimeseriesResponse,
+  type ExperienceGuardianImpactResponse,
+  type ExperienceOverviewResponse,
+} from "@/lib/experience-api";
 
 export interface BusinessChartsProps {
+  sessionToken: string | null;
   overview: ExperienceOverviewResponse | null;
-  history: TelemetryPoint[];
-  timeWindow: "5m" | "15m" | "1h" | "24h";
-  onChangeWindow: (w: "5m" | "15m" | "1h" | "24h") => void;
+  timeWindow: AnalyticsWindow;
+  onChangeWindow: (w: AnalyticsWindow) => void;
+  refreshTick?: number;
 }
 
-function formatAxisTime(iso: string): string {
+const WINDOW_OPTIONS: readonly AnalyticsWindow[] = ["5m", "15m", "1h", "24h", "7d"];
+
+function formatAxisTime(iso: string, window: AnalyticsWindow): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso.slice(11, 16);
+  if (window === "24h" || window === "7d") {
+    return d.toLocaleString("vi-VN", {
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
   return d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function formatDurationMs(ms: number | null): string {
+  if (ms === null || !Number.isFinite(ms)) return "Chưa đủ mẫu";
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  return `${(ms / 1000).toFixed(1)} giây`;
+}
+
+function completenessLabelVi(code: string | undefined): string {
+  switch (code) {
+    case "COMPLETE":
+      return "Đầy đủ mẫu trong khung";
+    case "PARTIAL":
+      return "Mẫu rút gọn (đã lấy mẫu đều)";
+    case "SNAPSHOT_ONLY":
+      return "Mới có 1 điểm đo thực";
+    case "EMPTY":
+      return "Chưa có điểm đo trong khung";
+    default:
+      return "Đang đồng bộ";
+  }
 }
 
 function MiniSeriesChart({
@@ -31,13 +62,17 @@ function MiniSeriesChart({
   points,
   color,
   fillColor,
+  window,
+  loading,
 }: {
   title: string;
   subtitle: string;
   unit: string;
-  points: Array<{ ts: string; value: number }>;
+  points: Array<{ ts: string; ms: number; value: number }>;
   color: string;
   fillColor: string;
+  window: AnalyticsWindow;
+  loading: boolean;
 }) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [tableView, setTableView] = useState(false);
@@ -50,11 +85,18 @@ function MiniSeriesChart({
   const latest = points.length > 0 ? points[points.length - 1] : null;
   const maxVal = Math.max(1, ...points.map((p) => p.value));
 
+  // Proportional timestamp X-axis (never falsely spaces uneven samples evenly)
+  const minMs = points.length > 0 ? points[0].ms : 0;
+  const maxMs = points.length > 0 ? points[points.length - 1].ms : 0;
+  const spanMs = Math.max(1, maxMs - minMs);
+
   const coords = points.map((p, idx) => {
     const x =
       points.length === 1
         ? w / 2
-        : padX + (idx / Math.max(1, points.length - 1)) * (w - padX * 2);
+        : maxMs > minMs
+          ? padX + ((p.ms - minMs) / spanMs) * (w - padX * 2)
+          : padX + (idx / Math.max(1, points.length - 1)) * (w - padX * 2);
     const y = h - padY - (p.value / maxVal) * (h - padY * 2);
     return { x, y, ...p };
   });
@@ -65,7 +107,7 @@ function MiniSeriesChart({
       ? `${linePath} L ${coords[coords.length - 1].x} ${h - padY} L ${coords[0].x} ${h - padY} Z`
       : "";
 
-  const activePoint = hoveredIdx !== null ? coords[hoveredIdx] ?? latest : latest;
+  const activePoint = hoveredIdx !== null ? (coords[hoveredIdx] ?? latest) : latest;
 
   return (
     <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-xs">
@@ -88,9 +130,11 @@ function MiniSeriesChart({
         </div>
       </div>
 
-      {points.length === 0 ? (
+      {loading && points.length === 0 ? (
+        <div className="mt-4 h-[118px] animate-pulse rounded-xl bg-[#F1F5F9]" />
+      ) : points.length === 0 ? (
         <div className="mt-4 flex h-[118px] items-center justify-center rounded-xl border border-dashed border-[#CBD5E1] bg-[#F5F8FD] px-4 text-center text-xs text-[#64748B]">
-          Chưa có mẫu dữ liệu thực trong khoảng thời gian này (không tạo điểm giả).
+          Chưa có mẫu dữ liệu thực trong khung {window} (không tạo điểm giả).
         </div>
       ) : tableView ? (
         <div className="mt-3 max-h-[126px] overflow-y-auto">
@@ -107,7 +151,7 @@ function MiniSeriesChart({
                 .reverse()
                 .map((p) => (
                   <tr key={p.ts}>
-                    <td className="py-1 text-[#475569]">{formatAxisTime(p.ts)}</td>
+                    <td className="py-1 text-[#475569]">{formatAxisTime(p.ts, window)}</td>
                     <td className="py-1 text-right tabular-nums font-semibold text-[#0F172A]">
                       {p.value}
                       {unit}
@@ -123,13 +167,35 @@ function MiniSeriesChart({
             viewBox={`0 0 ${w} ${h}`}
             className="h-[118px] w-full overflow-visible"
             role="img"
-            aria-label={`${title}: ${points.length} mẫu quan sát`}
+            aria-label={`${title}: ${points.length} mẫu quan sát thực trong khung ${window}`}
           >
-            <line x1={padX} y1={h - padY} x2={w - padX} y2={h - padY} stroke="#E2E8F0" strokeWidth="1" />
-            <line x1={padX} y1={padY} x2={w - padX} y2={padY} stroke="#F1F5F9" strokeWidth="1" strokeDasharray="3 3" />
+            <line
+              x1={padX}
+              y1={h - padY}
+              x2={w - padX}
+              y2={h - padY}
+              stroke="#E2E8F0"
+              strokeWidth="1"
+            />
+            <line
+              x1={padX}
+              y1={padY}
+              x2={w - padX}
+              y2={padY}
+              stroke="#F1F5F9"
+              strokeWidth="1"
+              strokeDasharray="3 3"
+            />
             {areaPath && <path d={areaPath} fill={fillColor} />}
             {coords.length > 1 && (
-              <path d={linePath} fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+              <path
+                d={linePath}
+                fill="none"
+                stroke={color}
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
             )}
             {coords.map((c, idx) => (
               <circle
@@ -147,14 +213,14 @@ function MiniSeriesChart({
             ))}
           </svg>
           <div className="mt-1 flex items-center justify-between text-[10px] text-[#64748B]">
-            <span>{formatAxisTime(points[0].ts)}</span>
+            <span>{formatAxisTime(points[0].ts, window)}</span>
             <span>
-              {points.length} mẫu thực trong phiên
+              {points.length} mẫu thực ({window})
               {hoveredIdx !== null && coords[hoveredIdx]
-                ? ` · ${formatAxisTime(coords[hoveredIdx].ts)}`
+                ? ` · ${formatAxisTime(coords[hoveredIdx].ts, window)}`
                 : ""}
             </span>
-            <span>{formatAxisTime(points[points.length - 1].ts)}</span>
+            <span>{formatAxisTime(points[points.length - 1].ts, window)}</span>
           </div>
         </div>
       )}
@@ -163,62 +229,120 @@ function MiniSeriesChart({
 }
 
 /**
- * Interactive Business & Operational Charts (Prompt 15.3 Section 13).
- * Strictly plots real observed samples from the active session (zero interpolated/fake points).
+ * Real Server-Backed Business & Operational Charts (Prompt 15.3.1 P0 #3).
+ * Fetches persisted PostgreSQL telemetry from `/api/v1/experience/analytics/timeseries`
+ * and deterministic impact metrics from `/api/v1/experience/analytics/guardian-impact`.
+ * Preserves history across page refresh and never fabricates points.
  */
 export function BusinessCharts({
+  sessionToken,
   overview,
-  history,
   timeWindow,
   onChangeWindow,
+  refreshTick = 0,
 }: BusinessChartsProps) {
-  const rpsPoints = history
-    .filter((p): p is TelemetryPoint & { rps: number } => typeof p.rps === "number")
-    .map((p) => ({ ts: p.timestamp, value: Number(p.rps.toFixed(2)) }));
+  const [fetchState, setFetchState] = useState<{
+    key: string;
+    series: ExperienceAnalyticsTimeseriesResponse | null;
+    impact: ExperienceGuardianImpactResponse | null;
+    errorMsg: string | null;
+  }>({
+    key: "",
+    series: null,
+    impact: null,
+    errorMsg: null,
+  });
+  const reqIdRef = useRef(0);
 
-  const latencyPoints = history
-    .filter(
-      (p): p is TelemetryPoint & { p95_latency_ms: number } =>
-        typeof p.p95_latency_ms === "number",
-    )
-    .map((p) => ({ ts: p.timestamp, value: Math.round(p.p95_latency_ms) }));
+  const sessionId = overview?.session_id ?? null;
+  const worldEpoch = overview?.world_epoch ?? 0;
+  const activeKey = sessionToken
+    ? `${sessionToken}:${sessionId ?? ""}:${worldEpoch}:${timeWindow}:${refreshTick}`
+    : "";
 
-  const outboxPoints = history
-    .filter((p): p is TelemetryPoint & { outbox_lag: number } => typeof p.outbox_lag === "number")
-    .map((p) => ({ ts: p.timestamp, value: Math.round(p.outbox_lag) }));
+  useEffect(() => {
+    if (!sessionToken || !activeKey) return;
 
-  const anomalies = overview?.anomalies ?? [];
-  const impactBars = [
+    const reqId = ++reqIdRef.current;
+    const controller = new AbortController();
+
+    Promise.all([
+      getExperienceAnalyticsTimeseries(sessionToken, timeWindow, controller.signal),
+      getExperienceGuardianImpact(sessionToken, controller.signal),
+    ])
+      .then(([tsRes, impRes]) => {
+        if (reqIdRef.current !== reqId) return;
+        setFetchState({ key: activeKey, series: tsRes, impact: impRes, errorMsg: null });
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted || reqIdRef.current !== reqId) return;
+        setFetchState((prev) => ({
+          key: activeKey,
+          series: prev.series,
+          impact: prev.impact,
+          errorMsg:
+            err instanceof Error ? err.message : "Không thể tải dữ liệu biểu đồ từ máy chủ.",
+        }));
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [sessionToken, timeWindow, activeKey]);
+
+  const isCurrent = fetchState.key === activeKey && activeKey !== "";
+  const loading = Boolean(activeKey) && !isCurrent;
+  const series = activeKey ? fetchState.series : null;
+  const impact = activeKey ? fetchState.impact : null;
+  const errorMsg = isCurrent ? fetchState.errorMsg : null;
+
+  const datapoints = series?.datapoints ?? [];
+
+  const toSeries = (
+    pick: (dp: (typeof datapoints)[number]) => number | null | undefined,
+    roundFn: (v: number) => number,
+  ) =>
+    datapoints
+      .map((dp) => {
+        const val = pick(dp);
+        const ms = Date.parse(dp.timestamp);
+        if (typeof val !== "number" || !Number.isFinite(val) || Number.isNaN(ms)) return null;
+        return { ts: dp.timestamp, ms, value: roundFn(val) };
+      })
+      .filter((x): x is { ts: string; ms: number; value: number } => x !== null);
+
+  const rpsPoints = toSeries(
+    (dp) => dp.rps,
+    (v) => Number(v.toFixed(2)),
+  );
+  const latencyPoints = toSeries(
+    (dp) => dp.p95_latency_ms,
+    (v) => Math.round(v),
+  );
+  const outboxPoints = toSeries(
+    (dp) => dp.outbox_lag,
+    (v) => Math.round(v),
+  );
+
+  // Strict separation: Incident lifecycle bars vs Recovery Command safety counters
+  const incidentBars = [
     {
       label: "Đang kiểm tra / mở",
-      count: anomalies.filter((a) =>
-        ["OBSERVED", "INVESTIGATING", "RECOVERY_PENDING"].includes(a.lifecycle_state),
-      ).length,
+      count: impact?.counts.investigating_or_open ?? 0,
       color: "bg-[#2563EB]",
     },
     {
       label: "Đã kiểm chứng phục hồi",
-      count: anomalies.filter(
-        (a) => a.lifecycle_state === "RECOVERED" && a.verification_verdict === "VERIFIED_RECOVERY",
-      ).length,
+      count: impact?.counts.verified_recovered ?? 0,
       color: "bg-[#10B981]",
     },
     {
       label: "Chuyển nhân viên hỗ trợ",
-      count: anomalies.filter((a) => a.lifecycle_state === "ESCALATED").length,
+      count: impact?.counts.escalated_to_human ?? 0,
       color: "bg-[#F59E0B]",
     },
-    {
-      label: "Chưa xác định kết quả",
-      count: (overview?.recovery_commands ?? []).filter(
-        (c) =>
-          c.state === "UNKNOWN_OUTCOME" ||
-          c.execution_certainty === "COMMAND_EXECUTION_UNKNOWN",
-      ).length,
-      color: "bg-[#EF4444]",
-    },
   ];
-  const maxImpact = Math.max(1, ...impactBars.map((b) => b.count));
+  const maxIncident = Math.max(1, ...incidentBars.map((b) => b.count));
 
   return (
     <section aria-label="Biểu đồ lưu lượng và hiệu quả vận hành" className="space-y-4">
@@ -228,7 +352,13 @@ export function BusinessCharts({
             Biểu đồ vận hành &amp; Hiệu quả bảo vệ AI
           </h2>
           <p className="text-xs text-[#64748B]">
-            Dữ liệu quan sát thực trong phiên hiện tại (không nội suy điểm lịch sử giả).
+            Truy vấn trực tiếp từ dữ liệu quan sát thực đã lưu (không tạo điểm giả) ·{" "}
+            <span className="font-medium text-[#334155]">
+              {completenessLabelVi(series?.metadata.completeness)}
+            </span>
+            {series?.metadata.freshness && series.metadata.freshness !== "UNKNOWN" && (
+              <> · Độ mới: {series.metadata.freshness}</>
+            )}
           </p>
         </div>
         <div
@@ -236,11 +366,12 @@ export function BusinessCharts({
           aria-label="Chọn khoảng thời gian"
           className="inline-flex rounded-xl border border-[#E2E8F0] bg-white p-0.5 text-xs font-semibold"
         >
-          {(["5m", "15m", "1h", "24h"] as const).map((w) => (
+          {WINDOW_OPTIONS.map((w) => (
             <button
               key={w}
               type="button"
               onClick={() => onChangeWindow(w)}
+              aria-pressed={timeWindow === w}
               className={`rounded-lg px-2.5 py-1 transition ${
                 timeWindow === w
                   ? "bg-[#2563EB] text-white"
@@ -253,61 +384,105 @@ export function BusinessCharts({
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      {errorMsg && (
+        <div
+          role="alert"
+          className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-xs text-[#991B1B]"
+        >
+          Không thể tải dữ liệu biểu đồ từ máy chủ: {errorMsg}
+        </div>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-2">
         <MiniSeriesChart
-          title="Lưu lượng truy cập (RPS)"
-          subtitle="Số yêu cầu mỗi giây từ cửa hàng FinShop"
+          title="Lưu lượng truy cập thực (RPS)"
+          subtitle="Số yêu cầu mỗi giây đo từ hệ thống bán hàng"
           unit=" req/s"
           points={rpsPoints}
           color="#2563EB"
-          fillColor="rgba(37, 99, 235, 0.12)"
+          fillColor="rgba(37, 99, 235, 0.10)"
+          window={timeWindow}
+          loading={loading}
         />
         <MiniSeriesChart
-          title="Tốc độ phản hồi (P95)"
-          subtitle="95% yêu cầu được phản hồi trong khoảng thời gian này"
+          title="Độ trễ phản hồi (p95)"
+          subtitle="Thời gian phản hồi thực tế của dịch vụ cửa hàng"
           unit=" ms"
           points={latencyPoints}
-          color="#0284C7"
-          fillColor="rgba(2, 132, 199, 0.12)"
+          color="#0EA5E9"
+          fillColor="rgba(14, 165, 233, 0.10)"
+          window={timeWindow}
+          loading={loading}
         />
         <MiniSeriesChart
-          title="Hàng đợi đồng bộ dữ liệu"
-          subtitle="Số thông tin đang chờ đồng bộ giữa cửa hàng và hệ thống giám sát"
-          unit=" mục"
+          title="Tồn đọng đồng bộ (Outbox Lag)"
+          subtitle="Số thông tin đang chờ đồng bộ giữa thanh toán và đơn hàng"
+          unit=""
           points={outboxPoints}
           color="#F59E0B"
-          fillColor="rgba(245, 158, 11, 0.14)"
+          fillColor="rgba(245, 158, 11, 0.12)"
+          window={timeWindow}
+          loading={loading}
         />
 
-        {/* Guardian Impact Distribution */}
+        {/* Deterministic Guardian Impact Card (strictly separating Incidents vs Commands) */}
         <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-xs">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-[#0F172A]">Hiệu quả bảo vệ của AI Guardian</h3>
+              <h3 className="text-sm font-bold text-[#0F172A]">Hiệu quả xử lý sự cố của AI</h3>
               <p className="mt-0.5 text-[11px] text-[#64748B]">
-                Phân bổ sự cố thực tế trong phiên hiện tại ({anomalies.length} sự cố)
+                Tổng số sự cố ghi nhận trong phiên: <strong>{impact?.counts.detected ?? 0}</strong>
               </p>
             </div>
-            <span className="rounded-full bg-[#EAF3FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#1D4ED8]">
-              Mẫu: {anomalies.length}
-            </span>
+            <div className="text-right text-[11px] text-[#475569]">
+              <div>
+                Trung vị phục hồi:{" "}
+                <strong className="text-[#0B1739]">
+                  {formatDurationMs(impact?.resolution_latency_ms.median_ms ?? null)}
+                </strong>
+              </div>
+              <div className="text-[10px] text-[#64748B]">
+                p95: {formatDurationMs(impact?.resolution_latency_ms.p95_ms ?? null)}
+              </div>
+            </div>
           </div>
-          <div className="mt-4 space-y-2.5">
-            {impactBars.map((bar) => (
-              <div key={bar.label} className="space-y-1">
+
+          <div className="mt-3 space-y-2.5">
+            {incidentBars.map((bar) => (
+              <div key={bar.label}>
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-[#475569]">{bar.label}</span>
-                  <span className="tabular-nums font-bold text-[#0F172A]">{bar.count}</span>
+                  <span className="font-medium text-[#334155]">{bar.label}</span>
+                  <span className="tabular-nums font-bold text-[#0F172A]">{bar.count} sự cố</span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-[#F1F5F9]">
+                <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-[#F1F5F9]">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${bar.color}`}
-                    style={{ width: `${(bar.count / maxImpact) * 100}%` }}
+                    style={{ width: `${(bar.count / maxIncident) * 100}%` }}
                   />
                 </div>
               </div>
             ))}
           </div>
+
+          {/* Separate Command Safety Counters (never mixed into Incident counts) */}
+          <div className="mt-3.5 grid grid-cols-2 gap-2 border-t border-[#F1F5F9] pt-3 text-[11px]">
+            <div className="rounded-xl bg-[#F8FAFC] px-2.5 py-1.5">
+              <span className="text-[#64748B]">Lệnh chưa xác định kết quả</span>
+              <p className="mt-0.5 tabular-nums text-sm font-bold text-[#DC2626]">
+                {impact?.counts.uncertain_outcome ?? 0} lệnh
+              </p>
+            </div>
+            <div className="rounded-xl bg-[#F8FAFC] px-2.5 py-1.5">
+              <span className="text-[#64748B]">Policy Engine đã chặn</span>
+              <p className="mt-0.5 tabular-nums text-sm font-bold text-[#0B1739]">
+                {impact?.counts.policy_denied_actions ?? 0} hành động
+              </p>
+            </div>
+          </div>
+
+          {impact?.metadata.statistical_note && (
+            <p className="mt-2 text-[10px] text-[#64748B]">{impact.metadata.statistical_note}</p>
+          )}
         </div>
       </div>
     </section>

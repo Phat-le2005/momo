@@ -8,6 +8,7 @@ import {
   type MinimalOverviewInput,
 } from "./guardian-visual-state.ts";
 import {
+  humanizeAnomalyRationale,
   labelAnomalyType,
   labelBusinessEvent,
   labelTelemetryWindow,
@@ -450,4 +451,23 @@ test("19. Prompt 15.3: Business Language Layer translates codes and provides saf
   assert.equal(labelTelemetryWindow("FIXED60"), "Cửa sổ đo 60 giây");
   assert.equal(labelBusinessEvent("BRAND_NEW_CODE"), "Hoạt động nghiệp vụ mới từ cửa hàng");
   assert.equal(recommendUserAction("ESCALATED", null, false).tone, "urgent");
+});
+
+test("20. Prompt 15.3.1: humanizeAnomalyRationale translates raw backend rationales cleanly", () => {
+  assert.match(
+    humanizeAnomalyRationale("outbox_lag_count=12 >= 10", "MISSING_EVENT_DELIVERY"),
+    /12 thông tin đang chờ đồng bộ.*10/,
+  );
+  assert.match(
+    humanizeAnomalyRationale("Receipt claim CMP-1 -> CLAIM_CONTRADICTED", "FINANCIAL_EVIDENCE_CONFLICT"),
+    /mâu thuẫn với dữ liệu giao dịch/,
+  );
+  assert.match(
+    humanizeAnomalyRationale("payment succeeded while order pending", "PAYMENT_SYNC_MISMATCH"),
+    /thanh toán đã thành công nhưng trạng thái đơn hàng/,
+  );
+  assert.match(
+    humanizeAnomalyRationale("", null),
+    /AI Guardian đang tiếp tục theo dõi/,
+  );
 });

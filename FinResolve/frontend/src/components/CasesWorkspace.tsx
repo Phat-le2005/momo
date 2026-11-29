@@ -46,7 +46,8 @@ export function CasesWorkspace() {
     const list = await apiRequest<CaseRecord[]>("/api/v1/cases", { session });
     if (activeSessionIdRef.current !== reqSessionId) return;
     setAllCases(list);
-    const urlCase = new URLSearchParams(window.location.search).get("case");
+    const searchParams = new URLSearchParams(window.location.search);
+    const urlCase = searchParams.get("case") ?? searchParams.get("caseId");
     const nextId = resolveSelectedCaseId(
       selectedIdRef.current,
       urlCase,
@@ -98,7 +99,8 @@ export function CasesWorkspace() {
       .then((list) => {
         if (!active || activeSessionIdRef.current !== reqSessionId) return;
         setAllCases(list);
-        const urlCase = new URLSearchParams(window.location.search).get("case");
+        const searchParams = new URLSearchParams(window.location.search);
+    const urlCase = searchParams.get("case") ?? searchParams.get("caseId");
         const nextId = resolveSelectedCaseId(
           selectedIdRef.current,
           urlCase,
