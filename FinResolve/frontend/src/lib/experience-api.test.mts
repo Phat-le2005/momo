@@ -85,7 +85,7 @@ test("Prompt 15.6.1: exception-driven notification engine stays quiet on routine
   });
   const toasts = detectOverviewToasts(prev, actionableNext);
   assert.equal(toasts.length, 3);
-  assert.equal(toasts[0].dedupFingerprint, "anom:sess_test_1:e1:ANOM-D02-1:INVESTIGATING");
+  assert.equal(toasts[0].dedupFingerprint, "anom:sess_test_1:e1:ANOM-D02-1:occ1:CRITICAL:INVESTIGATING");
   assert.equal(toasts[0].href, "/experience/incidents/ANOM-D02-1");
   assert.equal(toasts[1].reasonCode, "HUMAN_APPROVAL_REQUIRED");
   assert.equal(toasts[2].reasonCode, "LLM_BUDGET_EXHAUSTED");
@@ -96,6 +96,58 @@ test("Prompt 15.6.1: exception-driven notification engine stays quiet on routine
     anomalies: actionableNext.anomalies,
   });
   assert.equal(detectOverviewToasts(prev, nextEpoch).length, 0);
+});
+
+test("Prompt 15.6.2: severity escalation, persistent dedup history, and truthful monitor+budget status", () => {
+  const baseMed = makeOverview({
+    anomalies: [
+      {
+        id: "ANOM-ESC-1",
+        detector_code: "D08",
+        severity: "MEDIUM",
+        lifecycle_state: "OBSERVED",
+        occurrence_count: 1,
+      },
+    ],
+    source_available: true,
+    monitor_healthy: true,
+  });
+  const escalatedHigh = makeOverview({
+    updated_at: "2026-11-26T12:01:00Z",
+    anomalies: [
+      {
+        id: "ANOM-ESC-1",
+        detector_code: "D08",
+        severity: "HIGH",
+        lifecycle_state: "OBSERVED",
+        occurrence_count: 1,
+      },
+    ],
+    source_available: true,
+    monitor_healthy: true,
+  });
+  const seen = new Set<string>();
+  const t1 = detectOverviewToasts(baseMed, escalatedHigh, seen);
+  assert.equal(t1.length, 1);
+  assert.equal(t1[0].reasonCode, "SEVERITY_ESCALATED");
+  seen.add(t1[0].dedupFingerprint!);
+
+  // Same escalation already seen/dismissed must NOT reappear
+  assert.equal(detectOverviewToasts(baseMed, escalatedHigh, seen).length, 0);
+
+  // Truthful budget + monitor disconnected message (never claims monitoring is healthy!)
+  const budgetDown = makeOverview({
+    updated_at: "2026-11-26T12:02:00Z",
+    llm_budget_exhausted: true,
+    source_available: false,
+    monitor_healthy: false,
+  });
+  const tBudget = detectOverviewToasts(
+    makeOverview({ llm_budget_exhausted: false, source_available: false, monitor_healthy: false }),
+    budgetDown,
+  );
+  assert.equal(tBudget.length, 1);
+  assert.ok(tBudget[0].detail.includes("nguồn dữ liệu giám sát chưa khả dụng"));
 });
 
 test("Prompt 15.6.1: Vietnamese status contract never fabricates defaults for unknown or missing statuses", () => {
