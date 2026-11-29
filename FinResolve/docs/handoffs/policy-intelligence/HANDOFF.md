@@ -1,6 +1,6 @@
 # Policy Intelligence của FinResolve
 
-P0 được review tại `96cab281c2df44c11d0ce510776ac6c4fd45466a`. Nhánh `feat/policy-intelligence` đã tích hợp `main` tại `e351e6f04f1e4101407e762045e69722e9c64385`. Handoff được lưu cùng tree của bản tích hợp. [Commit trên nhánh review](https://github.com/Phat-le2005/momo/commits/feat/policy-intelligence/)
+P0 được review tại `96cab281c2df44c11d0ce510776ac6c4fd45466a`. Commit hardening `4e8162ed3bb36a25b3a25e3cf8a7ecb3ce8f6184` trên `feat/policy-intelligence` đã tích hợp `main` tại `e351e6f04f1e4101407e762045e69722e9c64385`. Cả hai workflow GitHub của commit hardening đã qua. Experiment D trong CI ghi nhận Commerce Worker tự khôi phục; causal recovery do FinResolve được xác minh ở lượt local có kiểm soát. [Commit hardening](https://github.com/Phat-le2005/momo/commit/4e8162ed3bb36a25b3a25e3cf8a7ecb3ce8f6184) · [FinResolve CI](https://github.com/Phat-le2005/momo/actions/runs/46255575403) · [Runtime Acceptance](https://github.com/Phat-le2005/momo/actions/runs/46255575405)
 
 ## Runtime hardening
 
