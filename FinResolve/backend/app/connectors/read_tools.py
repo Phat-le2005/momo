@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.ai_core.schemas import ALLOWED_READ_TOOLS, is_strict_int
 from app.connectors.commerce import CommerceConnectorError, CommerceReadConnector
+from app.connectors.tool_contracts import argument_errors, read_tool_input_schemas
 from app.models.actions import ActionProposal
 from app.models.enums import PaymentStatus, RefundStatus
 from app.models.monitoring import CommerceSourceBinding
@@ -88,7 +89,7 @@ class ReadToolRegistry:
     def get_tool_capabilities(self) -> list[dict[str, Any]]:
         """Machine-readable capability metadata for dynamic Agent tool selection (Prompt 14)."""
         src = "MINI_STORE_COMMERCE_HTTP" if self._source_system == "COMMERCE_HTTP" else "SIMULATOR"
-        return [
+        capabilities: list[dict[str, Any]] = [
             {
                 "tool_name": "get_order",
                 "purpose": "Inspect authoritative order state, totals, and reconciliation flags",
@@ -162,6 +163,10 @@ class ReadToolRegistry:
                 "required_permission": "READ_EXPERIENCE",
             },
         ]
+        schemas = read_tool_input_schemas()
+        for capability in capabilities:
+            capability["input_schema"] = schemas[capability["tool_name"]]
+        return capabilities
 
     def _resolve_commerce_connector(self) -> CommerceReadConnector | None:
         if self._commerce_connector is not None:
@@ -387,6 +392,17 @@ class ReadToolRegistry:
         """Dispatch and execute an allowlisted read tool."""
         if tool_name not in ALLOWED_READ_TOOLS:
             raise ValueError(f"Tool '{tool_name}' is not in ALLOWED_READ_TOOLS")
+
+        errors = argument_errors(tool_name, args)
+        if errors:
+            return ToolResult(
+                tool_name=tool_name, status="ERROR", source="TOOL_ARGUMENT_VALIDATOR",
+                source_ref=f"tool-contract:{tool_name}", observed_at=datetime.now(UTC),
+                data={"error_code": "INVALID_TOOL_ARGUMENTS", "errors": errors,
+                      "input_schema": read_tool_input_schemas()[tool_name],
+                      "hint": ("Correct the arguments. "
+                               "This is not evidence that a record is absent.")},
+            )
 
         start_ns = time.perf_counter_ns()
         if self._source_system == "COMMERCE_HTTP":

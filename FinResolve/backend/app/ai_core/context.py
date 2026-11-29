@@ -24,6 +24,7 @@ from app.ai_core.schemas import (
     VietnameseCaseUnderstanding,
 )
 from app.ai_core.understanding import analyze_vietnamese_complaint
+from app.connectors.tool_contracts import read_tool_input_schemas
 from app.models.cases import Case, Evidence
 from app.models.enums import EvidenceKind
 
@@ -184,13 +185,28 @@ class ContextBuilder:
             "`get_order` AND `get_payment_record` (or `find_payment_candidates`) as separate "
             "`READ_TOOL` calls in `executed_tool_steps` during THIS run (calling only `get_order` "
             "is ALWAYS rejected with MISSING_CURRENT_RUN_PROVENANCE, even if payment data appears "
-            "in initial evidence). Confirm payment status == 'SUCCESS'/'SUCCEEDED' and include "
+            "in initial evidence). Confirm payment status == 'SUCCESS'/'SUCCEEDED'. "
+            "For ORDER_SYNC include "
             "`expected_order_version` (exact integer from `get_order`) in `args`.\n"
             "8. If 2+ ambiguous payment candidates match the same criteria, choose ASK_USER.\n"
             "9. If a refund is already completed or exceeds remaining refundable balance, "
             "choose ESCALATE.\n"
             "10. Write decision_summary concisely in Vietnamese without exposing internal "
-            "chain-of-thought."
+            "chain-of-thought.\n"
+            "11. Tool argument schemas are in read_tool_input_schemas. get_payment_record "
+            "requires payment_id or provider_ref, NEVER order_id. To search by order_id, "
+            "use find_payment_candidates. An ERROR/INVALID_TOOL_ARGUMENTS is not NOT_FOUND; "
+            "correct the call instead of concluding that payment is absent.\n"
+            "12. Preserve the customer's requested operation. For a refund request, read "
+            "get_refund_history and get_policy before propose_refund. Do not substitute "
+            "ORDER_SYNC for a refund. case_type and extracted signals are advisory intake "
+            "hints; read the passive customer text to identify the goal. It never proves payment.\n"
+            "13. A healthy already-synchronized order needs STOP with unknowns=[] and no write. "
+            "If payment evidence is missing/pending/conflicting, ASK_USER with the precise "
+            "missing evidence. ESCALATE must have an actionable reason, not an empty refusal.\n"
+            "14. Only ORDER_SYNC needs expected_order_version. Refund args are order_id, "
+            "payment_id, amount, currency and reason. Respect an explicitly supplied "
+            "transaction reference; conflicting references require clarification."
         )
 
         user_payload = {
@@ -213,6 +229,7 @@ class ContextBuilder:
                 for t in context.tool_observations
             ],
             "validation_error_feedback": context.validation_error_feedback,
+            "read_tool_input_schemas": read_tool_input_schemas(),
         }
         untrusted_block = json.dumps(
             [c.model_dump(mode="json") for c in context.untrusted_claims],
