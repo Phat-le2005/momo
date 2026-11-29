@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -32,8 +33,38 @@ from app.monitoring.service import build_connector_for_binding
 from app.supervisor.service import ensure_supervisor_state
 
 ACTIVE_RUN_STATES: frozenset[str] = frozenset(
-    {"STARTING", "INJECTING", "OBSERVING", "RUNNING", "EVALUATING", "STOPPING"}
+    {
+        "STARTING",
+        "QUEUED",
+        "INJECTING",
+        "EXECUTING",
+        "WAITING",
+        "OBSERVING",
+        "RUNNING",
+        "EVALUATING",
+        "STOP_REQUESTED",
+        "STOPPING",
+    }
 )
+
+_CANCEL_LOCK = threading.Lock()
+_RUN_CANCEL_EVENTS: dict[str, threading.Event] = {}
+
+
+def get_run_cancel_event(run_id: str) -> threading.Event:
+    """Return a process-local cancellation Event for immediate WAIT/worker interruption."""
+    with _CANCEL_LOCK:
+        ev = _RUN_CANCEL_EVENTS.get(run_id)
+        if ev is None:
+            ev = threading.Event()
+            _RUN_CANCEL_EVENTS[run_id] = ev
+        return ev
+
+
+def signal_run_cancel(run_id: str) -> None:
+    """Signal immediate cancellation to any waiting/executing worker for `run_id`."""
+    get_run_cancel_event(run_id).set()
+
 
 ALLOWED_TRAFFIC_ENDPOINTS: dict[str, str] = {
     "/api/v1/store/products": "Danh sách sản phẩm",
@@ -46,6 +77,8 @@ MINISTORE_CHAOS_PATHS: dict[str, str] = {
     "traffic_load": "/api/v1/chaos/controls/traffic-load",
     "traffic_stop": "/api/v1/chaos/controls/traffic-stop",
     "restore_scoped": "/api/v1/chaos/controls/restore-scoped",
+    "atomic_action": "/api/v1/chaos/controls/atomic-action",
+    "sandbox_targets": "/api/v1/chaos/controls/targets",
 }
 
 
@@ -398,7 +431,7 @@ def sanitize_run_for_arena(
             else "Thử thách bí mật (ẩn đáp án đến khi đánh giá)"
         ),
         "business_group_vi": cat.get("business_group_vi", "Tổng hợp") if can_reveal else "Bí mật",
-        "seed": run.seed,
+        "seed": run.seed if can_reveal else None,
         "state": run.state,
         "config": {
             "background_orders": cfg.get("background_orders"),
@@ -666,9 +699,20 @@ def stop_challenge_run(
     binding: CommerceSourceBinding | None,
     transport: httpx.BaseTransport | None = None,
 ) -> BlindChallengeRun:
-    """Emergency stop: halts active traffic load, marks run ABORTED, preserves audit trail."""
+    """Emergency stop: halts active traffic/WAIT, marks run ABORTED, preserves audit trail."""
     now = datetime.now(UTC)
-    if run.challenge_family == "TRAFFIC_LOAD" and binding is not None and binding.base_url:
+    signal_run_cancel(run.id)
+
+    cfg = dict(run.injection_config_json or {})
+    cfg["stop_requested"] = True
+    cfg["stop_requested_at"] = now.isoformat()
+    run.injection_config_json = cfg
+
+    has_traffic = run.challenge_family in ("TRAFFIC_LOAD", "MULTI_ACTION") or any(
+        a.get("action_type") == "RUN_LOCAL_TRAFFIC_LOAD"
+        for a in (list(cfg.get("actions") or []) + list(cfg.get("planned_steps") or []))
+    )
+    if has_traffic and binding is not None and binding.base_url:
         try:
             headers = _chaos_headers()
             base_url = validate_approved_commerce_url(binding.base_url)
@@ -709,7 +753,13 @@ def cleanup_challenge_run_scoped(
         resp = client.post(
             build_ministore_chaos_url(base_url, "restore_scoped"),
             headers=headers,
-            json={"order_id": oid, "event_id": eid},
+            json={
+                "order_id": oid,
+                "event_id": eid,
+                "merchant_id": binding.merchant_id,
+                "commerce_session_id": binding.commerce_session_id,
+                "world_epoch": binding.commerce_world_epoch,
+            },
         )
     if resp.status_code != 200:
         raise AppError(
