@@ -56,7 +56,7 @@ def test_challenge_controller_source_injection_idempotency_blind_isolation_and_c
     calls = {"inject": 0}
 
     def chaos_handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/chaos/inject":
+        if request.url.path == "/api/v1/chaos/inject":
             assert request.headers.get("X-Chaos-Admin-Key") == "chaos-secret-test"
             calls["inject"] += 1
             return httpx.Response(
@@ -199,7 +199,7 @@ def test_challenge_controller_security_and_timeout_uncertainty(
         timeout_calls = {"count": 0}
 
         def timeout_handler(request: httpx.Request) -> httpx.Response:
-            if request.url.path == "/api/chaos/inject":
+            if request.url.path == "/api/v1/chaos/inject":
                 timeout_calls["count"] += 1
                 raise httpx.ReadTimeout("timed out")
             return httpx.Response(200, json={})
@@ -227,7 +227,7 @@ def test_oracle_excludes_preexisting_anomalies_and_judge_cleanup(
     monkeypatch.setattr(settings, "commerce_chaos_admin_key", SecretStr("chaos-secret-test"))
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/chaos/inject":
+        if request.url.path == "/api/v1/chaos/inject":
             return httpx.Response(
                 200,
                 json={
@@ -244,7 +244,7 @@ def test_oracle_excludes_preexisting_anomalies_and_judge_cleanup(
                     "metrics": {},
                 },
             )
-        if request.url.path == "/api/chaos/controls/restore-scoped":
+        if request.url.path == "/api/v1/chaos/controls/restore-scoped":
             return httpx.Response(200, json={"outbox_resumed": 1})
         return httpx.Response(200, json={})
 

@@ -41,6 +41,23 @@ ALLOWED_TRAFFIC_ENDPOINTS: dict[str, str] = {
     "/healthz": "Kiểm tra kết nối",
 }
 
+MINISTORE_CHAOS_PATHS: dict[str, str] = {
+    "inject": "/api/v1/chaos/inject",
+    "traffic_load": "/api/v1/chaos/controls/traffic-load",
+    "traffic_stop": "/api/v1/chaos/controls/traffic-stop",
+    "restore_scoped": "/api/v1/chaos/controls/restore-scoped",
+}
+
+
+def build_ministore_chaos_url(base_url: str, action_key: str) -> str:
+    """Build a normalized, double-prefix-safe MiniStore Chaos API URL."""
+    clean_base = validate_approved_commerce_url(base_url).rstrip("/")
+    if clean_base.endswith("/api/v1"):
+        clean_base = clean_base[: -len("/api/v1")]
+    path = MINISTORE_CHAOS_PATHS[action_key]
+    return f"{clean_base}{path}"
+
+
 CHALLENGE_CATALOG: list[dict[str, Any]] = [
     {
         "family": "C01",
@@ -307,6 +324,8 @@ def get_sandbox_capabilities(
         and sup.llm_tokens_used < sup.llm_budget_tokens
     )
 
+    from app.judge.action_registry import WORKFLOW_LIMITS, list_registered_actions
+
     return {
         "payment_mode": "LOCAL_MOCK" if is_mock else settings.source_mode.value,
         "workspace_role": workspace_role,
@@ -326,15 +345,11 @@ def get_sandbox_capabilities(
         "active_run_id": active_run.id if active_run else None,
         "disabled_reasons": disabled_reasons,
         "modes": {
-            "customer_experience": {"enabled": True, "label_vi": "Trải nghiệm như khách hàng"},
-            "custom_challenge": {
-                "enabled": can_inject,
-                "label_vi": "Tự tạo thử thách",
-            },
-            "blind_challenge": {
-                "enabled": can_inject,
-                "label_vi": "Thử thách bí mật",
-            },
+            "live_control_room": {"enabled": can_inject, "label_vi": "Điều khiển tự do"},
+            "scenario_builder": {"enabled": can_inject, "label_vi": "Thiết kế kịch bản"},
+            "blind_challenge": {"enabled": can_inject, "label_vi": "Thử thách bí mật"},
+            "customer_experience": {"enabled": True, "label_vi": "Trải nghiệm khách hàng"},
+            "custom_challenge": {"enabled": can_inject, "label_vi": "Tự tạo thử thách"},
         },
         "limits": {
             "background_orders": {"min": 0, "max": 5, "default": 1},
@@ -342,10 +357,12 @@ def get_sandbox_capabilities(
             "traffic_request_count": {"min": 1, "max": 200, "default": 40},
             "traffic_concurrency": {"min": 1, "max": 10, "default": 5},
             "traffic_max_duration_seconds": {"min": 0.5, "max": 30.0, "default": 10.0},
+            **WORKFLOW_LIMITS,
         },
         "allowed_traffic_endpoints": [
             {"path": k, "label_vi": v} for k, v in ALLOWED_TRAFFIC_ENDPOINTS.items()
         ],
+        "actions": list_registered_actions(),
         "catalog": CHALLENGE_CATALOG,
     }
 
@@ -558,7 +575,7 @@ def start_source_level_challenge(
             if eff_family == "TRAFFIC_LOAD":
                 t_cfg = run.injection_config_json["traffic"]
                 resp = client.post(
-                    f"{base_url}/api/chaos/controls/traffic-load",
+                    build_ministore_chaos_url(base_url, "traffic_load"),
                     headers=headers,
                     json={
                         "request_count": t_cfg["request_count"],
@@ -570,7 +587,7 @@ def start_source_level_challenge(
                 )
             else:
                 resp = client.post(
-                    f"{base_url}/api/chaos/inject",
+                    build_ministore_chaos_url(base_url, "inject"),
                     headers=headers,
                     json={
                         "family": eff_family,
@@ -656,7 +673,7 @@ def stop_challenge_run(
             headers = _chaos_headers()
             base_url = validate_approved_commerce_url(binding.base_url)
             with httpx.Client(timeout=5.0, transport=transport, follow_redirects=False) as client:
-                client.post(f"{base_url}/api/chaos/controls/traffic-stop", headers=headers)
+                client.post(build_ministore_chaos_url(base_url, "traffic_stop"), headers=headers)
         except Exception as exc:  # noqa: BLE001
             logging.getLogger(__name__).debug("traffic-stop skipped for %s: %s", run.id, exc)
 
@@ -690,7 +707,7 @@ def cleanup_challenge_run_scoped(
 
     with httpx.Client(timeout=10.0, transport=transport, follow_redirects=False) as client:
         resp = client.post(
-            f"{base_url}/api/chaos/controls/restore-scoped",
+            build_ministore_chaos_url(base_url, "restore_scoped"),
             headers=headers,
             json={"order_id": oid, "event_id": eid},
         )

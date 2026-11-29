@@ -745,6 +745,27 @@ def _enqueue_reinvestigation_on_existing_case(
         )
     )
     if active_job is not None:
+        # Preserve newly observed evidence on the Case even while an investigation job is in-flight!
+        db.add(
+            Evidence(
+                id=f"EVD-{uuid.uuid4().hex[:10].upper()}",
+                case_id=case_obj.id,
+                session_id=binding.session_id,
+                kind=EvidenceKind.OBSERVED_FACT.value,
+                source="CONTINUOUS_COMMERCE_MONITOR_MID_RUN",
+                source_ref=obs.id,
+                payload_json={
+                    "detector_code": candidate.detector_code,
+                    "severity": candidate.severity,
+                    "evidence_revision": evidence_revision,
+                    "affected_entities": candidate.affected_entities,
+                    "evidence_refs": candidate.evidence_refs,
+                    "rationale": candidate.rationale,
+                },
+                observed_at=now,
+            )
+        )
+        db.flush()
         return None
 
     pending_prop = db.scalar(
