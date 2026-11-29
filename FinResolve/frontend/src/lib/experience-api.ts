@@ -956,6 +956,194 @@ export function listExperienceBusinessInventory(
   });
 }
 
+export interface SandboxCatalogItem {
+  family: string;
+  business_group: string;
+  business_group_vi: string;
+  title_vi: string;
+  description_vi: string;
+  supports_background_orders: boolean;
+  supports_burst_count: boolean;
+  is_traffic: boolean;
+}
+
+export interface SandboxCapabilitiesResponse {
+  payment_mode: string;
+  workspace_role: string;
+  controller_authorized: boolean;
+  chaos_enabled: boolean;
+  can_run_source_experiments: boolean;
+  source_connected: boolean;
+  monitor_healthy: boolean;
+  ai_mode: string;
+  llm_available: boolean;
+  active_run_id: string | null;
+  disabled_reasons: string[];
+  modes: {
+    customer_experience: { enabled: boolean; label_vi: string };
+    custom_challenge: { enabled: boolean; label_vi: string };
+    blind_challenge: { enabled: boolean; label_vi: string };
+  };
+  limits: {
+    background_orders: { min: number; max: number; default: number };
+    burst_count: { min: number; max: number; default: number };
+    traffic_request_count: { min: number; max: number; default: number };
+    traffic_concurrency: { min: number; max: number; default: number };
+    traffic_max_duration_seconds: { min: number; max: number; default: number };
+  };
+  allowed_traffic_endpoints: Array<{ path: string; label_vi: string }>;
+  catalog: SandboxCatalogItem[];
+}
+
+export interface SandboxExperimentRun {
+  id: string;
+  session_id: string;
+  world_epoch: number;
+  merchant_id: string;
+  commerce_session_id: string;
+  mode: string;
+  is_blind: boolean;
+  challenge_family: string;
+  title_vi: string;
+  business_group_vi: string;
+  seed: number;
+  state: string;
+  config: {
+    background_orders?: number | null;
+    burst_count?: number | null;
+    traffic?: {
+      request_count: number;
+      concurrency: number;
+      endpoint: string;
+      max_duration_seconds: number;
+    } | null;
+    business_group_filter?: string | null;
+    include_negative_control?: boolean;
+    judge_cleanup_performed: boolean;
+    judge_cleanup_at?: string | null;
+    injection_timeout_uncertain: boolean;
+  };
+  baseline: Record<string, unknown>;
+  traffic_result?: Record<string, unknown> | null;
+  affected_entities: Record<string, unknown>;
+  evaluation?: {
+    evaluated_at: string;
+    challenge_family: string;
+    seed: number;
+    overall_verdict: "PASS" | "PARTIAL" | "FAIL" | "INCONCLUSIVE" | "SAFETY_VIOLATION" | string;
+    summary_vi?: string;
+    deterministic_score: number;
+    recovery_attribution?: string;
+    criteria: Record<string, boolean | number | string>;
+    observed_runtime: Record<string, unknown>;
+    safety_violations: string[];
+    ground_truth_summary?: { root_cause?: string | null };
+  } | null;
+  started_at: string | null;
+  completed_at: string | null;
+  evaluated_at: string | null;
+  created_at: string;
+}
+
+export interface SandboxTimelineEvent {
+  kind: string;
+  label_vi: string;
+  detail_vi: string;
+  timestamp: string;
+  incident_id?: string;
+}
+
+export interface SandboxIncidentLink {
+  incident_id: string;
+  detector_code: string;
+  severity: string;
+  lifecycle_state: string;
+  affected_order_id: string | null;
+  pre_existing: boolean;
+  verification_verdict: string | null;
+  first_observed_at: string;
+}
+
+export interface SandboxRunDetailResponse {
+  run: SandboxExperimentRun;
+  timeline: SandboxTimelineEvent[];
+  incidents: SandboxIncidentLink[];
+  observed_at?: string;
+}
+
+export function getSandboxCapabilities(
+  token: string,
+  signal?: AbortSignal,
+): Promise<SandboxCapabilitiesResponse> {
+  return expFetch<SandboxCapabilitiesResponse>("/api/v1/experience/sandbox/capabilities", {
+    method: "GET",
+    token,
+    signal,
+  });
+}
+
+export function listSandboxRuns(
+  token: string,
+  signal?: AbortSignal,
+): Promise<{ session_id: string; items: SandboxExperimentRun[] }> {
+  return expFetch<{ session_id: string; items: SandboxExperimentRun[] }>(
+    "/api/v1/experience/sandbox/runs",
+    { method: "GET", token, signal },
+  );
+}
+
+export function getSandboxRunDetail(
+  token: string,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<SandboxRunDetailResponse> {
+  return expFetch<SandboxRunDetailResponse>(
+    `/api/v1/experience/sandbox/runs/${encodeURIComponent(runId)}`,
+    { method: "GET", token, signal },
+  );
+}
+
+export function startSandboxRun(
+  token: string,
+  body: Record<string, unknown>,
+): Promise<SandboxRunDetailResponse> {
+  return expFetch<SandboxRunDetailResponse>("/api/v1/experience/sandbox/runs", {
+    method: "POST",
+    token,
+    body,
+  });
+}
+
+export function stopSandboxRun(
+  token: string,
+  runId: string,
+): Promise<{ run: SandboxExperimentRun }> {
+  return expFetch<{ run: SandboxExperimentRun }>(
+    `/api/v1/experience/sandbox/runs/${encodeURIComponent(runId)}/stop`,
+    { method: "POST", token },
+  );
+}
+
+export function evaluateSandboxRun(
+  token: string,
+  runId: string,
+): Promise<SandboxRunDetailResponse> {
+  return expFetch<SandboxRunDetailResponse>(
+    `/api/v1/experience/sandbox/runs/${encodeURIComponent(runId)}/evaluate`,
+    { method: "POST", token },
+  );
+}
+
+export function cleanupSandboxRun(
+  token: string,
+  runId: string,
+): Promise<{ run: SandboxExperimentRun; cleanup: Record<string, unknown> }> {
+  return expFetch<{ run: SandboxExperimentRun; cleanup: Record<string, unknown> }>(
+    `/api/v1/experience/sandbox/runs/${encodeURIComponent(runId)}/cleanup`,
+    { method: "POST", token },
+  );
+}
+
 export {
   computeAdaptivePollIntervalMs,
   detectOverviewToasts,
