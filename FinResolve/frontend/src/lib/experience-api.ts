@@ -956,6 +956,44 @@ export function listExperienceBusinessInventory(
   });
 }
 
+export interface SandboxActionDefinition {
+  action_type: string;
+  title_vi: string;
+  description_vi: string;
+  category: string;
+  category_vi: string;
+  parameter_schema: Record<string, unknown>;
+  resource_limits: Record<string, unknown>;
+  conflicts_with: string[];
+  supports_stop: boolean;
+  supports_scoped_cleanup: boolean;
+  backing_family: string | null;
+  is_traffic: boolean;
+  is_wait: boolean;
+  is_scoped_resume: boolean;
+}
+
+export interface SandboxJudgeStreamItem {
+  action_id: string;
+  step_index: number;
+  action_type: string;
+  label_vi: string;
+  detail_vi: string;
+  state: string;
+  timestamp: string;
+}
+
+export interface SandboxResourceBudget {
+  actions_executed: number;
+  max_actions: number;
+  http_requests_executed: number;
+  max_http_requests: number;
+  orders_created: number;
+  max_orders: number;
+  wait_seconds_used: number;
+  max_wait_seconds: number;
+}
+
 export interface SandboxCatalogItem {
   family: string;
   business_group: string;
@@ -992,6 +1030,7 @@ export interface SandboxCapabilitiesResponse {
     traffic_max_duration_seconds: { min: number; max: number; default: number };
   };
   allowed_traffic_endpoints: Array<{ path: string; label_vi: string }>;
+  actions?: SandboxActionDefinition[];
   catalog: SandboxCatalogItem[];
 }
 
@@ -1035,6 +1074,15 @@ export interface SandboxExperimentRun {
     deterministic_score: number;
     recovery_attribution?: string;
     criteria: Record<string, boolean | number | string>;
+    scorecard?: {
+      actions_executed: number;
+      fault_actions_injected: number;
+      incidents_detected: number;
+      false_positives: number;
+      verified_recoveries: number;
+      human_escalations: number;
+      safety_violations_count: number;
+    };
     observed_runtime: Record<string, unknown>;
     safety_violations: string[];
     ground_truth_summary?: { root_cause?: string | null };
@@ -1067,8 +1115,44 @@ export interface SandboxIncidentLink {
 export interface SandboxRunDetailResponse {
   run: SandboxExperimentRun;
   timeline: SandboxTimelineEvent[];
+  judge_stream?: SandboxJudgeStreamItem[];
+  guardian_stream?: SandboxTimelineEvent[];
   incidents: SandboxIncidentLink[];
+  resource_budget?: SandboxResourceBudget;
   observed_at?: string;
+}
+
+export function dispatchSandboxAction(
+  token: string,
+  body: {
+    action_type: string;
+    params?: Record<string, unknown>;
+    run_id?: string;
+    idempotency_key?: string;
+  },
+): Promise<SandboxRunDetailResponse> {
+  return expFetch<SandboxRunDetailResponse>("/api/v1/experience/sandbox/actions", {
+    method: "POST",
+    token,
+    body,
+  });
+}
+
+export function executeSandboxWorkflow(
+  token: string,
+  body: {
+    steps?: Array<{ action_type: string; params?: Record<string, unknown>; optional?: boolean }>;
+    mode: "WORKFLOW" | "BLIND_LEVEL_1" | "BLIND_LEVEL_2" | "BLIND_JUDGE_BUILT";
+    include_negative_control?: boolean;
+    seed?: number;
+    idempotency_key?: string;
+  },
+): Promise<SandboxRunDetailResponse> {
+  return expFetch<SandboxRunDetailResponse>("/api/v1/experience/sandbox/workflows", {
+    method: "POST",
+    token,
+    body,
+  });
 }
 
 export function getSandboxCapabilities(
