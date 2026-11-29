@@ -395,6 +395,7 @@ class LLMModelAdapter:
             "contents": [{"role": "user", "parts": [{"text": user_message}]}],
             "generationConfig": {
                 "temperature": 0.1,
+                "maxOutputTokens": 1024,
                 "responseMimeType": "application/json",
             },
         }
@@ -402,11 +403,15 @@ class LLMModelAdapter:
         response.raise_for_status()
         body = response.json()
 
-        content = str(body["candidates"][0]["content"]["parts"][0]["text"])
+        cand = body["candidates"][0]
+        if str(cand.get("finishReason") or "").upper() == "MAX_TOKENS":
+            raise ValueError("Gemini output truncated at maxOutputTokens=1024; incomplete JSON")
+        content = str(cand["content"]["parts"][0]["text"])
         usage = body.get("usageMetadata") or {}
         p_tok = int(usage.get("promptTokenCount") or 0)
         c_tok = int(usage.get("candidatesTokenCount") or 0)
-        t_tok = int(usage.get("totalTokenCount") or (p_tok + c_tok))
+        thoughts_tok = int(usage.get("thoughtsTokenCount") or 0)
+        t_tok = int(usage.get("totalTokenCount") or (p_tok + c_tok + thoughts_tok))
         return content, p_tok, c_tok, t_tok
 
     def _call_anthropic(

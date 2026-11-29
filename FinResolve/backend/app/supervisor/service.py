@@ -79,7 +79,28 @@ from app.policy.executor import ActionExecutor
 
 DEFAULT_JOB_LEASE_SECONDS = 30
 MAX_QUEUE_DEPTH_PER_SESSION = 25
-CONSERVATIVE_LLM_TOKEN_RESERVATION = 1000
+CONSERVATIVE_LLM_TOKEN_RESERVATION = 1200
+
+
+def estimate_llm_request_tokens(
+    prompt_chars: int = 0,
+    *,
+    output_allowance: int = 1024,
+    safety_margin: int = 256,
+) -> int:
+    """Estimate conservative pre-call token reservation from payload size + output allowance.
+
+    Never shrinks below CONSERVATIVE_LLM_TOKEN_RESERVATION so low remaining budget cannot
+    sneak a full LLM call past the session token cap.
+    """
+    if prompt_chars <= 0:
+        return CONSERVATIVE_LLM_TOKEN_RESERVATION
+    estimated_input = max(256, (prompt_chars + 2) // 3)
+    return max(
+        CONSERVATIVE_LLM_TOKEN_RESERVATION, estimated_input + output_allowance + safety_margin
+    )
+
+
 UNKNOWN_USAGE_FALLBACK_TOKENS = 500
 
 
@@ -1149,16 +1170,20 @@ def _build_execution_context(
                 state = ensure_supervisor_state(bdb, session_id)
             effective_calls = state.llm_attempts_count + state.llm_reserved_calls
             effective_tokens = state.llm_tokens_used + state.llm_reserved_tokens
+            remaining_tokens = max(0, state.llm_budget_tokens - effective_tokens)
+            required_tokens = estimate_llm_request_tokens()
             if (
                 effective_calls >= state.llm_budget_calls
                 or effective_tokens >= state.llm_budget_tokens
+                or remaining_tokens < required_tokens
             ):
                 state.llm_execution_state = LlmExecutionState.BUDGET_EXHAUSTED.value
                 state.status = SupervisorStatus.DEGRADED.value
                 state.last_llm_error = (
                     f"Session LLM budget exhausted "
                     f"(calls={effective_calls}/{state.llm_budget_calls}, "
-                    f"tokens={effective_tokens}/{state.llm_budget_tokens})"
+                    f"tokens={effective_tokens}/{state.llm_budget_tokens}, "
+                    f"required={required_tokens})"
                 )
                 state.updated_at = now
                 record_activity(
@@ -1178,13 +1203,13 @@ def _build_execution_context(
                         "llm_tokens_used": state.llm_tokens_used,
                         "llm_reserved_tokens": state.llm_reserved_tokens,
                         "llm_budget_tokens": state.llm_budget_tokens,
+                        "required_tokens": required_tokens,
                     },
                 )
                 bdb.commit()
                 raise BudgetExhaustedError(state.last_llm_error)
 
-            remaining_tokens = max(0, state.llm_budget_tokens - effective_tokens)
-            reserve_tok = min(CONSERVATIVE_LLM_TOKEN_RESERVATION, max(1, remaining_tokens))
+            reserve_tok = required_tokens
             state.llm_reserved_calls += 1
             state.llm_reserved_tokens += reserve_tok
             state.llm_dispatched_count += 1
@@ -1382,22 +1407,25 @@ def session_budget_context(session_id: str) -> Iterator[None]:
                 state = ensure_supervisor_state(bdb, session_id)
             effective_calls = state.llm_attempts_count + state.llm_reserved_calls
             effective_tokens = state.llm_tokens_used + state.llm_reserved_tokens
+            remaining_tokens = max(0, state.llm_budget_tokens - effective_tokens)
+            required_tokens = estimate_llm_request_tokens()
             if (
                 effective_calls >= state.llm_budget_calls
                 or effective_tokens >= state.llm_budget_tokens
+                or remaining_tokens < required_tokens
             ):
                 state.llm_execution_state = LlmExecutionState.BUDGET_EXHAUSTED.value
                 state.last_llm_error = (
                     f"Session LLM budget exhausted "
                     f"(calls={effective_calls}/{state.llm_budget_calls}, "
-                    f"tokens={effective_tokens}/{state.llm_budget_tokens})"
+                    f"tokens={effective_tokens}/{state.llm_budget_tokens}, "
+                    f"required={required_tokens})"
                 )
                 state.updated_at = now
                 bdb.commit()
                 raise BudgetExhaustedError(state.last_llm_error)
 
-            remaining_tokens = max(0, state.llm_budget_tokens - effective_tokens)
-            reserve_tok = min(CONSERVATIVE_LLM_TOKEN_RESERVATION, max(1, remaining_tokens))
+            reserve_tok = required_tokens
             state.llm_reserved_calls += 1
             state.llm_reserved_tokens += reserve_tok
             state.llm_dispatched_count += 1
