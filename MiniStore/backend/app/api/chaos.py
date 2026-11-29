@@ -645,7 +645,7 @@ def api_atomic_sandbox_action(
     if atype == "DELAY_ORDER_EVENT_DELIVERY":
         order = _load_scoped_order(payload.target_order_id)
         prev_state = {"order_status": order.status}
-        ev, outbox = record_commerce_event(
+        _ev, outbox = record_commerce_event(
             db,
             merchant_id=order.merchant_id,
             commerce_session_id=order.commerce_session_id,

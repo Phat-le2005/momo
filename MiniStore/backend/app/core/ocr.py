@@ -198,7 +198,8 @@ def extract_receipt_with_pixel_ocr(raw: bytes, content_type: str) -> dict[str, A
             if w <= 0 or h <= 0 or w > MAX_RECEIPT_DIM or h > MAX_RECEIPT_DIM:
                 raise ValueError("DECOMPRESSION_BOMB_BLOCKED")
             # Normalize orientation and strip metadata into a fresh grayscale buffer
-            clean_img = ImageOps.exif_transpose(img).convert("L")
+            transposed = ImageOps.exif_transpose(img)
+            clean_img = (transposed if transposed is not None else img).convert("L")
             if readiness["ocr_ready"]:
                 import pytesseract
 
