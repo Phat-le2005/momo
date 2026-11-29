@@ -375,22 +375,22 @@ def api_list_sandbox_targets(
         ],
         "stuck_events": [
             {
-                "event_id": outbox.event_id,
-                "order_id": cev.order_id,
-                "event_type": cev.event_type,
-                "status": outbox.status,
+                "event_id": row[0].event_id,
+                "order_id": row[1].order_id,
+                "event_type": row[1].event_type,
+                "status": row[0].status,
             }
-            for outbox, cev in stuck_rows
+            for row in stuck_rows
         ],
         "variants": [
             {
-                "variant_id": var.id,
-                "sku": var.sku,
-                "product_name": prod.name,
-                "price_vnd": int(var.price_vnd),
-                "available_qty": inv.available_qty if inv is not None else 0,
+                "variant_id": row[0].id,
+                "sku": row[0].sku,
+                "product_name": row[1].name,
+                "price_vnd": int(row[0].price_vnd),
+                "available_qty": int(getattr(row[2], "available_qty", 0)),
             }
-            for var, prod, inv in variant_rows
+            for row in variant_rows
         ],
     }
 
@@ -525,8 +525,8 @@ def api_atomic_sandbox_action(
             customer=cust,
             session_obj=csess,
             idempotency_key=f"ATOM-ORD-{uuid.uuid4().hex[:12]}",
-            recipient_name=cust.display_name,
-            recipient_phone=cust.phone,
+            recipient_name=cust.display_name or "Sandbox Customer",
+            recipient_phone=cust.phone or "0900000000",
             shipping_address=cust.default_address or "TP.HCM",
             voucher_code=None,
             payment_method=PaymentProvider.LOCAL_MOCK.value,
