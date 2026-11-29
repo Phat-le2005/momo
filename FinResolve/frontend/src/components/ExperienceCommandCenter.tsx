@@ -484,6 +484,7 @@ export function ExperienceCommandCenter() {
               </p>
               <div className="space-y-1">
                 {[
+                  { href: "/agent-console", label: "Agent Console" },
                   { href: "/cases", label: "Hồ sơ điều tra (Cases)" },
                   { href: "/risks", label: "Trung tâm rủi ro" },
                   { href: "/live", label: "Sự cố & Taskforce" },
