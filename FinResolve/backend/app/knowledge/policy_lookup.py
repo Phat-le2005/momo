@@ -23,8 +23,22 @@ from app.knowledge.policy_registry import (
     get_registry,
     local_date,
 )
+from app.knowledge.public_policy import get_public_catalog
 
 Lane = Literal["APPLICABLE", "NEEDS_CONTEXT", "CONFLICT", "REFERENCE_ONLY", "OBSERVATION_ONLY"]
+
+POSITIVE_EVIDENCE = frozenset(
+    {
+        "signature_valid",
+        "amount_match",
+        "identity_match",
+        "authorized_actor",
+        "tokenization_method_confirmed",
+        "verified_original_payment",
+        "verified_payment",
+        "verified_response",
+    }
+)
 
 SYNONYMS = {
     "tra soat": "truy van query reconciliation",
@@ -74,6 +88,8 @@ class SourceRef(BaseModel):
     url: str | None
     source_type: str
     verification: str
+    supported_claim: str | None = None
+    limitations: str | None = None
 
 
 class PolicyHit(BaseModel):
@@ -95,6 +111,7 @@ class PolicyHit(BaseModel):
     missing_context: list[str]
     conflict_group: str | None
     advisory_only: Literal[True] = True
+    public_detail: bool = False
 
 
 class PolicyLookup(BaseModel):
@@ -204,13 +221,16 @@ def _eligible(row: PolicyRecord, context: PolicyContext) -> tuple[Lane, list[str
             return None
     elif validity.state == "VERSION_UNCERTAIN":
         missing.append("verified_policy_version")
-    missing.extend(
-        key
-        for key in row.required_context
-        if context.facts.get(key) is None
-        and key != "operation"
-        and getattr(context, key, None) is None
-    )
+    for key in row.required_context:
+        value = (
+            getattr(context, key, None)
+            if key in {"operation", "payment_method"}
+            else (context.facts.get(key, getattr(context, key, None)))
+        )
+        if value is None or isinstance(value, str) and not value.strip():
+            missing.append(key)
+        elif key in POSITIVE_EVIDENCE and value is not True:
+            missing.append(key)
     if row.conflict_group and not set(missing).intersection({"product", "actor", "payment_method"}):
         return "CONFLICT", sorted(set(missing))
     if simulation:
@@ -224,6 +244,11 @@ def _eligible(row: PolicyRecord, context: PolicyContext) -> tuple[Lane, list[str
 
 def lookup_policy(context: PolicyContext, args: PolicyLookupArgs) -> PolicyLookup:
     registry = get_registry()
+    try:
+        public = get_public_catalog()
+    except (OSError, ValueError, KeyError):
+        # An invalid preview sidecar cannot take the active resolver offline.
+        public = None
     query = _words(args.query or args.category)
     # Only a trusted observation supplies a structured code.
     keys = ("result_code", "response_code", "return_code")
@@ -272,6 +297,15 @@ def lookup_policy(context: PolicyContext, args: PolicyLookupArgs) -> PolicyLooku
     hits = []
     for _, row, lane, missing in scoped + internal:
         validity = row.validity
+        review = (
+            public.reviews.get(row.ref)
+            if public and public.active.revision == registry.revision
+            else None
+        )
+        citations = {cite.source_id: cite for cite in review.citations} if review else {}
+        public_detail = bool(
+            review and review.public_visibility_proposed not in {"HIDDEN", "RESTRICTED"}
+        )
         hits.append(
             PolicyHit(
                 ref=row.ref,
@@ -290,15 +324,22 @@ def lookup_policy(context: PolicyContext, args: PolicyLookupArgs) -> PolicyLooku
                 source_summary=row.source_summary_vi,
                 missing_context=missing,
                 conflict_group=row.conflict_group,
+                public_detail=public_detail,
                 source_refs=[
                     SourceRef(
                         source_id=source.source_id,
                         issuer=source.issuer,
                         title=source.title,
-                        locator=source.locator,
+                        locator=citations[source.source_id].locator
+                        if source.source_id in citations
+                        else source.locator,
                         url=source.public_url,
                         source_type=source.source_type,
                         verification=source.verification,
+                        supported_claim=citations[source.source_id].claim_mapping
+                        if source.source_id in citations
+                        else None,
+                        limitations=source.limitations or None,
                     )
                     for source in (registry.sources[ref] for ref in row.source_ids)
                 ],

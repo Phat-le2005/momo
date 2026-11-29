@@ -539,6 +539,7 @@ export interface ExperienceIncidentsSummaryResponse {
 }
 
 export interface ExperienceIncidentDetailResponse {
+  policy_trace?: import("@/components/PolicyDecisionTrace").ScopedPolicyTrace | null;
   incident?: BusinessIncident;
   anomaly: {
     id: string;

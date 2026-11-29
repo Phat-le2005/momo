@@ -3,6 +3,7 @@ import { ApiHealthIndicator } from "./ApiHealth";
 import { MockBadge } from "./MockBadge";
 
 const NAV = [
+  { href: "/policies", label: "Chính sách & tri thức" },
   { href: "/experience", label: "Command Center" },
   { href: "/agent-console", label: "Agent Console" },
   { href: "/demo", label: "Mission Control" },

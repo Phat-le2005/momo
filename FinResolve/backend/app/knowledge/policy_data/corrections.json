@@ -1,0 +1,51 @@
+[
+  {
+    "old_ref": "MOMO-REFUND-AUTO@research-2026-11-29",
+    "old_record_sha256": "c121862fea2345db94bf739b5d3eaebd2caced64bbba8002aaf73e6033c982ad",
+    "new_ref": "MOMO-REFUND-AUTO@research-2026-11-29-r2",
+    "reason": "Làm rõ khác biệt thuật ngữ VI/EN; context field phải do server/fixture cung cấp.",
+    "patch": {
+      "title_vi": "Hạn mức hoàn tiền thanh toán tự động/tokenization theo đặc tả",
+      "source_ids": [
+        "M03",
+        "M08"
+      ],
+      "source_locator": "VI và EN refund API: HTTP Request / amount",
+      "source_summary_vi": "Bản tiếng Việt nêu tối đa 30 triệu VND đối với thanh toán tự động; bản tiếng Anh nêu Tokenization. Cần xác nhận đúng phương thức theo hợp đồng tích hợp.",
+      "finresolve_guidance_vi": "Không coi mọi thanh toán tự động là tokenization. Thiếu xác nhận phương thức chính xác thì chỉ tham khảo; kiểm quyền và số dư hoàn.",
+      "required_context": [
+        "payment_method",
+        "tokenization_method_confirmed",
+        "currency",
+        "amount",
+        "refundable_balance"
+      ]
+    }
+  },
+  {
+    "old_ref": "MOMO-REFUND-REJECT@research-2026-11-29",
+    "old_record_sha256": "0692a88a1d058c19e6e4d072d4926cf7cb4af17492775a87056a6d88eaa67d68",
+    "new_ref": "MOMO-REFUND-REJECT@research-2026-11-29-r2",
+    "reason": "Tách 1080 (lỗi xử lý) khỏi refund rejection; record mới MOMO-REFUND-1080.",
+    "patch": {
+      "source_summary_vi": "1081: có thể đã hoàn hoặc vượt số dư; 1088: giao dịch gốc không đủ điều kiện hoàn.",
+      "source_locator": "Result code table: 1081 và 1088",
+      "parameters": {
+        "result_codes": [
+          1081,
+          1088
+        ]
+      }
+    }
+  },
+  {
+    "old_ref": "FR-REFUND-REMAINDER@1.2",
+    "old_record_sha256": "0252b02885bd385b3a4ffa6c42e704c2a96b2736b6ff2453a89c98d74cc085f0",
+    "new_ref": "FR-REFUND-REMAINDER@1.2-advisory-r2",
+    "reason": "Diễn giải đúng pending và unknown; không đổi POLICY_VERSION của engine.",
+    "patch": {
+      "source_summary_vi": "Số dư khả dụng = max(0, số tiền đủ điều kiện - hoàn thành - khoản hoàn pending/unknown). RiskEngine hiện giữ tạo lệnh mới khi còn khoản pending hoặc unknown dương.",
+      "finresolve_guidance_vi": "Dùng RiskEngine hiện hữu, lock và approval; tài liệu không mở quyền refund."
+    }
+  }
+]

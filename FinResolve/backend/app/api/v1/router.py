@@ -14,6 +14,7 @@ from app.api.v1.experience import router as experience_router
 from app.api.v1.incidents import router as incidents_router
 from app.api.v1.judge import router as judge_router
 from app.api.v1.monitoring import router as monitoring_router
+from app.api.v1.public_policy import router as public_policy_router
 from app.api.v1.risks import router as risks_router
 from app.api.v1.sessions import router as sessions_router
 from app.api.v1.supervisor import router as supervisor_router
@@ -31,6 +32,7 @@ api_v1_router.include_router(monitoring_router)
 api_v1_router.include_router(judge_router)
 api_v1_router.include_router(experience_router)
 api_v1_router.include_router(agent_console_router)
+api_v1_router.include_router(public_policy_router)
 
 
 class ApiMeta(BaseModel):

@@ -41,6 +41,7 @@ from app.incidents import (
     label_recovery_command_vi,
     label_recovery_state_vi,
 )
+from app.knowledge.policy_trace import incident_policy_trace
 from app.models.actions import ActionProposal, Verification
 from app.models.cases import Case, CaseEvent, Evidence
 from app.models.enums import ActionProposalStatus, CaseState, SessionStatus
@@ -1957,6 +1958,7 @@ def get_experience_incident_detail(
     approvals: list[dict[str, Any]] = []
     verifications: list[dict[str, Any]] = []
     timeline_items: list[dict[str, Any]] = []
+    policy_trace = None
 
     if linked_case is not None:
         ev_rows = list(
@@ -2061,6 +2063,9 @@ def get_experience_incident_detail(
                 .order_by(CaseEvent.created_at.desc())
                 .limit(30)
             ).all()
+        )
+        policy_trace = incident_policy_trace(
+            case_evs, session_id=sid, case_id=linked_case.id, epoch=anom.world_epoch
         )
         for cev in case_evs:
             timeline_items.append(
@@ -2211,6 +2216,7 @@ def get_experience_incident_detail(
         ],
         "approvals": approvals,
         "timeline": timeline_items[:40],
+        "policy_trace": policy_trace,
         "observed_at": datetime.now(UTC).isoformat(),
     }
 

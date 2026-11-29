@@ -1,10 +1,6 @@
-type PolicySource = {
-  source_id: string;
-  title: string;
-  issuer: string;
-  locator: string;
-  url: string | null;
-};
+import Link from "next/link";
+import { PolicySourceLabel } from "@/components/policies/PolicySourceLabel";
+import { policyHref, type PolicySource } from "@/lib/policy-center";
 
 type PolicyHit = {
   ref: string;
@@ -20,9 +16,11 @@ type PolicyHit = {
   source_summary: string;
   source_refs: PolicySource[];
   missing_context: string[];
+  public_detail?: boolean;
 };
 
 export type PolicyLookupTrace = {
+  revision?: string;
   scope: Record<string, string | boolean | null>;
   applicability_status: string;
   missing_context: string[];
@@ -30,6 +28,27 @@ export type PolicyLookupTrace = {
   consulted_refs: string[];
   hits: PolicyHit[];
 };
+
+export type ScopedPolicyTrace = { run_id: string; lookup: PolicyLookupTrace; cited: string[] };
+
+export function selectPolicyTrace(
+  events: { kind: string; payload: Record<string, unknown> }[],
+  run: unknown,
+  epoch: unknown,
+): ScopedPolicyTrace | null {
+  if (typeof run !== "string" || !run || typeof epoch !== "number") return null;
+  const scoped = events.filter(({ payload }) => payload.run_id === run && payload.world_epoch === epoch);
+  const read = scoped.findLast(({ kind, payload }) => kind === "TOOL_READ_COMPLETED" &&
+    payload.tool_name === "get_policy" && payload.status === "OK" && payload.policy_lookup);
+  const lookup = read?.payload.policy_lookup as PolicyLookupTrace | undefined;
+  if (!lookup || !Array.isArray(lookup.hits)) return null;
+  const retrieved = new Set(lookup.hits.map((hit) => hit.ref));
+  const cited = scoped.filter(({ kind }) => kind === "AI_PLAN_GENERATED")
+    .flatMap(({ payload }) => Array.isArray(payload.cited_policy_refs)
+      ? payload.cited_policy_refs.filter((ref): ref is string => typeof ref === "string" && retrieved.has(ref))
+      : []);
+  return { run_id: run, lookup, cited };
+}
 
 const labels: Record<string, string> = {
   APPLICABLE: "Phù hợp phạm vi · tham khảo",
@@ -80,9 +99,13 @@ export function PolicyDecisionTrace({
         <p className="mt-1 text-slate-700">Còn thiếu {lookup.missing_context.join(", ")}</p>
       )}
       <ul className="mt-2 space-y-2">
-        {lookup.hits.map((hit) => (
+        {lookup.hits.map((hit) => {
+          const href = hit.public_detail ? policyHref(hit.ref, lookup.revision) : null;
+          return (
           <li key={hit.ref} className="rounded border border-sky-100 bg-white p-2">
-            <p className="font-medium text-slate-900">{hit.title}</p>
+            <p className="font-medium text-slate-900">
+              {href ? <Link prefetch={false} className="text-blue-800 underline" href={href}>{hit.title}</Link> : hit.title}
+            </p>
             <p className="text-slate-600">
               {labels[hit.lane] ?? hit.lane} · {hit.validity} · {hit.ref} · ghi nhận {hit.observed_as_of}
             </p>
@@ -100,20 +123,20 @@ export function PolicyDecisionTrace({
               {cited.includes(hit.ref) ? "Agent đã dẫn" : "Đã tra cứu"}
               {lookup.consulted_refs.includes(hit.ref) && " · Đã dùng để chọn bước đọc hoặc xem xét"}
             </p>
-            <p className="mt-1 text-slate-700">{hit.source_summary} {hit.guidance}</p>
+            <p className="mt-1 text-slate-700"><strong>Diễn giải nguồn.</strong> {hit.source_summary}</p>
+            <p className="mt-1 text-slate-700"><strong>Tham khảo của FinResolve.</strong> {hit.guidance}</p>
             <ul className="mt-1 space-y-0.5">
               {hit.source_refs.map((source) => (
                 <li key={source.source_id}>
-                  {source.url?.startsWith("https://") ? (
-                    <a className="font-medium text-sky-800 underline" href={source.url}
-                      target="_blank" rel="noopener noreferrer">{source.title}</a>
-                  ) : source.title}
-                  {" · "}{source.issuer} · {source.locator}
+                  <PolicySourceLabel source={source}/>
+                  {source.supported_claim && <p>{source.supported_claim}</p>}
+                  {source.limitations && <p className="text-slate-600">{source.limitations}</p>}
                 </li>
               ))}
             </ul>
           </li>
-        ))}
+          );
+        })}
       </ul>
       <p className="mt-2 text-slate-600">
         Căn cứ ở đây chỉ dùng cho điều tra. Xem kết quả kiểm quyền và thực thi trong nhật ký hành động.

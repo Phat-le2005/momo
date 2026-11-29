@@ -5,10 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
+from types import MappingProxyType
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
@@ -197,15 +199,17 @@ class SourceManifest(SnapshotModel):
 class PolicyRegistry:
     revision: str
     records: tuple[PolicyRecord, ...]
-    sources: dict[str, PolicySource]
+    sources: Mapping[str, PolicySource]
 
 
 def _canonical(data: Any) -> bytes:
     return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
 
 
-def load_registry(directory: Path = DATA) -> PolicyRegistry:
-    raw_manifest = json.loads((directory / "source_manifest.json").read_text(encoding="utf-8"))
+def load_registry(directory: Path = DATA, *, candidate: bool = False) -> PolicyRegistry:
+    manifest_file = "candidate_manifest.json" if candidate else "source_manifest.json"
+    seed_file = "candidate_seed.jsonl" if candidate else "policy_seed.jsonl"
+    raw_manifest = json.loads((directory / manifest_file).read_text(encoding="utf-8"))
     manifest = SourceManifest.model_validate(raw_manifest)
     sources = {source.source_id: source for source in manifest.sources}
     if len(sources) != len(manifest.sources) or len(sources) != manifest.source_count:
@@ -216,13 +220,18 @@ def load_registry(directory: Path = DATA) -> PolicyRegistry:
             "local:design/DEMO_POLICY_FIXTURES.md"
         ):
             continue
-        if url.scheme != "https" or url.netloc not in HOSTS:
+        if (
+            url.scheme != "https"
+            or url.netloc not in HOSTS
+            or url.fragment
+            or any(c.isspace() or c == "\\" for c in source.url)
+        ):
             raise ValueError(f"Invalid policy source URL for {source.source_id}")
 
     records: list[PolicyRecord] = []
     keys: set[str] = set()
     lineages: dict[str, list[PolicyRecord]] = defaultdict(list)
-    for line in (directory / "policy_seed.jsonl").read_text(encoding="utf-8").splitlines():
+    for line in (directory / seed_file).read_text(encoding="utf-8").splitlines():
         raw = json.loads(line)
         record = PolicyRecord.model_validate(raw)
         if raw.get("advisory_only") is not True:
@@ -273,7 +282,9 @@ def load_registry(directory: Path = DATA) -> PolicyRegistry:
     revision = hashlib.sha256(
         _canonical([raw_manifest, sorted(record.record_sha256 for record in records)])
     ).hexdigest()
-    return PolicyRegistry(revision=revision, records=tuple(records), sources=sources)
+    return PolicyRegistry(
+        revision=revision, records=tuple(records), sources=MappingProxyType(sources)
+    )
 
 
 @lru_cache(maxsize=1)

@@ -5,7 +5,7 @@ from app.knowledge.policy_lookup import PolicyContext, PolicyLookup, PolicyLooku
 SCENARIOS = ("momo-pending", "momo-capture", "return-v1", "return-v2", "lazada-conflict")
 
 
-def run_policy_demo(scenario: str) -> PolicyLookup:
+def policy_demo_fixture(scenario: str) -> tuple[PolicyContext, PolicyLookupArgs]:
     if scenario in {"momo-pending", "momo-capture"}:
         code = 7002 if scenario == "momo-pending" else 9000
         context = PolicyContext(
@@ -44,4 +44,9 @@ def run_policy_demo(scenario: str) -> PolicyLookup:
         query = "bao lâu tiền hoàn Lazada"
     else:
         raise ValueError("Unknown policy reference scenario")
-    return lookup_policy(context, PolicyLookupArgs(query=query))
+    return context, PolicyLookupArgs(query=query)
+
+
+def run_policy_demo(scenario: str) -> PolicyLookup:
+    context, args = policy_demo_fixture(scenario)
+    return lookup_policy(context, args)

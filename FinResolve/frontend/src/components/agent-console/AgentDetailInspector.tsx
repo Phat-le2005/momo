@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { PolicyDecisionTrace, selectPolicyTrace } from "@/components/PolicyDecisionTrace";
 import {
   type AgentRunDetail,
   type StepNode,
@@ -33,6 +34,14 @@ export function AgentDetailInspector({
   }
 
   const { summary, proposal, approval, command_execution, verification, evidence_items, tool_calls, redacted_technical_json } = runDetail;
+  const anchor = runDetail.events.find((event) => event.run_id === runDetail.run_id && event.case_id === summary.case_id);
+  const policyTrace = anchor && selectPolicyTrace(
+    runDetail.events.filter((event) => event.session_id === anchor.session_id &&
+      event.case_id === anchor.case_id && event.run_id === anchor.run_id && event.world_epoch === anchor.world_epoch)
+      .map((event) => ({ kind: event.kind, payload: event.metadata })),
+    anchor.run_id,
+    anchor.world_epoch,
+  );
 
   const handleCopyJson = () => {
     navigator.clipboard.writeText(JSON.stringify(redacted_technical_json, null, 2));
@@ -132,6 +141,8 @@ export function AgentDetailInspector({
                   "Chưa có tóm tắt quyết định được ghi nhận cho lượt chạy này."}
               </p>
             </div>
+
+            {policyTrace && <PolicyDecisionTrace {...policyTrace}/>}
 
             {/* Read-Back Verification Card */}
             <div className="rounded-xl border border-[#E2E8F0] p-3.5 bg-white">

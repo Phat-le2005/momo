@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MockBadge } from "@/components/MockBadge";
-import { PolicyDecisionTrace, type PolicyLookupTrace } from "@/components/PolicyDecisionTrace";
+import { PolicyDecisionTrace, selectPolicyTrace } from "@/components/PolicyDecisionTrace";
 import { Panel, StatusPill, Timestamp, primaryButton, secondaryButton } from "@/components/StatusPill";
 import {
   ApiError,
@@ -347,16 +347,12 @@ export function CasesWorkspace() {
   const planEvents = events.filter((e) => e.type === "AI_PLAN_GENERATED");
   const latestPlan = planEvents.length > 0 ? planEvents[planEvents.length - 1] : null;
   const toolEvents = events.filter((e) => e.type === "TOOL_READ_COMPLETED");
-  const policyEvent = toolEvents.findLast(
-    (event) => event.payload_json.run_id === latestPlan?.payload_json.run_id
-      && event.payload_json.tool_name === "get_policy" && event.payload_json.policy_lookup,
+  const policyTrace = selectPolicyTrace(
+    events.filter((event) => event.case_id === latestPlan?.case_id)
+      .map((event) => ({ kind: event.type, payload: event.payload_json })),
+    latestPlan?.payload_json.run_id,
+    latestPlan?.payload_json.world_epoch,
   );
-  const citedPolicyRefs = events
-    .filter((event) => event.type === "AI_PLAN_GENERATED"
-      && event.payload_json.run_id === latestPlan?.payload_json.run_id)
-    .flatMap((event) => Array.isArray(event.payload_json.cited_policy_refs)
-      ? event.payload_json.cited_policy_refs.filter((item): item is string => typeof item === "string")
-      : []);
   const latestHypotheses = Array.isArray(latestPlan?.payload_json?.hypotheses)
     ? (latestPlan.payload_json.hypotheses as Array<{
         label?: string;
@@ -554,12 +550,7 @@ export function CasesWorkspace() {
                         </ul>
                       </div>
                     )}
-                    {policyEvent && (
-                      <PolicyDecisionTrace
-                        lookup={policyEvent.payload_json.policy_lookup as unknown as PolicyLookupTrace}
-                        cited={citedPolicyRefs}
-                      />
-                    )}
+                    {policyTrace && <PolicyDecisionTrace {...policyTrace}/>}
                     {toolEvents.length > 0 && (
                       <div>
                         <p className="font-medium text-slate-700">Công cụ đọc đã thực thi:</p>

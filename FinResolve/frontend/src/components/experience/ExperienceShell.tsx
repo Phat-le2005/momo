@@ -14,6 +14,7 @@ const MANAGEMENT_NAV = [
   { href: "/experience/guardian", label: "AI Guardian", exact: false },
   { href: "/experience/approvals", label: "Rủi ro & Phê duyệt", exact: false },
   { href: "/experience/reports", label: "Báo cáo", exact: false },
+  { href: "/policies", label: "Chính sách & tri thức", exact: false },
 ] as const;
 
 const TECHNICAL_NAV = [

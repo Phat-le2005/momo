@@ -11,6 +11,61 @@ import { expect, test } from "@playwright/test";
 
 const BASE_URL = process.env.FINRESOLVE_WEB_URL ?? "http://localhost:3000";
 
+test("Public Policy Center supports anonymous discovery and pinned versions", async ({ page, context }, info) => {
+  const apiRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/v1/")) apiRequests.push(request.url());
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(BASE_URL);
+  await page.getByRole("link", { name: "Mở kho tri thức" }).click();
+  await expect(page.getByRole("heading", { name: "Chính sách & tri thức" })).toBeVisible();
+  await expect(page.getByText("60 kết quả nghiên cứu")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("policy-library.png"), animations: "disabled" });
+
+  await page.getByRole("textbox", { name: "Tìm chính sách" }).focus();
+  await page.keyboard.type("hoan tien the ATM");
+  await page.getByRole("combobox", { name: "Nhóm chính sách" }).selectOption("MOMO");
+  await page.getByRole("button", { name: "Tra cứu" }).click();
+  await expect(page).toHaveURL(/pack=MOMO/);
+  await expect(page.getByRole("textbox", { name: "Tìm chính sách" })).toHaveValue("hoan tien the ATM");
+  await page.getByRole("link", { name: /ATM/i }).first().click();
+  await expect(page).toHaveURL(/revision=[a-f0-9]{64}/);
+  await expect(page.getByRole("heading", { name: "Diễn giải từ nguồn" })).toBeVisible();
+  const external = page.getByRole("link", { name: /Mở tài liệu gốc/ }).first();
+  await expect(external).toHaveAttribute("target", "_blank");
+  await expect(external).toHaveAttribute("rel", "noopener noreferrer");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Nguồn đối chiếu" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("policy-detail.png"), animations: "disabled" });
+  await page.goBack();
+  await expect(page.getByRole("textbox", { name: "Tìm chính sách" })).toHaveValue("hoan tien the ATM");
+
+  await page.goto(`${BASE_URL}/policies/MOMO-LAZADA-24/research-2026-11-29`);
+  await expect(page.getByRole("heading", { name: "Đối chiếu các nguồn khác nhau" })).toBeVisible();
+  await expect(page.getByText(/MOMO-LAZADA-48@/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath("policy-compare.png"), animations: "disabled", fullPage: true });
+
+  await page.getByRole("link", { name: "Mô phỏng", exact: true }).click();
+  await expect(page.getByText("Chờ trạng thái xác thực cuối cùng")).toBeVisible();
+  await page.getByRole("link", { name: /Mua sau mốc/ }).click();
+  await expect(page.getByText("Cần xem xét ngoại lệ")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("policy-playground.png"), animations: "disabled" });
+  await page.getByRole("link", { name: "Danh mục nguồn", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Danh mục nguồn" })).toBeVisible();
+  await expect(page.getByText("Chưa rà soát toàn văn. Chỉ dùng để tìm văn bản.").first()).toBeVisible();
+
+  for (const width of [768, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`${BASE_URL}/policies?snapshot=candidate`);
+    await expect(page.getByText("72 kết quả nghiên cứu")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await page.screenshot({ path: info.outputPath("policy-mobile.png"), animations: "disabled" });
+  expect(await context.cookies()).toEqual([]);
+  expect(apiRequests).toEqual([]);
+});
+
 test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
   test("Landing page navigates cleanly to focused /experience Overview", async ({ page }) => {
     const errors: string[] = [];
