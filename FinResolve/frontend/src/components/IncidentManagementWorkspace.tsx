@@ -92,7 +92,7 @@ export function IncidentManagementWorkspace({
   onSelectIncidentId,
   refreshTick = 0,
 }: IncidentManagementWorkspaceProps) {
-  const [statusFilter, setStatusFilter] = useState<StatusQuickFilter>("ALL");
+  const [statusFilter, setStatusFilter] = useState<StatusQuickFilter>("ACTIVE");
   const [category, setCategory] = useState<string>("ALL");
   const [searchInput, setSearchInput] = useState("");
   const [grouped, setGrouped] = useState(true);
@@ -391,10 +391,10 @@ export function IncidentManagementWorkspace({
                     <td className="px-3 py-3 align-top">
                       <span
                         className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${lifecycleCls(
-                          grp.lifecycle_state,
+                          grp.execution_state ?? grp.lifecycle_state,
                         )}`}
                       >
-                        {grp.lifecycle_state_vi}
+                        {grp.execution_state_vi ?? grp.lifecycle_state_vi}
                       </span>
                     </td>
                     <td className="px-3 py-3 align-top text-[11px] text-[#334155]">
