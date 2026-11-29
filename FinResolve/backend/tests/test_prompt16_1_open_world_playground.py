@@ -171,7 +171,7 @@ def test_build_ministore_chaos_url_contract() -> None:
 
 def test_action_registry_validation_and_workflow_limits() -> None:
     defs = list_registered_actions()
-    assert len(defs) == 12
+    assert len(defs) == 17
     action_types = {d["action_type"] for d in defs}
     assert "CREATE_NORMAL_ORDERS" in action_types
     assert "INJECT_PAYMENT_SYNC_DELAY" in action_types
