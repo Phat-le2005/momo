@@ -2,6 +2,8 @@
 
 ## Bản tích hợp và hardening
 
+Commit mã nguồn nghiệm thu cuối là `0959ab52c1eea54d9932135529f8574779116027`. Lượt PostgreSQL mới qua 14 ca liên quan, gồm binding FK, Policy Intelligence và ngân sách prompt. Trên stack LOCAL_MOCK cô lập, script acceptance ghi `FINRESOLVE_RECOVERY_COMMAND`, `causal_chain_verified=true`. Stress sau đó trả 24/24 HTTP 200 và log API, PostgreSQL không ghi deadlock. GitHub qua cả bốn job CI và Runtime Acceptance gồm Chromium. Experiment D của GitHub ghi `NATURAL_COMMERCE_WORKER`, `causal_chain_verified=false`. [FinResolve CI](https://github.com/Phat-le2005/momo/actions/runs/46283199390) · [Runtime Acceptance](https://github.com/Phat-le2005/momo/actions/runs/46283199318)
+
 | Gate | Bằng chứng mới |
 |---|---|
 | Root cause runtime | Tái hiện HTTP 500 ở scan song song trên `96cab281`. API và PostgreSQL cùng ghi `DeadlockDetected`. Regression `FOR KEY SHARE NOWAIT` thất bại trên code cũ với `LockNotAvailable`, qua trên bản sửa. Sau khi đổi cả hai quota lock, 24/24 scan song song trả 200, không thấy deadlock trong cửa sổ log sau sửa. |
