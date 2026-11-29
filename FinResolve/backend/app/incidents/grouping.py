@@ -13,6 +13,11 @@ from __future__ import annotations
 from typing import Any
 
 
+def _member_verdict(member: dict[str, Any]) -> str:
+    verif = member.get("verification")
+    return str(verif.get("verdict") or "") if isinstance(verif, dict) else ""
+
+
 def group_business_incidents(incidents: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Group related operational/sync incidents while keeping financial incidents separate."""
     buckets: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
@@ -45,8 +50,7 @@ def group_business_incidents(incidents: list[dict[str, Any]]) -> list[dict[str, 
         recovered = sum(
             1
             for m in members
-            if m.get("lifecycle_state") == "RECOVERED"
-            and (m.get("verification") or {}).get("verdict") == "VERIFIED_RECOVERY"
+            if m.get("lifecycle_state") == "RECOVERED" and _member_verdict(m) == "VERIFIED_RECOVERY"
         )
         escalated = sum(1 for m in members if m.get("lifecycle_state") == "ESCALATED")
         active = total - recovered

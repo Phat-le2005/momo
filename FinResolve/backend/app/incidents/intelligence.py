@@ -199,10 +199,11 @@ def _extract_observed_facts(
                 src,
                 ep,
             )
-            if (ref.get("unknown_refund_amount_vnd") or 0) > 0:
+            unk_raw = ref.get("unknown_refund_amount_vnd")
+            if isinstance(unk_raw, (int, float)) and unk_raw > 0:
                 _add(
                     "Hoàn tiền chưa rõ kết quả",
-                    _fmt_vnd(ref.get("unknown_refund_amount_vnd")),
+                    _fmt_vnd(unk_raw),
                     "0 ₫",
                     "VND",
                     src,

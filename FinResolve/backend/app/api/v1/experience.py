@@ -1128,6 +1128,10 @@ _ANALYTICS_BUCKET_SECONDS: dict[str, int] = {
 }
 
 
+def _extract_bucket_floats(bucket_items: list[dict[str, Any]], key: str) -> list[float]:
+    return [float(it[key]) for it in bucket_items if isinstance(it.get(key), (int, float))]
+
+
 @router.get(
     "/analytics/timeseries",
     summary="Read-only session-scoped business telemetry timeseries (full-window bucketing)",
@@ -1243,17 +1247,11 @@ def get_experience_analytics_timeseries(
                 gap_count += 1
             prev_idx = b_idx
             items = buckets[b_idx]
-
-            def _vals(key: str, bucket_items: list[dict[str, Any]] = items) -> list[float]:
-                return [
-                    float(it[key]) for it in bucket_items if isinstance(it.get(key), (int, float))
-                ]
-
-            rps_v = _vals("rps")
-            p95_v = _vals("p95_latency_ms")
-            err_v = _vals("error_rate")
-            out_v = _vals("outbox_lag")
-            uns_v = _vals("unsynced_payments")
+            rps_v = _extract_bucket_floats(items, "rps")
+            p95_v = _extract_bucket_floats(items, "p95_latency_ms")
+            err_v = _extract_bucket_floats(items, "error_rate")
+            out_v = _extract_bucket_floats(items, "outbox_lag")
+            uns_v = _extract_bucket_floats(items, "unsynced_payments")
             is_last_bucket = idx_pos == len(sorted_idxs) - 1
             datapoints.append(
                 {
@@ -1494,6 +1492,28 @@ def get_experience_guardian_impact(
 _SEVERITY_RANK: dict[str, int] = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 
 
+def _inc_verdict(inc: dict[str, Any]) -> str:
+    verif = inc.get("verification")
+    return str(verif.get("verdict") or "") if isinstance(verif, dict) else ""
+
+
+def _inc_bucket(inc: dict[str, Any]) -> str:
+    rec = inc.get("recommended_action")
+    return str(rec.get("bucket") or "") if isinstance(rec, dict) else ""
+
+
+def _inc_linked_case(inc: dict[str, Any]) -> str:
+    inv = inc.get("investigation")
+    return str(inv.get("linked_case_id") or "") if isinstance(inv, dict) else ""
+
+
+def _incident_priority_key(inc: dict[str, Any]) -> tuple[int, int, int, str]:
+    is_closed = 1 if inc.get("lifecycle_state") in ("RECOVERED", "CLOSED") else 0
+    needs_human = 0 if _inc_bucket(inc) in ("NEEDS_DECISION", "NEEDS_INFO", "MANUAL_SUPPORT") else 1
+    sev_rank = _SEVERITY_RANK.get(str(inc.get("severity") or "").upper(), 2)
+    return (is_closed, needs_human, sev_rank, str(inc.get("last_observed_at") or ""))
+
+
 def _load_session_incident_projections(
     db: Session,
     *,
@@ -1556,12 +1576,12 @@ def _load_session_incident_projections(
             if p.case_id:
                 approvals_by_case.setdefault(p.case_id, []).append(p)
 
-        for cid, cnt in db.execute(
+        for ev_row in db.execute(
             select(Evidence.case_id, func.count(Evidence.id))
             .where(Evidence.session_id == sid, Evidence.case_id.in_(case_ids))
             .group_by(Evidence.case_id)
         ).all():
-            ev_count_by_case[str(cid)] = int(cnt)
+            ev_count_by_case[str(ev_row[0])] = int(ev_row[1])
 
         for j in db.scalars(
             select(SupervisorJob)
@@ -1634,22 +1654,16 @@ def get_experience_incidents_summary(
     verified_recovered = sum(
         1
         for inc in projections
-        if inc["lifecycle_state"] == "RECOVERED"
-        and (inc.get("verification") or {}).get("verdict") == "VERIFIED_RECOVERY"
+        if inc["lifecycle_state"] == "RECOVERED" and _inc_verdict(inc) == "VERIFIED_RECOVERY"
     )
     active = sum(1 for inc in projections if inc["lifecycle_state"] not in ("RECOVERED", "CLOSED"))
     needs_user = sum(
         1
         for inc in projections
-        if (inc.get("recommended_action") or {}).get("bucket")
-        in ("NEEDS_DECISION", "NEEDS_INFO", "MANUAL_SUPPORT")
+        if _inc_bucket(inc) in ("NEEDS_DECISION", "NEEDS_INFO", "MANUAL_SUPPORT")
         and inc["lifecycle_state"] not in ("RECOVERED", "CLOSED")
     )
-    ai_handling = sum(
-        1
-        for inc in projections
-        if (inc.get("recommended_action") or {}).get("bucket") == "AI_HANDLING"
-    )
+    ai_handling = sum(1 for inc in projections if _inc_bucket(inc) == "AI_HANDLING")
     escalated = sum(1 for inc in projections if inc["lifecycle_state"] == "ESCALATED")
 
     by_category: dict[str, dict[str, int]] = {}
@@ -1731,21 +1745,15 @@ def list_experience_incidents(
         "needs_user": sum(
             1
             for i in all_incidents
-            if (i.get("recommended_action") or {}).get("bucket")
-            in ("NEEDS_DECISION", "NEEDS_INFO", "MANUAL_SUPPORT")
+            if _inc_bucket(i) in ("NEEDS_DECISION", "NEEDS_INFO", "MANUAL_SUPPORT")
             and i["lifecycle_state"] not in ("RECOVERED", "CLOSED")
         ),
-        "ai_handling": sum(
-            1
-            for i in all_incidents
-            if (i.get("recommended_action") or {}).get("bucket") == "AI_HANDLING"
-        ),
+        "ai_handling": sum(1 for i in all_incidents if _inc_bucket(i) == "AI_HANDLING"),
         "monitoring": sum(1 for i in all_incidents if i["lifecycle_state"] == "OBSERVED"),
         "recovered": sum(
             1
             for i in all_incidents
-            if i["lifecycle_state"] == "RECOVERED"
-            and (i.get("verification") or {}).get("verdict") == "VERIFIED_RECOVERY"
+            if i["lifecycle_state"] == "RECOVERED" and _inc_verdict(i) == "VERIFIED_RECOVERY"
         ),
         "needs_support": sum(1 for i in all_incidents if i["lifecycle_state"] == "ESCALATED"),
     }
@@ -1768,16 +1776,11 @@ def list_experience_incidents(
             filtered = [
                 i
                 for i in filtered
-                if (i.get("recommended_action") or {}).get("bucket")
-                in ("NEEDS_DECISION", "NEEDS_INFO", "MANUAL_SUPPORT")
+                if _inc_bucket(i) in ("NEEDS_DECISION", "NEEDS_INFO", "MANUAL_SUPPORT")
                 and i["lifecycle_state"] not in ("RECOVERED", "CLOSED")
             ]
         elif sf == "AI_HANDLING":
-            filtered = [
-                i
-                for i in filtered
-                if (i.get("recommended_action") or {}).get("bucket") == "AI_HANDLING"
-            ]
+            filtered = [i for i in filtered if _inc_bucket(i) == "AI_HANDLING"]
         elif sf == "MONITORING":
             filtered = [i for i in filtered if i["lifecycle_state"] == "OBSERVED"]
         elif sf == "RECOVERED":
@@ -1801,7 +1804,7 @@ def list_experience_incidents(
                     str(i.get("anomaly_type") or ""),
                     str(i.get("affected_order_id") or ""),
                     str(i.get("affected_payment_id") or ""),
-                    str((i.get("investigation") or {}).get("linked_case_id") or ""),
+                    _inc_linked_case(i),
                     str(i.get("incident_id") or ""),
                 ]
             ).lower()
@@ -1813,17 +1816,7 @@ def list_experience_incidents(
     elif sort_by == "newest":
         filtered.sort(key=lambda i: str(i.get("last_observed_at") or ""), reverse=True)
     else:
-        filtered.sort(
-            key=lambda i: (
-                1 if i["lifecycle_state"] in ("RECOVERED", "CLOSED") else 0,
-                0
-                if (i.get("recommended_action") or {}).get("bucket")
-                in ("NEEDS_DECISION", "NEEDS_INFO", "MANUAL_SUPPORT")
-                else 1,
-                _SEVERITY_RANK.get(str(i.get("severity") or "").upper(), 2),
-                str(i.get("last_observed_at") or ""),
-            )
-        )
+        filtered.sort(key=_incident_priority_key)
 
     groups_all = group_business_incidents(filtered) if grouped else []
     offset = (safe_page - 1) * safe_size
