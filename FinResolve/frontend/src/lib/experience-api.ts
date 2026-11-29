@@ -388,6 +388,8 @@ export interface BusinessIncident {
   severity_vi: string;
   lifecycle_state: string;
   lifecycle_state_vi: string;
+  execution_state?: string;
+  execution_state_vi?: string;
   affected_order_id: string | null;
   affected_payment_id: string | null;
   affected_entities: Array<{ type: string; id: string; label_vi: string }>;
@@ -423,6 +425,8 @@ export interface BusinessIncident {
     linked_case_id: string | null;
     case_state: string | null;
     active_job_status: string | null;
+    execution_state?: string;
+    execution_state_vi?: string;
     pending_approval_count: number;
   };
   resolution: {
@@ -476,6 +480,8 @@ export interface BusinessIncidentGroup {
   severity_vi: string;
   lifecycle_state: string;
   lifecycle_state_vi: string;
+  execution_state?: string;
+  execution_state_vi?: string;
   total_alerts: number;
   active_alerts: number;
   recovered_alerts: number;
@@ -516,11 +522,14 @@ export interface ExperienceIncidentsSummaryResponse {
   source_available: boolean;
   telemetry_available: boolean;
   executive_summary_vi: string;
+  llm_budget_exhausted?: boolean;
   counts: {
     total: number;
     active: number;
     needs_user: number;
     ai_handling: number;
+    queued?: number;
+    paused?: number;
     verified_recovered: number;
     escalated: number;
     by_category: Record<string, { total: number; active: number }>;

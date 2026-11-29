@@ -465,13 +465,91 @@ def _build_root_cause(
     }
 
 
+EXECUTION_STATE_LABELS_VI: dict[str, str] = {
+    "MONITORING": "Đang giám sát",
+    "DETECTED": "Đã phát hiện sự cố",
+    "QUEUED": "Đang chờ điều tra",
+    "INVESTIGATING": "AI thực sự đang điều tra",
+    "RULE_BASED_CHECK": "Đang kiểm tra bằng quy tắc",
+    "WAITING_APPROVAL": "Cần người có quyền xác nhận",
+    "EXECUTING": "Đang thực hiện hành động",
+    "VERIFYING": "Đang kiểm chứng kết quả",
+    "VERIFIED": "Đã kiểm chứng phục hồi",
+    "BUDGET_EXHAUSTED": "Tạm dừng phân tích nâng cao (hết ngân sách)",
+    "PROVIDER_UNAVAILABLE": "Không thể kết nối mô hình AI",
+    "INTERRUPTED": "Điều tra bị gián đoạn",
+    "MANUAL_SUPPORT": "Cần nhân viên hỗ trợ",
+    "UNKNOWN": "Chưa đủ thông tin xác định",
+}
+
+
+def resolve_truthful_execution_state(
+    *,
+    lifecycle_state: str | None,
+    verification_verdict: str | None,
+    active_job_status: str | None,
+    has_pending_approval: bool,
+    has_unknown_cmd: bool,
+    has_executing_cmd: bool = False,
+    has_verifying_cmd: bool = False,
+    llm_budget_exhausted: bool = False,
+    llm_execution_state: str | None = None,
+    worker_online: bool = True,
+) -> tuple[str, str]:
+    """Derive truthful AI execution state from real job/budget/worker/command signals.
+
+    HARD INVARIANTS (Prompt 15.5 Section 7):
+    - Lifecycle `INVESTIGATING` alone NEVER proves AI is running.
+    - `QUEUED` NEVER maps to `INVESTIGATING`.
+    - `BUDGET_EXHAUSTED` NEVER displays as active AI investigation.
+    """
+    ls = (lifecycle_state or "").strip().upper()
+    vv = (verification_verdict or "").strip().upper()
+    job = (active_job_status or "").strip().upper()
+    llm_st = (llm_execution_state or "").strip().upper()
+
+    if ls == "RECOVERED" and vv == "VERIFIED_RECOVERY":
+        return "VERIFIED", EXECUTION_STATE_LABELS_VI["VERIFIED"]
+    if has_unknown_cmd or vv == "UNKNOWN_OUTCOME" or ls == "ESCALATED":
+        return "MANUAL_SUPPORT", EXECUTION_STATE_LABELS_VI["MANUAL_SUPPORT"]
+    if has_pending_approval or ls == "WAITING_APPROVAL":
+        return "WAITING_APPROVAL", EXECUTION_STATE_LABELS_VI["WAITING_APPROVAL"]
+    if has_executing_cmd:
+        return "EXECUTING", EXECUTION_STATE_LABELS_VI["EXECUTING"]
+    if has_verifying_cmd:
+        return "VERIFYING", EXECUTION_STATE_LABELS_VI["VERIFYING"]
+
+    if job == "RUNNING" and worker_online:
+        if llm_budget_exhausted or llm_st == "BUDGET_EXHAUSTED":
+            return "BUDGET_EXHAUSTED", EXECUTION_STATE_LABELS_VI["BUDGET_EXHAUSTED"]
+        if llm_st == "DEMO_RULES_FALLBACK":
+            return "RULE_BASED_CHECK", EXECUTION_STATE_LABELS_VI["RULE_BASED_CHECK"]
+        return "INVESTIGATING", EXECUTION_STATE_LABELS_VI["INVESTIGATING"]
+
+    if job == "QUEUED":
+        if llm_budget_exhausted or llm_st == "BUDGET_EXHAUSTED":
+            return "BUDGET_EXHAUSTED", EXECUTION_STATE_LABELS_VI["BUDGET_EXHAUSTED"]
+        return "QUEUED", EXECUTION_STATE_LABELS_VI["QUEUED"]
+
+    if llm_budget_exhausted or llm_st == "BUDGET_EXHAUSTED":
+        return "BUDGET_EXHAUSTED", EXECUTION_STATE_LABELS_VI["BUDGET_EXHAUSTED"]
+    if llm_st == "PROVIDER_UNAVAILABLE":
+        return "PROVIDER_UNAVAILABLE", EXECUTION_STATE_LABELS_VI["PROVIDER_UNAVAILABLE"]
+
+    if job in ("FAILED", "CANCELLED") or ls in ("INVESTIGATING", "RECOVERY_PENDING"):
+        return "INTERRUPTED", EXECUTION_STATE_LABELS_VI["INTERRUPTED"]
+    if ls == "OBSERVED":
+        return "DETECTED", EXECUTION_STATE_LABELS_VI["DETECTED"]
+    return "UNKNOWN", EXECUTION_STATE_LABELS_VI["UNKNOWN"]
+
+
 def _build_recommended_action(
     *,
     anom: AnomalyObservation,
     reason_code: str,
     has_pending_approval: bool,
     has_unknown_cmd: bool,
-    active_job_running: bool,
+    execution_state: str,
 ) -> dict[str, Any]:
     """Build reason-code-specific, policy-truthful next-step guidance."""
     ls = (anom.lifecycle_state or "").upper()
@@ -600,17 +678,69 @@ def _build_recommended_action(
             "can_ai_handle": False,
         }
 
-    if active_job_running or ls in ("INVESTIGATING", "RECOVERY_PENDING"):
+    if execution_state in ("INVESTIGATING", "RULE_BASED_CHECK", "EXECUTING", "VERIFYING"):
         return {
             "bucket": "AI_HANDLING",
             "actor": "AI_GUARDIAN",
             "actor_label_vi": "AI Guardian",
-            "action_vi": "AI Guardian đang đối chiếu dữ liệu và kiểm tra phương án xử lý an toàn",
-            "reason_vi": "Phiên điều tra đang hoạt động; bạn chưa cần thao tác thủ công.",
+            "action_vi": (
+                "AI Guardian đang thực sự điều tra và đối chiếu dữ liệu xác thực"
+                if execution_state == "INVESTIGATING"
+                else "Hệ thống đang kiểm tra theo quy tắc an toàn hoặc xác minh kết quả"
+            ),
+            "reason_vi": "Phiên xử lý đang chạy thực tế; bạn chưa cần thao tác thủ công.",
             "preconditions": [],
             "requires_approval": False,
             "priority": "MEDIUM",
             "can_ai_handle": True,
+        }
+
+    if execution_state == "QUEUED":
+        return {
+            "bucket": "QUEUED",
+            "actor": "AI_GUARDIAN",
+            "actor_label_vi": "Đang chờ AI xử lý",
+            "action_vi": "Sự cố đã được phát hiện và đang chờ đến lượt điều tra",
+            "reason_vi": "Hồ sơ nằm trong hàng đợi xử lý; chưa bắt đầu phiên suy luận.",
+            "preconditions": [],
+            "requires_approval": False,
+            "priority": "MEDIUM",
+            "can_ai_handle": True,
+        }
+
+    if execution_state == "BUDGET_EXHAUSTED":
+        return {
+            "bucket": "PAUSED",
+            "actor": "OPERATOR",
+            "actor_label_vi": "Tạm dừng phân tích AI",
+            "action_vi": (
+                "Phân tích nâng cao đang tạm dừng do đạt giới hạn sử dụng. "
+                "Xem bảng dữ liệu đối chiếu để xử lý thủ công nếu cần"
+            ),
+            "reason_vi": (
+                "Ngân sách LLM của phiên đã đạt giới hạn an toàn; các cơ chế giám sát xác định "
+                "vẫn tiếp tục theo dõi."
+            ),
+            "preconditions": [],
+            "requires_approval": False,
+            "priority": "HIGH",
+            "can_ai_handle": False,
+        }
+
+    if execution_state == "INTERRUPTED":
+        return {
+            "bucket": "MANUAL_SUPPORT",
+            "actor": "OPERATOR",
+            "actor_label_vi": "Nhân viên vận hành",
+            "action_vi": (
+                "Quá trình điều tra chưa hoàn tất. Xem nguyên nhân gián đoạn và hướng xử lý "
+                "tiếp theo"
+            ),
+            "reason_vi": "Không có tiến trình điều tra nào đang chạy cho hồ sơ này.",
+            "preconditions": [],
+            "requires_approval": False,
+            "priority": "HIGH",
+            "can_ai_handle": False,
         }
 
     return {
@@ -680,6 +810,9 @@ def build_business_incident(
     evidence_count: int = 0,
     source_available: bool = True,
     freshness: str = "FRESH",
+    llm_budget_exhausted: bool = False,
+    llm_execution_state: str | None = None,
+    worker_online: bool = True,
 ) -> dict[str, Any]:
     """Project an AnomalyObservation + related authoritative records into a Business Incident."""
     cls = classify_anomaly(
@@ -695,6 +828,8 @@ def build_business_incident(
     # Strictly classify recovery command linkage (DIRECT_ANOMALY_ID vs CASE_FALLBACK)
     projected_cmds: list[dict[str, Any]] = []
     has_unknown_cmd = False
+    has_executing_cmd = False
+    has_verifying_cmd = False
     for rc in recovery_commands or []:
         is_direct = rc.anomaly_id == anom.id
         if rc.state == "UNKNOWN_OUTCOME" or rc.execution_certainty in (
@@ -702,6 +837,10 @@ def build_business_incident(
             "COMMAND_EXECUTION_UNKNOWN",
         ):
             has_unknown_cmd = True
+        if rc.state == "EXECUTING":
+            has_executing_cmd = True
+        if rc.state == "VERIFYING":
+            has_verifying_cmd = True
         projected_cmds.append(
             {
                 "id": rc.id,
@@ -723,7 +862,18 @@ def build_business_incident(
         )
 
     pending_approvals = [a for a in (approvals or []) if a.status == "PROPOSED"]
-    active_job_running = (active_job_status or "").upper() in ("QUEUED", "RUNNING")
+    execution_state, execution_state_vi = resolve_truthful_execution_state(
+        lifecycle_state=anom.lifecycle_state,
+        verification_verdict=anom.verification_verdict,
+        active_job_status=active_job_status,
+        has_pending_approval=len(pending_approvals) > 0,
+        has_unknown_cmd=has_unknown_cmd,
+        has_executing_cmd=has_executing_cmd,
+        has_verifying_cmd=has_verifying_cmd,
+        llm_budget_exhausted=llm_budget_exhausted,
+        llm_execution_state=llm_execution_state,
+        worker_online=worker_online,
+    )
 
     observed_facts = _extract_observed_facts(anom=anom, reason_code=cls.reason_code)
     affected_entities: list[dict[str, str]] = []
@@ -771,6 +921,8 @@ def build_business_incident(
         "severity_vi": label_severity_vi(anom.severity),
         "lifecycle_state": anom.lifecycle_state,
         "lifecycle_state_vi": label_lifecycle_state_vi(anom.lifecycle_state),
+        "execution_state": execution_state,
+        "execution_state_vi": execution_state_vi,
         "affected_order_id": anom.affected_order_id,
         "affected_payment_id": anom.affected_payment_id,
         "affected_entities": affected_entities,
@@ -782,12 +934,14 @@ def build_business_incident(
             reason_code=cls.reason_code,
             has_pending_approval=len(pending_approvals) > 0,
             has_unknown_cmd=has_unknown_cmd,
-            active_job_running=active_job_running,
+            execution_state=execution_state,
         ),
         "investigation": {
             "linked_case_id": anom.linked_case_id,
             "case_state": linked_case.state if linked_case else None,
             "active_job_status": active_job_status,
+            "execution_state": execution_state,
+            "execution_state_vi": execution_state_vi,
             "pending_approval_count": len(pending_approvals),
         },
         "resolution": {
@@ -823,6 +977,8 @@ def build_executive_summary_vi(
     verified_recovered_count: int,
     telemetry_available: bool,
     freshness: str,
+    queued_count: int = 0,
+    budget_exhausted: bool = False,
 ) -> str:
     """Generate one concise, strictly truthful Vietnamese executive summary sentence."""
     if not telemetry_available or freshness == "STALE":
@@ -840,14 +996,24 @@ def build_executive_summary_vi(
             "Cửa hàng đang vận hành bình thường trong phạm vi dữ liệu đã quan sát; "
             "chưa phát hiện sự cố mới."
         )
+    if budget_exhausted:
+        return (
+            f"Đang có {active_count} sự cố hoạt động. Phân tích AI nâng cao đang tạm dừng do "
+            "đạt giới hạn ngân sách phiên; bộ giám sát xác định vẫn tiếp tục theo dõi."
+        )
     if needs_user_count > 0:
         return (
-            f"Đang có {active_count} sự cố cần theo dõi, trong đó {needs_user_count} sự cố cần "
-            "bạn xác nhận hoặc kiểm tra trực tiếp."
+            f"Đang có {active_count} sự cố đang hoạt động, trong đó {needs_user_count} sự cố cần "
+            "bạn quyết định hoặc kiểm tra trực tiếp."
         )
     if ai_handling_count > 0:
         return (
-            f"Đang có {active_count} sự cố hoạt động và AI Guardian đang kiểm tra "
+            f"Đang có {active_count} sự cố hoạt động và AI Guardian đang thực sự xử lý "
             f"{ai_handling_count} hồ sơ theo quy trình an toàn."
+        )
+    if queued_count > 0:
+        return (
+            f"Đang có {active_count} sự cố hoạt động, trong đó {queued_count} hồ sơ đang chờ "
+            "đến lượt điều tra."
         )
     return f"Đang ghi nhận {active_count} sự cố cần theo dõi trong phiên làm việc hiện tại."

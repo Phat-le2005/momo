@@ -15,6 +15,7 @@ from app.incidents.intelligence import (
     label_recovery_command_vi,
     label_recovery_state_vi,
     label_severity_vi,
+    resolve_truthful_execution_state,
 )
 from app.incidents.taxonomy import IncidentClassification, classify_anomaly
 
@@ -30,4 +31,5 @@ __all__ = [
     "label_recovery_command_vi",
     "label_recovery_state_vi",
     "label_severity_vi",
+    "resolve_truthful_execution_state",
 ]

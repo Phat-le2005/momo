@@ -763,7 +763,17 @@ def get_experience_overview(
     )
 
     now_iso = datetime.now(UTC).isoformat()
-    llm_budget_exhausted = sup_state.llm_execution_state == "BUDGET_EXHAUSTED"
+    llm_budget_exhausted = (
+        sup_state.llm_execution_state == "BUDGET_EXHAUSTED"
+        or (
+            sup_state.llm_budget_tokens > 0
+            and sup_state.llm_tokens_used >= sup_state.llm_budget_tokens
+        )
+        or (
+            sup_state.llm_budget_calls > 0
+            and sup_state.llm_calls_count >= sup_state.llm_budget_calls
+        )
+    )
     friendly_budget_notice = (
         "AI đang tạm giới hạn phân tích nâng cao. Hệ thống vẫn tiếp tục theo dõi các giao dịch và "
         "cảnh báo bất thường."
@@ -1514,11 +1524,26 @@ def _incident_priority_key(inc: dict[str, Any]) -> tuple[int, int, int, str]:
     return (is_closed, needs_human, sev_rank, str(inc.get("last_observed_at") or ""))
 
 
+def _is_llm_budget_exhausted(sup_state: SupervisorState) -> bool:
+    return (
+        sup_state.llm_execution_state == "BUDGET_EXHAUSTED"
+        or (
+            sup_state.llm_budget_tokens > 0
+            and sup_state.llm_tokens_used >= sup_state.llm_budget_tokens
+        )
+        or (
+            sup_state.llm_budget_calls > 0
+            and sup_state.llm_calls_count >= sup_state.llm_budget_calls
+        )
+    )
+
+
 def _load_session_incident_projections(
     db: Session,
     *,
     sid: str,
     epoch: int,
+    sup_state: SupervisorState | None = None,
 ) -> tuple[list[dict[str, Any]], str, bool]:
     """Bulk-load and project all incidents for `(session_id, world_epoch)` without N+1 queries."""
     now = datetime.now(UTC)
@@ -1613,6 +1638,11 @@ def _load_session_incident_projections(
         elif rc.case_id:
             rc_by_case_only.setdefault(rc.case_id, []).append(rc)
 
+    effective_sup = sup_state or ensure_supervisor_state(db, sid)
+    budget_exhausted = _is_llm_budget_exhausted(effective_sup)
+    worker_health = get_worker_health(db)
+    worker_online = bool(worker_health.get("online", True))
+
     projections: list[dict[str, Any]] = []
     for a in anoms:
         cid = a.linked_case_id
@@ -1629,6 +1659,9 @@ def _load_session_incident_projections(
                 evidence_count=ev_count_by_case.get(cid, 0) if cid else 0,
                 source_available=source_available,
                 freshness=freshness,
+                llm_budget_exhausted=budget_exhausted,
+                llm_execution_state=effective_sup.llm_execution_state,
+                worker_online=worker_online,
             )
         )
     return projections, freshness, source_available
@@ -1646,8 +1679,9 @@ def get_experience_incidents_summary(
     sid = current_session.id
     sup_state = ensure_supervisor_state(db, sid)
     epoch = sup_state.world_epoch
+    budget_exhausted = _is_llm_budget_exhausted(sup_state)
     projections, freshness, source_available = _load_session_incident_projections(
-        db, sid=sid, epoch=epoch
+        db, sid=sid, epoch=epoch, sup_state=sup_state
     )
 
     total = len(projections)
@@ -1664,6 +1698,12 @@ def get_experience_incidents_summary(
         and inc["lifecycle_state"] not in ("RECOVERED", "CLOSED")
     )
     ai_handling = sum(1 for inc in projections if _inc_bucket(inc) == "AI_HANDLING")
+    queued_count = sum(1 for inc in projections if inc.get("execution_state") == "QUEUED")
+    paused_count = sum(
+        1
+        for inc in projections
+        if inc.get("execution_state") in ("BUDGET_EXHAUSTED", "PROVIDER_UNAVAILABLE")
+    )
     escalated = sum(1 for inc in projections if inc["lifecycle_state"] == "ESCALATED")
 
     by_category: dict[str, dict[str, int]] = {}
@@ -1697,12 +1737,17 @@ def get_experience_incidents_summary(
             verified_recovered_count=verified_recovered,
             telemetry_available=telemetry_available or source_available,
             freshness=freshness,
+            queued_count=queued_count,
+            budget_exhausted=budget_exhausted,
         ),
+        "llm_budget_exhausted": budget_exhausted,
         "counts": {
             "total": total,
             "active": active,
             "needs_user": needs_user,
             "ai_handling": ai_handling,
+            "queued": queued_count,
+            "paused": paused_count,
             "verified_recovered": verified_recovered,
             "escalated": escalated,
             "by_category": by_category,
@@ -2055,6 +2100,8 @@ def get_experience_incident_detail(
         else []
     )
 
+    sup_state_det = ensure_supervisor_state(db, sid)
+    worker_health_det = get_worker_health(db)
     incident_projection = build_business_incident(
         anom=anom,
         linked_case=linked_case,
@@ -2062,6 +2109,9 @@ def get_experience_incident_detail(
         approvals=prop_models,
         active_job_status=active_job_status,
         evidence_count=len(evidences),
+        llm_budget_exhausted=_is_llm_budget_exhausted(sup_state_det),
+        llm_execution_state=sup_state_det.llm_execution_state,
+        worker_online=bool(worker_health_det.get("online", True)),
     )
 
     return {
