@@ -872,6 +872,12 @@ def _apply_runtime_triage(
     outcome = "ROUTED"
     should_enqueue = decision.route in ("SAFE_AUTOMATIC_RECOVERY", "LLM_INVESTIGATION_REQUIRED")
 
+    ev_track = dict(verif_json.get("evidence_tracking") or {})
+    last_scheduled_rev = str(ev_track.get("last_scheduled_revision") or "")
+    pending_rev = str(ev_track.get("pending_evidence_revision") or "")
+    has_pending_revision = bool(pending_rev and pending_rev != last_scheduled_rev)
+    ev_track["latest_observed_revision"] = decision.evidence_revision
+
     if (
         auto_create_case
         and should_enqueue
@@ -891,6 +897,8 @@ def _apply_runtime_triage(
             obs.linked_job_id = jid
             obs.lifecycle_state = "INVESTIGATING"
             created_case = True
+            ev_track["last_scheduled_revision"] = decision.evidence_revision
+            ev_track["pending_evidence_revision"] = None
             outcome = (
                 "ENQUEUED_SAFE_AUTOMATIC_RECOVERY"
                 if decision.route == "SAFE_AUTOMATIC_RECOVERY"
@@ -900,7 +908,7 @@ def _apply_runtime_triage(
         auto_create_case
         and should_enqueue
         and obs.linked_case_id is not None
-        and (evidence_changed or route_changed or prior_failed)
+        and (evidence_changed or route_changed or prior_failed or has_pending_revision)
         and obs.lifecycle_state != "RECOVERED"
     ):
         # Evidence-driven reinvestigation on the EXISTING Case (never spawns duplicate cases!)
@@ -918,9 +926,14 @@ def _apply_runtime_triage(
             obs.linked_job_id = reinv_jid
             obs.lifecycle_state = "INVESTIGATING"
             reinvestigated = True
+            ev_track["last_scheduled_revision"] = decision.evidence_revision
+            ev_track["pending_evidence_revision"] = None
             outcome = "REINVESTIGATION_ENQUEUED_ON_NEW_EVIDENCE"
-        elif prev_triage:
-            outcome = str(prev_triage.get("outcome") or "ACTIVE_INVESTIGATION_IN_PROGRESS")
+        else:
+            # Job is still RUNNING — retain pending revision so next scan triggers reinvestigation
+            ev_track["pending_evidence_revision"] = decision.evidence_revision
+            if prev_triage:
+                outcome = str(prev_triage.get("outcome") or "ACTIVE_INVESTIGATION_IN_PROGRESS")
     elif decision.route == "HUMAN_REVIEW_REQUIRED":
         obs.lifecycle_state = "ESCALATED"
         outcome = "ESCALATED_FOR_HUMAN_REVIEW"
@@ -942,6 +955,9 @@ def _apply_runtime_triage(
         outcome = "WATCH_ONLY_NO_LLM"
     elif prev_triage and not changed:
         outcome = str(prev_triage.get("outcome") or "ROUTED")
+
+    verif_json["evidence_tracking"] = ev_track
+    obs.verification_json = verif_json
 
     if changed or created_case or reinvestigated:
         audit_rec = build_triage_audit_record(

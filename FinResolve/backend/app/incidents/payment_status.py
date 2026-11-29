@@ -168,7 +168,7 @@ def reconcile_order_payment_status(
     elif succeeded:
         if total_refunded >= total_succeeded and total_succeeded > 0 and refunds_complete:
             derived_status = "REFUNDED"
-        elif total_refunded > 0:
+        elif total_refunded > 0 and payments_complete and refunds_complete:
             derived_status = "PARTIALLY_REFUNDED"
         elif "SUCCEEDED_PAYMENT_NOT_SYNCED_TO_ORDER" in contradictions:
             derived_status = "CONFLICT"
@@ -176,7 +176,11 @@ def reconcile_order_payment_status(
             derived_status = "UNDERPAID"
         elif overpaid_vnd > 0:
             derived_status = "OVERPAID"
-        elif not refunds_complete:
+        elif not payments_complete or not refunds_complete:
+            derived_status = "UNKNOWN"
+        elif unknown:
+            derived_status = "UNKNOWN_OUTCOME"
+        elif order_total is None or order_total <= 0:
             derived_status = "UNKNOWN"
         else:
             derived_status = "PAID"
