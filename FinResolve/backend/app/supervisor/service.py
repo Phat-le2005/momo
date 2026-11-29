@@ -1434,6 +1434,7 @@ def _build_execution_context(
             state = adb.get(SupervisorState, session_id)
             if state is None or state.world_epoch != world_epoch:
                 return
+            eff_run_id = (metadata_json or {}).get("run_id")
             record_activity(
                 adb,
                 session_id=session_id,
@@ -1441,6 +1442,7 @@ def _build_execution_context(
                 challenge_id=challenge_id,
                 case_id=case_id,
                 job_id=job_id,
+                run_id=eff_run_id,
                 kind=kind,
                 title_vi=title_vi,
                 detail_vi=detail_vi,
