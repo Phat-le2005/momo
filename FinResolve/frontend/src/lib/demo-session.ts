@@ -28,6 +28,25 @@ export function existingSession(): DemoSession | null {
   return null;
 }
 
+export function syncExperienceSessionToLegacyStorage(session: {
+  session_id: string;
+  token: string;
+  status: string;
+  expires_at: string;
+}): void {
+  if (typeof window === "undefined") return;
+  if (!session.session_id || !session.token) return;
+  const payload: DemoSession = {
+    session_id: session.session_id,
+    token: session.token,
+    status: session.status,
+    expires_at: session.expires_at,
+    max_cases: 40,
+    case_count: 0,
+  };
+  window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(payload));
+}
+
 export function forgetSession(): void {
   if (typeof window !== "undefined") {
     const prev = existingSession();

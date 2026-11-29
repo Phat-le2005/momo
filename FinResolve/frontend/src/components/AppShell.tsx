@@ -22,6 +22,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
 
+  if (pathname.startsWith("/agent-console")) {
+    return (
+      <main id="main" className="min-h-screen w-full">
+        {children}
+      </main>
+    );
+  }
+
   return (
     <>
       <SiteHeader />

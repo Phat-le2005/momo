@@ -131,6 +131,8 @@ class Settings(BaseSettings):
     judge_admin_secret: SecretStr = SecretStr(
         "finresolve-judge-lab-local-only-secret-2026-change-me"
     )
+    commerce_chaos_enabled: bool = False
+    commerce_chaos_admin_key: SecretStr = SecretStr("")
     monitor_max_pages_per_tick: int = Field(default=10, ge=1, le=100)
     monitor_max_scan_seconds: float = Field(default=25.0, ge=1.0, le=300.0)
 

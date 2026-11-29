@@ -49,6 +49,45 @@ Trong thực tế bán hàng online (đặc biệt các đợt Flash Sale / Mega
 
 ---
 
+## Agent Console — theo dõi luồng Agent (`/agent-console`)
+
+Mở `http://localhost:3000/agent-console` từ menu **Agent Console**.
+Trang có giao diện quan sát riêng và dùng lại phiên Guardian trong cùng tab trình duyệt;
+nếu phiên hết hạn, mở `/experience` để khởi tạo lại. Chọn lượt chạy bên trái, bấm
+vai trò/liên kết trong bản đồ để lọc log, rồi chọn một sự kiện để xem input/output và JSON.
+
+- Danh sách run có tìm kiếm, lọc trạng thái và phân trang; timeline đọc hết các trang log.
+- Nút tạm dừng chỉ dừng cập nhật giao diện. Replay chỉ xem sự kiện đã lưu, không thực thi lại.
+- `Chờ duyệt`, `UNKNOWN`, `STILL_INCONSISTENT` và verification khác phiên bản hiện tại
+  không được trình bày như đã khắc phục thành công.
+- Log lịch sử thiếu correlation được ghi nhãn **trace một phần**; chưa có dữ liệu thì
+  không tự tạo lượt chạy hoặc số liệu minh họa.
+- Bản đồ dựng từ vai trò có trong trace. Nét liền là quan hệ có handoff/parent span
+  được ghi; nét đứt là thứ tự log, không phải bằng chứng các Agent đã gửi message cho nhau.
+- Khi chưa có hoạt động, sơ đồ được ghi rõ **kiến trúc tham chiếu** và các bộ đếm giữ 0.
+- Có thể thu gọn bản đồ để đọc log rộng hơn; xuất JSON của các sự kiện đã tải, đã lọc
+  credential ở server. Replay chỉ phản ánh tập sự kiện tại mốc đang xem.
+- Các GET Console chỉ quan sát nghiệp vụ. Backend có materialize bảng cursor
+  `agent_console_event_index` để hợp nhất nguồn và không bỏ sót sự kiện đến trễ;
+  `seq` là thứ tự ghi nhận, thời gian sự kiện vẫn giữ riêng.
+- Migration `0017_agent_console_cursor` chỉ thêm bảng/index quan sát; chạy
+  `alembic upgrade head` khi chạy backend ngoài Docker. API trong Compose tự áp dụng migration.
+
+API đọc nằm dưới `/api/v1/agent-console`: `/overview`, `/runs`,
+`/runs/{run_id}`, `/runs/{run_id}/events?after_seq=...&limit=...`.
+Mỗi request cần `X-Demo-Session` hợp lệ; dữ liệu bị giới hạn theo session/epoch và
+lọc credential phía server. Run không tồn tại hoặc ngoài phạm vi trả `404`.
+
+Kiểm thử: `backend/tests/test_prompt27_agent_console.py`,
+`frontend/src/lib/agent-console-api.test.mts` và `frontend/e2e/agent-console.spec.ts`.
+
+### Giới hạn hiện tại
+
+Sơ đồ không suy diễn quan hệ nhân quả hoặc chạy song song từ timestamp. Vai trò logic
+không mặc nhiên là các tiến trình Agent độc lập. Trace cũ thiếu liên kết vẫn có thể
+chưa thể hiện toàn bộ Taskforce; bảng so sánh trước–sau chưa thuộc bản này.
+Log hạ tầng vẫn xem bằng Docker Compose.
+
 ## Lưu ý về dữ liệu mô phỏng
 
 Toàn bộ đơn hàng, giao dịch thanh toán, hoàn tiền và tồn kho trong FinResolve AI hiện chạy trên **dữ liệu mô phỏng (`MOCK`)**. Hệ thống không kết nối tài khoản ngân hàng, không thực hiện thanh toán hay hoàn tiền thật.

@@ -1,6 +1,7 @@
 """Domain models re-exported for Alembic and application usage."""
 
 from app.models.actions import ActionExecution, ActionProposal, Approval, Verification
+from app.models.agent_console import AgentConsoleEventIndex
 from app.models.cases import Case, CaseEvent, Evidence
 from app.models.enums import (
     ActionExecutionState,
@@ -67,6 +68,7 @@ from app.models.supervisor import (
 )
 
 __all__ = [
+    "AgentConsoleEventIndex",
     "ActionExecution",
     "ActionExecutionState",
     "ActionProposal",

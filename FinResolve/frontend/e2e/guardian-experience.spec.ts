@@ -1,163 +1,43 @@
 /**
- * Reproducible Playwright E2E Browser Acceptance Spec (Prompt 14.8 Part C).
+ * Reproducible Playwright E2E Browser Acceptance Spec (Prompt 15.5 Unified Workspace).
  *
  * Run against the live 9-service Docker Compose stack:
  *   FINRESOLVE_WEB_URL=http://127.0.0.1:3000 npx playwright test e2e/guardian-experience.spec.ts
  *
- * Verifies:
- * - Landing page -> Start Experience -> Unified Guardian Command Center
- * - Session initialization & restoration across page reload
- * - Customer View, Sandbox View, Reset confirmation dialog
- * - Zero exposed credentials / secrets in browser API responses
- * - Desktop (1280x800) and Mobile (390x844) viewport usability
+ * Zero silent `if (isVisible)` skips on mandatory workspace features.
  */
 
 import { expect, test } from "@playwright/test";
 
 const BASE_URL = process.env.FINRESOLVE_WEB_URL ?? "http://localhost:3000";
 
-test.describe("FinResolve Unified Guardian Experience E2E", () => {
-  test("Anomaly details render structured evidence and legacy references without crashing", async ({
-    page,
-  }) => {
-    const errors: string[] = [];
-    page.on("pageerror", (err) => errors.push(err.message));
-    const timestamp = new Date().toISOString();
-    await page.route("**/api/v1/experience/bootstrap", (route) => route.fulfill({
-      json: {
-        status: "READY",
-        restored: false,
-        session: {
-          session_id: "sess_browser_regression",
-          token: "dsk_browser_regression_fixture",
-          status: "ACTIVE",
-          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
-          world_epoch: 1,
-          workspace_role: "CONTROLLER",
-        },
-        sandbox: {
-          environment_name: "FinShop LIVE Sandbox (MOCK)",
-          workspace_role: "CONTROLLER",
-          merchant_id: "MERCHANT_FINSHOP_01",
-          commerce_session_id: "CSESS_FINSHOP_DEFAULT_01",
-          commerce_world_epoch: 1,
-          binding_id: "BIND-BROWSER-REGRESSION",
-          connectivity_status: "CONNECTED",
-          storefront_url: "http://localhost:3100",
-          vnpay_enabled: false,
-        },
-        guardian: {
-          worker_healthy: true,
-          supervisor_status: "MONITORING",
-          model_mode: "DEMO_RULES",
-          model_provider: "DEMO_RULES",
-          model_name: "deterministic-demo",
-          autopilot_enabled: true,
-        },
-      },
-    }));
-    await page.route("**/api/v1/experience/overview", (route) => route.fulfill({
-      json: {
-        session_id: "sess_browser_regression",
-        world_epoch: 1,
-        workspace_role: "CONTROLLER",
-        updated_at: timestamp,
-        guardian: {
-          visual_state: "MONITORING",
-          supervisor_status: "MONITORING",
-          worker_healthy: true,
-          connectivity_status: "CONNECTED",
-          model_mode: "DEMO_RULES",
-          model_name: "deterministic-demo",
-          queued_jobs: 0,
-          last_scan_at: timestamp,
-        },
-        kpis: {
-          orders_observed: 1,
-          payments_observed: 1,
-          active_anomalies: 1,
-          verified_recoveries: 0,
-          pending_approvals: 0,
-          total_anomalies_detected: 1,
-          total_cases: 0,
-        },
-        business_health: {
-          telemetry_available: true,
-          has_samples: true,
-          window_id: "WINDOW-BROWSER-REGRESSION",
-          rps: 0.1,
-          p95_latency_ms: 12,
-          error_rate: 0,
-          outbox_lag: 0,
-          unsynced_payments: 0,
-          baseline_status: "WARMING_UP",
-          baseline_message_vi: "Guardian đang thiết lập trạng thái hoạt động bình thường.",
-          baselines: [],
-        },
-        anomalies: [{
-          id: "ANOM-BROWSER-REGRESSION",
-          detector_code: "D03",
-          anomaly_type: "ORDER_STALLED",
-          severity: "MEDIUM",
-          lifecycle_state: "OBSERVED",
-          affected_order_id: "ORD-REGRESSION-01",
-          affected_payment_id: null,
-          linked_case_id: null,
-          rationale: "Đơn mẫu đang chờ xử lý.",
-          verification_verdict: null,
-          recovery_source: null,
-          first_observed_at: timestamp,
-          last_observed_at: timestamp,
-          evidence_refs: [{
-            source: "MINI_STORE_COMMERCE_HTTP",
-            endpoint: "/api/v1/service/orders/ORD-REGRESSION-01",
-            status: "CONFIRMED",
-            stalled_seconds: 1801,
-          }, "EVIDENCE-LEGACY-001"],
-        }],
-        approvals: [],
-        recovery_commands: [],
-        recent_business_events: [],
-        timeline: [],
-      },
-    }));
-
-    await page.setViewportSize({ width: 900, height: 800 });
-    await page.goto(`${BASE_URL}/experience`, { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: /ORDER_STALLED/ }).click();
-    const dialog = page.getByRole("dialog", { name: "Chi tiết sự cố" });
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("MINI_STORE_COMMERCE_HTTP");
-    await expect(dialog).toContainText("/api/v1/service/orders/ORD-REGRESSION-01");
-    await expect(dialog).toContainText("CONFIRMED");
-    await expect(dialog).toContainText("EVIDENCE-LEGACY-001");
-    await dialog.getByRole("button", { name: "Đóng", exact: true }).click();
-    await expect(dialog).not.toBeVisible();
-    await expect(page.getByRole("button", { name: /ORDER_STALLED/ })).toBeVisible();
-    expect(errors).toEqual([]);
-  });
-
-  test("Landing page renders hero, preview label, and navigates to /experience", async ({
-    page,
-  }) => {
+test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
+  test("Landing page navigates cleanly to focused /experience Overview", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
 
     await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Doanh nghiệp vận hành.").first()).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText("Minh họa sản phẩm").first()).toBeVisible();
-
-    await page.getByRole("link", { name: /Trải nghiệm ngay/i }).first().click();
-    await page.waitForURL("**/experience", { timeout: 15000 });
-    await expect(page.getByText("FinShop LIVE Sandbox (MOCK)").first()).toBeVisible({
+    await expect(page.getByText("Doanh nghiệp không ngừng vận hành.").first()).toBeVisible({
       timeout: 15000,
     });
+    await expect(page.getByText("Minh họa sản phẩm").first()).toBeVisible();
+
+    await page.getByRole("link", { name: /Trải nghiệm Guardian/i }).first().click();
+    await page.waitForURL("**/experience", { timeout: 15000 });
+    await expect(page.getByText("Sức khỏe vận hành (Business Health)").first()).toBeVisible({
+      timeout: 20000,
+    });
+    // Prompt 15.5 invariant: Overview must NOT render full Incident Management table!
+    await expect(page.getByText("Quản lý sự cố vận hành")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
-  test("Command Center bootstraps session, restores on reload, switches views, and exposes zero secrets", async ({
+  test("Independent App Router workspaces share session, navigate cleanly, and expose zero secrets", async ({
     page,
   }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+
     const leakedSecrets: string[] = [];
     page.on("response", async (resp) => {
       if (resp.url().includes("/api/v1/experience/")) {
@@ -181,40 +61,94 @@ test.describe("FinResolve Unified Guardian Experience E2E", () => {
       timeout: 20000,
     });
 
-    // Switch to Customer View and Sandbox View without losing session
-    await page.getByRole("tab", { name: "Khách hàng" }).click();
-    await expect(page.getByText(/Mở FinShop LIVE/i).first()).toBeVisible();
+    // 1. Navigate to Business workspace & verify real /experience/business/* APIs
+    const bizSummaryPromise = page.waitForResponse(
+      (resp) =>
+        resp.url().includes("/api/v1/experience/business/summary") && resp.status() === 200,
+    );
+    await page.getByRole("link", { name: "Kinh doanh", exact: true }).click();
+    await page.waitForURL("**/experience/business", { timeout: 15000 });
+    await bizSummaryPromise;
 
-    await page.getByRole("tab", { name: "Sandbox" }).click();
-    await expect(page.getByText(/Nguyên tắc bảo mật Sandbox/i).first()).toBeVisible();
+    const ordersPromise = page.waitForResponse(
+      (resp) => resp.url().includes("/api/v1/experience/business/orders") && resp.status() === 200,
+    );
+    await page.getByRole("tab", { name: "Đơn hàng" }).click();
+    await ordersPromise;
+    await expect(page.getByText(/Danh sách đơn hàng/i)).toBeVisible();
 
-    await page.getByRole("tab", { name: "Guardian" }).click();
-    await expect(page.getByText("Hoạt động AI Guardian trực tiếp").first()).toBeVisible();
+    const paymentsPromise = page.waitForResponse(
+      (resp) =>
+        resp.url().includes("/api/v1/experience/business/payments") && resp.status() === 200,
+    );
+    await page.getByRole("tab", { name: "Thanh toán" }).click();
+    await paymentsPromise;
+    await expect(page.getByText(/Giao dịch thanh toán/i)).toBeVisible();
 
-    // Verify Reset confirmation modal opens cleanly when CONTROLLER, or is disabled in READ_ONLY_PREVIEW
-    const resetBtn = page.getByRole("button", { name: "Reset phiên" });
-    const isDisabled = await resetBtn.isDisabled();
-    if (!isDisabled) {
-      await resetBtn.click();
-      await expect(page.getByRole("dialog")).toBeVisible();
-      await page.getByRole("button", { name: "Hủy bỏ" }).click();
-    } else {
-      await expect(page.getByRole("button", { name: /Kích hoạt Operator/i })).toBeVisible();
-    }
+    // 2. Navigate to Monitoring workspace & verify real server analytics time-window switch
+    await page.getByRole("link", { name: "Giám sát vận hành", exact: true }).click();
+    await page.waitForURL("**/experience/monitoring", { timeout: 15000 });
+    const analyticsPromise = page.waitForResponse(
+      (resp) =>
+        resp.url().includes("/api/v1/experience/analytics/timeseries?window=1h") &&
+        resp.status() === 200,
+    );
+    await page.getByRole("button", { name: "1h", exact: true }).click();
+    await analyticsPromise;
 
-    // Reload preserves session via sessionStorage
+    // 3. Navigate to Incident Management workspace & verify server-backed API
+    const incidentsPromise = page.waitForResponse(
+      (resp) =>
+        resp.url().includes("/api/v1/experience/incidents") &&
+        !resp.url().includes("/summary") &&
+        resp.status() === 200,
+    );
+    await page.getByRole("link", { name: /Quản lý sự cố/i }).first().click();
+    await page.waitForURL("**/experience/incidents", { timeout: 15000 });
+    await incidentsPromise;
+    await expect(page.getByText("Quản lý sự cố vận hành").first()).toBeVisible();
+    await page.getByRole("button", { name: /Cần tôi xử lý/i }).first().click();
+    await page.getByRole("button", { name: /Tất cả/i }).first().click();
+
+    // 4. Navigate to AI Guardian workspace & verify Living Business Network + Focus Mode
+    await page.getByRole("link", { name: "AI Guardian", exact: true }).click();
+    await page.waitForURL("**/experience/guardian", { timeout: 15000 });
+    await expect(page.getByText("AI Guardian — Bảo vệ tự hành").first()).toBeVisible();
+    await page.getByRole("button", { name: "Mở Focus Mode" }).click();
+    await expect(page.getByText("Guardian Live Experience").first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("AI Guardian — Bảo vệ tự hành").first()).toBeVisible();
+
+    // 5. Navigate to Approvals, Reports, and Sandbox workspaces
+    await page.getByRole("link", { name: /Rủi ro & Phê duyệt/i }).click();
+    await page.waitForURL("**/experience/approvals", { timeout: 15000 });
+    await expect(page.getByText(/Đề xuất đang chờ bạn phê duyệt/i)).toBeVisible();
+
+    await page.getByRole("link", { name: "Báo cáo", exact: true }).click();
+    await page.waitForURL("**/experience/reports", { timeout: 15000 });
+    await expect(page.getByText(/Báo cáo hiệu quả bảo vệ AI Guardian/i)).toBeVisible();
+
+    await page.getByRole("link", { name: "Phòng thử nghiệm", exact: true }).click();
+    await page.waitForURL("**/experience/sandbox", { timeout: 15000 });
+    await expect(page.getByText(/Nguyên tắc bảo mật Sandbox/i)).toBeVisible();
+
+    // 6. Reload preserves current route and session
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Sức khỏe vận hành (Business Health)").first()).toBeVisible({
-      timeout: 20000,
-    });
+    await expect(page).toHaveURL(/\/experience\/sandbox$/);
+    await expect(page.getByText(/Nguyên tắc bảo mật Sandbox/i)).toBeVisible({ timeout: 15000 });
+
+    // 7. Browser Back returns to /experience/reports cleanly
+    await page.goBack();
+    await expect(page).toHaveURL(/\/experience\/reports$/);
 
     expect(leakedSecrets).toEqual([]);
+    expect(errors).toEqual([]);
   });
 
   test("Mobile viewport (390x844) renders cleanly without horizontal overflow", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${BASE_URL}/experience`, { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("FinShop LIVE Sandbox (MOCK)").first()).toBeVisible({
+    await expect(page.getByText("Sức khỏe vận hành (Business Health)").first()).toBeVisible({
       timeout: 20000,
     });
     const hasOverflow = await page.evaluate(

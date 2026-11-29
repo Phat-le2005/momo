@@ -16,9 +16,9 @@ Run CI cũ trả HTTP 500 ở `POST /api/v1/experience/scan`. Artifact của run
 
 ## Tích hợp UI với Signature Experience
 
-Đã đọc nhánh của teammate tại `aa61b3f20e81b97ece838861e1e6b49f7e91d6d8`. CasesWorkspace vẫn lấy `CaseEvent` đã kiểm session và có các điểm nối `latestPlan` / `toolEvents`. Đề nghị owner đặt `PolicyDecisionTrace` trong phần trace hiện có. Lấy `TOOL_READ_COMPLETED.policy_lookup`, ghép `AI_PLAN_GENERATED.cited_policy_refs` theo cùng `run_id`. IncidentDetailDrawer có thể đặt dưới EvidenceVisualizer sau khi API detail cung cấp cùng projection đúng case và quyền. Giữ kết quả policy trong phần căn cứ điều tra, hiển thị enforcement từ audit hiện hữu. Workspace của nhánh Signature Experience cần smoke test khi owner tích hợp. Nhánh đó chưa được merge trong lượt này.
+Main đã nhận Signature Experience tại `97dab32`. Bản feature cập nhật lấy main tại `e89a728d1652192c14013291e9e4663b899a1c48`, gồm Agent Console và Signature Experience đến `d27b337`. Conflict ở context giữ compact facts của main và bổ sung policy observation. Tool contract giữ schema PolicyLookupArgs và các tool mới. Supervisor giữ deterministic triage cùng fencing của main, truyền citation từ plan đã kiểm chứng vào lượt recovery sau điều tra. Hai quota lock hoạt động cùng advisory binding lock của main.
 
-Signature Experience cũng đã ghi nhận một race ở endpoint scan trong một CI run khác và dùng advisory lock theo binding. Khi hai nhánh được tích hợp, giữ kiểm tra tương thích giữa khóa FK và session quota ở đây, rồi chạy lại stress scan cùng push events để đánh giá hành vi chung.
+CasesWorkspace giữ panel **Căn cứ chính sách** với CaseEvent theo cùng run. Agent Console có envelope theo session, world epoch và run. Owner có thể dùng `metadata.policy_lookup` từ `TOOL_READ_COMPLETED` và `metadata.cited_policy_refs` từ `AI_PLAN_GENERATED` để nối component vào AgentDetailInspector. Ghép theo cùng `run_id` và hiển thị riêng phần enforcement hiện có. IncidentDetailDrawer có thể dùng projection khi API incident cung cấp dữ liệu theo đúng case và quyền. Việc render panel trong Agent Console và IncidentDetailDrawer còn mở.
 
 ## Luồng triển khai
 

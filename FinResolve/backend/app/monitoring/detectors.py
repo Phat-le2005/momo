@@ -202,47 +202,92 @@ def detect_d02_late_payment_on_cancelled_order(
     return anomalies
 
 
-# --- D03: Stalled Order In Confirmed / Processing ---
+# --- D03: Fulfillment SLA Overdue / Technically Blocked Order ---
 def detect_d03_stalled_order(
     snapshot: CommerceSnapshot,
     *,
     stall_seconds: int = 1800,
 ) -> list[DetectedAnomaly]:
+    from app.monitoring.fulfillment_sla import (
+        FulfillmentSlaPolicy,
+        evaluate_order_fulfillment_sla,
+    )
+
+    policy = FulfillmentSlaPolicy(
+        confirmed_sla_seconds=stall_seconds if stall_seconds > 0 else None,
+        processing_sla_seconds=(stall_seconds * 2) if stall_seconds > 0 else None,
+    )
+    payments_by_order: dict[str, list[dict[str, Any]]] = {}
+    for p in snapshot.payments:
+        oid_p = str(p.get("order_id") or "")
+        if oid_p:
+            payments_by_order.setdefault(oid_p, []).append(p)
+
     anomalies: list[DetectedAnomaly] = []
     for order in snapshot.orders:
         order_id = str(order.get("id") or "")
         status = str(order.get("status") or "").upper()
-        # Only flag paid/confirmed/processing orders; NEVER flag unpaid PENDING_PAYMENT abandonments
+        # Only evaluate paid/confirmed/processing orders; NEVER flag unpaid PENDING_PAYMENT
         if status not in ("CONFIRMED", "PROCESSING"):
             continue
-        updated_at = _parse_iso(order.get("updated_at")) or _parse_iso(order.get("created_at"))
-        age_s = _age_seconds(updated_at, snapshot.observed_at)
-        if age_s < float(stall_seconds):
+
+        sla_eval = evaluate_order_fulfillment_sla(
+            order,
+            observed_at=snapshot.observed_at,
+            policy=policy,
+            order_payments=payments_by_order.get(order_id, []),
+        )
+        # Only emit anomaly when genuinely OVERDUE against valid deadline OR TECHNICALLY_BLOCKED
+        if sla_eval.state not in ("OVERDUE", "TECHNICALLY_BLOCKED"):
             continue
 
+        is_blocked = sla_eval.state == "TECHNICALLY_BLOCKED"
         anomalies.append(
             DetectedAnomaly(
                 detector_code="D03",
                 anomaly_type="ORDER_STALLED",
                 fingerprint=f"D03:{snapshot.merchant_id}:{order_id}:{status}",
-                severity="MEDIUM",
+                severity="HIGH" if is_blocked else "MEDIUM",
                 affected_order_id=order_id,
                 affected_payment_id=None,
-                affected_entities={"order_id": order_id, "order_status": status},
+                affected_entities={
+                    "order_id": order_id,
+                    "order_status": status,
+                    "fulfillment_state": sla_eval.state,
+                    "technically_blocked": sla_eval.technically_blocked,
+                    "payment_contradiction": sla_eval.payment_contradiction,
+                    "block_reason": sla_eval.block_reason,
+                    "sla_deadline_at": sla_eval.deadline_at,
+                    "sla_source": sla_eval.sla_source,
+                },
                 evidence_refs=[
                     {
                         "source": "MINI_STORE_COMMERCE_HTTP",
                         "endpoint": f"/api/v1/service/orders/{order_id}",
                         "status": status,
-                        "stalled_seconds": round(age_s, 1),
+                        "fulfillment_state": sla_eval.state,
+                        "stalled_seconds": sla_eval.elapsed_seconds,
+                        "overdue_seconds": sla_eval.overdue_seconds,
+                        "sla_seconds": sla_eval.sla_seconds,
+                        "sla_deadline_at": sla_eval.deadline_at,
+                        "technically_blocked": sla_eval.technically_blocked,
+                        "payment_contradiction": sla_eval.payment_contradiction,
                     }
                 ],
                 rationale=(
-                    f"Order {order_id} has been stalled in {status} for {age_s:.0f}s "
-                    f"(threshold={stall_seconds}s)."
+                    f"Order {order_id} ({status}) is technically blocked ({sla_eval.block_reason})."
+                    if is_blocked
+                    else (
+                        f"Order {order_id} ({status}) exceeded fulfillment SLA by "
+                        f"{sla_eval.overdue_seconds:.0f}s "
+                        f"(elapsed={sla_eval.elapsed_seconds:.0f}s, "
+                        f"sla={sla_eval.sla_seconds}s)."
+                    )
                 ),
                 case_type="ORDER_STALLED",
-                recommended_action_hint="MERCHANT_FULFILLMENT_REVIEW",
+                recommended_action_hint=(
+                    "INVESTIGATE_TECHNICAL_BLOCK" if is_blocked else "MERCHANT_FULFILLMENT_REVIEW"
+                ),
             )
         )
     return anomalies

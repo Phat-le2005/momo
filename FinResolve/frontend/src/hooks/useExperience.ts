@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { syncExperienceSessionToLegacyStorage } from "@/lib/demo-session";
 import {
   bootstrapExperience,
   computeAdaptivePollIntervalMs,
@@ -41,6 +42,7 @@ export function useExperience(): UseExperienceState {
   const [toasts, setToasts] = useState<ExperienceToast[]>([]);
 
   const tokenRef = useRef<string | null>(null);
+  const seenToastFingerprintsRef = useRef<Set<string>>(new Set());
   const seqRef = useRef(0);
   const appliedSeqRef = useRef(0);
   const consecutiveErrorsRef = useRef(0);
@@ -85,8 +87,59 @@ export function useExperience(): UseExperienceState {
         appliedSeqRef.current = mySeq;
         consecutiveErrorsRef.current = 0;
 
-        const newToasts = detectOverviewToasts(overviewRef.current, data);
+        const toToastInput = (ov: ExperienceOverviewResponse | null) =>
+          ov
+            ? {
+                session_id: ov.session_id,
+                world_epoch: ov.world_epoch,
+                updated_at: ov.updated_at,
+                kpis: ov.kpis,
+                anomalies: (ov.anomalies ?? []).map((a) => ({
+                  id: a.id,
+                  detector_code: a.detector_code,
+                  severity: a.severity,
+                  lifecycle_state: a.lifecycle_state,
+                  title_vi: a.rationale,
+                  affected_order_id: a.affected_order_id,
+                })),
+                pending_approvals: (ov.approvals ?? [])
+                  .filter((p) => p.status === "PROPOSED")
+                  .map((p) => ({
+                    id: p.proposal_id,
+                    action_type: p.action_type,
+                  })),
+                llm_budget_exhausted: Boolean(ov.llm_budget?.exhausted),
+                source_available: ov.guardian.connectivity_status !== "DISCONNECTED",
+                monitor_healthy:
+                  ov.guardian.worker_healthy &&
+                  ov.guardian.connectivity_status === "CONNECTED" &&
+                  Boolean(ov.guardian.last_scan_at),
+              }
+            : null;
+
+        if (
+          overviewRef.current &&
+          (overviewRef.current.session_id !== data.session_id ||
+            overviewRef.current.world_epoch !== data.world_epoch)
+        ) {
+          seenToastFingerprintsRef.current.clear();
+        }
+        const newToasts = detectOverviewToasts(
+          toToastInput(overviewRef.current),
+          toToastInput(data)!,
+          seenToastFingerprintsRef.current,
+        );
         if (newToasts.length > 0) {
+          for (const t of newToasts) {
+            if (t.dedupFingerprint) {
+              seenToastFingerprintsRef.current.add(t.dedupFingerprint);
+            }
+          }
+          // Bound dedup history to 200 entries so memory never grows unbounded
+          if (seenToastFingerprintsRef.current.size > 200) {
+            const recent = Array.from(seenToastFingerprintsRef.current).slice(-150);
+            seenToastFingerprintsRef.current = new Set(recent);
+          }
           setToasts((prev) => [...newToasts, ...prev].slice(0, 4));
         }
 
@@ -154,6 +207,7 @@ export function useExperience(): UseExperienceState {
       if (typeof window !== "undefined") {
         window.sessionStorage.setItem(EXPERIENCE_TOKEN_STORAGE_KEY, boot.session.token);
       }
+      syncExperienceSessionToLegacyStorage(boot.session);
       setBootstrap(boot);
 
       const firstOverview = await fetchOverviewOnce(boot.session.token);

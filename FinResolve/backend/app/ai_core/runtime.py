@@ -72,6 +72,7 @@ from app.models.enums import (
 )
 from app.models.risk import RiskSignal
 from app.models.simulator import SimOrder, SimPayment, SimRefund
+from app.models.supervisor import SupervisorState
 
 MAX_INVESTIGATIONS_PER_CASE = 5
 
@@ -2279,6 +2280,14 @@ class BoundedAgentRuntime:
         event_type: str,
         payload: dict[str, Any],
     ) -> CaseEvent:
+        payload = dict(payload)
+        context = get_execution_context()
+        if context is not None and context.session_id == case.session_id:
+            payload.setdefault("world_epoch", context.world_epoch)
+            payload.setdefault("job_id", context.job_id)
+        else:
+            state = self._db.get(SupervisorState, case.session_id)
+            payload.setdefault("world_epoch", state.world_epoch if state else 1)
         evt = CaseEvent(
             id=f"EVT-{uuid.uuid4().hex[:12].upper()}",
             case_id=case.id,

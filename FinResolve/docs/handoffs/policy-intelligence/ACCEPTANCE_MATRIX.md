@@ -9,9 +9,10 @@
 | Runtime mặc định | Script HTTP nguyên bản qua. Experiment D cho đơn về CONFIRMED với attribution `NATURAL_COMMERCE_WORKER`, nên lượt này chỉ `PARTIAL` cho causal recovery. |
 | LOCAL_MOCK verified recovery | PASS trên stack cô lập, dùng script giữ nguyên assertion và đặt riêng nhịp Commerce Worker 60 giây để phân biệt tác động. Experiment D trả `FINRESOLVE_RECOVERY_COMMAND`, `COMMAND_EXECUTION_VERIFIED`, đơn `CONFIRMED` và causal chain verified. |
 | CI hardening `4e8162e` | Cả bốn job FinResolve CI qua. Runtime Acceptance qua HTTP cross-service, kiểm tra volume và Chromium. Artifact CI ghi Experiment D `PARTIAL`, đơn `CONFIRMED` do `NATURAL_COMMERCE_WORKER`. [FinResolve CI](https://github.com/Phat-le2005/momo/actions/runs/46255575403) · [Runtime Acceptance](https://github.com/Phat-le2005/momo/actions/runs/46255575405) |
+| Tích hợp lại với main `e89a728` | Test tập trung trên PostgreSQL 17 mới qua cho Policy Intelligence, AI Core, Guardian và Agent Console. Ruff, mypy, ESLint và TypeScript qua. Database test cũ có schema từ revision trước nên kết quả của lượt đó được thay bằng lượt trên database mới. Xem workflow của nhánh để kiểm tra nghiệm thu tích hợp. |
 | CI baseline | `e351e6f` đã qua Runtime Acceptance. FinResolve CI của cùng SHA dừng ở Ruff format trên bốn file, gồm runtime, read tools, tool contracts và test benchmark; bản tích hợp chỉ format các file liên quan này. [CI baseline](https://github.com/Phat-le2005/momo/actions/runs/46251438674) · [Runtime baseline](https://github.com/Phat-le2005/momo/actions/runs/46251438717) |
 | Live AI | NOT_VERIFIED. Không có Gemini được cấu hình trong môi trường FinResolve đã kiểm tra. |
-| UI | Component ở Case trace giữ hợp đồng cũ. Workspace Signature Experience mới nhất đã được đọc để chỉ định điểm nối cho owner. Chờ integration smoke trên cây chung. |
+| UI | CasesWorkspace đã tích hợp với Signature Experience qua main `e89a728`. Panel riêng trong Agent Console và IncidentDetailDrawer chưa được triển khai. |
 
 Xem kết quả CI mới tại [workflows của nhánh hardening](https://github.com/Phat-le2005/momo/actions?query=branch%3Afeat%2Fpolicy-intelligence). Không chạy lại so sánh benchmark. Số liệu dưới đây chỉ đo retrieval trên tập fixture phát triển.
 

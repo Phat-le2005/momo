@@ -24,8 +24,26 @@ class BudgetExhaustedError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class LlmRequestDescriptor:
+    """Payload-aware request metadata passed to budget reservation before each provider attempt.
+
+    Raw prompt contents are used strictly for token estimation and NEVER written to audit logs.
+    """
+
+    provider: str
+    model: str
+    system_prompt: str
+    user_message: str
+    output_token_limit: int = 1024
+    thinking_token_allowance: int | None = None
+    tool_definitions_chars: int = 0
+    attempt_number: int = 1
+    is_fallback_model: bool = False
+
+
+@dataclass(frozen=True)
 class LlmInvocationRecord:
-    """Exact telemetry recorded at the ModelAdapter invocation boundary."""
+    """Exact telemetry recorded at the ModelAdapter invocation boundary (per provider attempt)."""
 
     provider: str
     model_name: str
@@ -34,8 +52,11 @@ class LlmInvocationRecord:
     is_fallback: bool = False
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
+    thinking_tokens: int | None = None
     total_tokens: int | None = None
     tokens_unknown: bool = False
+    output_truncated: bool = False
+    failure_category: str | None = None
     error_summary: str | None = None
 
 
@@ -48,7 +69,7 @@ class RuntimeExecutionContext:
     claim_token: str
     world_epoch: int
     check_guard: Callable[[str], None]
-    before_llm_call: Callable[[], None]
+    before_llm_call: Callable[..., None]
     record_llm_outcome: Callable[[LlmInvocationRecord], None]
     emit_activity: Callable[[str, str, str | None, dict[str, Any] | None], None]
     release_llm_reservation: Callable[[], None] | None = None

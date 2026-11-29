@@ -2,6 +2,8 @@
 
 Điểm bắt đầu cho Phát/Tri và nhóm: **[EDA tiếng Việt có 6 biểu đồ](docs/eda/README.md)** → **[bàn giao công việc](TEAM_HANDOFF_VI.md)** → [protocol](EVALUATION_PROTOCOL.md).
 
+Để Phúc review trên giao diện: **[trang review development local](review_ui/README.md)**. Sau khi có corpus, chạy `python Phuc/finresolve_benchmark_v2/review_ui/server.py` từ root repo và mở `http://127.0.0.1:8768`. Trang cho đọc nguồn, đối chiếu contract, lưu nhận xét riêng và chạy một ca Rules; không gọi API Gemini/payment. Có [ghi chú data](../GHI_CHU_DATA_BENCHMARK_CHO_PHUC.md) và [hướng dẫn check từng bước](../HUONG_DAN_CHECK_BENCHMARK_CHO_PHUC.md).
+
 Bản hiện tại: **core_v4 / protocol 2.2**, 10000 orders synthetic, 600 tasks, split development/validation/locked = 300/100/200. Dataset ID tái lập:
 
 ```text
