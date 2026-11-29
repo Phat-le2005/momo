@@ -97,6 +97,22 @@ test.describe("FinResolve Unified Guardian Experience E2E", () => {
       await expect(page.getByRole("button", { name: /Kích hoạt Operator/i })).toBeVisible();
     }
 
+    // Verify real server-backed analytics time-window switching (5m / 1h / 7d)
+    const analyticsPromise = page.waitForResponse(
+      (resp) =>
+        resp.url().includes("/api/v1/experience/analytics/timeseries?window=1h") &&
+        resp.status() === 200,
+    );
+    await page.getByRole("button", { name: "1h", exact: true }).click();
+    await analyticsPromise;
+
+    // Verify Action Center filter pills and search input work cleanly
+    await page.getByRole("button", { name: "Đã phục hồi", exact: true }).click();
+    await page.getByRole("button", { name: "Tất cả", exact: true }).click();
+    const searchBox = page.getByPlaceholder("Tìm tên sự cố, mã đơn, mã GD...");
+    await searchBox.fill("ORD-TEST");
+    await searchBox.fill("");
+
     // Reload preserves session via sessionStorage
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page.getByText("Sức khỏe vận hành (Business Health)").first()).toBeVisible({
