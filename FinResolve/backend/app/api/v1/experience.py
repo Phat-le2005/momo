@@ -1165,7 +1165,8 @@ def get_experience_analytics_timeseries(
             continue
         seen_ts.add(ts_iso)
         attrs = row.attributes_json or {}
-        signals = attrs.get("signals") if isinstance(attrs.get("signals"), dict) else attrs
+        raw_signals = attrs.get("signals")
+        signals: dict[str, Any] = raw_signals if isinstance(raw_signals, dict) else attrs
         datapoints.append(
             {
                 "timestamp": ts_iso,
@@ -1181,7 +1182,8 @@ def get_experience_analytics_timeseries(
     if not datapoints and binding and binding.last_scan_coverage_json:
         raw_ow = (binding.last_scan_coverage_json or {}).get("open_world")
         if isinstance(raw_ow, dict) and raw_ow.get("telemetry_available"):
-            sig = raw_ow.get("signals") if isinstance(raw_ow.get("signals"), dict) else {}
+            raw_sig_ow = raw_ow.get("signals")
+            sig: dict[str, Any] = raw_sig_ow if isinstance(raw_sig_ow, dict) else {}
             snap_ts = (
                 binding.last_successful_scan_at.isoformat()
                 if binding.last_successful_scan_at
