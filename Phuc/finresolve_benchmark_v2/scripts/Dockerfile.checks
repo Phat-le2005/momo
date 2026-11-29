@@ -1,0 +1,2 @@
+FROM finresolve-api:latest
+RUN pip install --no-cache-dir "pytest==9.2.0" "ruff==0.17.6" "mypy==1.20.2"
