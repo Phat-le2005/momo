@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>FinResolve · Phúc review benchmark</title>
+  <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/" aria-label="FinResolve Review"><span class="logo">F</span><span>FINRESOLVE <span class="brand-sub">/ Benchmark review</span></span></a><div class="top-right"><span class="local-dot"></span><span>Local workspace</span><span class="avatar">P</span></div></header>
+  <main>
+    <section class="intro"><div><p class="eyebrow">DÀNH CHO PHÚC · DEVELOPMENT</p><h1>Đúng dữ liệu.<br><span>Đúng quyết định.</span></h1><p class="intro-text">Kiểm tra Agent có biết lúc nào cần hành động và lúc nào nên giữ nguyên. Đọc nguồn, tự chọn kết quả, rồi đối chiếu đáp án và trace.</p></div><aside class="purpose"><div class="purpose-icon">?</div><h2>Test để làm gì?</h2><p>Phân biệt <strong>đáp án chưa đúng</strong>, <strong>Agent quyết định sai</strong> và <strong>thực thi sai</strong> trước khi phát hành.</p><div class="purpose-footer">Data mô phỏng · Không gọi Gemini trên trang này</div></aside></section>
+    <section class="stats" aria-label="Tổng quan"><div><span class="stat-label">PHẠM VI REVIEW</span><strong id="case-count">—</strong><span>case development</span></div><div><span class="stat-label">ĐIỂM BẮT ĐẦU</span><strong id="starter-count">—</strong><span>fixture để đọc và duyệt</span></div><div><span class="stat-label">ĐÃ GHI NHẬN</span><strong id="review-count">0</strong><span>nhận xét lưu trên máy</span></div><div class="stat-highlight"><span class="stat-label">NGUYÊN TẮC</span><strong class="text-stat">Nguồn trước</strong><span>Không chấm qua lời AI nói</span></div></section>
+    <div class="workspace">
+      <aside class="case-panel"><div class="panel-title"><h2>Tình huống</h2><span id="filtered-count" class="count-badge">—</span></div><label class="sr-only" for="search">Tìm tình huống</label><input id="search" class="search" placeholder="Tìm mã case hoặc nội dung…" type="search"><div class="filter-row"><label class="sr-only" for="family">Nhóm nghiệp vụ</label><select id="family"><option value="">Tất cả nhóm</option></select><label class="sr-only" for="scope">Lọc bộ tình huống</label><select id="scope"><option value="all">300 case</option><option value="starter">30 gợi ý</option><option value="gemini">Có log Gemini</option><option value="unreviewed">Chưa review</option></select></div><div id="case-list" class="case-list" aria-label="Danh sách case"><p class="muted">Đang đọc dữ liệu…</p></div><div class="case-panel-footer"><span class="tiny-dot"></span>Chỉ development. Không mở locked test.</div></aside>
+      <section class="case-detail" id="case-detail" aria-busy="true"><div class="loading">Đang mở tình huống…</div></section>
+    </div>
+    <footer class="page-footer"><span id="provenance">Đang đọc phiên bản dữ liệu…</span><button id="export" class="text-button">Xuất nhận xét JSON</button></footer>
+  </main>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body></html>
