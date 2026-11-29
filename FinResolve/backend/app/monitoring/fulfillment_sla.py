@@ -28,6 +28,27 @@ class FulfillmentSlaPolicy:
         return None
 
 
+def resolve_merchant_fulfillment_policy(
+    merchant_id: str,
+    *,
+    default_confirmed_seconds: int | None = 1800,
+    default_processing_seconds: int | None = 3600,
+    merchant_overrides: dict[str, dict[str, int | None]] | None = None,
+) -> FulfillmentSlaPolicy:
+    """Resolve fulfillment SLA policy with priority: merchant override > sandbox default > None."""
+    mid = (merchant_id or "").strip()
+    if merchant_overrides and mid in merchant_overrides:
+        cfg = merchant_overrides[mid]
+        return FulfillmentSlaPolicy(
+            confirmed_sla_seconds=cfg.get("confirmed_sla_seconds"),
+            processing_sla_seconds=cfg.get("processing_sla_seconds"),
+        )
+    return FulfillmentSlaPolicy(
+        confirmed_sla_seconds=default_confirmed_seconds,
+        processing_sla_seconds=default_processing_seconds,
+    )
+
+
 @dataclass(frozen=True)
 class FulfillmentSlaEvaluation:
     state: str  # ON_TRACK | DUE_SOON | OVERDUE | TECHNICALLY_BLOCKED | UNKNOWN
