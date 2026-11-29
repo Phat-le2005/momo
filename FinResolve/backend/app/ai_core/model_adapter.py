@@ -674,7 +674,9 @@ class DeterministicDemoAdapter:
         order_obs = called_tools["get_order"]
         order_is_ambiguous = bool(order_obs.data.get("is_ambiguous"))
         order_requires_id = bool(order_obs.data.get("requires_identifier"))
-        order_found = bool(order_obs.data.get("found"))
+        remote_order = order_obs.data.get("order")
+        order_record = remote_order if isinstance(remote_order, dict) else order_obs.data
+        order_found = bool(order_record.get("found") or (remote_order and order_record.get("id")))
 
         # Hardening 2: If order lookup is ambiguous or lacks reliable identifier -> ASK_USER
         if order_is_ambiguous or order_requires_id:
@@ -734,11 +736,11 @@ class DeterministicDemoAdapter:
                 ),
             )
 
-        resolved_order_id = str(order_obs.data.get("order_id") or "")
-        order_amount = int(order_obs.data.get("amount") or 0)
-        order_status = str(order_obs.data.get("status") or "")
-        order_payment_status = str(order_obs.data.get("payment_status") or "")
-        order_version = int(order_obs.data.get("version") or 1)
+        resolved_order_id = str(order_record.get("order_id") or order_record.get("id") or "")
+        order_amount = int(order_record.get("amount") or order_record.get("total_vnd") or 0)
+        order_status = str(order_record.get("status") or "")
+        order_payment_status = str(order_record.get("payment_status") or "")
+        order_version = int(order_record.get("version") or 1)
 
         # 2. Step 2: Query payment candidates bound to this resolved order
         if "find_payment_candidates" not in called_tools:
@@ -904,7 +906,7 @@ class DeterministicDemoAdapter:
                 ),
             )
 
-        # 4. Step 4: Read authoritative business policy before any terminal decision
+        # 4. Read advisory guidance before evaluating the existing decision gates.
         if "get_policy" not in called_tools:
             return Plan(
                 case_id=context.case_id,
@@ -920,15 +922,38 @@ class DeterministicDemoAdapter:
                 next_step=NextStep(
                     kind=PlanStepKind.READ_TOOL,
                     tool_name="get_policy",
-                    args={"category": u.intent.value},
+                    args={
+                        "category": u.intent.value,
+                        "query": (
+                            "hoàn tiền và lịch sử hoàn"
+                            if is_refund_flow
+                            else "thanh toán chưa xác nhận IPN đối soát"
+                        ),
+                    },
                 ),
                 decision_summary=(
-                    "[DEMO_RULES] Truy vấn quy tắc chính sách FinResolve-Policy-v1.2 "
-                    "để kiểm tra điều kiện tiên quyết trước khi đưa ra kết luận hoặc đề xuất."
+                    "[DEMO_RULES] Tra cứu hướng dẫn theo nguồn và phạm vi của hồ sơ."
                 ),
             )
 
         policy_obs = called_tools["get_policy"]
+        lookup = policy_obs.data.get("policy_lookup") or {}
+        if lookup.get("recommendation") == "REVIEW_SIGNED_IPN":
+            return Plan(
+                case_id=context.case_id,
+                goal=context.goal,
+                known_evidence_refs=context.known_evidence_refs,
+                policy_refs=lookup["consulted_refs"],
+                unknowns=["verified_signed_ipn"],
+                next_step=NextStep(
+                    kind=PlanStepKind.ESCALATE,
+                    args={"reason": "VNPAY_QUERYDR_UNAVAILABLE"},
+                ),
+                decision_summary=(
+                    "[DEMO_RULES] QueryDR chưa khả dụng trong cấu hình của hồ sơ. "
+                    "Chuyển đối soát để kiểm tra IPN đã xác thực và khớp giao dịch."
+                ),
+            )
 
         # 5. Terminal Decision Evaluation
         # 5A: Refund Dispute Evaluation (QA T07, T08, T09, T10, T21)

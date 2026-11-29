@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FinResolve policy research seed v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "policy_id",
+    "version",
+    "pack",
+    "topic",
+    "title_vi",
+    "source_ids",
+    "source_locator",
+    "scope",
+    "validity",
+    "source_summary_vi",
+    "finresolve_guidance_vi",
+    "required_context",
+    "parameters",
+    "conflict_group",
+    "keywords_vi_en",
+    "enforcement_mode",
+    "approval_status",
+    "advisory_only",
+    "language",
+    "record_kind",
+    "source_content_sha256",
+    "record_sha256"
+  ],
+  "properties": {
+    "policy_id": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9-]+$"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "pack": {
+      "type": "string",
+      "minLength": 1
+    },
+    "topic": {
+      "type": "string",
+      "minLength": 1
+    },
+    "title_vi": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "source_locator": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scope": {
+      "type": "object",
+      "required": [
+        "payment_provider",
+        "commerce_platform",
+        "operations",
+        "actor",
+        "product",
+        "payment_methods",
+        "reference_profiles",
+        "environment"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "payment_provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commerce_platform": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "operations": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "actor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "product": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "payment_methods": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "reference_profiles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "environment": {
+          "type": "string",
+          "minLength": 1
+        },
+        "binding_selector": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "validity": {
+      "type": "object",
+      "required": [
+        "state",
+        "effective_from",
+        "effective_to_exclusive",
+        "anchor",
+        "observed_as_of"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "DOCUMENTED_SNAPSHOT",
+            "VERSION_UNCERTAIN",
+            "EXISTING_CONTRACT",
+            "EXPLICIT_FIXTURE",
+            "OBSERVATION_ONLY"
+          ]
+        },
+        "effective_from": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "effective_to_exclusive": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "anchor": {
+          "type": "string",
+          "minLength": 1
+        },
+        "observed_as_of": {
+          "type": "string",
+          "format": "date"
+        },
+        "observed_version_labels": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "source_summary_vi": {
+      "type": "string",
+      "minLength": 1
+    },
+    "finresolve_guidance_vi": {
+      "type": "string",
+      "minLength": 1
+    },
+    "required_context": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "parameters": {
+      "type": "object"
+    },
+    "conflict_group": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "keywords_vi_en": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "enforcement_mode": {
+      "const": "ADVISORY"
+    },
+    "approval_status": {
+      "const": "RESEARCH_SEED_NOT_EXECUTION_AUTHORITY"
+    },
+    "advisory_only": {
+      "const": true
+    },
+    "language": {
+      "const": "vi"
+    },
+    "record_kind": {
+      "enum": [
+        "RESEARCH_GUIDANCE",
+        "SYNTHETIC_DEMO",
+        "EXISTING_SAFETY_REFERENCE"
+      ]
+    },
+    "source_content_sha256": {
+      "type": "null"
+    },
+    "record_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  }
+}

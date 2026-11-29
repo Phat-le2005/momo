@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Literal, TypeGuard
+from typing import Annotated, Any, Literal, TypeGuard
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -276,6 +276,9 @@ class Plan(BaseModel):
     hypotheses: list[Hypothesis] = Field(default_factory=list)
     next_step: NextStep
     decision_summary: str = Field(..., min_length=3, max_length=1000)
+    policy_refs: list[Annotated[str, Field(max_length=130)]] = Field(
+        default_factory=list, max_length=4
+    )
 
     @model_validator(mode="before")
     @classmethod

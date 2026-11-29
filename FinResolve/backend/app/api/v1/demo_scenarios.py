@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 from app.core.errors import AppError, ErrorCode
 from app.core.session import get_current_session
 from app.db.session import get_db
+from app.knowledge.policy_demo import SCENARIOS, run_policy_demo
+from app.knowledge.policy_lookup import PolicyLookup
 from app.models.scenario_runs import SimScenarioRun
 from app.models.session import DemoSession
 from app.schemas.simulator import (
@@ -27,6 +29,18 @@ from app.simulator.scenarios import (
 )
 
 router = APIRouter(prefix="/demo", tags=["demo-scenarios"])
+
+
+@router.get("/policy-reference/{scenario}", response_model=PolicyLookup)
+def get_policy_reference(
+    scenario: str, _session: DemoSession = Depends(get_current_session)
+) -> PolicyLookup:
+    """Run a named synthetic reference without reading or writing commerce state."""
+    if scenario not in SCENARIOS:
+        raise AppError(
+            code=ErrorCode.NOT_FOUND, message="Unknown policy reference scenario", status_code=404
+        )
+    return run_policy_demo(scenario)
 
 
 def _to_run_response(run: SimScenarioRun) -> ScenarioRunResponse:

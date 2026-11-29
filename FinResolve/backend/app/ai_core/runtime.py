@@ -54,6 +54,7 @@ from app.cases.state_machine import can_transition, transition_case
 from app.connectors.read_tools import ReadToolRegistry
 from app.core.config import get_settings
 from app.core.errors import AppError, ErrorCode
+from app.knowledge.policy_context import context_from_payment, operation_for_case
 from app.models.actions import ActionProposal
 from app.models.cases import Case, CaseEvent, Evidence
 from app.models.enums import (
@@ -777,10 +778,30 @@ class BoundedAgentRuntime:
                 break
 
             plan = invocation.plan
+            policy_observations = [
+                item.data["policy_lookup"]
+                for item in tool_observations
+                if item.tool_name == "get_policy"
+                and item.status == "OK"
+                and "policy_lookup" in item.data
+            ]
+            allowed_policy_refs = {
+                hit["ref"] for lookup in policy_observations for hit in lookup["hits"]
+            }
+            validated_policy_refs = list(
+                dict.fromkeys(ref for ref in plan.policy_refs if ref in allowed_policy_refs)
+            )
+            rejected_policy_refs = len(plan.policy_refs) - len(validated_policy_refs)
+            plan = plan.model_copy(update={"policy_refs": validated_policy_refs})
             steps_executed += 1
             last_decision_summary = plan.decision_summary
             last_unknowns = list(plan.unknowns)
             last_hypotheses = list(plan.hypotheses)
+            trace_plan = plan
+            if plan.next_step.tool_name == "get_policy":
+                trace_plan = plan.model_copy(
+                    update={"next_step": plan.next_step.model_copy(update={"args": {}})}
+                )
 
             # Persist planner step decision trace (never exposing hidden chain-of-thought)
             self._record_event(
@@ -796,8 +817,10 @@ class BoundedAgentRuntime:
                     "known_evidence_refs": plan.known_evidence_refs,
                     "unknowns": plan.unknowns,
                     "hypotheses": [h.model_dump(mode="json") for h in plan.hypotheses],
-                    "next_step": plan.next_step.model_dump(mode="json"),
+                    "next_step": trace_plan.next_step.model_dump(mode="json"),
                     "decision_summary": plan.decision_summary,
+                    "cited_policy_refs": plan.policy_refs,
+                    "rejected_policy_reference_count": rejected_policy_refs,
                     "tokens": {
                         "prompt": invocation.prompt_tokens,
                         "completion": invocation.completion_tokens,
@@ -838,7 +861,7 @@ class BoundedAgentRuntime:
                                 model_mode=invocation.model_mode,
                                 adapter_name=invocation.adapter_name,
                                 is_fallback=invocation.is_fallback,
-                                plan=plan,
+                                plan=trace_plan,
                                 tool_observation=None,
                             )
                         )
@@ -854,6 +877,8 @@ class BoundedAgentRuntime:
                         {"tool_name": tool_name, "step": steps_executed},
                     )
                 executed_tool_signatures.add(signature)
+                if tool_name == "get_policy":
+                    self._set_policy_context(tool_registry, case, tool_observations)
                 tool_result = tool_registry.execute(
                     tool_name,
                     tool_args,
@@ -875,6 +900,8 @@ class BoundedAgentRuntime:
                 ev_kind = (
                     EvidenceKind.UNKNOWN.value
                     if tool_result.status == "TIMEOUT"
+                    else EvidenceKind.HYPOTHESIS.value
+                    if tool_name == "get_policy"
                     else EvidenceKind.OBSERVED_FACT.value
                 )
                 new_ev = Evidence(
@@ -900,7 +927,7 @@ class BoundedAgentRuntime:
                 obs_record = ToolObservationRecord(
                     step=steps_executed,
                     tool_name=tool_name,
-                    args=tool_args,
+                    args={} if tool_name == "get_policy" else tool_args,
                     status=tool_result.status,
                     evidence_id=new_ev.id,
                     source=tool_result.source,
@@ -917,7 +944,7 @@ class BoundedAgentRuntime:
                         model_mode=invocation.model_mode,
                         adapter_name=invocation.adapter_name,
                         is_fallback=invocation.is_fallback,
-                        plan=plan,
+                        plan=trace_plan,
                         tool_observation=obs_record,
                     )
                 )
@@ -929,7 +956,7 @@ class BoundedAgentRuntime:
                         "run_id": effective_run_id,
                         "step": steps_executed,
                         "tool_name": tool_name,
-                        "args": tool_args,
+                        "args": {} if tool_name == "get_policy" else tool_args,
                         "status": tool_result.status,
                         "evidence_id": new_ev.id,
                         "evidence_kind": ev_kind,
@@ -937,6 +964,11 @@ class BoundedAgentRuntime:
                         "source_ref": tool_result.source_ref,
                         "source_mode": tool_result.source_mode,
                         "freshness_ms": tool_result.freshness_ms,
+                        **(
+                            {"policy_lookup": tool_result.data["policy_lookup"]}
+                            if tool_name == "get_policy" and "policy_lookup" in tool_result.data
+                            else {}
+                        ),
                     },
                 )
 
@@ -1167,6 +1199,33 @@ class BoundedAgentRuntime:
         )
 
     @staticmethod
+    def _set_policy_context(
+        registry: ReadToolRegistry, case: Case, observations: list[ToolObservationRecord]
+    ) -> None:
+        reads = {item.tool_name: item.data for item in observations if item.status == "OK"}
+        order_envelope = reads.get("get_order", {})
+        order = (
+            {}
+            if order_envelope.get("is_ambiguous")
+            else order_envelope.get("order", order_envelope)
+        )
+        payment_envelope = reads.get("get_payment_record", {})
+        payment = payment_envelope.get("payment", payment_envelope)
+        if not payment:
+            candidates = reads.get("find_payment_candidates", {})
+            matches = candidates.get("candidates") or []
+            if len(matches) == 1 and not (
+                candidates.get("is_ambiguous") or candidates.get("unanchored_amount_search")
+            ):
+                payment = matches[0]
+        registry.policy_context = context_from_payment(
+            operation=operation_for_case(case.type),
+            simulator=case.source_system == "SIMULATOR",
+            order=order,
+            payment=payment,
+        )
+
+    @staticmethod
     def _collect_authoritative_provenance(
         tool_observations: list[ToolObservationRecord],
     ) -> tuple[set[str], dict[str, dict[str, Any]], list[str]]:
@@ -1181,7 +1240,7 @@ class BoundedAgentRuntime:
         evidence_ids: list[str] = []
 
         for obs in tool_observations:
-            if obs.status != "OK":
+            if obs.status != "OK" or obs.tool_name == "get_policy":
                 continue
             evidence_ids.append(obs.evidence_id)
             if obs.tool_name == "get_order":
@@ -2013,7 +2072,7 @@ class BoundedAgentRuntime:
         risk_signal_ids: list[str],
     ) -> None:
         """Record a scoped RiskSignal (REVIEW / HOLD_ACTION) on refund or payment risk."""
-        fact_ids = [obs.evidence_id for obs in tool_observations]
+        fact_ids = [obs.evidence_id for obs in tool_observations if obs.tool_name != "get_policy"]
         raw_cat = str(args.get("risk_category") or "").strip().upper()
 
         has_refund_obs = any(obs.tool_name == "get_refund_history" for obs in tool_observations)

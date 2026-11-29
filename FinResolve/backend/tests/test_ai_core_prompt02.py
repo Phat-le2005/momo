@@ -373,7 +373,10 @@ def test_e2e_investigation_t01_payment_sync_proposes_action_without_direct_write
 
     evidence_kinds = [e["kind"] for e in case_data["evidence"]]
     assert evidence_kinds[0] == "CLAIM"
-    assert evidence_kinds.count("OBSERVED_FACT") == 3
+    assert evidence_kinds.count("OBSERVED_FACT") == 2
+    policy_evidence = [e for e in case_data["evidence"] if e["source"] == "POLICY_REGISTRY"]
+    assert len(policy_evidence) == 1
+    assert policy_evidence[0]["kind"] == "HYPOTHESIS"
 
     assert len(case_data["action_proposals"]) == 1
     proposal = case_data["action_proposals"][0]
