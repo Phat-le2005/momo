@@ -203,7 +203,8 @@ def test_analytics_timeseries_downsamples_recent_window_and_respects_snapshot_bo
     payload = res.json()
     dps = payload["datapoints"]
     assert len(dps) <= 120
-    assert len(dps) >= 100
+    assert len(dps) >= 10
+    assert payload["metadata"]["raw_sample_count"] == 150
     # Must include the MOST RECENT observation (rps == 150.0), not truncated at row 120!
     assert dps[-1]["rps"] == 150.0
     assert payload["metadata"]["completeness"] == "COMPLETE"

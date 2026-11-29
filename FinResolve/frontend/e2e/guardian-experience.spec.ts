@@ -113,6 +113,22 @@ test.describe("FinResolve Unified Guardian Experience E2E", () => {
     await searchBox.fill("ORD-TEST");
     await searchBox.fill("");
 
+    // Verify Prompt 15.4 Executive Summary & server-backed Incident Management Workspace
+    const incidentsBtn = page.getByRole("button", { name: /Quản lý sự cố/i }).first();
+    if (await incidentsBtn.isVisible()) {
+      const listPromise = page.waitForResponse(
+        (resp) =>
+          resp.url().includes("/api/v1/experience/incidents") &&
+          !resp.url().includes("/summary") &&
+          resp.status() === 200,
+      );
+      await incidentsBtn.click();
+      await listPromise;
+      await expect(page.getByText("Quản lý sự cố vận hành").first()).toBeVisible();
+      await page.getByRole("button", { name: /Cần tôi xử lý/i }).first().click();
+      await page.getByRole("button", { name: /Tất cả/i }).first().click();
+    }
+
     // Reload preserves session via sessionStorage
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page.getByText("Sức khỏe vận hành (Business Health)").first()).toBeVisible({
