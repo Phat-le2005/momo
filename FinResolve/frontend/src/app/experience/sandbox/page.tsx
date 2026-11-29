@@ -116,7 +116,7 @@ function formatRunStateVi(state: string): string {
 }
 
 export default function OpenWorldPlaygroundPage() {
-  const { sessionToken: token, overview } = useExperienceSession();
+  const { sessionToken: token, overview, storefrontUrl } = useExperienceSession();
   const [caps, setCaps] = useState<SandboxCapabilitiesResponse | null>(null);
   const [targets, setTargets] = useState<SandboxTargetsResponse>({
     orders: [],
@@ -802,7 +802,7 @@ export default function OpenWorldPlaygroundPage() {
               {canInject ? "Sẵn sàng điều khiển" : "Đang ở chế độ chỉ xem"}
             </span>
             <a
-              href="http://localhost:3100"
+              href={storefrontUrl}
               target="_blank"
               rel="noreferrer"
               className="rounded-xl border border-[#CBD5E1] bg-white px-3.5 py-2 font-semibold text-[#0B1739] hover:bg-[#F8FAFC]"
@@ -854,6 +854,13 @@ export default function OpenWorldPlaygroundPage() {
             {infoMsg}
           </div>
         )}
+      </section>
+
+      <section aria-labelledby="sandbox-safety-title" className="rounded-2xl border border-blue-100 bg-white px-5 py-4 text-sm">
+        <h2 id="sandbox-safety-title" className="font-semibold text-slate-900">Nguyên tắc bảo mật Sandbox</h2>
+        <p className="mt-1 text-slate-700">
+          Chỉ thử nghiệm với dữ liệu và thanh toán mô phỏng. Khách chỉ xem. Thao tác điều khiển yêu cầu phiên có quyền và bị giới hạn trong phạm vi phiên đó.
+        </p>
       </section>
 
       {/* Main Grid: Control Desk (Left) + Live Observation & Oracle (Right) */}
@@ -1193,12 +1200,12 @@ export default function OpenWorldPlaygroundPage() {
               </p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <a
-                  href="http://localhost:3100"
+                  href={storefrontUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
                 >
-                  Mở cửa hàng FinShop (localhost:3100) ↗
+                  Mở cửa hàng FinShop ↗
                 </a>
                 <Link
                   href="/experience/business"
