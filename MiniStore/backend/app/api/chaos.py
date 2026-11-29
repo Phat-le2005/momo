@@ -386,7 +386,7 @@ def api_list_sandbox_targets(
             {
                 "variant_id": row[0].id,
                 "sku": row[0].sku,
-                "product_name": row[1].name,
+                "product_name": row[1].title,
                 "price_vnd": int(row[0].price_vnd),
                 "available_qty": int(getattr(row[2], "available_qty", 0)),
             }
