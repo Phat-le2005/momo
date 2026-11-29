@@ -1,21 +1,63 @@
-"""Evidence-Based Incident Grouping & Noise Reduction (Prompt 15.4 Section 9).
+"""Evidence-Based Incident Grouping & Noise Reduction (Prompt 15.6.1 Section 18).
 
 Hard Invariants:
-- Only group alerts where `incident["groupable"] is True` (operational/sync bursts such as
-  D06/D08/OPEN_STAT) AND matching `(session_id, merchant_id, world_epoch, category, reason_code)`.
+- Only group alerts where `incident["groupable"] is True` (operational/sync/fulfillment alerts)
+  AND matching `(session_id, merchant_id, world_epoch, category, reason_code)`.
 - NEVER group independent financial disputes (D01, D02, D04, D07, CLAIM_VERIF) across orders.
 - Always classify groups as `RELATED_ALERTS` (never `CONFIRMED_SHARED_CAUSE` from time alone).
 - Compute honest `PARTIALLY_RESOLVED` when some member alerts recovered while others remain active.
+- Group ID is stable across lead-incident changes (derived from grouping key hash).
+- Group severity is NEVER lower than the highest active member severity.
+- Mixed execution states represent ALL meaningful member states without dropping any.
 """
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
+
+_SEVERITY_RANK: dict[str, int] = {
+    "CRITICAL": 4,
+    "HIGH": 3,
+    "MEDIUM": 2,
+    "LOW": 1,
+}
+
+_SEVERITY_VI: dict[str, str] = {
+    "CRITICAL": "Khẩn cấp",
+    "HIGH": "Cao",
+    "MEDIUM": "Trung bình",
+    "LOW": "Thấp",
+}
+
+_EXEC_STATE_LABELS_VI: dict[str, str] = {
+    "QUEUED": "đang chờ",
+    "INVESTIGATING": "đang điều tra",
+    "RULE_BASED_CHECK": "kiểm tra xác định",
+    "EXECUTING": "đang thực thi",
+    "VERIFYING": "đang kiểm chứng",
+    "WAITING_APPROVAL": "chờ phê duyệt",
+    "BUDGET_EXHAUSTED": "tạm dừng AI",
+    "PROVIDER_UNAVAILABLE": "tạm dừng AI",
+    "ESCALATED": "cần hỗ trợ",
+    "UNKNOWN_OUTCOME": "kết quả bất định",
+    "VERIFIED": "đã kiểm chứng phục hồi",
+    "OBSERVED": "đang theo dõi",
+    "BUSINESS_ACTION_REQUIRED": "cần nhân viên xử lý",
+}
 
 
 def _member_verdict(member: dict[str, Any]) -> str:
     verif = member.get("verification")
     return str(verif.get("verdict") or "") if isinstance(verif, dict) else ""
+
+
+def _stable_group_id(key: tuple[Any, ...], lead_id: Any) -> str:
+    if key[0] == "SINGLE":
+        return f"GRP-{lead_id}"
+    raw = "|".join(str(part or "") for part in key)
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12].upper()
+    return f"GRP-{digest}"
 
 
 def group_business_incidents(incidents: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -47,13 +89,23 @@ def group_business_incidents(incidents: list[dict[str, Any]]) -> list[dict[str, 
         members = buckets[key]
         lead = members[0]
         total = len(members)
-        recovered = sum(
-            1
+        recovered_members = [
+            m
             for m in members
             if m.get("lifecycle_state") == "RECOVERED" and _member_verdict(m) == "VERIFIED_RECOVERY"
-        )
+        ]
+        active_members = [m for m in members if m not in recovered_members]
+        recovered = len(recovered_members)
         escalated = sum(1 for m in members if m.get("lifecycle_state") == "ESCALATED")
-        active = total - recovered
+        active = len(active_members)
+
+        # Group severity = max severity across ACTIVE members (or all members if all recovered)
+        sev_pool = active_members if active_members else members
+        best_sev = max(
+            (str(m.get("severity") or "MEDIUM").upper() for m in sev_pool),
+            key=lambda s: _SEVERITY_RANK.get(s, 0),
+        )
+        best_sev_vi = _SEVERITY_VI.get(best_sev, str(lead.get("severity_vi") or "Trung bình"))
 
         if total == 1:
             group_lifecycle = str(lead.get("lifecycle_state") or "OBSERVED")
@@ -74,7 +126,11 @@ def group_business_incidents(incidents: list[dict[str, Any]]) -> list[dict[str, 
                 group_lifecycle = "INVESTIGATING"
                 group_lifecycle_vi = f"Đang theo dõi ({active}/{total} cảnh báo hoạt động)"
 
-            group_title = f"{lead.get('title_vi')} ({total} cảnh báo liên quan)"
+            if str(lead.get("reason_code") or "").upper() == "D03":
+                group_title = f"Có {total} đơn hàng đã quá thời hạn chuẩn bị hàng"
+            else:
+                group_title = f"{lead.get('title_vi')} ({total} cảnh báo liên quan)"
+
             if recovered > 0 and active > 0:
                 group_summary = (
                     f"Đã kiểm chứng {recovered}/{total} mục được xử lý ổn định. "
@@ -86,10 +142,10 @@ def group_business_incidents(incidents: list[dict[str, Any]]) -> list[dict[str, 
                     "(liên quan theo dấu hiệu quan sát, chưa kết luận chung nguyên nhân gốc)."
                 )
 
-        # Aggregate truthful member execution states (Prompt 15.6 Section 9)
+        # Aggregate ALL truthful member execution states (Prompt 15.6.1 Section 18)
         exec_counts: dict[str, int] = {}
         for m in members:
-            es = str(m.get("execution_state") or "UNKNOWN")
+            es = str(m.get("execution_state") or m.get("lifecycle_state") or "UNKNOWN").upper()
             exec_counts[es] = exec_counts.get(es, 0) + 1
 
         if total == 1:
@@ -104,26 +160,16 @@ def group_business_incidents(incidents: list[dict[str, Any]]) -> list[dict[str, 
             )
         else:
             group_exec_state = "MIXED"
-            parts_exec: list[str] = []
-            inv_n = exec_counts.get("INVESTIGATING", 0) + exec_counts.get("RULE_BASED_CHECK", 0)
-            paused_n = exec_counts.get("BUDGET_EXHAUSTED", 0) + exec_counts.get(
-                "PROVIDER_UNAVAILABLE", 0
-            )
-            queued_n = exec_counts.get("QUEUED", 0)
-            ver_n = exec_counts.get("VERIFIED", 0)
-            if inv_n:
-                parts_exec.append(f"{inv_n} đang xử lý")
-            if queued_n:
-                parts_exec.append(f"{queued_n} đang chờ")
-            if paused_n:
-                parts_exec.append(f"{paused_n} tạm dừng AI")
-            if ver_n:
-                parts_exec.append(f"{ver_n} đã phục hồi")
-            group_exec_state_vi = ", ".join(parts_exec) if parts_exec else group_lifecycle_vi
+            # Preserve EVERY member state without silently dropping any
+            merged_labels: dict[str, int] = {}
+            for st_key, cnt in exec_counts.items():
+                lbl = _EXEC_STATE_LABELS_VI.get(st_key, "chưa xác định")
+                merged_labels[lbl] = merged_labels.get(lbl, 0) + cnt
+            group_exec_state_vi = ", ".join(f"{cnt} {lbl}" for lbl, cnt in merged_labels.items())
 
         groups.append(
             {
-                "group_id": f"GRP-{lead.get('incident_id')}",
+                "group_id": _stable_group_id(key, lead.get("incident_id")),
                 "relationship_type": "RELATED_ALERTS" if total > 1 else "SINGLE_INCIDENT",
                 "is_grouped": total > 1,
                 "category": lead.get("category"),
@@ -131,12 +177,13 @@ def group_business_incidents(incidents: list[dict[str, Any]]) -> list[dict[str, 
                 "reason_code": lead.get("reason_code"),
                 "title_vi": group_title,
                 "summary_vi": group_summary,
-                "severity": lead.get("severity"),
-                "severity_vi": lead.get("severity_vi"),
+                "severity": best_sev,
+                "severity_vi": best_sev_vi,
                 "lifecycle_state": group_lifecycle,
                 "lifecycle_state_vi": group_lifecycle_vi,
                 "execution_state": group_exec_state,
                 "execution_state_vi": group_exec_state_vi,
+                "execution_state_counts": exec_counts,
                 "total_alerts": total,
                 "active_alerts": active,
                 "recovered_alerts": recovered,
