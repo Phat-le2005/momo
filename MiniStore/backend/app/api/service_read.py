@@ -115,6 +115,7 @@ def service_get_order(
 @router.get("/payments")
 def service_list_payments(
     status: str | None = Query(default=None, max_length=32),
+    order_id: str | None = Query(default=None, max_length=64),
     is_synced: bool | None = Query(default=None),
     reconciliation_required: bool | None = Query(default=None),
     after_id: str | None = Query(default=None, max_length=64),
@@ -133,6 +134,8 @@ def service_list_payments(
     )
     if status:
         stmt = stmt.where(Payment.status == status.strip().upper())
+    if order_id:
+        stmt = stmt.where(Payment.order_id == order_id.strip())
     if is_synced is not None:
         stmt = stmt.where(Payment.is_synced_to_order.is_(is_synced))
     if reconciliation_required is not None:
@@ -363,6 +366,7 @@ def service_get_refund_history(
 @router.get("/refunds")
 def service_list_refunds(
     status: str | None = Query(default=None, max_length=32),
+    order_id: str | None = Query(default=None, max_length=64),
     after_id: str | None = Query(default=None, max_length=64),
     limit: int = Query(default=50, ge=1, le=200),
     principal: ServicePrincipal = Depends(get_service_principal),
@@ -380,6 +384,8 @@ def service_list_refunds(
     )
     if status:
         stmt = stmt.where(RefundTransaction.status == status.strip().upper())
+    if order_id:
+        stmt = stmt.where(Payment.order_id == order_id.strip())
     if after_id:
         anchor = db.scalar(
             select(RefundTransaction)

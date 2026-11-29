@@ -2362,7 +2362,12 @@ def get_experience_business_summary(
     paid_orders_count = sum(
         1
         for o in orders
-        if reconcile_order_payment_status(o, pays_by_order.get(str(o.get("id") or ""), [])).status
+        if reconcile_order_payment_status(
+            o,
+            pays_by_order.get(str(o.get("id") or ""), []),
+            payments_complete=pays_complete,
+            refunds_complete=refs_complete,
+        ).status
         in ("PAID", "PARTIALLY_REFUNDED", "REFUNDED")
     )
     paid_orders_rate = (
@@ -2475,7 +2480,11 @@ def list_experience_business_orders(
         order_pays: list[dict[str, Any]] = pays_by_order.get(oid) or (
             list(raw_ord_pays) if isinstance(raw_ord_pays, list) else []
         )
-        pay_rec = reconcile_order_payment_status(o, order_pays)
+        pay_rec = reconcile_order_payment_status(
+            o,
+            order_pays,
+            payments_complete=pays_complete,
+        )
         raw_total = (
             o.get("total_vnd")
             if o.get("total_vnd") is not None
@@ -2611,18 +2620,24 @@ def get_experience_business_order_detail(
         partial_errors["timeline"] = True
 
     payments_for_order: list[dict[str, Any]] = []
+    payments_complete = True
     try:
-        all_pays, _, _ = conn.list_all_payments()
-        payments_for_order = [p for p in all_pays if str(p.get("order_id") or "") == order_id]
+        # Source-side order-scoped query: O(1) per order instead of scanning entire store!
+        order_pays_raw, _ = conn.list_payments(order_id=order_id, limit=200)
+        payments_for_order = [p for p in order_pays_raw if str(p.get("order_id") or "") == order_id]
+        payments_complete = len(order_pays_raw) < 200
     except CommerceConnectorError:
         if isinstance(order_data, dict) and isinstance(order_data.get("payments"), list):
             payments_for_order = list(order_data["payments"])
+            payments_complete = False
         else:
             partial_errors["payments"] = True
+            payments_complete = False
 
     refunds_for_order: list[dict[str, Any]] = []
+    refunds_complete = True
     try:
-        all_refs, _, _ = conn.list_all_refunds()
+        order_refs_raw, _ = conn.list_refunds(order_id=order_id, limit=200)
         pay_ids = {
             str(p.get("payment_id") or p.get("id") or "")
             for p in payments_for_order
@@ -2630,16 +2645,20 @@ def get_experience_business_order_detail(
         }
         refunds_for_order = [
             r
-            for r in all_refs
+            for r in order_refs_raw
             if str(r.get("order_id") or "") == order_id or str(r.get("payment_id") or "") in pay_ids
         ]
+        refunds_complete = len(order_refs_raw) < 200
     except CommerceConnectorError:
         partial_errors["refunds"] = True
+        refunds_complete = False
 
     pay_rec = reconcile_order_payment_status(
         order_data if isinstance(order_data, dict) else {},
         payments_for_order,
         refunds_for_order,
+        payments_complete=payments_complete,
+        refunds_complete=refunds_complete,
     )
 
     projections, _, _ = _load_session_incident_projections(
@@ -2654,7 +2673,11 @@ def get_experience_business_order_detail(
         "refunds": refunds_for_order,
         "payment_reconciliation": {
             "status": pay_rec.status,
+            "order_total_vnd": pay_rec.order_total_vnd,
             "total_succeeded_vnd": pay_rec.total_succeeded_vnd,
+            "shortfall_vnd": pay_rec.shortfall_vnd,
+            "overpaid_vnd": pay_rec.overpaid_vnd,
+            "data_completeness": pay_rec.data_completeness,
             "total_refunded_vnd": pay_rec.total_refunded_vnd,
             "pending_refund_vnd": pay_rec.pending_refund_vnd,
             "attempts_count": pay_rec.attempts_count,

@@ -294,6 +294,7 @@ class CommerceReadConnector:
         self,
         *,
         status: str | None = None,
+        order_id: str | None = None,
         is_synced: bool | None = None,
         reconciliation_required: bool | None = None,
         after_id: str | None = None,
@@ -302,6 +303,8 @@ class CommerceReadConnector:
         params: dict[str, Any] = {"limit": max(1, min(limit, 200))}
         if status:
             params["status"] = status
+        if order_id:
+            params["order_id"] = order_id
         if is_synced is not None:
             params["is_synced"] = str(is_synced).lower()
         if reconciliation_required is not None:
@@ -333,12 +336,15 @@ class CommerceReadConnector:
         self,
         *,
         status: str | None = None,
+        order_id: str | None = None,
         after_id: str | None = None,
         limit: int = 100,
     ) -> tuple[list[dict[str, Any]], datetime]:
         params: dict[str, Any] = {"limit": max(1, min(limit, 200))}
         if status:
             params["status"] = status
+        if order_id:
+            params["order_id"] = order_id
         if after_id:
             params["after_id"] = after_id
         raw, observed_at = self._request_json("/api/v1/service/refunds", params=params)

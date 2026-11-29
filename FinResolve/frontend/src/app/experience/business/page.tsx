@@ -87,7 +87,9 @@ export default function ExperienceBusinessPage() {
     router.replace(`/experience/business?tab=${encodeURIComponent(next)}`);
   };
 
-  const refreshKey = overview?.updated_at ?? "";
+  const refreshKey = overview
+    ? `${overview.kpis.orders_observed ?? ""}:${overview.kpis.payments_observed ?? ""}:${overview.kpis.active_anomalies}:${overview.kpis.verified_recoveries}`
+    : "";
 
   useEffect(() => {
     if (!sessionToken) return;
