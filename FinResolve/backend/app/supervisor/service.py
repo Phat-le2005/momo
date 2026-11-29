@@ -125,6 +125,29 @@ def estimate_llm_request_tokens(
 UNKNOWN_USAGE_FALLBACK_TOKENS = 500
 
 
+def compute_conservative_unknown_usage(
+    reserve_tok: int,
+    *,
+    succeeded: bool = False,
+    failure_category: str | None = None,
+) -> int:
+    """Compute conservative token charge when provider usageMetadata is unavailable.
+
+    Never undercharges a large timed-out or truncated request to a flat 500 tokens:
+    - Succeeded without usageMetadata: charge full `reserve_tok` (at least 500).
+    - Timeout / Output Truncated / Invalid JSON without usageMetadata: charge 75% of
+      `reserve_tok` (at least 500).
+    - Legacy direct calls with `reserve_tok <= 0`: charge `UNKNOWN_USAGE_FALLBACK_TOKENS`.
+    """
+    if reserve_tok <= 0:
+        return UNKNOWN_USAGE_FALLBACK_TOKENS
+    if succeeded:
+        return max(UNKNOWN_USAGE_FALLBACK_TOKENS, reserve_tok)
+    if failure_category in ("TIMEOUT", "OUTPUT_TRUNCATED", "INVALID_JSON"):
+        return max(UNKNOWN_USAGE_FALLBACK_TOKENS, int(reserve_tok * 0.75))
+    return UNKNOWN_USAGE_FALLBACK_TOKENS
+
+
 class _JobHeartbeatThread(threading.Thread):
     """Independent periodic heartbeat thread that renews job lease and worker heartbeat
     during external I/O using short-lived DB sessions without holding open transactions."""
@@ -1325,8 +1348,10 @@ def _build_execution_context(
                     state.llm_execution_state = LlmExecutionState.LLM_CALL_SUCCEEDED.value
                     if rec.tokens_unknown or rec.total_tokens is None:
                         state.llm_tokens_unknown_count += 1
-                        # Apply conservative token charge so unknown usage cannot bypass budgets
-                        state.llm_tokens_used += UNKNOWN_USAGE_FALLBACK_TOKENS
+                        charge = compute_conservative_unknown_usage(
+                            reserve_tok, succeeded=True, failure_category="MISSING_USAGE"
+                        )
+                        state.llm_tokens_used += charge
                     else:
                         state.llm_tokens_used += max(0, rec.total_tokens)
                     record_activity(
@@ -1339,8 +1364,9 @@ def _build_execution_context(
                         kind="LLM_CALL_SUCCEEDED",
                         title_vi=f"LLM phản hồi thành công ({rec.provider}:{rec.model_name})",
                         detail_vi=(
-                            "Token usage: unknown (áp mức dự phòng "
-                            f"{UNKNOWN_USAGE_FALLBACK_TOKENS} tokens để bảo vệ ngân sách)."
+                            "Token usage: unknown (áp mức bảo thủ "
+                            f"{compute_conservative_unknown_usage(reserve_tok, succeeded=True)} "
+                            "tokens để bảo vệ ngân sách)."
                             if rec.tokens_unknown
                             else f"Đã dùng {rec.total_tokens} tokens."
                         ),
@@ -1360,9 +1386,10 @@ def _build_execution_context(
                         state.llm_tokens_used += rec.total_tokens
                     elif rec.failure_category in ("TIMEOUT", "OUTPUT_TRUNCATED", "INVALID_JSON"):
                         state.llm_tokens_unknown_count += 1
-                        state.llm_tokens_used += min(
-                            reserve_tok if reserve_tok > 0 else UNKNOWN_USAGE_FALLBACK_TOKENS,
-                            UNKNOWN_USAGE_FALLBACK_TOKENS,
+                        state.llm_tokens_used += compute_conservative_unknown_usage(
+                            reserve_tok,
+                            succeeded=False,
+                            failure_category=rec.failure_category,
                         )
                     state.last_llm_failed_at = now
                     state.last_llm_error = (rec.error_summary or "LLM provider error")[:500]
@@ -1534,7 +1561,9 @@ def session_budget_context(session_id: str) -> Iterator[None]:
                     state.llm_execution_state = LlmExecutionState.LLM_CALL_SUCCEEDED.value
                     if rec.tokens_unknown or rec.total_tokens is None:
                         state.llm_tokens_unknown_count += 1
-                        state.llm_tokens_used += UNKNOWN_USAGE_FALLBACK_TOKENS
+                        state.llm_tokens_used += compute_conservative_unknown_usage(
+                            reserve_tok, succeeded=True, failure_category="MISSING_USAGE"
+                        )
                     else:
                         state.llm_tokens_used += max(0, rec.total_tokens)
                 else:
@@ -1545,9 +1574,10 @@ def session_budget_context(session_id: str) -> Iterator[None]:
                         state.llm_tokens_used += rec.total_tokens
                     elif rec.failure_category in ("TIMEOUT", "OUTPUT_TRUNCATED", "INVALID_JSON"):
                         state.llm_tokens_unknown_count += 1
-                        state.llm_tokens_used += min(
-                            reserve_tok if reserve_tok > 0 else UNKNOWN_USAGE_FALLBACK_TOKENS,
-                            UNKNOWN_USAGE_FALLBACK_TOKENS,
+                        state.llm_tokens_used += compute_conservative_unknown_usage(
+                            reserve_tok,
+                            succeeded=False,
+                            failure_category=rec.failure_category,
                         )
                     state.last_llm_failed_at = now
                     state.last_llm_error = (rec.error_summary or "LLM provider error")[:500]
@@ -2083,7 +2113,11 @@ def process_next_supervisor_job(
                         if claimed_payload.get("anomaly_id")
                         else None
                     )
-                    if anom_check is not None and anom_check.lifecycle_state == "RECOVERED":
+                    if (
+                        anom_check is not None
+                        and anom_check.lifecycle_state == "RECOVERED"
+                        and anom_check.verification_verdict == "VERIFIED_RECOVERY"
+                    ):
                         det_recovered = True
                         run_id = det_run_id
                         steps_executed = 1

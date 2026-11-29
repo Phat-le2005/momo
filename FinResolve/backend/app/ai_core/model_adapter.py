@@ -191,7 +191,8 @@ class LLMModelAdapter:
         self._last_retry_count = 0
         self._last_fallback_reason = None
         deadline = time.monotonic() + max(self._timeout * 1.8, 15.0)
-        output_limit = 1024
+        is_gemini = self._provider in ("gemini", "google", "google_gemini")
+        output_limit = 1536 if is_gemini else 1024
 
         client = self._http_client or httpx.Client(timeout=self._timeout)
         close_client = self._http_client is None
@@ -454,6 +455,21 @@ class LLMModelAdapter:
         content = str(choice["message"]["content"])
         return content, p_tok, c_tok, t_tok
 
+    @staticmethod
+    def _build_gemini_thinking_config(model_name: str) -> dict[str, Any] | None:
+        """Select version-accurate Gemini thinkingConfig per official Gemini API docs.
+
+        - Gemini 3.x: `thinkingLevel: "LOW"` (`thinkingBudget` is deprecated -> HTTP 400).
+        - Gemini 2.5: `thinkingBudget: 256`.
+        - Older models: omitted (unsupported).
+        """
+        lower = (model_name or "").strip().lower()
+        if "gemini-3" in lower:
+            return {"thinkingLevel": "LOW"}
+        if "gemini-2.5" in lower:
+            return {"thinkingBudget": 256}
+        return None
+
     def _call_gemini(
         self,
         client: httpx.Client,
@@ -468,14 +484,18 @@ class LLMModelAdapter:
             "Content-Type": "application/json",
             "x-goog-api-key": self._api_key,
         }
+        gen_cfg: dict[str, Any] = {
+            "temperature": 0.1,
+            "maxOutputTokens": 1536,
+            "responseMimeType": "application/json",
+        }
+        thinking_cfg = self._build_gemini_thinking_config(eff_model)
+        if thinking_cfg is not None:
+            gen_cfg["thinkingConfig"] = thinking_cfg
         payload: dict[str, Any] = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_message}]}],
-            "generationConfig": {
-                "temperature": 0.1,
-                "maxOutputTokens": 1024,
-                "responseMimeType": "application/json",
-            },
+            "generationConfig": gen_cfg,
         }
         response = client.post(url, headers=headers, json=payload)
         response.raise_for_status()
@@ -489,7 +509,7 @@ class LLMModelAdapter:
         t_tok = int(usage.get("totalTokenCount") or (p_tok + c_tok + thoughts_tok))
         if str(cand.get("finishReason") or "").upper() == "MAX_TOKENS":
             raise _OutputTruncatedError(
-                "Gemini output truncated at maxOutputTokens=1024; incomplete JSON",
+                "Gemini output truncated at maxOutputTokens=1536; incomplete JSON",
                 prompt_tokens=p_tok,
                 completion_tokens=c_tok,
                 thinking_tokens=thoughts_tok,
