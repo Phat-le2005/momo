@@ -272,16 +272,15 @@ export function IncidentDetailDrawer({
                       ))}
                     </ul>
                   )}
-                  {anom.linked_case_id && (
-                    <div className="mt-3">
-                      <Link
-                        href={`/cases?case=${encodeURIComponent(anom.linked_case_id)}`}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1739] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1E293B]"
-                      >
-                        Mở hồ sơ điều tra ({anom.linked_case_id}) →
-                      </Link>
-                    </div>
-                  )}
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Link
+                      href={`/experience/incidents/${encodeURIComponent(anom.id)}?tab=investigation`}
+                      onClick={onClose}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1739] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1E293B]"
+                    >
+                      Mở hồ sơ &amp; Xem điều tra →
+                    </Link>
+                  </div>
                 </section>
               )}
 
