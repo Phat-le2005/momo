@@ -371,7 +371,8 @@ def test_atomic_llm_budget_reservation_and_unknown_usage_charge(
         assert st.llm_reserved_tokens == 0
         assert st.llm_attempts_count == 2
         assert st.llm_tokens_unknown_count == 2
-        assert st.llm_tokens_used == 1000  # 2 * 500 conservative charge
+        # 2 * 1200 conservative reservation charge (Prompt 15.6.2)
+        assert st.llm_tokens_used == 2400
 
 
 def test_cross_process_llm_concurrency_leases_enforce_ceiling(

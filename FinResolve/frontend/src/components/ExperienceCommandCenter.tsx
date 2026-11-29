@@ -1,16 +1,36 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { ActionCenterPanel } from "@/components/ActionCenterPanel";
+import { BusinessCharts } from "@/components/BusinessCharts";
 import { GuardianBadge } from "@/components/GuardianBadge";
+import { GuardianFocusMode } from "@/components/GuardianFocusMode";
+import { IncidentDetailDrawer } from "@/components/IncidentDetailDrawer";
+import { IncidentManagementWorkspace } from "@/components/IncidentManagementWorkspace";
+import { LivingBusinessNetwork } from "@/components/LivingBusinessNetwork";
+import { SectionErrorBoundary } from "@/components/SectionErrorBoundary";
 import { useExperience } from "@/hooks/useExperience";
 import { describeVnpayCapability } from "@/lib/experience-utils";
 import {
+  humanizeAnomalyRationale,
+  labelAnomalyType,
+  labelLifecycleState,
+  labelSeverity,
+} from "@/lib/business-language";
+import {
   formatMetricOrEmpty,
   formatPercentOrEmpty,
+  getExperienceIncidentsSummary,
   translateBusinessEventVi,
+  type AnalyticsWindow,
   type ExperienceAnomaly,
+  type ExperienceIncidentsSummaryResponse,
 } from "@/lib/experience-api";
+import {
+  evaluateGuardianVisualState,
+  type SignalTrackerState,
+} from "@/lib/guardian-visual-state";
 
 type WorkspaceView = "guardian" | "customer" | "sandbox";
 type SidebarSection =
@@ -106,12 +126,79 @@ export function ExperienceCommandCenter() {
 
   const [view, setView] = useState<WorkspaceView>("guardian");
   const [section, setSection] = useState<SidebarSection>("overview");
-  const [selectedAnomaly, setSelectedAnomaly] = useState<ExperienceAnomaly | null>(null);
+  const [selectedAnomalyId, setSelectedAnomalyId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("incident");
+  });
+  const [incidentSummary, setIncidentSummary] = useState<ExperienceIncidentsSummaryResponse | null>(
+    null,
+  );
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [operatorModalOpen, setOperatorModalOpen] = useState(false);
   const [operatorTokenInput, setOperatorTokenInput] = useState("");
   const [activatingOperator, setActivatingOperator] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [timeWindow, setTimeWindow] = useState<AnalyticsWindow>("15m");
+  const [showOnboarding, setShowOnboarding] = useState(true);
+  const [seenTracker, setSeenTracker] = useState<SignalTrackerState | null>(null);
+  const sessionToken = bootstrap?.session.token ?? null;
+
+  const visualSnapshot = useMemo(
+    () =>
+      evaluateGuardianVisualState<ExperienceAnomaly>(overview, {
+        loading,
+        prevTracker: seenTracker,
+      }),
+    [overview, loading, seenTracker],
+  );
+
+  // Hold fresh signal highlights for a finite 2.5s window (never cancel immediately at 0ms!)
+  useEffect(() => {
+    const next = visualSnapshot.nextTracker;
+    if (
+      !seenTracker ||
+      seenTracker.scopeKey !== next.scopeKey ||
+      seenTracker.seenEventIds.length !== next.seenEventIds.length
+    ) {
+      const delayMs = visualSnapshot.freshEventIds.length > 0 ? 2500 : 0;
+      const id = setTimeout(() => setSeenTracker(next), delayMs);
+      return () => clearTimeout(id);
+    }
+    return undefined;
+  }, [visualSnapshot.nextTracker, visualSnapshot.freshEventIds.length, seenTracker]);
+
+  // Fetch executive incident summary whenever session or epoch updates
+  const overviewEpoch = overview?.world_epoch ?? 0;
+  const overviewUpdatedAt = overview?.updated_at ?? "";
+  useEffect(() => {
+    if (!sessionToken) return;
+    const controller = new AbortController();
+    getExperienceIncidentsSummary(sessionToken, controller.signal)
+      .then((res) => setIncidentSummary(res))
+      .catch(() => {
+        // non-blocking summary banner
+      });
+    return () => controller.abort();
+  }, [sessionToken, overviewEpoch, overviewUpdatedAt]);
+
+  const selectIncidentById = (id: string | null) => {
+    setSelectedAnomalyId(id);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (id) {
+        url.searchParams.set("incident", id);
+      } else {
+        url.searchParams.delete("incident");
+      }
+      window.history.replaceState(null, "", url.pathname + url.search);
+    }
+  };
+
+  const setSelectedAnomaly = (anom: ExperienceAnomaly | null) => {
+    selectIncidentById(anom ? anom.id : null);
+  };
 
   const toggleTrace = (id: string) => {
     setExpandedTraces((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -131,7 +218,7 @@ export function ExperienceCommandCenter() {
   const health = overview?.business_health;
   const connStatus = guardian?.connectivity_status ?? bootstrap?.sandbox.connectivity_status ?? "UNCONFIGURED";
   const conn = connectivityBadge(connStatus);
-  const visualState = guardian?.visual_state ?? "DISCONNECTED";
+  const visualState = visualSnapshot.guardianState;
   const modelMode = guardian?.model_mode ?? bootstrap?.guardian.model_mode ?? "DEMO_RULES";
   const modelName = guardian?.model_name ?? bootstrap?.guardian.model_name ?? "deterministic-demo";
   const storefrontUrl = bootstrap?.sandbox.storefront_url ?? "http://localhost:3100";
@@ -210,13 +297,28 @@ export function ExperienceCommandCenter() {
         </div>
       )}
 
-      {/* Operator Authentication Modal (Never stores raw secret in browser storage) */}
+      {/* Guardian Live Experience — Full-Screen Focus Mode (z-40) */}
+      {focusMode && (
+        <GuardianFocusMode
+          overview={overview}
+          snapshot={visualSnapshot}
+          storefrontUrl={storefrontUrl}
+          isReadOnlyPreview={isReadOnlyPreview}
+          scanning={scanning}
+          onScanNow={scanNow}
+          onSelectAnomaly={(a) => setSelectedAnomaly(a)}
+          onOpenOperatorModal={() => setOperatorModalOpen(true)}
+          onExit={() => setFocusMode(false)}
+        />
+      )}
+
+      {/* Operator Authentication Modal (z-[70] so it always layers above Focus Mode) */}
       {operatorModalOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="operator-dialog-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
         >
           <div className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xl">
             <h2 id="operator-dialog-title" className="text-base font-bold text-[#0F172A]">
@@ -266,13 +368,13 @@ export function ExperienceCommandCenter() {
         </div>
       )}
 
-      {/* Reset Confirmation Modal */}
+      {/* Reset Confirmation Modal (z-[70]) */}
       {confirmResetOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="reset-dialog-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
         >
           <div className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xl">
             <h2 id="reset-dialog-title" className="text-base font-bold text-[#0F172A]">
@@ -307,151 +409,40 @@ export function ExperienceCommandCenter() {
         </div>
       )}
 
-      {/* Incident Detail Drawer */}
-      {selectedAnomaly && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Chi tiết sự cố"
-          className="fixed inset-0 z-40 flex justify-end bg-slate-900/30 backdrop-blur-xs"
-          onClick={() => setSelectedAnomaly(null)}
-        >
-          <div
-            className="h-full w-full max-w-lg overflow-y-auto border-l border-[#E2E8F0] bg-white p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3 border-b border-[#E2E8F0] pb-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#2563EB]">
-                  Chi tiết bất thường
-                </p>
-                <h3 className="mt-1 text-lg font-bold text-[#0F172A]">
-                  {selectedAnomaly.anomaly_type}
-                </h3>
-                <p className="mt-0.5 font-mono text-xs text-[#64748B]">
-                  {selectedAnomaly.id} · {selectedAnomaly.detector_code}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedAnomaly(null)}
-                className="rounded-lg border border-[#E2E8F0] px-2.5 py-1 text-xs font-medium text-[#64748B] hover:bg-[#F8FAFC]"
-              >
-                Đóng
-              </button>
-            </div>
-
-            <div className="mt-4 flex flex-wrap gap-2">
-              <span
-                className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${severityPill(
-                  selectedAnomaly.severity,
-                )}`}
-              >
-                Mức độ: {selectedAnomaly.severity}
-              </span>
-              <span
-                className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${lifecyclePill(
-                  selectedAnomaly.lifecycle_state,
-                )}`}
-              >
-                Trạng thái: {selectedAnomaly.lifecycle_state}
-              </span>
-              {selectedAnomaly.verification_verdict && (
-                <span className="rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#047857]">
-                  Kiểm chứng: {selectedAnomaly.verification_verdict}
-                </span>
-              )}
-            </div>
-
-            <div className="mt-5 space-y-4">
-              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#64748B]">
-                  Nhận định từ hệ thống
-                </p>
-                <p className="mt-1.5 text-sm leading-relaxed text-[#0F172A]">
-                  {selectedAnomaly.rationale || "Đang tổng hợp lý giải từ bằng chứng quan sát."}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="rounded-xl border border-[#E2E8F0] p-3">
-                  <p className="text-[#64748B]">Đơn hàng ảnh hưởng</p>
-                  <p className="mt-1 font-mono font-semibold text-[#0F172A]">
-                    {selectedAnomaly.affected_order_id ?? "Không gắn đơn cụ thể"}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-[#E2E8F0] p-3">
-                  <p className="text-[#64748B]">Giao dịch thanh toán</p>
-                  <p className="mt-1 font-mono font-semibold text-[#0F172A]">
-                    {selectedAnomaly.affected_payment_id ?? "Chưa có"}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-[#E2E8F0] p-3">
-                  <p className="text-[#64748B]">Phát hiện lúc</p>
-                  <p className="mt-1 font-medium text-[#0F172A]">
-                    {formatShortTime(selectedAnomaly.first_observed_at)}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-[#E2E8F0] p-3">
-                  <p className="text-[#64748B]">Nguồn phục hồi</p>
-                  <p className="mt-1 font-medium text-[#0F172A]">
-                    {selectedAnomaly.recovery_source ?? "Chưa thực thi"}
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#64748B]">
-                  Bằng chứng tham chiếu ({selectedAnomaly.evidence_refs.length})
-                </p>
-                {selectedAnomaly.evidence_refs.length === 0 ? (
-                  <p className="mt-1.5 text-xs text-[#64748B]">Chưa có mã bằng chứng đính kèm.</p>
-                ) : (
-                  <ul className="mt-2 space-y-1.5">
-                    {selectedAnomaly.evidence_refs.map((ref, index) => (
-                      <li
-                        key={`${selectedAnomaly.id}-evidence-${index}`}
-                        className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 font-mono text-xs text-[#334155]"
-                      >
-                        {typeof ref === "string" ? ref : (
-                          <pre className="whitespace-pre-wrap break-words">
-                            {JSON.stringify(ref, null, 2)}
-                          </pre>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              {selectedAnomaly.linked_case_id && (
-                <div className="pt-2">
-                  <Link
-                    href={`/cases?caseId=${encodeURIComponent(selectedAnomaly.linked_case_id)}`}
-                    className="inline-flex w-full items-center justify-center rounded-xl bg-[#2563EB] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1D4ED8]"
-                  >
-                    Mở hồ sơ điều tra {selectedAnomaly.linked_case_id} →
-                  </Link>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Standalone Incident Detail Drawer (fetches /incidents/{id} independently; z-[60]) */}
+      <IncidentDetailDrawer
+        anomalyId={selectedAnomalyId}
+        sessionToken={sessionToken}
+        onClose={() => selectIncidentById(null)}
+      />
 
       <div className="flex min-h-screen">
-        {/* Desktop Sidebar (232px) */}
-        <aside className="hidden w-[232px] shrink-0 flex-col border-r border-[#E2E8F0] bg-white lg:flex">
-          <div className="flex items-center gap-2.5 border-b border-[#E2E8F0] px-5 py-4">
-            <Link href="/" className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#2563EB] text-sm font-bold text-white shadow-xs">
+        {/* Collapsible Minimalist Desktop Sidebar */}
+        <aside
+          className={`hidden shrink-0 flex-col border-r border-[#DBEAFE]/80 bg-white transition-all duration-200 lg:flex ${
+            sidebarCollapsed ? "w-[72px]" : "w-[236px]"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-[#EFF6FF] px-4 py-4">
+            <Link href="/" className="flex items-center gap-2.5 overflow-hidden">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#2563EB] to-[#0284C7] text-sm font-bold text-white shadow-xs">
                 FR
               </span>
-              <div>
-                <p className="text-sm font-bold tracking-tight text-[#0F172A]">FinResolve AI</p>
-                <p className="text-[11px] text-[#64748B]">Guardian Command</p>
-              </div>
+              {!sidebarCollapsed && (
+                <div>
+                  <p className="text-sm font-bold tracking-tight text-[#0B1739]">FinResolve AI</p>
+                  <p className="text-[11px] text-[#64748B]">Guardian Command</p>
+                </div>
+              )}
             </Link>
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              aria-label={sidebarCollapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
+              className="rounded-lg border border-[#E2E8F0] px-1.5 py-1 text-[11px] font-semibold text-[#64748B] hover:bg-[#F8FAFF] hover:text-[#0B1739]"
+            >
+              {sidebarCollapsed ? "»" : "«"}
+            </button>
           </div>
 
           <nav aria-label="Điều hướng Command Center" className="flex-1 space-y-1 p-3">
@@ -601,6 +592,13 @@ export function ExperienceCommandCenter() {
                   ))}
                 </div>
 
+                <button
+                  type="button"
+                  onClick={() => setFocusMode(true)}
+                  className="rounded-xl border border-[#BFDBFE] bg-[#EAF3FF] px-3 py-2 text-xs font-semibold text-[#1D4ED8] transition hover:bg-[#DBEAFE]"
+                >
+                  Focus Mode
+                </button>
                 {isReadOnlyPreview && (
                   <button
                     type="button"
@@ -876,91 +874,214 @@ export function ExperienceCommandCenter() {
                 </section>
               </div>
             ) : (
-              /* ==================== GUARDIAN VIEW (DEFAULT) ==================== */
+              /* ==================== GUARDIAN VIEW (BUSINESS-FIRST COMMAND CENTER 3.0) ==================== */
               <>
-                {/* Hero Status Strip with Guardian Visual Identity */}
-                <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
-                  <GuardianBadge state={visualState} />
-                  <div className="flex flex-wrap items-center gap-6 text-xs">
+                {/* Graceful LLM Budget Notice Banner (replaces noisy raw token-budget spam!) */}
+                {overview?.llm_budget?.exhausted && overview.llm_budget.friendly_notice_vi && (
+                  <div
+                    role="status"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] px-5 py-3.5 text-xs text-[#92400E]"
+                  >
                     <div>
-                      <p className="text-[#64748B]">Hàng đợi điều tra</p>
-                      <p className="mt-0.5 text-base font-bold text-[#0F172A]">
-                        {guardian?.queued_jobs ?? 0} tác vụ
+                      <p className="font-bold text-[#92400E]">
+                        {overview.llm_budget.friendly_notice_vi}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#B45309]">
+                        Ngân sách phiên: {overview.llm_budget.calls_used ?? 0}/
+                        {overview.llm_budget.budget_calls ?? 30} lượt gọi ·{" "}
+                        {overview.llm_budget.tokens_used ?? 0}/
+                        {overview.llm_budget.budget_tokens ?? 40000} tokens
                       </p>
                     </div>
-                    <div>
-                      <p className="text-[#64748B]">Lần quét gần nhất</p>
-                      <p className="mt-0.5 text-base font-bold text-[#0F172A]">
-                        {formatShortTime(guardian?.last_scan_at)}
+                  </div>
+                )}
+
+                {/* First-Time 4-Step Dismissible Walkthrough */}
+                {showOnboarding && (
+                  <section className="rounded-2xl border border-[#DBEAFE] bg-gradient-to-r from-[#EAF3FF]/80 via-white to-[#F5F8FD] px-5 py-3.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-3 text-[#334155]">
+                        <span className="font-bold text-[#1D4ED8]">Hướng dẫn nhanh:</span>
+                        <span>1. Quan sát doanh nghiệp</span>
+                        <span aria-hidden="true">→</span>
+                        <a
+                          href={storefrontUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold text-[#2563EB] underline-offset-2 hover:underline"
+                        >
+                          2. Mở FinShop LIVE tạo đơn ↗
+                        </a>
+                        <span aria-hidden="true">→</span>
+                        <span>3. Bấm Quét ngay</span>
+                        <span aria-hidden="true">→</span>
+                        <span>4. Xem sự cố &amp; kết quả kiểm chứng</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowOnboarding(false)}
+                        className="rounded-lg px-2 py-0.5 text-[11px] font-semibold text-[#64748B] hover:bg-white"
+                      >
+                        Ẩn hướng dẫn
+                      </button>
+                    </div>
+                  </section>
+                )}
+
+                {/* Guardian Executive Summary Hero (Plain Vietnamese Business First) */}
+                <section className="rounded-3xl border border-[#DBEAFE] bg-gradient-to-br from-white via-[#F8FAFF] to-[#EAF3FF]/50 p-6 shadow-xs">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="max-w-2xl">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <GuardianBadge state={visualState} />
+                        <span className="text-xs text-[#64748B]">
+                          Quét gần nhất: {formatShortTime(guardian?.last_scan_at)}
+                        </span>
+                      </div>
+                      <h2 className="mt-3 text-xl font-bold tracking-tight text-[#0B1739] sm:text-2xl">
+                        {(kpis?.active_anomalies ?? 0) > 0
+                          ? `Cửa hàng đang có ${kpis?.active_anomalies} vấn đề cần chú ý.`
+                          : visualSnapshot.isConnected
+                            ? "Quản lý doanh nghiệp dễ dàng hơn. An tâm vận hành cùng AI."
+                            : "Đang chờ kết nối dữ liệu thực từ cửa hàng."}
+                      </h2>
+                      <p className="mt-1.5 text-sm text-[#475569]">
+                        {(kpis?.verified_recoveries ?? 0) > 0
+                          ? `Guardian đã kiểm chứng phục hồi ${kpis?.verified_recoveries} sự cố trong phiên hiện tại.`
+                          : "Hệ thống đang liên tục theo dõi đơn hàng, thanh toán và hàng đợi đồng bộ dữ liệu."}
                       </p>
                     </div>
-                    <div>
-                      <p className="text-[#64748B]">Trạng thái Baseline</p>
-                      <p className="mt-0.5 text-sm font-semibold text-[#2563EB]">
-                        {health?.baseline_status === "ESTABLISHED"
-                          ? "Đã thiết lập"
-                          : "Đang học mẫu thực"}
-                      </p>
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      {[
+                        { label: "Đơn quan sát", val: formatMetricOrEmpty(kpis?.orders_observed) },
+                        { label: "Thanh toán", val: formatMetricOrEmpty(kpis?.payments_observed) },
+                        { label: "Cần chú ý", val: formatMetricOrEmpty(kpis?.active_anomalies ?? 0) },
+                        { label: "Đã phục hồi", val: formatMetricOrEmpty(kpis?.verified_recoveries ?? 0) },
+                      ].map((item) => (
+                        <div
+                          key={item.label}
+                          className="rounded-2xl border border-[#E2E8F0] bg-white px-3.5 py-2.5"
+                        >
+                          <p className="text-[11px] font-medium text-[#64748B]">{item.label}</p>
+                          <p className="mt-0.5 tabular-nums text-lg font-bold text-[#0B1739]">
+                            {item.val}
+                          </p>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 </section>
 
-                {/* 6 Real KPI Cards */}
-                <section aria-label="Chỉ số vận hành thực">
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-                    {[
-                      {
-                        label: "Đơn hàng quan sát",
-                        value: formatMetricOrEmpty(kpis?.orders_observed),
-                        accent: "text-[#0F172A]",
-                      },
-                      {
-                        label: "Thanh toán quan sát",
-                        value: formatMetricOrEmpty(kpis?.payments_observed),
-                        accent: "text-[#0F172A]",
-                      },
-                      {
-                        label: "Bất thường đang mở",
-                        value: formatMetricOrEmpty(kpis?.active_anomalies ?? 0),
-                        accent:
-                          (kpis?.active_anomalies ?? 0) > 0
-                            ? "text-[#D97706]"
-                            : "text-[#0F172A]",
-                      },
-                      {
-                        label: "Phục hồi xác minh",
-                        value: formatMetricOrEmpty(kpis?.verified_recoveries ?? 0),
-                        accent:
-                          (kpis?.verified_recoveries ?? 0) > 0
-                            ? "text-[#059669]"
-                            : "text-[#0F172A]",
-                      },
-                      {
-                        label: "Chờ phê duyệt",
-                        value: formatMetricOrEmpty(kpis?.pending_approvals ?? 0),
-                        accent:
-                          (kpis?.pending_approvals ?? 0) > 0
-                            ? "text-[#2563EB]"
-                            : "text-[#0F172A]",
-                      },
-                      {
-                        label: "Tổng hồ sơ (Cases)",
-                        value: formatMetricOrEmpty(kpis?.total_cases ?? 0),
-                        accent: "text-[#0F172A]",
-                      },
-                    ].map((kpi) => (
-                      <div
-                        key={kpi.label}
-                        className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-xs"
-                      >
-                        <p className="text-xs font-medium text-[#64748B]">{kpi.label}</p>
-                        <p className={`mt-2 text-2xl font-bold tracking-tight ${kpi.accent}`}>
-                          {kpi.value}
-                        </p>
-                      </div>
-                    ))}
+                {/* Executive Summary Banner (Prompt 15.4 Command Center 4.0) */}
+                {incidentSummary && (
+                  <section
+                    aria-label="Tóm tắt điều hành"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#BFDBFE] bg-[#EAF3FF]/65 px-5 py-3.5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#1D4ED8]">
+                        Tình hình vận hành hiện tại
+                      </p>
+                      <p className="mt-0.5 text-sm font-bold text-[#0B1739]">
+                        {incidentSummary.executive_summary_vi}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSidebarClick("incidents")}
+                      className="shrink-0 rounded-xl bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#1D4ED8]"
+                    >
+                      Quản lý sự cố ({incidentSummary.counts.total}) →
+                    </button>
+                  </section>
+                )}
+
+                {/* Incident Management Workspace (Dedicated full server-side table when in Incidents tab) */}
+                {section === "incidents" && (
+                  <SectionErrorBoundary title="Quản lý sự cố chuyên nghiệp">
+                    <IncidentManagementWorkspace
+                      sessionToken={sessionToken}
+                      worldEpoch={overview?.world_epoch ?? 1}
+                      onSelectIncidentId={(id) => selectIncidentById(id)}
+                    />
+                  </SectionErrorBoundary>
+                )}
+
+                {/* Action Center ("Việc cần bạn xử lý") + Interactive Business Charts */}
+                {section !== "incidents" && (
+                  <SectionErrorBoundary title="Việc cần bạn xử lý">
+                    <ActionCenterPanel
+                      overview={overview}
+                      onSelectAnomaly={(a) => setSelectedAnomaly(a)}
+                    />
+                  </SectionErrorBoundary>
+                )}
+
+                <SectionErrorBoundary title="Biểu đồ vận hành">
+                  <BusinessCharts
+                    sessionToken={sessionToken}
+                    overview={overview}
+                    timeWindow={timeWindow}
+                    onChangeWindow={setTimeWindow}
+                    onSelectIncidentId={(id) => selectIncidentById(id)}
+                  />
+                </SectionErrorBoundary>
+
+                {/* Living Business Network 3.0 (Isolated by Error Boundary) */}
+                <SectionErrorBoundary title="Living Business Network">
+                  <div className="grid gap-6 lg:grid-cols-12">
+                    <div className="lg:col-span-7">
+                      <LivingBusinessNetwork
+                        snapshot={visualSnapshot}
+                        onSelectAnomaly={(a) => setSelectedAnomaly(a)}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-4 lg:col-span-5">
+                      <section className="flex-1 rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <h2 className="text-sm font-bold text-[#0B1739]">
+                            Câu chuyện vận hành hiện tại
+                          </h2>
+                          <button
+                            type="button"
+                            onClick={() => setFocusMode(true)}
+                            className="text-xs font-semibold text-[#2563EB] hover:underline"
+                          >
+                            Mở Focus Mode →
+                          </button>
+                        </div>
+                        {overview && overview.anomalies.length > 0 ? (
+                          <div className="mt-3 rounded-2xl border border-[#DBEAFE] bg-[#F8FAFF] p-3.5 text-xs">
+                            <p className="font-bold text-[#0B1739]">
+                              {labelAnomalyType(overview.anomalies[0].anomaly_type)}
+                            </p>
+                            <p className="mt-1 leading-relaxed text-[#475569]">
+                              {overview.anomalies[0].rationale}
+                            </p>
+                            <div className="mt-2.5 flex items-center justify-between gap-2">
+                              <span className="font-mono text-[11px] text-[#2563EB]">
+                                {overview.anomalies[0].affected_order_id ??
+                                  overview.anomalies[0].detector_code}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedAnomaly(overview.anomalies[0])}
+                                className="rounded-lg bg-[#2563EB] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#1D4ED8]"
+                              >
+                                Xem chi tiết bằng chứng
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="mt-3 rounded-2xl border border-dashed border-[#CBD5E1] bg-[#F8FAFF] p-4 text-xs leading-relaxed text-[#64748B]">
+                            Chưa có sự cố đang mở. Bạn có thể mở FinShop LIVE tạo đơn hàng thực tế
+                            hoặc nhấn Quét ngay để quan sát luồng tín hiệu.
+                          </p>
+                        )}
+                      </section>
+                    </div>
                   </div>
-                </section>
+                </SectionErrorBoundary>
 
                 {/* Business Health + AI Guardian Live Activity */}
                 <div className="grid gap-6 lg:grid-cols-12">
@@ -1130,7 +1251,7 @@ export function ExperienceCommandCenter() {
                                 <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
                                   {item.case_id && (
                                     <Link
-                                      href={`/cases?caseId=${encodeURIComponent(item.case_id)}`}
+                                      href={`/cases?case=${encodeURIComponent(item.case_id)}`}
                                       className="font-mono font-semibold text-[#2563EB] hover:underline"
                                     >
                                       Hồ sơ {item.case_id}
@@ -1208,25 +1329,25 @@ export function ExperienceCommandCenter() {
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="text-sm font-semibold text-[#0F172A]">
-                                    {a.anomaly_type}
+                                    {labelAnomalyType(a.anomaly_type)}
                                   </span>
                                   <span
                                     className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${severityPill(
                                       a.severity,
                                     )}`}
                                   >
-                                    {a.severity}
+                                    {labelSeverity(a.severity)}
                                   </span>
                                   <span
                                     className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${lifecyclePill(
                                       a.lifecycle_state,
                                     )}`}
                                   >
-                                    {a.lifecycle_state}
+                                    {labelLifecycleState(a.lifecycle_state)}
                                   </span>
                                 </div>
                                 <p className="mt-1 line-clamp-1 text-xs text-[#64748B]">
-                                  {a.rationale}
+                                  {humanizeAnomalyRationale(a.rationale, a.anomaly_type)}
                                 </p>
                               </div>
                               <div className="text-right text-xs text-[#64748B]">
@@ -1282,7 +1403,7 @@ export function ExperienceCommandCenter() {
                                 Case: {p.case_id}
                               </p>
                               <Link
-                                href={`/cases?caseId=${encodeURIComponent(p.case_id)}`}
+                                href={`/cases?case=${encodeURIComponent(p.case_id)}`}
                                 className="mt-2 inline-block font-semibold text-[#2563EB] hover:underline"
                               >
                                 Xem & Phê duyệt tại Hồ sơ →

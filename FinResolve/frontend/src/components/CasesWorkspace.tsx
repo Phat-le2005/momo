@@ -46,7 +46,17 @@ export function CasesWorkspace() {
     const list = await apiRequest<CaseRecord[]>("/api/v1/cases", { session });
     if (activeSessionIdRef.current !== reqSessionId) return;
     setAllCases(list);
-    const urlCase = new URLSearchParams(window.location.search).get("case");
+    const searchParams = new URLSearchParams(window.location.search);
+    const urlCase = searchParams.get("case") ?? searchParams.get("caseId");
+    if (urlCase && !list.some((c) => c.id === urlCase)) {
+      // Prompt 15.5 P0: NEVER silently switch to another case when an explicit case ID is missing!
+      selectedIdRef.current = null;
+      setSelectedId(null);
+      setError(
+        `Không tìm thấy hồ sơ "${urlCase}" trong phiên làm việc hiện tại. Vui lòng quay lại Quản lý sự cố để chọn đúng hồ sơ.`,
+      );
+      return;
+    }
     const nextId = resolveSelectedCaseId(
       selectedIdRef.current,
       urlCase,
@@ -98,7 +108,8 @@ export function CasesWorkspace() {
       .then((list) => {
         if (!active || activeSessionIdRef.current !== reqSessionId) return;
         setAllCases(list);
-        const urlCase = new URLSearchParams(window.location.search).get("case");
+        const searchParams = new URLSearchParams(window.location.search);
+    const urlCase = searchParams.get("case") ?? searchParams.get("caseId");
         const nextId = resolveSelectedCaseId(
           selectedIdRef.current,
           urlCase,

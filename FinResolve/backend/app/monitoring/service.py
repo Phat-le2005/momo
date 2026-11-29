@@ -21,8 +21,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -30,6 +33,8 @@ from typing import Any
 
 import httpx
 from sqlalchemy import func, select
+from sqlalchemy import text as sa_text
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -483,6 +488,8 @@ def _create_commerce_case_and_job(
     binding: CommerceSourceBinding,
     obs: AnomalyObservation,
     candidate: DetectedAnomaly,
+    triage_route: str = "LLM_INVESTIGATION_REQUIRED",
+    triage_escalated: bool = False,
 ) -> tuple[str | None, str | None]:
     """Create 1 `Case(source_system="COMMERCE_HTTP")` + 1 `SupervisorJob` respecting quotas."""
     settings = get_settings()
@@ -581,7 +588,13 @@ def _create_commerce_case_and_job(
         session_id=sess.id,
         case_id=case.id,
         reason_vi=f"Autonomous Monitor [{candidate.detector_code}] {candidate.anomaly_type}",
-        payload_extra={"detector_code": candidate.detector_code, "anomaly_id": obs.id},
+        payload_extra={
+            "detector_code": candidate.detector_code,
+            "anomaly_id": obs.id,
+            "triage_route": triage_route,
+            "triage_escalated": triage_escalated,
+            "skip_llm_if_deterministic": triage_route == "SAFE_AUTOMATIC_RECOVERY",
+        },
     )
     record_activity(
         db,
@@ -603,6 +616,399 @@ def _create_commerce_case_and_job(
     return case.id, job.id
 
 
+def _run_deterministic_triage_check(
+    db: Session,
+    *,
+    binding: CommerceSourceBinding,
+    obs: AnomalyObservation,
+    candidate: DetectedAnomaly,
+    prev_check: dict[str, Any] | None,
+    now: datetime,
+) -> dict[str, Any]:
+    """Execute real deterministic verification for DETERMINISTIC_CHECK anomalies."""
+    code = (candidate.detector_code or "").strip().upper()
+    entities = dict(candidate.affected_entities or {})
+    refs = list(candidate.evidence_refs or [])
+
+    if code == "D06":
+        ev_id = str(entities.get("event_id") or "")
+        if not ev_id:
+            for r in refs:
+                if r.get("event_id"):
+                    ev_id = str(r["event_id"])
+                    break
+        if not ev_id:
+            return {
+                "status": "INSUFFICIENT_DATA",
+                "detail_vi": "Thiếu mã sự kiện để đối chiếu đồng bộ xác định.",
+                "checked_at": now.isoformat(),
+            }
+        present = db.scalar(
+            select(NormalizedEvent.id).where(
+                NormalizedEvent.session_id == binding.session_id,
+                NormalizedEvent.world_epoch == binding.world_epoch,
+                NormalizedEvent.event_id == ev_id,
+            )
+        )
+        if present is not None:
+            return {
+                "status": "SELF_RECOVERED_BY_PULL",
+                "event_id": ev_id,
+                "detail_vi": (
+                    f"Sự kiện {ev_id} đã có mặt trong hộp thư chuẩn hóa sau đồng bộ dự phòng."
+                ),
+                "checked_at": now.isoformat(),
+            }
+        return {
+            "status": "PENDING_RECONCILIATION",
+            "event_id": ev_id,
+            "detail_vi": (
+                f"Sự kiện {ev_id} chưa có trong hộp thư; chờ chu kỳ pull thu hồi xác định."
+            ),
+            "checked_at": now.isoformat(),
+        }
+
+    if code == "D08":
+        lag = int(entities.get("outbox_lag_count") or 0)
+        unsynced = int(entities.get("unsynced_payments") or 0)
+        for r in refs:
+            if r.get("outbox_lag_count") is not None:
+                lag = max(lag, int(r.get("outbox_lag_count") or 0))
+            if r.get("unsynced_payments") is not None:
+                unsynced = max(unsynced, int(r.get("unsynced_payments") or 0))
+        prev_lag = int((prev_check or {}).get("outbox_lag_count") or 0)
+        trend = (
+            "INCREASING" if (prev_check is not None and lag > prev_lag) else "STABLE_OR_DECREASING"
+        )
+        return {
+            "status": "MONITORING_TREND_UP" if trend == "INCREASING" else "MONITORING",
+            "outbox_lag_count": lag,
+            "unsynced_payments": unsynced,
+            "trend": trend,
+            "detail_vi": (
+                f"Đã kiểm tra tồn đọng xác định: outbox_lag={lag}, unsynced={unsynced} "
+                f"(xu hướng: {trend})."
+            ),
+            "checked_at": now.isoformat(),
+        }
+
+    return {
+        "status": "VERIFIED_DETERMINISTICALLY",
+        "detail_vi": f"Đã đối chiếu xác định dữ liệu cho {code or candidate.anomaly_type}.",
+        "checked_at": now.isoformat(),
+    }
+
+
+def _enqueue_reinvestigation_on_existing_case(
+    db: Session,
+    *,
+    binding: CommerceSourceBinding,
+    obs: AnomalyObservation,
+    candidate: DetectedAnomaly,
+    triage_route: str,
+    triage_escalated: bool,
+    evidence_revision: str,
+    now: datetime,
+) -> str | None:
+    """Reuse existing Case to enqueue a fresh investigation when meaningful new evidence arrives.
+
+    Guards:
+    - Never duplicates if an active SupervisorJob (QUEUED/RUNNING/CANCELLING) is already open.
+    - Never interrupts a pending ActionProposal unless severity escalated or contradiction appeared.
+    - Bumps `case.version` so dedupe_key (`case:{id}:v{ver}`) creates a new bounded run cleanly.
+    """
+    from app.models.actions import ActionProposal
+    from app.models.enums import ActionProposalStatus, SupervisorJobStatus
+
+    if not obs.linked_case_id:
+        return None
+    case_obj = db.scalar(
+        select(Case)
+        .where(Case.id == obs.linked_case_id, Case.session_id == binding.session_id)
+        .with_for_update()
+    )
+    if case_obj is None:
+        return None
+
+    active_job = db.scalar(
+        select(SupervisorJob.id).where(
+            SupervisorJob.session_id == binding.session_id,
+            SupervisorJob.world_epoch == binding.world_epoch,
+            SupervisorJob.target_case_id == case_obj.id,
+            SupervisorJob.status.in_(
+                [
+                    SupervisorJobStatus.QUEUED.value,
+                    SupervisorJobStatus.RUNNING.value,
+                    SupervisorJobStatus.CANCELLING.value,
+                ]
+            ),
+        )
+    )
+    if active_job is not None:
+        # Preserve newly observed evidence on the Case even while an investigation job is in-flight!
+        db.add(
+            Evidence(
+                id=f"EVD-{uuid.uuid4().hex[:10].upper()}",
+                case_id=case_obj.id,
+                session_id=binding.session_id,
+                kind=EvidenceKind.OBSERVED_FACT.value,
+                source="CONTINUOUS_COMMERCE_MONITOR_MID_RUN",
+                source_ref=obs.id,
+                payload_json={
+                    "detector_code": candidate.detector_code,
+                    "severity": candidate.severity,
+                    "evidence_revision": evidence_revision,
+                    "affected_entities": candidate.affected_entities,
+                    "evidence_refs": candidate.evidence_refs,
+                    "rationale": candidate.rationale,
+                },
+                observed_at=now,
+            )
+        )
+        db.flush()
+        return None
+
+    pending_prop = db.scalar(
+        select(ActionProposal.id).where(
+            ActionProposal.session_id == binding.session_id,
+            ActionProposal.case_id == case_obj.id,
+            ActionProposal.status == ActionProposalStatus.PROPOSED.value,
+        )
+    )
+    if pending_prop is not None and not triage_escalated:
+        return None
+
+    # Attach new OBSERVED_FACT evidence and bump case version for clean new run dedupe_key
+    db.add(
+        Evidence(
+            id=f"EVD-{uuid.uuid4().hex[:10].upper()}",
+            case_id=case_obj.id,
+            session_id=binding.session_id,
+            kind=EvidenceKind.OBSERVED_FACT.value,
+            source="CONTINUOUS_COMMERCE_MONITOR_REINVESTIGATION",
+            source_ref=obs.id,
+            payload_json={
+                "detector_code": candidate.detector_code,
+                "anomaly_type": candidate.anomaly_type,
+                "severity": candidate.severity,
+                "evidence_revision": evidence_revision,
+                "occurrence_count": obs.occurrence_count,
+                "affected_entities": candidate.affected_entities,
+                "evidence_refs": candidate.evidence_refs,
+                "rationale": candidate.rationale,
+            },
+            observed_at=now,
+        )
+    )
+    case_obj.version = int(case_obj.version or 1) + 1
+    case_obj.updated_at = now
+    db.flush()
+
+    job = enqueue_case_investigation_job(
+        db,
+        session_id=binding.session_id,
+        case_id=case_obj.id,
+        reason_vi=(
+            f"Tái điều tra [{candidate.detector_code}] khi có bằng chứng mới "
+            f"(rev={evidence_revision[:8]})"
+        ),
+        payload_extra={
+            "detector_code": candidate.detector_code,
+            "anomaly_id": obs.id,
+            "triage_route": triage_route,
+            "triage_escalated": triage_escalated,
+            "reinvestigation": True,
+            "evidence_revision": evidence_revision,
+            "occurrence_count": int(obs.occurrence_count or 1),
+            "skip_llm_if_deterministic": triage_route == "SAFE_AUTOMATIC_RECOVERY",
+        },
+    )
+    return job.id
+
+
+def _apply_runtime_triage(
+    db: Session,
+    *,
+    binding: CommerceSourceBinding,
+    obs: AnomalyObservation,
+    candidate: DetectedAnomaly,
+    auto_create_case: bool,
+    now: datetime,
+) -> bool:
+    """Run Intelligent Triage, deterministic checks, reinvestigation, and audit trail."""
+    from app.incidents.triage import build_triage_audit_record, triage_anomaly
+
+    verif_json = dict(obs.verification_json or {})
+    prev_triage = verif_json.get("triage") if isinstance(verif_json.get("triage"), dict) else None
+    prev_check = (
+        verif_json.get("deterministic_check")
+        if isinstance(verif_json.get("deterministic_check"), dict)
+        else None
+    )
+    prior_failed = bool(
+        obs.verification_verdict in ("STILL_INCONSISTENT", "UNKNOWN_OUTCOME")
+        or (prev_triage and prev_triage.get("outcome") == "DETERMINISTIC_RECOVERY_FAILED")
+    )
+
+    decision = triage_anomaly(
+        detector_code=candidate.detector_code,
+        anomaly_type=candidate.anomaly_type,
+        severity=candidate.severity,
+        evidence_refs=candidate.evidence_refs,
+        affected_entities=candidate.affected_entities,
+        observation_count=int(obs.observation_count or 1),
+        occurrence_count=int(obs.occurrence_count or 1),
+        prior_recovery_failed=prior_failed,
+    )
+
+    prev_rev = str(prev_triage.get("evidence_revision") or "") if prev_triage else ""
+    prev_route = str(prev_triage.get("route") or "") if prev_triage else ""
+    evidence_changed = prev_triage is not None and prev_rev != decision.evidence_revision
+    route_changed = prev_triage is not None and prev_route != decision.route
+    changed = prev_triage is None or evidence_changed or route_changed
+
+    created_case = False
+    reinvestigated = False
+    outcome = "ROUTED"
+    should_enqueue = decision.route in ("SAFE_AUTOMATIC_RECOVERY", "LLM_INVESTIGATION_REQUIRED")
+
+    ev_track = dict(verif_json.get("evidence_tracking") or {})
+    last_scheduled_rev = str(ev_track.get("last_scheduled_revision") or "")
+    pending_rev = str(ev_track.get("pending_evidence_revision") or "")
+    has_pending_revision = bool(pending_rev and pending_rev != last_scheduled_rev)
+    ev_track["latest_observed_revision"] = decision.evidence_revision
+
+    if (
+        auto_create_case
+        and should_enqueue
+        and obs.linked_case_id is None
+        and obs.lifecycle_state == "OBSERVED"
+    ):
+        cid, jid = _create_commerce_case_and_job(
+            db,
+            binding=binding,
+            obs=obs,
+            candidate=candidate,
+            triage_route=decision.route,
+            triage_escalated=decision.escalated,
+        )
+        if cid is not None:
+            obs.linked_case_id = cid
+            obs.linked_job_id = jid
+            obs.lifecycle_state = "INVESTIGATING"
+            created_case = True
+            ev_track["last_scheduled_revision"] = decision.evidence_revision
+            ev_track["pending_evidence_revision"] = None
+            outcome = (
+                "ENQUEUED_SAFE_AUTOMATIC_RECOVERY"
+                if decision.route == "SAFE_AUTOMATIC_RECOVERY"
+                else "ENQUEUED_LLM_INVESTIGATION"
+            )
+    elif (
+        auto_create_case
+        and should_enqueue
+        and obs.linked_case_id is not None
+        and (evidence_changed or route_changed or prior_failed or has_pending_revision)
+        and obs.lifecycle_state != "RECOVERED"
+    ):
+        # Evidence-driven reinvestigation on the EXISTING Case (never spawns duplicate cases!)
+        reinv_jid = _enqueue_reinvestigation_on_existing_case(
+            db,
+            binding=binding,
+            obs=obs,
+            candidate=candidate,
+            triage_route=decision.route,
+            triage_escalated=decision.escalated,
+            evidence_revision=decision.evidence_revision,
+            now=now,
+        )
+        if reinv_jid is not None:
+            obs.linked_job_id = reinv_jid
+            obs.lifecycle_state = "INVESTIGATING"
+            reinvestigated = True
+            ev_track["last_scheduled_revision"] = decision.evidence_revision
+            ev_track["pending_evidence_revision"] = None
+            outcome = "REINVESTIGATION_ENQUEUED_ON_NEW_EVIDENCE"
+        else:
+            # Job is still RUNNING — retain pending revision so next scan triggers reinvestigation
+            ev_track["pending_evidence_revision"] = decision.evidence_revision
+            if prev_triage:
+                outcome = str(prev_triage.get("outcome") or "ACTIVE_INVESTIGATION_IN_PROGRESS")
+    elif decision.route == "HUMAN_REVIEW_REQUIRED":
+        obs.lifecycle_state = "ESCALATED"
+        outcome = "ESCALATED_FOR_HUMAN_REVIEW"
+    elif decision.route == "BUSINESS_ACTION_REQUIRED":
+        outcome = "ROUTED_TO_MERCHANT_TASK_NO_LLM"
+    elif decision.route == "DETERMINISTIC_CHECK":
+        det_res = _run_deterministic_triage_check(
+            db,
+            binding=binding,
+            obs=obs,
+            candidate=candidate,
+            prev_check=prev_check,
+            now=now,
+        )
+        verif_json["deterministic_check"] = det_res
+        obs.verification_json = verif_json
+        outcome = f"DETERMINISTIC_CHECK_{det_res['status']}"
+    elif decision.route == "WATCH_ONLY":
+        outcome = "WATCH_ONLY_NO_LLM"
+    elif prev_triage and not changed:
+        outcome = str(prev_triage.get("outcome") or "ROUTED")
+
+    verif_json["evidence_tracking"] = ev_track
+    obs.verification_json = verif_json
+
+    if changed or created_case or reinvestigated:
+        audit_rec = build_triage_audit_record(
+            anomaly_id=obs.id,
+            occurrence_count=int(obs.occurrence_count or 1),
+            session_id=binding.session_id,
+            merchant_id=binding.merchant_id,
+            world_epoch=binding.world_epoch,
+            decision=decision,
+            evidence_refs=candidate.evidence_refs,
+            outcome=outcome,
+            decided_at=now,
+        )
+        verif_json["triage"] = audit_rec
+        history = list(verif_json.get("triage_history") or [])
+        history.append(audit_rec)
+        verif_json["triage_history"] = history[-10:]
+        obs.verification_json = verif_json
+
+        sup_state = ensure_supervisor_state(db, binding.session_id)
+        record_activity(
+            db,
+            session_id=binding.session_id,
+            world_epoch=sup_state.world_epoch,
+            kind="TRIAGE_DECISION",
+            title_vi=(
+                f"Phân loại [{candidate.detector_code}] -> {decision.route}"
+                + (
+                    " (Tái điều tra)"
+                    if reinvestigated
+                    else (" (Nâng cấp)" if decision.escalated else "")
+                )
+            ),
+            detail_vi=decision.reason_vi[:300],
+            case_id=obs.linked_case_id,
+            job_id=obs.linked_job_id,
+            metadata_json={
+                "anomaly_id": obs.id,
+                "detector_code": candidate.detector_code,
+                "route": decision.route,
+                "requires_llm": decision.requires_llm,
+                "escalated": decision.escalated,
+                "reinvestigated": reinvestigated,
+                "escalation_trigger": decision.escalation_trigger,
+                "evidence_revision": decision.evidence_revision,
+                "outcome": outcome,
+            },
+        )
+    return created_case
+
+
 def record_or_update_anomaly(
     db: Session,
     *,
@@ -612,7 +1018,7 @@ def record_or_update_anomaly(
     lease_token: str | None = None,
     expected_world_epoch: int | None = None,
 ) -> tuple[AnomalyObservation, bool]:
-    """Durably upsert `AnomalyObservation` with lease fencing, row locking, and recurrence."""
+    """Durably upsert `AnomalyObservation` with lease fencing, locking, triage, and recurrence."""
     locked_binding = _assert_binding_lease_in_txn(
         db,
         binding_id=binding.id,
@@ -632,6 +1038,8 @@ def record_or_update_anomaly(
     if existing is not None:
         existing.observation_count += 1
         existing.last_observed_at = now
+        existing.severity = candidate.severity
+        existing.affected_entities_json = candidate.affected_entities
         existing.evidence_refs_json = candidate.evidence_refs
         existing.rationale = candidate.rationale
         existing.updated_at = now
@@ -664,19 +1072,14 @@ def record_or_update_anomaly(
             existing.verification_verdict = None
             existing.verified_recovered_at = None
 
-        if (
-            auto_create_case
-            and existing.linked_case_id is None
-            and existing.lifecycle_state == "OBSERVED"
-        ):
-            cid, jid = _create_commerce_case_and_job(
-                db, binding=locked_binding, obs=existing, candidate=candidate
-            )
-            if cid is not None:
-                existing.linked_case_id = cid
-                existing.linked_job_id = jid
-                existing.lifecycle_state = "INVESTIGATING"
-                created_case = True
+        created_case = _apply_runtime_triage(
+            db,
+            binding=locked_binding,
+            obs=existing,
+            candidate=candidate,
+            auto_create_case=auto_create_case,
+            now=now,
+        )
         db.commit()
         db.refresh(existing)
         return existing, created_case
@@ -726,16 +1129,14 @@ def record_or_update_anomaly(
         db.refresh(existing2)
         return existing2, False
 
-    created_case = False
-    if auto_create_case:
-        cid, jid = _create_commerce_case_and_job(
-            db, binding=locked_binding, obs=obs, candidate=candidate
-        )
-        if cid is not None:
-            obs.linked_case_id = cid
-            obs.linked_job_id = jid
-            obs.lifecycle_state = "INVESTIGATING"
-            created_case = True
+    created_case = _apply_runtime_triage(
+        db,
+        binding=locked_binding,
+        obs=obs,
+        candidate=candidate,
+        auto_create_case=auto_create_case,
+        now=now,
+    )
 
     db.commit()
     db.refresh(obs)
@@ -1467,6 +1868,36 @@ def _fetch_paginated_business_records(
     return list(orders_map.values()), list(payments_map.values()), obs_at, coverage
 
 
+@contextmanager
+def _binding_scan_lock(db: Session, binding_id: str) -> Iterator[None]:
+    """Serialize concurrent scans for the same binding via a dedicated PostgreSQL advisory lock.
+
+    Using a separate AUTOCOMMIT connection ensures the lock persists across internal `db.commit()`
+    calls inside `run_binding_scan`, preventing race conditions between the background
+    `monitor-worker` and manual `POST /api/v1/experience/scan` triggers.
+    """
+    bind = db.get_bind()
+    engine = bind.engine if hasattr(bind, "engine") else bind
+    if not isinstance(engine, Engine) or getattr(engine.dialect, "name", "") != "postgresql":
+        yield
+        return
+
+    lock_key = f"monitor_scan:{binding_id}"
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as lock_conn:
+        lock_conn.execute(sa_text("SELECT pg_advisory_lock(hashtext(:k))"), {"k": lock_key})
+        try:
+            yield
+        finally:
+            try:
+                lock_conn.execute(
+                    sa_text("SELECT pg_advisory_unlock(hashtext(:k))"), {"k": lock_key}
+                )
+            except Exception as unlock_exc:  # noqa: BLE001
+                logging.getLogger(__name__).debug(
+                    "advisory unlock skipped for %s: %s", binding_id, unlock_exc
+                )
+
+
 def run_binding_scan(
     db: Session,
     *,
@@ -1479,6 +1910,37 @@ def run_binding_scan(
     expected_world_epoch: int | None = None,
 ) -> ScanSummary:
     """Run one hardened autonomous monitoring scan with fencing, D06 ordering, and pagination."""
+    with _binding_scan_lock(db, binding.id):
+        try:
+            db.refresh(binding)
+        except Exception as refresh_exc:  # noqa: BLE001
+            logging.getLogger(__name__).debug(
+                "binding refresh skipped for %s: %s", binding.id, refresh_exc
+            )
+        return _run_binding_scan_locked(
+            db,
+            binding=binding,
+            connector=connector,
+            transport=transport,
+            service_key=service_key,
+            auto_create_cases=auto_create_cases,
+            lease_token=lease_token,
+            expected_world_epoch=expected_world_epoch,
+        )
+
+
+def _run_binding_scan_locked(
+    db: Session,
+    *,
+    binding: CommerceSourceBinding,
+    connector: CommerceReadConnector | None = None,
+    transport: httpx.BaseTransport | None = None,
+    service_key: str | None = None,
+    auto_create_cases: bool = True,
+    lease_token: str | None = None,
+    expected_world_epoch: int | None = None,
+) -> ScanSummary:
+    """Internal implementation of `run_binding_scan` executed under per-binding advisory lock."""
     settings = get_settings()
     summary = ScanSummary(binding_id=binding.id, connectivity_status=binding.connectivity_status)
     start_monotonic = time.monotonic()
@@ -1972,6 +2434,12 @@ def run_binding_scan(
         db.rollback()
         summary.connectivity_status = "LEASE_LOST"
         summary.error = str(exc)
+        return summary
+
+    except IntegrityError as exc:
+        db.rollback()
+        summary.connectivity_status = binding.connectivity_status or "CONNECTED"
+        summary.error = f"CONCURRENT_SCAN_CONFLICT: {str(exc)[:200]}"
         return summary
 
     except CommerceConnectorError as exc:

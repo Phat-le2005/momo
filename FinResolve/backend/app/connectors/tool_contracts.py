@@ -2,45 +2,61 @@
 
 These schemas describe lookup parameters, never grant identity or payment truth.
 """
+
 from __future__ import annotations
 
 from copy import deepcopy
 from typing import Any
 
 
-def _schema(strings: tuple[str, ...], identifiers: tuple[str, ...] = (), *,
-            integers: tuple[str, ...] = ()) -> dict[str, Any]:
+def _schema(
+    strings: tuple[str, ...], identifiers: tuple[str, ...] = (), *, integers: tuple[str, ...] = ()
+) -> dict[str, Any]:
     properties: dict[str, Any] = {
-        key: {"type": "string", "minLength": 1, "maxLength": 128}
-        for key in strings
+        key: {"type": "string", "minLength": 1, "maxLength": 128} for key in strings
     }
-    properties.update({key: {"type": "integer", "minimum": 1,
-                            "maximum": 100_000_000_000 if key == "amount" else 10000}
-                       for key in integers})
-    result: dict[str, Any] = {"type": "object", "properties": properties,
-                              "additionalProperties": False}
+    properties.update(
+        {
+            key: {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100_000_000_000 if key == "amount" else 10000,
+            }
+            for key in integers
+        }
+    )
+    result: dict[str, Any] = {
+        "type": "object",
+        "properties": properties,
+        "additionalProperties": False,
+    }
     if identifiers:
         result["anyOf"] = [{"required": [key]} for key in identifiers]
     return result
 
 
 READ_TOOL_INPUT_SCHEMAS = {
-    "get_order": _schema(("order_id", "customer_phone"),
-                         ("order_id", "customer_phone", "amount"), integers=("amount",)),
-    "get_payment_record": _schema(("payment_id", "provider_ref"),
-                                  ("payment_id", "provider_ref")),
-    "find_payment_candidates": _schema(("order_id", "provider_ref", "customer_phone"),
-                                        ("order_id", "provider_ref", "amount", "customer_phone"),
-                                        integers=("amount",)),
+    "get_order": _schema(
+        ("order_id", "customer_phone"),
+        ("order_id", "customer_phone", "amount"),
+        integers=("amount",),
+    ),
+    "get_payment_record": _schema(("payment_id", "provider_ref"), ("payment_id", "provider_ref")),
+    "find_payment_candidates": _schema(
+        ("order_id", "provider_ref", "customer_phone"),
+        ("order_id", "provider_ref", "amount", "customer_phone"),
+        integers=("amount",),
+    ),
     "get_refund_history": _schema(("order_id", "payment_id"), ("order_id", "payment_id")),
-    "get_inventory": _schema(("order_id", "product_id", "sku", "warehouse_id"),
-                             ("order_id", "product_id", "sku")),
+    "get_inventory": _schema(
+        ("order_id", "product_id", "sku", "warehouse_id"), ("order_id", "product_id", "sku")
+    ),
     "get_policy": _schema(("category",)),
-    "get_order_events": _schema(("order_id", "customer_phone"),
-                                ("order_id", "customer_phone"), integers=("limit",)),
+    "get_order_events": _schema(
+        ("order_id", "customer_phone"), ("order_id", "customer_phone"), integers=("limit",)
+    ),
     "get_operational_telemetry": _schema((), integers=("window_seconds",)),
-    "get_incident_experience": _schema(("merchant_id", "query", "symptom"),
-                                       integers=("limit",)),
+    "get_incident_experience": _schema(("merchant_id", "query", "symptom"), integers=("limit",)),
 }
 
 
@@ -68,8 +84,10 @@ def argument_errors(tool_name: str, args: dict[str, Any]) -> list[str]:
         ):
             errors.append(f"{key} must be a strict integer in the documented range")
     alternatives = schema.get("anyOf", [])
-    if alternatives and not any(all(supplied.get(k) not in (None, "")
-                                    for k in option["required"]) for option in alternatives):
+    if alternatives and not any(
+        all(supplied.get(k) not in (None, "") for k in option["required"])
+        for option in alternatives
+    ):
         names = ", ".join(option["required"][0] for option in alternatives)
         errors.append(f"Supply at least one lookup identifier: {names}")
     return errors

@@ -8,7 +8,8 @@
     "start": "next start --port 3000",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "check": "npm run lint && npm run typecheck && npm run build"
+    "test:unit": "node --experimental-strip-types --test \"src/lib/*.test.mts\"",
+    "check": "npm run lint && npm run typecheck && npm run test:unit && npm run build"
   },
   "engines": {
     "node": ">=20.9"
