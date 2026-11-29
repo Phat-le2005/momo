@@ -27,6 +27,15 @@ from app.core.config import LOCAL_DEV_ENVIRONMENTS, get_settings
 from app.core.rate_limit import enforce_session_creation_rate_limit
 from app.core.session import get_current_session
 from app.db.session import get_db
+from app.incidents import (
+    build_business_incident,
+    build_executive_summary_vi,
+    group_business_incidents,
+    label_execution_certainty_vi,
+    label_policy_decision_vi,
+    label_recovery_command_vi,
+    label_recovery_state_vi,
+)
 from app.models.actions import ActionProposal, Verification
 from app.models.cases import Case, CaseEvent, Evidence
 from app.models.enums import ActionProposalStatus, CaseState, SessionStatus
@@ -1110,19 +1119,31 @@ _ANALYTICS_WINDOWS_SECONDS: dict[str, int] = {
     "7d": 7 * 86400,
 }
 
+_ANALYTICS_BUCKET_SECONDS: dict[str, int] = {
+    "5m": 15,
+    "15m": 30,
+    "1h": 120,
+    "24h": 1800,
+    "7d": 7200,
+}
+
 
 @router.get(
     "/analytics/timeseries",
-    summary="Read-only session-scoped business telemetry timeseries (zero fake points)",
+    summary="Read-only session-scoped business telemetry timeseries (full-window bucketing)",
 )
 def get_experience_analytics_timeseries(
     window: str = "15m",
     current_session: DemoSession = Depends(get_current_session),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Return real persisted telemetry datapoints scoped strictly to (session_id, world_epoch).
+    """Return real persisted telemetry datapoints across the full `[window_start, now]` span.
 
-    Never interpolates or fabricates historical points when data is absent.
+    - Uses time-bucketing across the entire window instead of truncating at 600 newest rows.
+    - Respects metric semantics: AVG for rps/error_rate; MAX peak for p95_latency_ms & backlogs
+      (never averages p95 percentiles).
+    - Emits explicit null gap markers when consecutive observations are separated by > 2 buckets
+      so charts break lines honestly instead of drawing misleading bridges.
     """
     if window not in _ANALYTICS_WINDOWS_SECONDS:
         raise HTTPException(
@@ -1134,6 +1155,7 @@ def get_experience_analytics_timeseries(
     epoch = sup_state.world_epoch
     now = datetime.now(UTC)
     window_start = now - timedelta(seconds=_ANALYTICS_WINDOWS_SECONDS[window])
+    bucket_sec = _ANALYTICS_BUCKET_SECONDS[window]
 
     binding = db.scalar(
         select(CommerceSourceBinding).where(
@@ -1143,8 +1165,7 @@ def get_experience_analytics_timeseries(
         )
     )
 
-    # Query newest rows first up to 600 so long windows (1h/24h/7d) cover recent data up to `now`
-    raw_obs_desc = list(
+    obs_rows = list(
         db.scalars(
             select(BusinessObservation)
             .where(
@@ -1153,44 +1174,101 @@ def get_experience_analytics_timeseries(
                 BusinessObservation.category == "OPERATIONAL",
                 BusinessObservation.observed_at >= window_start,
             )
-            .order_by(BusinessObservation.observed_at.desc())
-            .limit(601)
+            .order_by(BusinessObservation.observed_at.asc())
         ).all()
     )
-    truncated_window = len(raw_obs_desc) > 600
-    obs_rows = list(reversed(raw_obs_desc[:600]))
 
-    raw_datapoints: list[dict[str, Any]] = []
-    seen_ts: set[str] = set()
-    for row in obs_rows:
-        ts_iso = row.observed_at.isoformat()
-        if ts_iso in seen_ts:
-            continue
-        seen_ts.add(ts_iso)
-        attrs = row.attributes_json or {}
-        raw_signals = attrs.get("signals")
-        signals: dict[str, Any] = raw_signals if isinstance(raw_signals, dict) else attrs
-        raw_datapoints.append(
-            {
-                "timestamp": ts_iso,
-                "rps": signals.get("rps"),
-                "p95_latency_ms": signals.get("p95_latency_ms"),
-                "error_rate": signals.get("error_rate"),
-                "outbox_lag": signals.get("outbox_lag"),
-                "unsynced_payments": signals.get("unsynced_payments"),
-            }
-        )
+    raw_count = len(obs_rows)
+    datapoints: list[dict[str, Any]] = []
+    gap_count = 0
 
-    # Evenly downsample to at most 120 chronological points preserving first and last point
-    max_points = 120
-    if len(raw_datapoints) > max_points:
-        step = (len(raw_datapoints) - 1) / (max_points - 1)
-        indices = sorted(
-            {min(len(raw_datapoints) - 1, int(round(i * step))) for i in range(max_points)}
-        )
-        datapoints = [raw_datapoints[idx] for idx in indices]
+    if raw_count <= 120:
+        # Preserve exact raw timestamps when sample count fits cleanly within 120 points
+        seen_ts: set[str] = set()
+        for row in obs_rows:
+            ts_iso = row.observed_at.isoformat()
+            if ts_iso in seen_ts:
+                continue
+            seen_ts.add(ts_iso)
+            attrs = row.attributes_json or {}
+            raw_signals = attrs.get("signals")
+            signals: dict[str, Any] = raw_signals if isinstance(raw_signals, dict) else attrs
+            datapoints.append(
+                {
+                    "timestamp": ts_iso,
+                    "rps": signals.get("rps"),
+                    "p95_latency_ms": signals.get("p95_latency_ms"),
+                    "error_rate": signals.get("error_rate"),
+                    "outbox_lag": signals.get("outbox_lag"),
+                    "unsynced_payments": signals.get("unsynced_payments"),
+                }
+            )
     else:
-        datapoints = raw_datapoints
+        # Full-window time bucketing (covers earliest -> latest across entire [window_start, now])
+        buckets: dict[int, list[dict[str, Any]]] = {}
+        bucket_latest_ts: dict[int, datetime] = {}
+        start_ts = window_start.timestamp()
+        for row in obs_rows:
+            obs_dt = (
+                row.observed_at.replace(tzinfo=UTC)
+                if row.observed_at.tzinfo is None
+                else row.observed_at
+            )
+            b_idx = int(max(0.0, obs_dt.timestamp() - start_ts) // bucket_sec)
+            attrs = row.attributes_json or {}
+            raw_signals = attrs.get("signals")
+            signals_b: dict[str, Any] = raw_signals if isinstance(raw_signals, dict) else attrs
+            buckets.setdefault(b_idx, []).append(signals_b)
+            prev_dt = bucket_latest_ts.get(b_idx)
+            if prev_dt is None or obs_dt > prev_dt:
+                bucket_latest_ts[b_idx] = obs_dt
+
+        sorted_idxs = sorted(buckets.keys())
+        prev_idx: int | None = None
+        for idx_pos, b_idx in enumerate(sorted_idxs):
+            if prev_idx is not None and (b_idx - prev_idx) > 2:
+                # Explicit null gap marker so frontend breaks the chart line honestly
+                gap_ts = window_start + timedelta(seconds=(prev_idx + 1) * bucket_sec)
+                datapoints.append(
+                    {
+                        "timestamp": gap_ts.isoformat(),
+                        "rps": None,
+                        "p95_latency_ms": None,
+                        "error_rate": None,
+                        "outbox_lag": None,
+                        "unsynced_payments": None,
+                        "is_gap": True,
+                    }
+                )
+                gap_count += 1
+            prev_idx = b_idx
+            items = buckets[b_idx]
+
+            def _vals(key: str, bucket_items: list[dict[str, Any]] = items) -> list[float]:
+                return [
+                    float(it[key]) for it in bucket_items if isinstance(it.get(key), (int, float))
+                ]
+
+            rps_v = _vals("rps")
+            p95_v = _vals("p95_latency_ms")
+            err_v = _vals("error_rate")
+            out_v = _vals("outbox_lag")
+            uns_v = _vals("unsynced_payments")
+            is_last_bucket = idx_pos == len(sorted_idxs) - 1
+            datapoints.append(
+                {
+                    "timestamp": bucket_latest_ts[b_idx].isoformat(),
+                    "rps": (
+                        round(rps_v[-1], 3)
+                        if is_last_bucket and rps_v
+                        else (round(sum(rps_v) / len(rps_v), 3) if rps_v else None)
+                    ),
+                    "p95_latency_ms": round(max(p95_v), 2) if p95_v else None,
+                    "error_rate": round(sum(err_v) / len(err_v), 4) if err_v else None,
+                    "outbox_lag": round(max(out_v), 2) if out_v else None,
+                    "unsynced_payments": round(max(uns_v), 2) if uns_v else None,
+                }
+            )
 
     # Fallback to latest live scan snapshot ONLY if it actually occurred inside [window_start, now]
     used_snapshot_fallback = False
@@ -1240,20 +1318,23 @@ def get_experience_analytics_timeseries(
     markers = [
         {
             "anomaly_id": a.id,
+            "incident_id": a.id,
             "detector_code": a.detector_code,
             "anomaly_type": a.anomaly_type,
             "detected_at": a.first_observed_at.isoformat(),
             "verified_at": a.verified_recovered_at.isoformat() if a.verified_recovered_at else None,
             "lifecycle_state": a.lifecycle_state,
+            "severity": a.severity,
         }
         for a in anoms
     ]
 
-    if not datapoints:
+    non_gap_points = [dp for dp in datapoints if not dp.get("is_gap")]
+    if not non_gap_points:
         completeness = "EMPTY"
-    elif used_snapshot_fallback or len(datapoints) == 1:
+    elif used_snapshot_fallback or len(non_gap_points) == 1:
         completeness = "SNAPSHOT_ONLY"
-    elif truncated_window:
+    elif gap_count > 0:
         completeness = "PARTIAL"
     else:
         completeness = "COMPLETE"
@@ -1279,11 +1360,20 @@ def get_experience_analytics_timeseries(
             "session_id": sid,
             "world_epoch": epoch,
             "window": window,
+            "bucket_seconds": bucket_sec,
             "window_start": window_start.isoformat(),
             "window_end": now.isoformat(),
             "observed_at": now.isoformat(),
-            "sample_count": len(datapoints),
-            "raw_sample_count": len(raw_datapoints),
+            "sample_count": len(non_gap_points),
+            "raw_sample_count": raw_count,
+            "gap_count": gap_count,
+            "aggregation_semantics": {
+                "rps": "bucket_mean",
+                "error_rate": "bucket_mean",
+                "p95_latency_ms": "bucket_peak_p95",
+                "outbox_lag": "bucket_peak",
+                "unsynced_payments": "bucket_peak",
+            },
             "completeness": completeness,
             "freshness": freshness,
         },
@@ -1398,6 +1488,363 @@ def get_experience_guardian_impact(
             "p95_ms": p95_ms,
             "sample_count": len(durations_ms),
         },
+    }
+
+
+_SEVERITY_RANK: dict[str, int] = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+
+
+def _load_session_incident_projections(
+    db: Session,
+    *,
+    sid: str,
+    epoch: int,
+) -> tuple[list[dict[str, Any]], str, bool]:
+    """Bulk-load and project all incidents for `(session_id, world_epoch)` without N+1 queries."""
+    now = datetime.now(UTC)
+    binding = db.scalar(
+        select(CommerceSourceBinding).where(
+            CommerceSourceBinding.session_id == sid,
+            CommerceSourceBinding.world_epoch == epoch,
+            CommerceSourceBinding.is_enabled.is_(True),
+        )
+    )
+    freshness = "UNKNOWN"
+    source_available = False
+    if binding is not None:
+        source_available = binding.connectivity_status == "CONNECTED"
+        if binding.last_successful_scan_at:
+            ls_dt = (
+                binding.last_successful_scan_at.replace(tzinfo=UTC)
+                if binding.last_successful_scan_at.tzinfo is None
+                else binding.last_successful_scan_at
+            )
+            age_s = max(0.0, (now - ls_dt).total_seconds())
+            freshness = "FRESH" if age_s <= 60.0 else ("AGING" if age_s <= 300.0 else "STALE")
+
+    anoms = list(
+        db.scalars(
+            select(AnomalyObservation)
+            .where(
+                AnomalyObservation.session_id == sid,
+                AnomalyObservation.world_epoch == epoch,
+            )
+            .order_by(AnomalyObservation.last_observed_at.desc())
+        ).all()
+    )
+    if not anoms:
+        return [], freshness, source_available
+
+    case_ids = list({a.linked_case_id for a in anoms if a.linked_case_id})
+    cases_by_id: dict[str, Case] = {}
+    approvals_by_case: dict[str, list[ActionProposal]] = {}
+    ev_count_by_case: dict[str, int] = {}
+    job_status_by_case: dict[str, str] = {}
+
+    if case_ids:
+        for c in db.scalars(
+            select(Case).where(Case.session_id == sid, Case.id.in_(case_ids))
+        ).all():
+            cases_by_id[c.id] = c
+
+        for p in db.scalars(
+            select(ActionProposal).where(
+                ActionProposal.session_id == sid,
+                ActionProposal.case_id.in_(case_ids),
+            )
+        ).all():
+            if p.case_id:
+                approvals_by_case.setdefault(p.case_id, []).append(p)
+
+        for cid, cnt in db.execute(
+            select(Evidence.case_id, func.count(Evidence.id))
+            .where(Evidence.session_id == sid, Evidence.case_id.in_(case_ids))
+            .group_by(Evidence.case_id)
+        ).all():
+            ev_count_by_case[str(cid)] = int(cnt)
+
+        for j in db.scalars(
+            select(SupervisorJob)
+            .where(
+                SupervisorJob.session_id == sid,
+                SupervisorJob.world_epoch == epoch,
+                SupervisorJob.target_case_id.in_(case_ids),
+            )
+            .order_by(SupervisorJob.updated_at.desc())
+        ).all():
+            if j.target_case_id and j.target_case_id not in job_status_by_case:
+                job_status_by_case[j.target_case_id] = j.status
+
+    rc_rows = list(
+        db.scalars(
+            select(RecoveryCommand)
+            .where(
+                RecoveryCommand.session_id == sid,
+                RecoveryCommand.world_epoch == epoch,
+            )
+            .order_by(RecoveryCommand.created_at.desc())
+        ).all()
+    )
+    rc_by_anom: dict[str, list[RecoveryCommand]] = {}
+    rc_by_case_only: dict[str, list[RecoveryCommand]] = {}
+    for rc in rc_rows:
+        if rc.anomaly_id:
+            rc_by_anom.setdefault(rc.anomaly_id, []).append(rc)
+        elif rc.case_id:
+            rc_by_case_only.setdefault(rc.case_id, []).append(rc)
+
+    projections: list[dict[str, Any]] = []
+    for a in anoms:
+        cid = a.linked_case_id
+        cmds = list(rc_by_anom.get(a.id, []))
+        if cid and cid in rc_by_case_only:
+            cmds.extend(rc_by_case_only[cid])
+        projections.append(
+            build_business_incident(
+                anom=a,
+                linked_case=cases_by_id.get(cid) if cid else None,
+                recovery_commands=cmds,
+                approvals=approvals_by_case.get(cid, []) if cid else [],
+                active_job_status=job_status_by_case.get(cid) if cid else None,
+                evidence_count=ev_count_by_case.get(cid, 0) if cid else 0,
+                source_available=source_available,
+                freshness=freshness,
+            )
+        )
+    return projections, freshness, source_available
+
+
+@router.get(
+    "/incidents/summary",
+    summary="Executive business incident summary strictly scoped to active session/epoch",
+)
+def get_experience_incidents_summary(
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Return concise executive summary sentence and real category/urgency counts."""
+    sid = current_session.id
+    sup_state = ensure_supervisor_state(db, sid)
+    epoch = sup_state.world_epoch
+    projections, freshness, source_available = _load_session_incident_projections(
+        db, sid=sid, epoch=epoch
+    )
+
+    total = len(projections)
+    verified_recovered = sum(
+        1
+        for inc in projections
+        if inc["lifecycle_state"] == "RECOVERED"
+        and (inc.get("verification") or {}).get("verdict") == "VERIFIED_RECOVERY"
+    )
+    active = sum(1 for inc in projections if inc["lifecycle_state"] not in ("RECOVERED", "CLOSED"))
+    needs_user = sum(
+        1
+        for inc in projections
+        if (inc.get("recommended_action") or {}).get("bucket")
+        in ("NEEDS_DECISION", "NEEDS_INFO", "MANUAL_SUPPORT")
+        and inc["lifecycle_state"] not in ("RECOVERED", "CLOSED")
+    )
+    ai_handling = sum(
+        1
+        for inc in projections
+        if (inc.get("recommended_action") or {}).get("bucket") == "AI_HANDLING"
+    )
+    escalated = sum(1 for inc in projections if inc["lifecycle_state"] == "ESCALATED")
+
+    by_category: dict[str, dict[str, int]] = {}
+    for inc in projections:
+        cat = str(inc["category"])
+        slot = by_category.setdefault(cat, {"total": 0, "active": 0})
+        slot["total"] += 1
+        if inc["lifecycle_state"] not in ("RECOVERED", "CLOSED"):
+            slot["active"] += 1
+
+    binding = db.scalar(
+        select(CommerceSourceBinding).where(
+            CommerceSourceBinding.session_id == sid,
+            CommerceSourceBinding.world_epoch == epoch,
+            CommerceSourceBinding.is_enabled.is_(True),
+        )
+    )
+    ow = (binding.last_scan_coverage_json or {}).get("open_world") if binding else None
+    telemetry_available = bool(isinstance(ow, dict) and ow.get("telemetry_available"))
+
+    return {
+        "session_id": sid,
+        "world_epoch": epoch,
+        "freshness": freshness,
+        "source_available": source_available,
+        "telemetry_available": telemetry_available,
+        "executive_summary_vi": build_executive_summary_vi(
+            active_count=active,
+            needs_user_count=needs_user,
+            ai_handling_count=ai_handling,
+            verified_recovered_count=verified_recovered,
+            telemetry_available=telemetry_available or source_available,
+            freshness=freshness,
+        ),
+        "counts": {
+            "total": total,
+            "active": active,
+            "needs_user": needs_user,
+            "ai_handling": ai_handling,
+            "verified_recovered": verified_recovered,
+            "escalated": escalated,
+            "by_category": by_category,
+        },
+        "observed_at": datetime.now(UTC).isoformat(),
+    }
+
+
+@router.get(
+    "/incidents",
+    summary="Server-side paginated, searchable, filterable & grouped Incident Management API",
+)
+def list_experience_incidents(
+    page: int = 1,
+    page_size: int = 20,
+    search: str | None = None,
+    category: str | None = None,
+    reason_code: str | None = None,
+    status_filter: str | None = None,
+    severity: str | None = None,
+    grouped: bool = True,
+    sort_by: str = "priority",
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Return structured Business Incidents with server-side filtering, grouping, and pagination."""
+    sid = current_session.id
+    sup_state = ensure_supervisor_state(db, sid)
+    epoch = sup_state.world_epoch
+    safe_page = max(1, page)
+    safe_size = max(1, min(100, page_size))
+
+    all_incidents, freshness, source_available = _load_session_incident_projections(
+        db, sid=sid, epoch=epoch
+    )
+
+    # Global summary counts (before status_filter so quick filter badges stay truthful)
+    summary_counts = {
+        "all": len(all_incidents),
+        "needs_user": sum(
+            1
+            for i in all_incidents
+            if (i.get("recommended_action") or {}).get("bucket")
+            in ("NEEDS_DECISION", "NEEDS_INFO", "MANUAL_SUPPORT")
+            and i["lifecycle_state"] not in ("RECOVERED", "CLOSED")
+        ),
+        "ai_handling": sum(
+            1
+            for i in all_incidents
+            if (i.get("recommended_action") or {}).get("bucket") == "AI_HANDLING"
+        ),
+        "monitoring": sum(1 for i in all_incidents if i["lifecycle_state"] == "OBSERVED"),
+        "recovered": sum(
+            1
+            for i in all_incidents
+            if i["lifecycle_state"] == "RECOVERED"
+            and (i.get("verification") or {}).get("verdict") == "VERIFIED_RECOVERY"
+        ),
+        "needs_support": sum(1 for i in all_incidents if i["lifecycle_state"] == "ESCALATED"),
+    }
+
+    filtered = all_incidents
+    if category and category.upper() != "ALL":
+        cat_u = category.strip().upper()
+        filtered = [i for i in filtered if str(i["category"]).upper() == cat_u]
+    if reason_code:
+        rc_u = reason_code.strip().upper()
+        filtered = [i for i in filtered if str(i["reason_code"]).upper() == rc_u]
+    if severity and severity.upper() != "ALL":
+        sev_u = severity.strip().upper()
+        filtered = [i for i in filtered if str(i["severity"]).upper() == sev_u]
+    if status_filter and status_filter.upper() != "ALL":
+        sf = status_filter.strip().upper()
+        if sf == "ACTIVE":
+            filtered = [i for i in filtered if i["lifecycle_state"] not in ("RECOVERED", "CLOSED")]
+        elif sf == "NEEDS_USER":
+            filtered = [
+                i
+                for i in filtered
+                if (i.get("recommended_action") or {}).get("bucket")
+                in ("NEEDS_DECISION", "NEEDS_INFO", "MANUAL_SUPPORT")
+                and i["lifecycle_state"] not in ("RECOVERED", "CLOSED")
+            ]
+        elif sf == "AI_HANDLING":
+            filtered = [
+                i
+                for i in filtered
+                if (i.get("recommended_action") or {}).get("bucket") == "AI_HANDLING"
+            ]
+        elif sf == "MONITORING":
+            filtered = [i for i in filtered if i["lifecycle_state"] == "OBSERVED"]
+        elif sf == "RECOVERED":
+            filtered = [i for i in filtered if i["lifecycle_state"] == "RECOVERED"]
+        elif sf == "NEEDS_SUPPORT":
+            filtered = [i for i in filtered if i["lifecycle_state"] == "ESCALATED"]
+        else:
+            filtered = [i for i in filtered if str(i["lifecycle_state"]).upper() == sf]
+
+    if search and search.strip():
+        q = search.strip().lower()
+        filtered = [
+            i
+            for i in filtered
+            if q
+            in " ".join(
+                [
+                    str(i.get("title_vi") or ""),
+                    str(i.get("summary_vi") or ""),
+                    str(i.get("reason_code") or ""),
+                    str(i.get("anomaly_type") or ""),
+                    str(i.get("affected_order_id") or ""),
+                    str(i.get("affected_payment_id") or ""),
+                    str((i.get("investigation") or {}).get("linked_case_id") or ""),
+                    str(i.get("incident_id") or ""),
+                ]
+            ).lower()
+        ]
+
+    # Sort: priority puts active & user-actionable incidents first (never buried by history)
+    if sort_by == "oldest":
+        filtered.sort(key=lambda i: str(i.get("first_observed_at") or ""))
+    elif sort_by == "newest":
+        filtered.sort(key=lambda i: str(i.get("last_observed_at") or ""), reverse=True)
+    else:
+        filtered.sort(
+            key=lambda i: (
+                1 if i["lifecycle_state"] in ("RECOVERED", "CLOSED") else 0,
+                0
+                if (i.get("recommended_action") or {}).get("bucket")
+                in ("NEEDS_DECISION", "NEEDS_INFO", "MANUAL_SUPPORT")
+                else 1,
+                _SEVERITY_RANK.get(str(i.get("severity") or "").upper(), 2),
+                str(i.get("last_observed_at") or ""),
+            )
+        )
+
+    groups_all = group_business_incidents(filtered) if grouped else []
+    offset = (safe_page - 1) * safe_size
+    paged_items = filtered[offset : offset + safe_size]
+    paged_groups = groups_all[offset : offset + safe_size] if grouped else []
+    total_target = len(groups_all) if grouped else len(filtered)
+
+    return {
+        "session_id": sid,
+        "world_epoch": epoch,
+        "freshness": freshness,
+        "source_available": source_available,
+        "page": safe_page,
+        "page_size": safe_size,
+        "total": len(filtered),
+        "total_groups": len(groups_all),
+        "has_more": (offset + safe_size) < total_target,
+        "summary_counts": summary_counts,
+        "items": paged_items,
+        "groups": paged_groups,
+        "observed_at": datetime.now(UTC).isoformat(),
     }
 
 
@@ -1585,9 +2032,50 @@ def get_experience_incident_detail(
         ).all()
     )
 
+    # Project full structured Business Incident (Prompt 15.4)
+    active_job_status: str | None = None
+    if linked_case is not None:
+        latest_job = db.scalar(
+            select(SupervisorJob)
+            .where(
+                SupervisorJob.session_id == sid,
+                SupervisorJob.target_case_id == linked_case.id,
+            )
+            .order_by(SupervisorJob.updated_at.desc())
+        )
+        if latest_job is not None:
+            active_job_status = latest_job.status
+
+    prop_models = (
+        list(
+            db.scalars(
+                select(ActionProposal)
+                .where(
+                    ActionProposal.case_id == linked_case.id,
+                    ActionProposal.session_id == sid,
+                )
+                .order_by(ActionProposal.created_at.desc())
+                .limit(20)
+            ).all()
+        )
+        if linked_case is not None
+        else []
+    )
+
+    incident_projection = build_business_incident(
+        anom=anom,
+        linked_case=linked_case,
+        recovery_commands=rc_rows,
+        approvals=prop_models,
+        active_job_status=active_job_status,
+        evidence_count=len(evidences),
+    )
+
     return {
+        "incident": incident_projection,
         "anomaly": {
             "id": anom.id,
+            "merchant_id": anom.merchant_id,
             "detector_code": anom.detector_code,
             "anomaly_type": anom.anomaly_type,
             "severity": anom.severity,
@@ -1630,9 +2118,16 @@ def get_experience_incident_detail(
                 "anomaly_id": rc.anomaly_id,
                 "case_id": rc.case_id,
                 "command": rc.command,
+                "command_vi": label_recovery_command_vi(rc.command),
                 "state": rc.state,
+                "state_vi": label_recovery_state_vi(rc.state),
                 "policy_decision": rc.policy_decision,
+                "policy_decision_vi": label_policy_decision_vi(rc.policy_decision),
                 "execution_certainty": rc.execution_certainty,
+                "execution_certainty_vi": label_execution_certainty_vi(rc.execution_certainty),
+                "linkage_confidence": (
+                    "DIRECT_ANOMALY_ID" if rc.anomaly_id == anom.id else "CASE_FALLBACK"
+                ),
                 "http_status": rc.http_status,
                 "verification_json": _scrub_sensitive_trace(rc.verification_json or {}),
                 "created_at": rc.created_at.isoformat(),
@@ -1643,4 +2138,39 @@ def get_experience_incident_detail(
         "approvals": approvals,
         "timeline": timeline_items[:40],
         "observed_at": datetime.now(UTC).isoformat(),
+    }
+
+
+@router.get(
+    "/incidents/{anomaly_id}/timeline",
+    summary="Read-only scoped timeline for a single incident",
+)
+def get_experience_incident_timeline(
+    anomaly_id: str,
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    detail = get_experience_incident_detail(anomaly_id, current_session=current_session, db=db)
+    return {
+        "incident_id": anomaly_id,
+        "timeline": detail["timeline"],
+        "observed_at": detail["observed_at"],
+    }
+
+
+@router.get(
+    "/incidents/{anomaly_id}/evidence",
+    summary="Read-only scoped evidence records for a single incident",
+)
+def get_experience_incident_evidence(
+    anomaly_id: str,
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    detail = get_experience_incident_detail(anomaly_id, current_session=current_session, db=db)
+    return {
+        "incident_id": anomaly_id,
+        "observed_facts": detail["incident"]["observed_facts"],
+        "evidences": detail["evidences"],
+        "observed_at": detail["observed_at"],
     }
