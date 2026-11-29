@@ -2940,3 +2940,256 @@ def list_experience_business_inventory(
         "items": items,
         "observed_at": obs_at.isoformat(),
     }
+
+
+# =============================================================================
+# PROMPT 16 — FinResolve Challenge Arena (Interactive Freeform Judge Sandbox)
+# =============================================================================
+
+
+class StartSandboxExperimentRequest(BaseModel):
+    mode: str = Field(default="CUSTOM", pattern="^(CUSTOM|BLIND)$")
+    challenge_family: str | None = Field(default=None, max_length=32)
+    business_group_filter: str | None = Field(default=None, max_length=32)
+    include_negative_control: bool = True
+    seed: int | None = Field(default=None, ge=0, le=2_147_483_647)
+    background_orders: int = Field(default=1, ge=0, le=5)
+    burst_count: int = Field(default=12, ge=10, le=30)
+    traffic_request_count: int = Field(default=40, ge=1, le=200)
+    traffic_concurrency: int = Field(default=5, ge=1, le=10)
+    traffic_endpoint: str = Field(default="/api/v1/store/products", max_length=128)
+    traffic_max_duration_seconds: float = Field(default=10.0, ge=0.5, le=30.0)
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+
+@router.get(
+    "/sandbox/capabilities",
+    summary="Truthful Challenge Arena capabilities, limits & preflight status",
+)
+def get_experience_sandbox_capabilities(
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.judge.controller import get_sandbox_capabilities
+
+    sid = current_session.id
+    sup_state = ensure_supervisor_state(db, sid)
+    binding = db.scalar(
+        select(CommerceSourceBinding).where(
+            CommerceSourceBinding.session_id == sid,
+            CommerceSourceBinding.world_epoch == sup_state.world_epoch,
+            CommerceSourceBinding.is_enabled.is_(True),
+        )
+    )
+    role = "CONTROLLER" if binding is not None else "READ_ONLY_PREVIEW"
+    if binding is not None:
+        other = _find_active_shared_sandbox_owner(
+            db,
+            merchant_id=binding.merchant_id,
+            commerce_session_id=binding.commerce_session_id,
+            commerce_world_epoch=binding.commerce_world_epoch,
+            exclude_session_id=sid,
+        )
+        if other is not None:
+            role = "READ_ONLY_PREVIEW"
+    return get_sandbox_capabilities(db, session_id=sid, workspace_role=role, binding=binding)
+
+
+@router.get(
+    "/sandbox/runs",
+    summary="List sanitized Challenge Arena experiment runs for active session",
+)
+def list_experience_sandbox_runs(
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.judge.controller import sanitize_run_for_arena
+    from app.models.judge import BlindChallengeRun
+
+    rows = list(
+        db.scalars(
+            select(BlindChallengeRun)
+            .where(BlindChallengeRun.session_id == current_session.id)
+            .order_by(BlindChallengeRun.created_at.desc())
+            .limit(30)
+        ).all()
+    )
+    return {
+        "session_id": current_session.id,
+        "items": [sanitize_run_for_arena(r) for r in rows],
+    }
+
+
+@router.get(
+    "/sandbox/runs/{run_id}",
+    summary="Get sanitized Challenge Arena run detail with live timeline & incidents",
+)
+def get_experience_sandbox_run_detail(
+    run_id: str,
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.judge.controller import build_experiment_timeline, sanitize_run_for_arena
+    from app.models.judge import BlindChallengeRun
+
+    run = db.scalar(
+        select(BlindChallengeRun).where(
+            BlindChallengeRun.id == run_id,
+            BlindChallengeRun.session_id == current_session.id,
+        )
+    )
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="EXPERIMENT_NOT_FOUND")
+    timeline, incidents = build_experiment_timeline(db, run=run)
+    return {
+        "run": sanitize_run_for_arena(run),
+        "timeline": timeline,
+        "incidents": incidents,
+        "observed_at": datetime.now(UTC).isoformat(),
+    }
+
+
+@router.post(
+    "/sandbox/runs",
+    summary="Start a source-level Challenge Arena experiment (controller-authorized only)",
+)
+def start_experience_sandbox_run(
+    payload: StartSandboxExperimentRequest,
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.judge.controller import (
+        build_experiment_timeline,
+        sanitize_run_for_arena,
+        start_source_level_challenge,
+    )
+
+    sup_state = ensure_supervisor_state(db, current_session.id)
+    binding = _require_active_controller_binding(
+        db, current_session=current_session, sup_state=sup_state
+    )
+    if binding is None or not binding.base_url:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="COMMERCE_SANDBOX_UNCONFIGURED",
+        )
+    run = start_source_level_challenge(
+        db,
+        session_id=current_session.id,
+        binding=binding,
+        mode=payload.mode,
+        challenge_family=payload.challenge_family,
+        business_group_filter=payload.business_group_filter,
+        include_negative_control=payload.include_negative_control,
+        seed=payload.seed,
+        background_orders=payload.background_orders,
+        burst_count=payload.burst_count,
+        traffic_request_count=payload.traffic_request_count,
+        traffic_concurrency=payload.traffic_concurrency,
+        traffic_endpoint=payload.traffic_endpoint,
+        traffic_max_duration_seconds=payload.traffic_max_duration_seconds,
+        idempotency_key=payload.idempotency_key,
+    )
+    timeline, incidents = build_experiment_timeline(db, run=run)
+    return {
+        "run": sanitize_run_for_arena(run),
+        "timeline": timeline,
+        "incidents": incidents,
+    }
+
+
+@router.post(
+    "/sandbox/runs/{run_id}/stop",
+    summary="Emergency stop for an active Challenge Arena experiment",
+)
+def stop_experience_sandbox_run(
+    run_id: str,
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.judge.controller import sanitize_run_for_arena, stop_challenge_run
+    from app.models.judge import BlindChallengeRun
+
+    sup_state = ensure_supervisor_state(db, current_session.id)
+    binding = _require_active_controller_binding(
+        db, current_session=current_session, sup_state=sup_state
+    )
+    run = db.scalar(
+        select(BlindChallengeRun).where(
+            BlindChallengeRun.id == run_id,
+            BlindChallengeRun.session_id == current_session.id,
+        )
+    )
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="EXPERIMENT_NOT_FOUND")
+    stopped = stop_challenge_run(db, run=run, binding=binding)
+    return {"run": sanitize_run_for_arena(stopped)}
+
+
+@router.post(
+    "/sandbox/runs/{run_id}/evaluate",
+    summary="Run Independent Oracle evaluation for a Challenge Arena experiment",
+)
+def evaluate_experience_sandbox_run(
+    run_id: str,
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.judge.controller import build_experiment_timeline, sanitize_run_for_arena
+    from app.judge.oracle import evaluate_blind_challenge
+    from app.models.judge import BlindChallengeRun
+
+    sup_state = ensure_supervisor_state(db, current_session.id)
+    binding = _require_active_controller_binding(
+        db, current_session=current_session, sup_state=sup_state
+    )
+    run = db.scalar(
+        select(BlindChallengeRun).where(
+            BlindChallengeRun.id == run_id,
+            BlindChallengeRun.session_id == current_session.id,
+        )
+    )
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="EXPERIMENT_NOT_FOUND")
+    conn = build_connector_for_binding(binding) if (binding and binding.base_url) else None
+    evaluation = evaluate_blind_challenge(db, run=run, read_connector=conn)
+    timeline, incidents = build_experiment_timeline(db, run=run)
+    return {
+        "run": sanitize_run_for_arena(run, reveal_answers=True),
+        "evaluation": evaluation,
+        "timeline": timeline,
+        "incidents": incidents,
+    }
+
+
+@router.post(
+    "/sandbox/runs/{run_id}/cleanup",
+    summary="Scoped cleanup of reversible sandbox outbox effects for a Challenge Arena run",
+)
+def cleanup_experience_sandbox_run(
+    run_id: str,
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.judge.controller import cleanup_challenge_run_scoped, sanitize_run_for_arena
+    from app.models.judge import BlindChallengeRun
+
+    sup_state = ensure_supervisor_state(db, current_session.id)
+    binding = _require_active_controller_binding(
+        db, current_session=current_session, sup_state=sup_state
+    )
+    if binding is None or not binding.base_url:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="COMMERCE_SANDBOX_UNCONFIGURED",
+        )
+    run = db.scalar(
+        select(BlindChallengeRun).where(
+            BlindChallengeRun.id == run_id,
+            BlindChallengeRun.session_id == current_session.id,
+        )
+    )
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="EXPERIMENT_NOT_FOUND")
+    cleanup_res = cleanup_challenge_run_scoped(db, run=run, binding=binding)
+    return {"run": sanitize_run_for_arena(run), "cleanup": cleanup_res}
