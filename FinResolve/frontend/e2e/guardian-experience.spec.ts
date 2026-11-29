@@ -73,6 +73,19 @@ test.describe("FinResolve Unified Guardian Experience E2E", () => {
     await page.getByRole("tab", { name: "Guardian" }).click();
     await expect(page.getByText("Hoạt động AI Guardian trực tiếp").first()).toBeVisible();
 
+    // Verify Living Business Network interactive node + Table alternative toggle
+    await page.getByRole("tab", { name: "Bảng dữ liệu" }).click();
+    await expect(page.getByText("Thành phần").first()).toBeVisible();
+    await page.getByRole("tab", { name: "Bản đồ mạng" }).click();
+    await page.getByRole("button", { name: /Đơn hàng:/i }).first().click();
+    await expect(page.getByRole("region", { name: /Chi tiết thành phần Đơn hàng/i })).toBeVisible();
+
+    // Verify Focus Mode opens cleanly and closes with Escape
+    await page.getByRole("button", { name: "Focus Mode" }).click();
+    await expect(page.getByText("Guardian Live Experience").first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("Hoạt động AI Guardian trực tiếp").first()).toBeVisible();
+
     // Verify Reset confirmation modal opens cleanly when CONTROLLER, or is disabled in READ_ONLY_PREVIEW
     const resetBtn = page.getByRole("button", { name: "Reset phiên" });
     const isDisabled = await resetBtn.isDisabled();
