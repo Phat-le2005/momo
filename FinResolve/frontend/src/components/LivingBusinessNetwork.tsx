@@ -421,9 +421,20 @@ export function LivingBusinessNetwork({
                     <span className="whitespace-nowrap text-[11px] font-bold text-[#0B1739] sm:text-xs">
                       {node.labelVi}
                     </span>
-                    {node.anomalies.length > 0 && (
-                      <span className="rounded-full bg-[#EF4444] px-1.5 py-0.2 text-[10px] font-bold text-white">
-                        {node.anomalies.length}
+                    {node.activeAnomalies.length > 0 && (
+                      <span
+                        title={`${node.activeAnomalies.length} sự cố đang hoạt động`}
+                        className="rounded-full bg-[#EF4444] px-1.5 py-0.2 text-[10px] font-bold text-white"
+                      >
+                        {node.activeAnomalies.length}
+                      </span>
+                    )}
+                    {node.activeAnomalies.length === 0 && node.verifiedAnomalies.length > 0 && (
+                      <span
+                        title={`${node.verifiedAnomalies.length} sự cố đã kiểm chứng phục hồi`}
+                        className="rounded-full bg-[#10B981] px-1.5 py-0.2 text-[10px] font-bold text-white"
+                      >
+                        ✓{node.verifiedAnomalies.length}
                       </span>
                     )}
                   </div>
