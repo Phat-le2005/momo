@@ -22,6 +22,7 @@ Hard Domain Invariants:
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -35,6 +36,7 @@ from app.ai_core.context import ContextBuilder
 from app.ai_core.model_adapter import ModelAdapter, get_model_adapter
 from app.ai_core.schemas import (
     Hypothesis,
+    IntentCategory,
     InvestigationRunResult,
     InvestigationStepTrace,
     PlanStepKind,
@@ -878,7 +880,9 @@ class BoundedAgentRuntime:
                     )
                 executed_tool_signatures.add(signature)
                 if tool_name == "get_policy":
-                    self._set_policy_context(tool_registry, case, tool_observations)
+                    self._set_policy_context(
+                        tool_registry, case, tool_observations, intent=understanding.intent
+                    )
                 tool_result = tool_registry.execute(
                     tool_name,
                     tool_args,
@@ -899,7 +903,7 @@ class BoundedAgentRuntime:
 
                 ev_kind = (
                     EvidenceKind.UNKNOWN.value
-                    if tool_result.status == "TIMEOUT"
+                    if tool_result.status in ("TIMEOUT", "ERROR")
                     else EvidenceKind.HYPOTHESIS.value
                     if tool_name == "get_policy"
                     else EvidenceKind.OBSERVED_FACT.value
@@ -988,6 +992,13 @@ class BoundedAgentRuntime:
                     self._maybe_commit()
                     break
 
+                if tool_result.status == "ERROR":
+                    validation_feedback = (
+                        f"Tool {tool_name} rejected its arguments: {tool_result.data}. "
+                        "This is not evidence of missing payment. "
+                        "Correct the call using its schema."
+                    )
+
                 # Commit short step transaction so Evidence & Trace are durable and row lock is
                 # released before the next LLM step.
                 expected_case_version = case.version
@@ -1018,6 +1029,39 @@ class BoundedAgentRuntime:
 
             if step_kind == PlanStepKind.PROPOSE_ACTION:
                 action_name = str(plan.next_step.action_type or plan.next_step.tool_name)
+                goal_error: str | None = None
+                if understanding.intent == IntentCategory.REFUND_DISPUTE and action_name in (
+                    "propose_order_sync",
+                    "ORDER_SYNC",
+                ):
+                    goal_error = (
+                        "ACTION_GOAL_MISMATCH: The customer requested a refund. Read "
+                        "get_refund_history and propose_refund; do not substitute ORDER_SYNC."
+                    )
+                elif action_name in ("propose_refund", "REFUND_EXECUTE") and not any(
+                    observation.tool_name == "get_refund_history" and observation.status == "OK"
+                    for observation in tool_observations
+                ):
+                    goal_error = (
+                        "MISSING_REFUND_HISTORY: Read get_refund_history before proposing a refund."
+                    )
+                if goal_error:
+                    self._record_event(
+                        case=case,
+                        event_type="PLAN_REVISED",
+                        payload={"run_id": effective_run_id, "reason": goal_error},
+                    )
+                    if replans_used < self._max_replans:
+                        replans_used += 1
+                        validation_feedback = goal_error
+                        expected_case_version = case.version
+                        self._maybe_commit()
+                        continue
+                    case = self._safe_transition(
+                        case, CaseState.WAITING_EVIDENCE, reason=goal_error
+                    )
+                    stop_reason = "ACTION_GOAL_OR_EVIDENCE_BLOCKED"
+                    break
                 if (
                     case.source_system == "COMMERCE_HTTP"
                     and action_name
@@ -1200,7 +1244,11 @@ class BoundedAgentRuntime:
 
     @staticmethod
     def _set_policy_context(
-        registry: ReadToolRegistry, case: Case, observations: list[ToolObservationRecord]
+        registry: ReadToolRegistry,
+        case: Case,
+        observations: list[ToolObservationRecord],
+        *,
+        intent: IntentCategory,
     ) -> None:
         reads = {item.tool_name: item.data for item in observations if item.status == "OK"}
         order_envelope = reads.get("get_order", {})
@@ -1219,7 +1267,7 @@ class BoundedAgentRuntime:
             ):
                 payment = matches[0]
         registry.policy_context = context_from_payment(
-            operation=operation_for_case(case.type),
+            operation=operation_for_case(case.type, intent=intent),
             simulator=case.source_system == "SIMULATOR",
             order=order,
             payment=payment,
@@ -1305,6 +1353,95 @@ class BoundedAgentRuntime:
             if action_name in ("propose_refund", "REFUND_EXECUTE")
             else ActionType.HOLD_ORDER.value
         )
+
+        # A claimed identifier grants no authority, but an explicitly requested
+        # target/reference constrains which verified source may satisfy this Case.
+        claim_rows = self._db.scalars(
+            select(Evidence).where(
+                Evidence.case_id == case.id,
+                Evidence.session_id == session_id,
+                Evidence.kind == EvidenceKind.CLAIM.value,
+            )
+        ).all()
+        claim_text = "\n".join(str(row.payload_json.get("text") or "") for row in claim_rows)
+        intake = analyze_vietnamese_complaint(claim_text, case_type=case.type)
+        requested_orders = set(intake.extracted_order_ids)
+        references = set(intake.extracted_payment_refs)
+        selected_payment = (
+            self._db.scalar(
+                select(SimPayment).where(
+                    SimPayment.id == args.get("payment_id"), SimPayment.session_id == session_id
+                )
+            )
+            if isinstance(args.get("payment_id"), str)
+            else None
+        )
+
+        def identifier_matches(requested: str, actual: str) -> bool:
+            return actual == requested or any(
+                actual.startswith(requested + sep) for sep in ("-", "_")
+            )
+
+        selected_order_id = str(args.get("order_id") or "")
+        wrong_target = len(requested_orders) == 1 and not any(
+            identifier_matches(requested, selected_order_id) for requested in requested_orders
+        )
+        wrong_reference = bool(
+            references
+            and selected_payment
+            and not any(
+                identifier_matches(requested, actual)
+                for requested in references
+                for actual in (selected_payment.id, selected_payment.provider_ref)
+            )
+        )
+        # Legacy MOCK provider aliases can insert a session suffix in the middle
+        # of a reference. Accept that mapping only when the scoped source query
+        # explicitly resolved the requested reference to one exact payment.
+        if wrong_reference and selected_payment:
+            # Seeded demo aliases insert exactly a 12-digit hexadecimal fixture
+            # suffix. Merely echoing a requested ref while returning a candidate
+            # found by order_id does not establish an alias relationship.
+            demo_alias_matches = any(
+                re.fullmatch(r"(?:MOMO|BANK)_(?:TXN|ORD)_[A-Z0-9]+", requested)
+                and re.fullmatch(
+                    re.escape(requested.rsplit("_", 1)[0])
+                    + r"_[A-F0-9]{12}_"
+                    + re.escape(requested.rsplit("_", 1)[1]),
+                    selected_payment.provider_ref,
+                )
+                for requested in references
+            )
+            alias_verified = any(
+                observation.tool_name == "find_payment_candidates"
+                and selected_payment.source_mode == "MOCK"
+                and demo_alias_matches
+                and observation.status == "OK"
+                and observation.data.get("queried_provider_ref") in references
+                and not observation.data.get("is_ambiguous")
+                and len(observation.data.get("candidates") or []) == 1
+                and observation.data["candidates"][0].get("payment_id") == selected_payment.id
+                for observation in tool_observations
+            )
+            wrong_reference = not alias_verified
+        if normalized_action in (ActionType.ORDER_SYNC.value, ActionType.REFUND_EXECUTE.value) and (
+            wrong_target or wrong_reference
+        ):
+            self._record_event(
+                case=case,
+                event_type="TASK_REFERENCE_CONFLICT",
+                payload={
+                    "run_id": run_id,
+                    "attempted_action": normalized_action,
+                    "reason": "REQUEST_TARGET_OR_REFERENCE_MISMATCH",
+                },
+            )
+            case = self._safe_transition(
+                case,
+                CaseState.WAITING_EVIDENCE,
+                reason="Cần xác nhận lại mã đơn hoặc mã giao dịch được khách chỉ định.",
+            )
+            return case, "REQUEST_REFERENCE_CONFLICT"
 
         # 1. Require authoritative tool observations first
         if not fact_evidence_ids:

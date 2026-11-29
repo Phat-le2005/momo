@@ -1,0 +1,6 @@
+family,development,validation,locked_test
+healthy,60,20,40
+payment_mismatch,60,20,40
+evidence,60,20,40
+refund,60,20,40
+uncertainty_approval,60,20,40

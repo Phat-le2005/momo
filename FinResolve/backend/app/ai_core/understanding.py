@@ -21,7 +21,7 @@ _ORDER_ID_REGEX = re.compile(
 
 # Payment / Transaction reference patterns: e.g. MOMO_TXN_..., BANK_TXN_..., PAY-..., MOMO_ORD_...
 _PAYMENT_REF_REGEX = re.compile(
-    r"\b((?:MOMO|BANK)_(?:TXN|ORD)_[A-Z0-9_]+|PAY-[A-Z0-9-]+|TXN[_-][A-Z0-9_-]+)\b",
+    r"\b((?:MOMO|BANK)_(?:TXN|ORD)_[A-Z0-9_]+|PAY-[A-Z0-9-]+|TXN?[_-][A-Z0-9_-]+)\b",
     re.IGNORECASE,
 )
 
@@ -105,6 +105,14 @@ _REFUND_KEYWORDS = (
     "hoàn lại",
     "hủy đơn hoàn",
     "chưa nhận được tiền hoàn",
+)
+
+# Amount-bearing Vietnamese requests used in real intake, including wording
+# without the literal phrase "hoàn tiền". "Hoàn tất" alone is not a refund.
+_REFUND_AMOUNT_REQUEST = re.compile(
+    r"\b(?:hoàn\s+(?:đúng\s+)?|hoan\s+(?:dung\s+)?|"
+    r"trả\s+lại\s+|tra\s+lai\s+)[0-9][0-9.,]*\s*(?:vnd|vnđ|đ|đồng|dong)\b",
+    re.IGNORECASE,
 )
 
 _PAYMENT_KEYWORDS = (
@@ -196,7 +204,9 @@ def analyze_vietnamese_complaint(
         if pattern.search(clean_text):
             detected_patterns.append(label)
 
-    has_refund_kw = any(kw in lower_text for kw in _REFUND_KEYWORDS)
+    has_refund_kw = any(kw in lower_text for kw in _REFUND_KEYWORDS) or bool(
+        _REFUND_AMOUNT_REQUEST.search(clean_text)
+    )
     has_payment_kw = any(kw in lower_text for kw in _PAYMENT_KEYWORDS)
     has_inventory_kw = any(kw in lower_text for kw in _INVENTORY_KEYWORDS)
 

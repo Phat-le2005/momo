@@ -1,10 +1,24 @@
 # Policy Intelligence của FinResolve
 
-Feature branch `feat/policy-intelligence` được triển khai và kiểm thử từ `8f4138d7740a19b6fdb33b02612702f9fae73487`. Dùng `git rev-parse HEAD` trên nhánh review để lấy SHA bàn giao.
+P0 được review tại `96cab281c2df44c11d0ce510776ac6c4fd45466a`. Nhánh `feat/policy-intelligence` đã tích hợp `main` tại `e351e6f04f1e4101407e762045e69722e9c64385`. Handoff được lưu cùng tree của bản tích hợp. [Commit trên nhánh review](https://github.com/Phat-le2005/momo/commits/feat/policy-intelligence/)
 
-Trong lúc triển khai, `origin/main` tiến tới `e351e6f04f1e4101407e762045e69722e9c64385`. Kiểm tra merge ba chiều chỉ đọc ghi nhận conflict ở `ai_core/context.py`, `ai_core/runtime.py` và `connectors/read_tools.py`. Khi tích hợp, giữ schema input tool và các guard mới của main về refund intent, requested source và error handling, rồi nối phần scope và trace của policy. Chưa chạy nghiệm thu trên cây đã giải conflict.
+## Runtime hardening
 
-Nhánh Signature Experience tiến từ `13097f33` tới `aa61b3f2`. Chồng lấn ở ContextBuilder, model adapter, Supervisor và CasesWorkspace. Giữ renderer, giới hạn token và thiết kế workspace của nhánh đích, rồi nối lại component vào sự kiện tương ứng.
+Run CI cũ trả HTTP 500 ở `POST /api/v1/experience/scan`. Artifact của run chỉ có danh sách container. Trên stack cô lập lấy source đúng SHA cũ, kịch bản tuần tự qua. Với scan đồng thời trong lúc có đơn LOCAL_MOCK đã trả chưa đồng bộ, API trả 500 và backend log ghi `psycopg.errors.DeadlockDetected`. Khi xác minh recovery, `record_activity` giữ khóa `supervisor_states` rồi ghi `supervisor_activities`, cần khóa khóa ngoại `KEY SHARE` trên `demo_sessions`. Luồng tạo case giữ `FOR UPDATE` trên cùng session và chờ update supervisor state.
+
+Đường khóa này đã tồn tại nguyên vẹn trên baseline trước tính năng và trên `e351e6f`. Đây là lỗi cạnh tranh baseline tái hiện được ở cùng endpoint. Traceback của chính request CI cũ không còn trong artifacts nên nguyên nhân của request đó chưa đối chiếu được tuyệt đối. Bản sửa dùng `FOR NO KEY UPDATE` cho kiểm quota tạo case ở cả scan pull và luồng nhận sự kiện push. Cả hai vẫn tuần tự hóa các lượt tạo case cùng session và cho phép kiểm FK đồng thời. Điều kiện recovery, causal proof và assertion dùng đúng Runtime Acceptance hiện có. [Run lỗi cũ](https://github.com/Phat-le2005/momo/actions/runs/46253427448)
+
+## Conflict resolution
+
+- `ai_core/context.py` giữ tool schemas và quy tắc intent, requested reference, replan của main cùng dữ liệu policy advisory riêng.
+- `ai_core/runtime.py` giữ `ERROR`/timeout ở `UNKNOWN`, giữ proposal guard và replan. Lookup thành công là `HYPOTHESIS`. Runtime dùng intent từ bộ phân tích nghiệp vụ để chọn operation tra cứu, giữ case type làm fallback khi intent chung. Provider, merchant, phiên và phạm vi vẫn đến từ nguồn đã được server xác thực.
+- `connectors/read_tools.py` giữ dispatch validation, đưa `get_policy` qua cùng validator và model `PolicyLookupArgs`. `query`, `category`, `topic` và `top_k` là bốn input hợp lệ. Mọi trường tự khai authority hoặc scope bị từ chối, kể cả khi giá trị null.
+
+## Tích hợp UI với Signature Experience
+
+Đã đọc nhánh của teammate tại `aa61b3f20e81b97ece838861e1e6b49f7e91d6d8`. CasesWorkspace vẫn lấy `CaseEvent` đã kiểm session và có các điểm nối `latestPlan` / `toolEvents`. Đề nghị owner đặt `PolicyDecisionTrace` trong phần trace hiện có. Lấy `TOOL_READ_COMPLETED.policy_lookup`, ghép `AI_PLAN_GENERATED.cited_policy_refs` theo cùng `run_id`. IncidentDetailDrawer có thể đặt dưới EvidenceVisualizer sau khi API detail cung cấp cùng projection đúng case và quyền. Giữ kết quả policy trong phần căn cứ điều tra, hiển thị enforcement từ audit hiện hữu. Workspace của nhánh Signature Experience cần smoke test khi owner tích hợp. Nhánh đó chưa được merge trong lượt này.
+
+Signature Experience cũng đã ghi nhận một race ở endpoint scan trong một CI run khác và dùng advisory lock theo binding. Khi hai nhánh được tích hợp, giữ kiểm tra tương thích giữa khóa FK và session quota ở đây, rồi chạy lại stress scan cùng push events để đánh giá hành vi chung.
 
 ## Luồng triển khai
 

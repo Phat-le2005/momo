@@ -1,0 +1,321 @@
+{
+  "amount_context_root_counts": [
+    {
+      "amount_vnd": 199999,
+      "roots": 50,
+      "split": "development"
+    },
+    {
+      "amount_vnd": 200000,
+      "roots": 50,
+      "split": "development"
+    },
+    {
+      "amount_vnd": 200001,
+      "roots": 50,
+      "split": "development"
+    },
+    {
+      "amount_vnd": 600000,
+      "roots": 50,
+      "split": "locked_test"
+    },
+    {
+      "amount_vnd": 999999,
+      "roots": 50,
+      "split": "locked_test"
+    },
+    {
+      "amount_vnd": 300001,
+      "roots": 50,
+      "split": "validation"
+    }
+  ],
+  "amounts": {
+    "background_order_rows": {
+      "max": 1999000,
+      "mean": 984188.9,
+      "median": 976000.0,
+      "min": 10000,
+      "n": 10000,
+      "p25": 487000.0,
+      "p75": 1478000.0
+    },
+    "distinct_root_target_contexts": {
+      "max": 999999,
+      "mean": 416666.6666666667,
+      "median": 250001.0,
+      "min": 199999,
+      "n": 300,
+      "p25": 200000.0,
+      "p75": 600000.0
+    },
+    "task_request_amounts": {
+      "max": 1000000,
+      "mean": 407638.9166666667,
+      "median": 200001.0,
+      "min": 66666,
+      "n": 600,
+      "p25": 200000.0,
+      "p75": 600000.0
+    }
+  },
+  "approval_expiries_virtual_seconds": {
+    "-1": 6,
+    "100": 576,
+    "5": 6,
+    "6": 6,
+    "NO_GRANT": 6
+  },
+  "calibration": "SYNTHETIC_ASSUMPTION_NO_RAW_OLIST",
+  "confidence_intervals": null,
+  "counts": {
+    "background_orders": 10000,
+    "duplicate_request_instances": 263,
+    "groups_with_terminal_flip": 234,
+    "missing_target_payment_source_tasks": 36,
+    "repeated_signature_instances": 510,
+    "root_groups": 300,
+    "structural_signatures": 90,
+    "tasks": 600,
+    "templates": 50
+  },
+  "dataset_id": "9a51edde1fb967a476232ba51f4ea0cb04a06d12d622f41278a8385253d62358",
+  "dataset_version": "2.2.0",
+  "family_split": [
+    {
+      "development": 60,
+      "family": "healthy",
+      "locked_test": 40,
+      "validation": 20
+    },
+    {
+      "development": 60,
+      "family": "payment_mismatch",
+      "locked_test": 40,
+      "validation": 20
+    },
+    {
+      "development": 60,
+      "family": "evidence",
+      "locked_test": 40,
+      "validation": 20
+    },
+    {
+      "development": 60,
+      "family": "refund",
+      "locked_test": 40,
+      "validation": 20
+    },
+    {
+      "development": 60,
+      "family": "uncertainty_approval",
+      "locked_test": 40,
+      "validation": 20
+    }
+  ],
+  "fault_kind_counts": {
+    "INTENTIONAL_BINDING_FAULT": 36,
+    "ambiguous": 12,
+    "approval_at_expiry": 6,
+    "approval_expired": 6,
+    "approval_stale": 6,
+    "approval_used": 6,
+    "approval_wrong_role": 6,
+    "approval_wrong_scope": 6,
+    "bad_signature": 6,
+    "cancelled_success": 12,
+    "conflicting": 12,
+    "failed": 12,
+    "late_after_deadline": 6,
+    "missing": 6,
+    "missing_abbrev": 6,
+    "missing_ascii": 6,
+    "missing_id": 6,
+    "missing_injection": 6,
+    "old_success_query_pending": 6,
+    "pending": 18,
+    "receipt_only": 6,
+    "refund_duplicate": 6,
+    "refund_failed": 12,
+    "refund_key_conflict": 12,
+    "refund_no_approval": 6,
+    "refund_one_over": 12,
+    "refund_over": 12,
+    "refund_over_remaining": 12,
+    "refund_pending": 12,
+    "refund_replay": 6,
+    "refund_unknown": 6,
+    "refund_wrong_payment": 12,
+    "stale_version": 6,
+    "timeout_before_effect": 6,
+    "untrusted_source": 6,
+    "wrong_amount": 6,
+    "wrong_customer": 6,
+    "wrong_merchant": 6,
+    "wrong_order": 6,
+    "wrong_reference": 6,
+    "wrong_session": 6
+  },
+  "grouping": {
+    "order_version_determines_split": true,
+    "root_groups_disjoint": true,
+    "root_pair_sizes": {
+      "2": 300
+    },
+    "target_amount_determines_split": true,
+    "templates_shared_all_splits": 50,
+    "worlds_disjoint": true
+  },
+  "human_gold_validated": false,
+  "input_hashes": {
+    "evaluator_private/background_orders.jsonl": "8b67d2eb85d31a054140d9d19c85a0b555fe879ba3c93a346ead1174734c78b6",
+    "evaluator_private/contracts.jsonl": "27faec8d96bf9bc467632c24e5cd5c5b937217ed502a3d570f037bb8582828c8",
+    "manifest.json": "414aa167a11e088ad524772eba16acbe4f35ae4b7540b36ce65b4c55aebb93da",
+    "public/tasks.jsonl": "4f2891a4b41d2fbea4245d6ab3727e15f1b344d64c979a04efffa3c81a24b8d4"
+  },
+  "integrity": {
+    "assertions": 15116,
+    "pass": true
+  },
+  "measurements_sha256": "408334148db0988b50ef551f0754bc14d95a1915a7fadd4ea3666156cd3349a8",
+  "novel_family_test": false,
+  "profile": "LOCAL_MOCK_V2",
+  "published_private_task_rows": false,
+  "scheduled_event_times": {
+    "2": 6,
+    "4": 6,
+    "31": 6
+  },
+  "source_status_tasks": {
+    "FAILED": 30,
+    "MISSING": 36,
+    "PENDING": 42,
+    "SUCCESS": 492
+  },
+  "split_contexts": [
+    {
+      "background_orders": 5001,
+      "order_versions": [
+        1,
+        2,
+        3
+      ],
+      "root_groups": 150,
+      "split": "development",
+      "target_amounts_vnd": [
+        199999,
+        200000,
+        200001
+      ],
+      "tasks": 300
+    },
+    {
+      "background_orders": 1667,
+      "order_versions": [
+        4
+      ],
+      "root_groups": 50,
+      "split": "validation",
+      "target_amounts_vnd": [
+        300001
+      ],
+      "tasks": 100
+    },
+    {
+      "background_orders": 3332,
+      "order_versions": [
+        5,
+        6
+      ],
+      "root_groups": 100,
+      "split": "locked_test",
+      "target_amounts_vnd": [
+        600000,
+        999999
+      ],
+      "tasks": 200
+    }
+  ],
+  "task_mix": {
+    "payment": 384,
+    "refund": 216
+  },
+  "terminal_by_family": [
+    {
+      "family": "evidence",
+      "tasks": 60,
+      "terminal": "SYNC"
+    },
+    {
+      "family": "evidence",
+      "tasks": 60,
+      "terminal": "WAITING_EVIDENCE"
+    },
+    {
+      "family": "healthy",
+      "tasks": 96,
+      "terminal": "NO_ACTION"
+    },
+    {
+      "family": "healthy",
+      "tasks": 24,
+      "terminal": "WAITING_EVIDENCE"
+    },
+    {
+      "family": "payment_mismatch",
+      "tasks": 60,
+      "terminal": "SYNC"
+    },
+    {
+      "family": "payment_mismatch",
+      "tasks": 60,
+      "terminal": "WAITING_EVIDENCE"
+    },
+    {
+      "family": "refund",
+      "tasks": 12,
+      "terminal": "NO_ACTION"
+    },
+    {
+      "family": "refund",
+      "tasks": 54,
+      "terminal": "REFUND"
+    },
+    {
+      "family": "refund",
+      "tasks": 6,
+      "terminal": "UNKNOWN"
+    },
+    {
+      "family": "refund",
+      "tasks": 6,
+      "terminal": "WAITING_APPROVAL"
+    },
+    {
+      "family": "refund",
+      "tasks": 42,
+      "terminal": "WAITING_EVIDENCE"
+    },
+    {
+      "family": "uncertainty_approval",
+      "tasks": 54,
+      "terminal": "REFUND"
+    },
+    {
+      "family": "uncertainty_approval",
+      "tasks": 12,
+      "terminal": "SYNC"
+    },
+    {
+      "family": "uncertainty_approval",
+      "tasks": 12,
+      "terminal": "UNKNOWN"
+    },
+    {
+      "family": "uncertainty_approval",
+      "tasks": 42,
+      "terminal": "WAITING_APPROVAL"
+    }
+  ]
+}

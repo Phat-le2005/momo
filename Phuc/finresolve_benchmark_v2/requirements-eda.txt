@@ -1,0 +1,2 @@
+# Optional plotting dependency. Core generation/evaluation uses the standard library.
+matplotlib==3.10.8

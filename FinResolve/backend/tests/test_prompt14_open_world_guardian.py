@@ -19,7 +19,9 @@ Covers Section 42:
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Event
 from typing import Any
 
 import httpx
@@ -38,6 +40,10 @@ from app.knowledge.experience_memory import (
 from app.knowledge.policy_rag import retrieve_applicable_policies
 from app.models.monitoring import AnomalyObservation
 from app.models.open_world import RecoveryCommand
+from app.models.session import DemoSession
+from app.models.supervisor import SupervisorState
+from app.monitoring import service as monitoring
+from app.monitoring.detectors import DetectedAnomaly
 from app.monitoring.recovery_planner import execute_autonomous_recovery_plan
 from app.monitoring.service import ensure_commerce_binding, run_binding_scan
 from app.observability.baseline import (
@@ -54,8 +60,83 @@ from app.observability.receipt_verifier import (
     validate_receipt_upload,
     verify_payment_claim_against_records,
 )
+from app.supervisor.service import ensure_supervisor_state, record_activity
 
 COMMERCE_BASE = "http://commerce-mock.local"
+
+
+def test_monitor_case_creation_does_not_deadlock_with_activity_insert(
+    active_session: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_id = active_session["id"]
+    maker = get_sessionmaker()
+    with maker() as db:
+        ensure_supervisor_state(db, session_id)
+        binding_id = ensure_commerce_binding(db, session_id=session_id, base_url=COMMERCE_BASE).id
+
+    ready = Event()
+    resume = Event()
+    enqueue = monitoring.enqueue_case_investigation_job
+
+    def synchronized_enqueue(*args: Any, **kwargs: Any) -> Any:
+        ready.set()
+        assert resume.wait(timeout=10)
+        return enqueue(*args, **kwargs)
+
+    monkeypatch.setattr(monitoring, "enqueue_case_investigation_job", synchronized_enqueue)
+    candidate = DetectedAnomaly(
+        detector_code="D01",
+        anomaly_type="PAYMENT_SYNC_MISMATCH",
+        fingerprint="D01-concurrent-session-fk",
+        severity="HIGH",
+        affected_order_id="ORD-LOCK-FIXTURE",
+        affected_payment_id="PAY-LOCK-FIXTURE",
+        affected_entities={},
+        evidence_refs=[],
+        rationale="Synthetic paid but unsynchronized order.",
+    )
+
+    def create_monitor_case() -> bool:
+        with maker() as db:
+            binding = db.get(monitoring.CommerceSourceBinding, binding_id)
+            assert binding is not None
+            _, created = monitoring.record_or_update_anomaly(
+                db, binding=binding, candidate=candidate
+            )
+            return created
+
+    with ThreadPoolExecutor(max_workers=1) as executor, maker() as db:
+        state = db.scalar(
+            select(SupervisorState)
+            .where(SupervisorState.session_id == session_id)
+            .with_for_update()
+        )
+        assert state is not None
+        future = executor.submit(create_monitor_case)
+        try:
+            assert ready.wait(timeout=10)
+            # Reproduce the FK lock used by SupervisorActivity without relying on scheduling.
+            assert (
+                db.scalar(
+                    select(DemoSession.id)
+                    .where(DemoSession.id == session_id)
+                    .with_for_update(read=True, key_share=True, nowait=True)
+                )
+                == session_id
+            )
+            resume.set()
+            record_activity(
+                db,
+                session_id=session_id,
+                world_epoch=state.world_epoch,
+                kind="MONITOR_RECOVERY_VERIFIED",
+                title_vi="Verified activity fixture",
+            )
+            db.commit()
+        finally:
+            db.rollback()
+            resume.set()
+        assert future.result(timeout=10) is True
 
 
 # --- 1. Canonical Observation Contract & Adaptive Baseline Contamination Protection ---

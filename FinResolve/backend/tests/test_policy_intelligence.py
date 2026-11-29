@@ -15,8 +15,10 @@ from sqlalchemy import select
 from app.ai_core.context import InvestigationContext
 from app.ai_core.model_adapter import DeterministicDemoAdapter, ModelInvocationResult
 from app.ai_core.runtime import BoundedAgentRuntime
+from app.ai_core.understanding import analyze_vietnamese_complaint
 from app.connectors.commerce import CommerceReadConnector
 from app.connectors.read_tools import ReadToolRegistry
+from app.connectors.tool_contracts import argument_errors, read_tool_input_schemas
 from app.db.session import get_sessionmaker
 from app.knowledge.policy_demo import run_policy_demo
 from app.knowledge.policy_lookup import PolicyContext, PolicyLookupArgs, lookup_policy
@@ -123,6 +125,42 @@ def test_bundle_reference_expectations() -> None:
     assert not violations
     assert matched / gold >= 0.80
     print(f"Gold reference recall: {matched}/{gold}, forbidden applicability: {len(violations)}")
+
+
+def test_policy_tool_contract_uses_business_intent_and_rejects_authority_args() -> None:
+    schema = read_tool_input_schemas()["get_policy"]
+    assert set(schema["properties"]) == {"query", "category", "topic", "top_k"}
+    assert schema["additionalProperties"] is False
+    for key in ("provider", "payment_provider", "merchant_id", "authority", "scope", "operation"):
+        assert argument_errors("get_policy", {key: None})
+    for args in ({"top_k": True}, {"top_k": 6}, {"query": "x" * 321}, {"topic": "invalid"}):
+        assert argument_errors("get_policy", args)
+
+    with get_sessionmaker()() as db:
+        registry = ReadToolRegistry(db, "policy-tool-test")
+        case = Case(source_system="SIMULATOR", type="PAYMENT_DISPUTE")
+        for complaint, operation in (
+            ("Đề nghị hoàn 10000 VND cho đơn ORD-PI.", "REFUND_REVIEW"),
+            ("Đơn ORD-PI chưa xác nhận đã thanh toán.", "PAYMENT_VERIFY"),
+        ):
+            intent = analyze_vietnamese_complaint(complaint, case_type=case.type).intent
+            BoundedAgentRuntime._set_policy_context(registry, case, [], intent=intent)
+            result = registry.execute(
+                "get_policy",
+                {
+                    "query": "hoàn tiền",
+                    "category": "PAYMENT_SYNC",
+                    "topic": "REFUND_ELIGIBILITY",
+                    "top_k": 2,
+                },
+            )
+            assert result.status == "OK"
+            lookup = result.data["policy_lookup"]
+            assert lookup["scope"]["operation"] == operation
+            assert lookup["scope"]["payment_provider"] == "LOCAL_MOCK"
+            assert lookup["advisory_only"] is True
+        bad = registry.execute("get_policy", {"merchant_id": None})
+        assert bad.status == "ERROR" and bad.data["error_code"] == "INVALID_TOOL_ARGUMENTS"
 
 
 @pytest.mark.parametrize("with_guidance", [True, False])

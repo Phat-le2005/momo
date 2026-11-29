@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.pytest_cache/
+datasets/
+runs/
+evidence/
+.env*
+!.env.example
+campaigns/
+validation/local/
+docs/eda/reproduce-local/
+delivery-local/

@@ -486,8 +486,12 @@ def _create_commerce_case_and_job(
 ) -> tuple[str | None, str | None]:
     """Create 1 `Case(source_system="COMMERCE_HTTP")` + 1 `SupervisorJob` respecting quotas."""
     settings = get_settings()
+    # PostgreSQL FOR NO KEY UPDATE serializes case quota checks while allowing
+    # the FK KEY SHARE needed by a concurrent SupervisorActivity insert.
     sess = db.scalar(
-        select(DemoSession).where(DemoSession.id == binding.session_id).with_for_update()
+        select(DemoSession)
+        .where(DemoSession.id == binding.session_id)
+        .with_for_update(key_share=True)
     )
     if sess is None:
         return None, None

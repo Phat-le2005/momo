@@ -1,0 +1,4 @@
+split,tasks,root_groups,background_orders,target_amounts_vnd,order_versions
+development,300,150,5001,199999;200000;200001,1;2;3
+validation,100,50,1667,300001,4
+locked_test,200,100,3332,600000;999999,5;6

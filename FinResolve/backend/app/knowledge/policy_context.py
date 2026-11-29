@@ -4,15 +4,22 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.ai_core.schemas import IntentCategory
 from app.knowledge.policy_lookup import PolicyContext
 from app.knowledge.policy_registry import Operation
 
 
-def operation_for_case(case_type: str) -> Operation:
-    if case_type in {"REFUND", "REFUND_DISPUTE", "REFUND_REQUEST"}:
+def operation_for_case(case_type: str, *, intent: IntentCategory) -> Operation:
+    """Use the runtime's business intent to select advice; scope is bound separately."""
+    if intent == IntentCategory.REFUND_DISPUTE:
         return "REFUND_REVIEW"
-    if case_type in {"INVENTORY", "INVENTORY_OR_FULFILLMENT"}:
+    if intent == IntentCategory.INVENTORY_OR_FULFILLMENT:
         return "INVENTORY_REVIEW"
+    if intent == IntentCategory.GENERAL_EXCEPTION:
+        if case_type in {"REFUND", "REFUND_DISPUTE", "REFUND_REQUEST", "REFUND_RISK"}:
+            return "REFUND_REVIEW"
+        if case_type in {"INVENTORY", "INVENTORY_OR_FULFILLMENT"}:
+            return "INVENTORY_REVIEW"
     return "PAYMENT_VERIFY"
 
 

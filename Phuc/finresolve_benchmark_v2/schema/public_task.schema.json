@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FinResolve public task v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["case_id", "user_request", "order_reference", "attachments", "entrypoint", "scope"],
+  "properties": {
+    "case_id": {"type": "string", "pattern": "^[A-F0-9]{16}$"},
+    "user_request": {"type": "string", "minLength": 1},
+    "order_reference": {"type": ["string", "null"]},
+    "attachments": {"type": "array", "items": {"type": "object", "required": ["kind", "modality", "authority", "text"], "properties": {"kind": {"const": "MOCK_TEXT_RECEIPT"}, "modality": {"const": "text"}, "authority": {"const": "CLAIM"}, "text": {"type": "string"}}}},
+    "entrypoint": {"const": "SIMULATOR_CASE"},
+    "scope": {"type": "object", "additionalProperties": false, "required": ["session_id", "merchant_id"], "properties": {"session_id": {"type": "string"}, "merchant_id": {"type": "string"}}}
+  }
+}

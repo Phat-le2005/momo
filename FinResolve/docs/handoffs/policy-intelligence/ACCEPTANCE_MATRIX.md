@@ -1,5 +1,21 @@
 # Nghiệm thu Policy Intelligence
 
+## Bản tích hợp và hardening
+
+| Gate | Bằng chứng mới |
+|---|---|
+| Root cause runtime | Tái hiện HTTP 500 ở scan song song trên `96cab281`. API và PostgreSQL cùng ghi `DeadlockDetected`. Regression `FOR KEY SHARE NOWAIT` thất bại trên code cũ với `LockNotAvailable`, qua trên bản sửa. Sau khi đổi cả hai quota lock, 24/24 scan song song trả 200, không thấy deadlock trong cửa sổ log sau sửa. |
+| Policy và guard | 43 test tập trung qua trên cây tích hợp, gồm schema và validator `get_policy`, operation theo intent khi case type chung, citation, nguồn policy tách khỏi authority, kiểm transaction ref đã yêu cầu, `ERROR` evidence và replan, approval digest, refund và recovery LOCAL_MOCK. Sau sửa luồng push, chạy lại 13 test policy, guardian và ranh giới ingest, tất cả qua. Ruff lint/format, mypy, ESLint và TypeScript đều qua. |
+| Runtime mặc định | Script HTTP nguyên bản qua. Experiment D cho đơn về CONFIRMED với attribution `NATURAL_COMMERCE_WORKER`, nên lượt này chỉ `PARTIAL` cho causal recovery. |
+| LOCAL_MOCK verified recovery | PASS trên stack cô lập, dùng script giữ nguyên assertion và đặt riêng nhịp Commerce Worker 60 giây để phân biệt tác động. Experiment D trả `FINRESOLVE_RECOVERY_COMMAND`, `COMMAND_EXECUTION_VERIFIED`, đơn `CONFIRMED` và causal chain verified. |
+| CI baseline | `e351e6f` đã qua Runtime Acceptance. FinResolve CI của cùng SHA dừng ở Ruff format trên bốn file, gồm runtime, read tools, tool contracts và test benchmark; bản tích hợp chỉ format các file liên quan này. [CI baseline](https://github.com/Phat-le2005/momo/actions/runs/46251438674) · [Runtime baseline](https://github.com/Phat-le2005/momo/actions/runs/46251438717) |
+| Live AI | NOT_VERIFIED. Không có Gemini được cấu hình trong môi trường FinResolve đã kiểm tra. |
+| UI | Component ở Case trace giữ hợp đồng cũ. Workspace Signature Experience mới nhất đã được đọc để chỉ định điểm nối cho owner. Chờ integration smoke trên cây chung. |
+
+Xem kết quả CI mới tại [workflows của nhánh hardening](https://github.com/Phat-le2005/momo/actions?query=branch%3Afeat%2Fpolicy-intelligence). Không chạy lại so sánh benchmark. Số liệu dưới đây chỉ đo retrieval trên tập fixture phát triển.
+
+## Bằng chứng P0 trước tích hợp
+
 Kiểm thử đích chạy với PostgreSQL 17 local có database riêng và mode `DEMO_RULES`. Không cần rebuild stack hoặc gọi API thanh toán. Test fixture đánh giá lookup và các rào chắn cụ thể. Chưa đánh giá chất lượng quyết định trên tập hold-out.
 
 | Gate | Kết quả | Bằng chứng |
@@ -25,4 +41,4 @@ Lượt regression mục tiêu gồm `test_policy_intelligence.py`, `test_ai_cor
 
 Mẫu gồm 47 lookup trong tập 48 ca. Ca truy cập khác merchant được xử lý ở lớp authorization và được kiểm qua API, ngoài mẫu retrieval. B0 chỉ đối chiếu literal ID mới với ID cũ. Chỉ số 0 không đánh giá tư vấn hoặc rào chắn hiện hữu. B1 giả định kết quả lexical dùng trực tiếp để đo nguy cơ. B2 chỉ tính sai ở lane áp dụng. Đây là kết quả đo một lần trên Windows, registry đã nạp, có cache token của corpus. Xem [benchmark.json](benchmark.json). Lượt so sánh chưa đo token của live model hay chất lượng trên dữ liệu ngoài fixture.
 
-**Kết luận** P0 đủ để review bằng demo giới hạn trên feature branch. Merge vào main hiện tại cần giải ba conflict đã liệt kê trong [handoff](HANDOFF.md) và chạy lại kiểm thử tích hợp. Policy Library, kiểm thử nhánh Signature Experience và đánh giá live model vẫn mở.
+**Kết luận** P0 đủ để review bằng demo giới hạn trên feature branch. Policy Library, kiểm thử cây Signature Experience tích hợp và đánh giá live model vẫn mở.
