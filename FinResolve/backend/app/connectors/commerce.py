@@ -330,15 +330,137 @@ class CommerceReadConnector:
         )
 
     def list_refunds(
-        self, *, status: str | None = None, limit: int = 100
+        self,
+        *,
+        status: str | None = None,
+        after_id: str | None = None,
+        limit: int = 100,
     ) -> tuple[list[dict[str, Any]], datetime]:
         params: dict[str, Any] = {"limit": max(1, min(limit, 200))}
         if status:
             params["status"] = status
+        if after_id:
+            params["after_id"] = after_id
         raw, observed_at = self._request_json("/api/v1/service/refunds", params=params)
         if not isinstance(raw, list):
             raise CommerceConnectorError("Invalid /service/refunds response type", retryable=False)
         return raw, observed_at
+
+    def list_all_orders(
+        self,
+        *,
+        status: str | None = None,
+        reconciliation_status: str | None = None,
+        page_size: int = 200,
+        max_pages: int = 50,
+    ) -> tuple[list[dict[str, Any]], datetime, bool]:
+        """Walk cursor pagination (`after_id`) across ALL pages up to `max_pages`."""
+        safe_limit = max(1, min(page_size, 200))
+        collected: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        cursor: str | None = None
+        obs_at = datetime.now(UTC)
+        is_complete = True
+
+        for page_idx in range(max_pages):
+            batch, obs_at = self.list_orders(
+                status=status,
+                reconciliation_status=reconciliation_status,
+                after_id=cursor,
+                limit=safe_limit,
+            )
+            for item in batch:
+                oid = str(item.get("id") or "")
+                if oid and oid not in seen_ids:
+                    seen_ids.add(oid)
+                    collected.append(item)
+            if len(batch) < safe_limit:
+                is_complete = True
+                break
+            next_cursor = str(batch[-1].get("id") or "")
+            if not next_cursor or next_cursor == cursor:
+                is_complete = True
+                break
+            cursor = next_cursor
+            if page_idx == max_pages - 1:
+                is_complete = False
+        return collected, obs_at, is_complete
+
+    def list_all_payments(
+        self,
+        *,
+        status: str | None = None,
+        page_size: int = 200,
+        max_pages: int = 50,
+    ) -> tuple[list[dict[str, Any]], datetime, bool]:
+        """Walk cursor pagination (`after_id`) across ALL payment pages up to `max_pages`."""
+        safe_limit = max(1, min(page_size, 200))
+        collected: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        cursor: str | None = None
+        obs_at = datetime.now(UTC)
+        is_complete = True
+
+        for page_idx in range(max_pages):
+            batch, obs_at = self.list_payments(
+                status=status,
+                after_id=cursor,
+                limit=safe_limit,
+            )
+            for item in batch:
+                pid = str(item.get("payment_id") or item.get("id") or "")
+                if pid and pid not in seen_ids:
+                    seen_ids.add(pid)
+                    collected.append(item)
+            if len(batch) < safe_limit:
+                is_complete = True
+                break
+            next_cursor = str(batch[-1].get("payment_id") or batch[-1].get("id") or "")
+            if not next_cursor or next_cursor == cursor:
+                is_complete = True
+                break
+            cursor = next_cursor
+            if page_idx == max_pages - 1:
+                is_complete = False
+        return collected, obs_at, is_complete
+
+    def list_all_refunds(
+        self,
+        *,
+        status: str | None = None,
+        page_size: int = 200,
+        max_pages: int = 50,
+    ) -> tuple[list[dict[str, Any]], datetime, bool]:
+        """Walk cursor pagination (`after_id`) across ALL refund pages up to `max_pages`."""
+        safe_limit = max(1, min(page_size, 200))
+        collected: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        cursor: str | None = None
+        obs_at = datetime.now(UTC)
+        is_complete = True
+
+        for page_idx in range(max_pages):
+            batch, obs_at = self.list_refunds(
+                status=status,
+                after_id=cursor,
+                limit=safe_limit,
+            )
+            for item in batch:
+                rid = str(item.get("id") or item.get("refund_id") or "")
+                if rid and rid not in seen_ids:
+                    seen_ids.add(rid)
+                    collected.append(item)
+            if len(batch) < safe_limit:
+                is_complete = True
+                break
+            next_cursor = str(batch[-1].get("id") or batch[-1].get("refund_id") or "")
+            if not next_cursor or next_cursor == cursor:
+                is_complete = True
+                break
+            cursor = next_cursor
+            if page_idx == max_pages - 1:
+                is_complete = False
+        return collected, obs_at, is_complete
 
     def get_inventory(
         self, *, variant_id: str | None = None

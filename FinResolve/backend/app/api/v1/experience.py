@@ -2279,7 +2279,9 @@ def get_experience_business_summary(
     current_session: DemoSession = Depends(get_current_session),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Return real order, payment, refund, and inventory counts from MiniStore."""
+    """Return accurate, complete order, payment, refund, and inventory aggregates from MiniStore."""
+    from app.incidents.payment_status import reconcile_order_payment_status
+
     sid = current_session.id
     sup_state = ensure_supervisor_state(db, sid)
     epoch = sup_state.world_epoch
@@ -2289,88 +2291,119 @@ def get_experience_business_summary(
     )
     active_by_order, _, _, _ = _index_incidents_by_entity(projections)
 
-    if conn is None:
+    def _unavailable(note_vi: str) -> dict[str, Any]:
         return {
             "source_available": False,
+            "completeness": "UNAVAILABLE",
             "world_epoch": epoch,
             "counts": {
                 "total_orders": None,
+                "orders_by_status": {},
                 "confirmed_payments_count": None,
                 "confirmed_payments_value_vnd": None,
+                "payment_success_rate_pct": None,
+                "payment_attempt_success_rate_pct": None,
+                "paid_orders_rate_pct": None,
                 "pending_orders": None,
                 "refunds_count": None,
                 "refunds_value_vnd": None,
+                "completed_refunds_value_vnd": None,
+                "pending_refunds_value_vnd": None,
                 "orders_with_active_issues": len(active_by_order),
                 "inventory_items": None,
             },
-            "note_vi": "Chưa kết nối được nguồn dữ liệu cửa hàng.",
+            "note_vi": note_vi,
             "observed_at": datetime.now(UTC).isoformat(),
         }
+
+    if conn is None:
+        return _unavailable("Chưa kết nối được nguồn dữ liệu cửa hàng.")
 
     try:
-        orders, _ = conn.list_orders(limit=200)
-        payments, _ = conn.list_payments(limit=200)
-        refunds, _ = conn.list_refunds(limit=200)
+        orders, obs_at, orders_complete = conn.list_all_orders()
+        payments, _, pays_complete = conn.list_all_payments()
+        refunds, _, refs_complete = conn.list_all_refunds()
         inventory, _ = conn.get_inventory()
     except CommerceConnectorError:
-        return {
-            "source_available": False,
-            "world_epoch": epoch,
-            "counts": {
-                "total_orders": None,
-                "confirmed_payments_count": None,
-                "confirmed_payments_value_vnd": None,
-                "pending_orders": None,
-                "refunds_count": None,
-                "refunds_value_vnd": None,
-                "orders_with_active_issues": len(active_by_order),
-                "inventory_items": None,
-            },
-            "note_vi": "Nguồn dữ liệu cửa hàng tạm thời không phản hồi.",
-            "observed_at": datetime.now(UTC).isoformat(),
-        }
+        return _unavailable("Nguồn dữ liệu cửa hàng tạm thời không phản hồi.")
 
+    is_complete = orders_complete and pays_complete and refs_complete
     succeeded_pays = [p for p in payments if str(p.get("status") or "").upper() == "SUCCEEDED"]
     confirmed_pay_value = sum(int(p.get("amount_vnd") or 0) for p in succeeded_pays)
+
+    orders_by_status: dict[str, int] = {}
+    for o in orders:
+        st = str(o.get("status") or "UNKNOWN").upper()
+        orders_by_status[st] = orders_by_status.get(st, 0) + 1
+
     pending_orders = sum(
-        1
-        for o in orders
-        if str(o.get("status") or "").upper() in ("PENDING_PAYMENT", "CONFIRMED", "PROCESSING")
+        orders_by_status.get(st, 0) for st in ("PENDING_PAYMENT", "CONFIRMED", "PROCESSING")
     )
-    refunds_value = sum(
+    # Financial rule: NEVER add PENDING refunds into completed refunded value!
+    completed_refunds_value = sum(
         int(r.get("amount_vnd") or 0)
         for r in refunds
-        if str(r.get("status") or "").upper() in ("SUCCEEDED", "PENDING")
+        if str(r.get("status") or "").upper() == "SUCCEEDED"
     )
-    success_rate = (
+    pending_refunds_value = sum(
+        int(r.get("amount_vnd") or 0)
+        for r in refunds
+        if str(r.get("status") or "").upper() == "PENDING"
+    )
+    attempt_success_rate = (
         round((len(succeeded_pays) / len(payments)) * 100.0, 1) if len(payments) > 0 else None
+    )
+
+    pays_by_order: dict[str, list[dict[str, Any]]] = {}
+    for p in payments:
+        oid_p = str(p.get("order_id") or "")
+        if oid_p:
+            pays_by_order.setdefault(oid_p, []).append(p)
+    paid_orders_count = sum(
+        1
+        for o in orders
+        if reconcile_order_payment_status(o, pays_by_order.get(str(o.get("id") or ""), [])).status
+        in ("PAID", "PARTIALLY_REFUNDED", "REFUNDED")
+    )
+    paid_orders_rate = (
+        round((paid_orders_count / len(orders)) * 100.0, 1) if len(orders) > 0 else None
     )
 
     return {
         "source_available": True,
+        "completeness": "COMPLETE" if is_complete else "TRUNCATED",
         "world_epoch": epoch,
-        "truncated_at_limit": len(orders) >= 200 or len(payments) >= 200,
+        "truncated_at_limit": not is_complete,
         "counts": {
             "total_orders": len(orders),
+            "orders_by_status": orders_by_status,
             "confirmed_payments_count": len(succeeded_pays),
+            "total_payment_attempts": len(payments),
             "confirmed_payments_value_vnd": confirmed_pay_value,
-            "payment_success_rate_pct": success_rate,
+            "payment_success_rate_pct": attempt_success_rate,
+            "payment_attempt_success_rate_pct": attempt_success_rate,
+            "paid_orders_count": paid_orders_count,
+            "paid_orders_rate_pct": paid_orders_rate,
             "pending_orders": pending_orders,
             "refunds_count": len(refunds),
-            "refunds_value_vnd": refunds_value,
+            "refunds_value_vnd": completed_refunds_value,
+            "completed_refunds_value_vnd": completed_refunds_value,
+            "pending_refunds_value_vnd": pending_refunds_value,
             "orders_with_active_issues": len(active_by_order),
             "inventory_items": len(inventory),
         },
         "note_vi": (
             "Tổng giá trị thanh toán đã xác nhận (chưa trừ hoàn tiền — không phải doanh thu thuần)."
+            if is_complete
+            else "Dữ liệu hiển thị là tập con trong giới hạn trang truy vấn hiện tại."
         ),
-        "observed_at": datetime.now(UTC).isoformat(),
+        "observed_at": obs_at.isoformat(),
     }
 
 
 @router.get(
     "/business/orders",
-    summary="Deduplicated real MiniStore orders with search, filter, pagination & incident links",
+    summary="Deduplicated MiniStore orders with full pagination & authoritative payment status",
 )
 def list_experience_business_orders(
     page: int = 1,
@@ -2381,7 +2414,9 @@ def list_experience_business_orders(
     current_session: DemoSession = Depends(get_current_session),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Return 1 unique row per order_id enriched with active incidents (never recovered alerts)."""
+    """Return 1 unique row per order_id across ALL pages with authoritative payment status."""
+    from app.incidents.payment_status import reconcile_order_payment_status
+
     sid = current_session.id
     sup_state = ensure_supervisor_state(db, sid)
     epoch = sup_state.world_epoch
@@ -2396,35 +2431,37 @@ def list_experience_business_orders(
     if conn is None:
         return {
             "source_available": False,
+            "completeness": "UNAVAILABLE",
             "page": safe_page,
             "page_size": safe_size,
-            "total": 0,
+            "total": None,
             "has_more": False,
             "items": [],
             "observed_at": datetime.now(UTC).isoformat(),
         }
 
     try:
-        raw_orders, _ = conn.list_orders(limit=200)
-        raw_payments, _ = conn.list_payments(limit=200)
+        raw_orders, obs_at, orders_complete = conn.list_all_orders()
+        raw_payments, _, pays_complete = conn.list_all_payments()
     except CommerceConnectorError:
         return {
             "source_available": False,
+            "completeness": "UNAVAILABLE",
             "page": safe_page,
             "page_size": safe_size,
-            "total": 0,
+            "total": None,
             "has_more": False,
             "items": [],
             "observed_at": datetime.now(UTC).isoformat(),
         }
 
-    pay_by_order: dict[str, dict[str, Any]] = {}
+    pays_by_order: dict[str, list[dict[str, Any]]] = {}
     for p in raw_payments:
         oid_p = str(p.get("order_id") or "")
-        if oid_p and oid_p not in pay_by_order:
-            pay_by_order[oid_p] = p
+        if oid_p:
+            pays_by_order.setdefault(oid_p, []).append(p)
 
-    # Strictly deduplicate by order_id (1 order = 1 row)
+    # Strictly deduplicate by order_id (1 order = 1 row) with authoritative payment reconciliation
     seen_ids: set[str] = set()
     rows: list[dict[str, Any]] = []
     for o in raw_orders:
@@ -2434,20 +2471,34 @@ def list_experience_business_orders(
         seen_ids.add(oid)
         act_incs = active_by_order.get(oid, [])
         hist_incs = hist_by_order.get(oid, [])
-        pay = pay_by_order.get(oid)
+        raw_ord_pays = o.get("payments")
+        order_pays: list[dict[str, Any]] = pays_by_order.get(oid) or (
+            list(raw_ord_pays) if isinstance(raw_ord_pays, list) else []
+        )
+        pay_rec = reconcile_order_payment_status(o, order_pays)
+        raw_total = (
+            o.get("total_vnd")
+            if o.get("total_vnd") is not None
+            else (
+                o.get("total_amount_vnd")
+                if o.get("total_amount_vnd") is not None
+                else o.get("amount_vnd")
+            )
+        )
         rows.append(
             {
                 "order_id": oid,
                 "status": str(o.get("status") or ""),
-                "payment_status": str(pay.get("status") or "")
-                if pay
-                else str(o.get("payment_status") or ""),
-                "total_amount_vnd": int(o.get("total_amount_vnd") or o.get("amount_vnd") or 0),
+                "payment_status": pay_rec.status,
+                "payment_attempts_count": pay_rec.attempts_count,
+                "payment_contradiction": pay_rec.has_contradiction,
+                "payment_contradiction_reason": pay_rec.contradiction_reason,
+                "total_amount_vnd": int(raw_total) if raw_total is not None else None,
                 "currency": str(o.get("currency") or "VND"),
-                "customer_name": o.get("customer_name") or o.get("customer_email") or "Khách lẻ",
+                "customer_name": str(o.get("customer_name") or "Khách lẻ"),
                 "items_count": len(o.get("items") or [])
                 if isinstance(o.get("items"), list)
-                else int(o.get("item_count") or 0),
+                else (int(o["item_count"]) if o.get("item_count") is not None else None),
                 "reconciliation_status": o.get("reconciliation_status"),
                 "created_at": o.get("created_at"),
                 "updated_at": o.get("updated_at"),
@@ -2469,37 +2520,52 @@ def list_experience_business_orders(
         sf = status_filter.strip().upper()
         rows = [r for r in rows if str(r["status"]).upper() == sf]
     if only_issues:
-        rows = [r for r in rows if len(r["active_incidents"]) > 0]
+        rows = [
+            r
+            for r in rows
+            if len(r["active_incidents"]) > 0 or bool(r.get("payment_contradiction"))
+        ]
     if search and search.strip():
         q = search.strip().lower()
         rows = [
-            r for r in rows if q in f"{r['order_id']} {r['customer_name']} {r['status']}".lower()
+            r
+            for r in rows
+            if q
+            in f"{r['order_id']} {r['customer_name']} {r['status']} {r['payment_status']}".lower()
         ]
 
-    rows.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
+    # Stable sort by (created_at desc, order_id desc) so identical timestamps never jitter
+    rows.sort(
+        key=lambda r: (str(r.get("created_at") or ""), str(r.get("order_id") or "")),
+        reverse=True,
+    )
     offset = (safe_page - 1) * safe_size
     paged = rows[offset : offset + safe_size]
+    is_complete = orders_complete and pays_complete
     return {
         "source_available": True,
+        "completeness": "COMPLETE" if is_complete else "TRUNCATED",
         "page": safe_page,
         "page_size": safe_size,
         "total": len(rows),
         "has_more": (offset + safe_size) < len(rows),
         "items": paged,
-        "observed_at": datetime.now(UTC).isoformat(),
+        "observed_at": obs_at.isoformat(),
     }
 
 
 @router.get(
     "/business/orders/{order_id}",
-    summary="Full scoped order detail with items, payments, order-only timeline & linked incidents",
+    summary="Full scoped order detail with items, payments, refunds, timeline & linked incidents",
 )
 def get_experience_business_order_detail(
     order_id: str,
     current_session: DemoSession = Depends(get_current_session),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Return authoritative order detail, items, payments, timeline, and linked incidents."""
+    """Return authoritative order detail, items, payments, refunds, timeline & partial errors."""
+    from app.incidents.payment_status import reconcile_order_payment_status
+
     sid = current_session.id
     sup_state = ensure_supervisor_state(db, sid)
     epoch = sup_state.world_epoch
@@ -2510,7 +2576,7 @@ def get_experience_business_order_detail(
         )
 
     try:
-        order = conn.get_order(order_id)
+        order_env = conn.get_order(order_id)
     except CommerceConnectorError as exc:
         if exc.status_code == 404:
             raise HTTPException(
@@ -2520,21 +2586,61 @@ def get_experience_business_order_detail(
             status_code=status.HTTP_502_BAD_GATEWAY, detail="COMMERCE_UNAVAILABLE"
         ) from exc
 
+    order_data = (
+        order_env.get("data")
+        if isinstance(order_env, dict) and isinstance(order_env.get("data"), dict)
+        else order_env
+    )
+    # Redact sensitive customer email if present
+    if isinstance(order_data, dict) and "customer_email" in order_data:
+        order_data = {k: v for k, v in order_data.items() if k != "customer_email"}
+
+    partial_errors: dict[str, bool] = {"payments": False, "timeline": False, "refunds": False}
+
     timeline_events: list[dict[str, Any]] = []
     try:
         tl = conn.get_order_timeline(order_id)
-        raw_tl = tl.get("events") or tl.get("timeline") or []
-        if isinstance(raw_tl, list):
-            timeline_events = [e for e in raw_tl if isinstance(e, dict)]
+        tl_inner = tl.get("data") if isinstance(tl, dict) and "data" in tl else tl
+        if isinstance(tl_inner, list):
+            timeline_events = [e for e in tl_inner if isinstance(e, dict)]
+        elif isinstance(tl_inner, dict):
+            raw_tl = tl_inner.get("events") or tl_inner.get("timeline") or []
+            if isinstance(raw_tl, list):
+                timeline_events = [e for e in raw_tl if isinstance(e, dict)]
     except CommerceConnectorError:
-        timeline_events = []
+        partial_errors["timeline"] = True
 
     payments_for_order: list[dict[str, Any]] = []
     try:
-        all_pays, _ = conn.list_payments(limit=200)
+        all_pays, _, _ = conn.list_all_payments()
         payments_for_order = [p for p in all_pays if str(p.get("order_id") or "") == order_id]
     except CommerceConnectorError:
-        payments_for_order = []
+        if isinstance(order_data, dict) and isinstance(order_data.get("payments"), list):
+            payments_for_order = list(order_data["payments"])
+        else:
+            partial_errors["payments"] = True
+
+    refunds_for_order: list[dict[str, Any]] = []
+    try:
+        all_refs, _, _ = conn.list_all_refunds()
+        pay_ids = {
+            str(p.get("payment_id") or p.get("id") or "")
+            for p in payments_for_order
+            if p.get("payment_id") or p.get("id")
+        }
+        refunds_for_order = [
+            r
+            for r in all_refs
+            if str(r.get("order_id") or "") == order_id or str(r.get("payment_id") or "") in pay_ids
+        ]
+    except CommerceConnectorError:
+        partial_errors["refunds"] = True
+
+    pay_rec = reconcile_order_payment_status(
+        order_data if isinstance(order_data, dict) else {},
+        payments_for_order,
+        refunds_for_order,
+    )
 
     projections, _, _ = _load_session_incident_projections(
         db, sid=sid, epoch=epoch, sup_state=sup_state
@@ -2542,9 +2648,25 @@ def get_experience_business_order_detail(
     active_by_order, hist_by_order, _, _ = _index_incidents_by_entity(projections)
 
     return {
-        "order": order,
+        "world_epoch": epoch,
+        "order": order_data,
         "payments": payments_for_order,
+        "refunds": refunds_for_order,
+        "payment_reconciliation": {
+            "status": pay_rec.status,
+            "total_succeeded_vnd": pay_rec.total_succeeded_vnd,
+            "total_refunded_vnd": pay_rec.total_refunded_vnd,
+            "pending_refund_vnd": pay_rec.pending_refund_vnd,
+            "attempts_count": pay_rec.attempts_count,
+            "succeeded_count": pay_rec.succeeded_count,
+            "failed_count": pay_rec.failed_count,
+            "pending_count": pay_rec.pending_count,
+            "unknown_count": pay_rec.unknown_count,
+            "has_contradiction": pay_rec.has_contradiction,
+            "contradiction_reason": pay_rec.contradiction_reason,
+        },
         "timeline": timeline_events,
+        "partial_errors": partial_errors,
         "active_incidents": active_by_order.get(order_id, []),
         "historical_incidents": hist_by_order.get(order_id, []),
         "observed_at": datetime.now(UTC).isoformat(),
@@ -2553,7 +2675,7 @@ def get_experience_business_order_detail(
 
 @router.get(
     "/business/payments",
-    summary="Deduplicated real MiniStore payments with search, filter, pagination & incidents",
+    summary="Deduplicated real MiniStore payments with full pagination, search, filter & incidents",
 )
 def list_experience_business_payments(
     page: int = 1,
@@ -2563,7 +2685,7 @@ def list_experience_business_payments(
     current_session: DemoSession = Depends(get_current_session),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Return 1 unique row per payment_id enriched with active payment-scoped incidents."""
+    """Return 1 unique row per payment_id across ALL pages enriched with active incidents."""
     sid = current_session.id
     sup_state = ensure_supervisor_state(db, sid)
     epoch = sup_state.world_epoch
@@ -2578,22 +2700,24 @@ def list_experience_business_payments(
     if conn is None:
         return {
             "source_available": False,
+            "completeness": "UNAVAILABLE",
             "page": safe_page,
             "page_size": safe_size,
-            "total": 0,
+            "total": None,
             "has_more": False,
             "items": [],
             "observed_at": datetime.now(UTC).isoformat(),
         }
 
     try:
-        raw_payments, _ = conn.list_payments(limit=200)
+        raw_payments, obs_at, is_complete = conn.list_all_payments()
     except CommerceConnectorError:
         return {
             "source_available": False,
+            "completeness": "UNAVAILABLE",
             "page": safe_page,
             "page_size": safe_size,
-            "total": 0,
+            "total": None,
             "has_more": False,
             "items": [],
             "observed_at": datetime.now(UTC).isoformat(),
@@ -2611,12 +2735,13 @@ def list_experience_business_payments(
             {
                 "payment_id": pid,
                 "order_id": p.get("order_id"),
-                "amount_vnd": int(p.get("amount_vnd") or 0),
-                "provider": p.get("provider") or "MOCK",
+                "amount_vnd": int(p["amount_vnd"]) if p.get("amount_vnd") is not None else None,
+                "provider": p.get("provider") or "UNKNOWN",
                 "status": str(p.get("status") or ""),
                 "is_synced_to_order": bool(p.get("is_synced_to_order", False)),
                 "reconciliation_required": bool(p.get("reconciliation_required", False)),
                 "refunded_amount_vnd": int(p.get("refunded_amount_vnd") or 0),
+                "pending_refund_amount_vnd": int(p.get("pending_refund_amount_vnd") or 0),
                 "confirmed_at": p.get("confirmed_at") or p.get("created_at"),
                 "active_incidents": [
                     {
@@ -2637,31 +2762,39 @@ def list_experience_business_payments(
         q = search.strip().lower()
         rows = [r for r in rows if q in f"{r['payment_id']} {r['order_id']} {r['status']}".lower()]
 
-    rows.sort(key=lambda r: str(r.get("confirmed_at") or ""), reverse=True)
+    rows.sort(
+        key=lambda r: (str(r.get("confirmed_at") or ""), str(r.get("payment_id") or "")),
+        reverse=True,
+    )
     offset = (safe_page - 1) * safe_size
     return {
         "source_available": True,
+        "completeness": "COMPLETE" if is_complete else "TRUNCATED",
         "page": safe_page,
         "page_size": safe_size,
         "total": len(rows),
         "has_more": (offset + safe_size) < len(rows),
         "items": rows[offset : offset + safe_size],
-        "observed_at": datetime.now(UTC).isoformat(),
+        "observed_at": obs_at.isoformat(),
     }
 
 
 @router.get(
     "/business/refunds",
-    summary="Real MiniStore refund records (distinguishing legitimate refunds from anomalies)",
+    summary="Real MiniStore refund records with full pagination & refund-scoped incidents",
 )
 def list_experience_business_refunds(
+    page: int = 1,
+    page_size: int = 20,
     current_session: DemoSession = Depends(get_current_session),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Return real refund records from MiniStore enriched with active refund incidents."""
+    """Return real refund records across ALL pages enriched with refund-scoped active incidents."""
     sid = current_session.id
     sup_state = ensure_supervisor_state(db, sid)
     epoch = sup_state.world_epoch
+    safe_page = max(1, page)
+    safe_size = max(1, min(100, page_size))
     _, conn = _resolve_business_connector(db, sid=sid, epoch=epoch)
     projections, _, _ = _load_session_incident_projections(
         db, sid=sid, epoch=epoch, sup_state=sup_state
@@ -2671,16 +2804,24 @@ def list_experience_business_refunds(
     if conn is None:
         return {
             "source_available": False,
-            "total": 0,
+            "completeness": "UNAVAILABLE",
+            "page": safe_page,
+            "page_size": safe_size,
+            "total": None,
+            "has_more": False,
             "items": [],
             "observed_at": datetime.now(UTC).isoformat(),
         }
     try:
-        raw_refunds, _ = conn.list_refunds(limit=200)
+        raw_refunds, obs_at, is_complete = conn.list_all_refunds()
     except CommerceConnectorError:
         return {
             "source_available": False,
-            "total": 0,
+            "completeness": "UNAVAILABLE",
+            "page": safe_page,
+            "page_size": safe_size,
+            "total": None,
+            "has_more": False,
             "items": [],
             "observed_at": datetime.now(UTC).isoformat(),
         }
@@ -2690,7 +2831,7 @@ def list_experience_business_refunds(
             "refund_id": str(r.get("id") or r.get("refund_id") or ""),
             "payment_id": r.get("payment_id"),
             "order_id": r.get("order_id"),
-            "amount_vnd": int(r.get("amount_vnd") or 0),
+            "amount_vnd": int(r["amount_vnd"]) if r.get("amount_vnd") is not None else None,
             "status": str(r.get("status") or ""),
             "reason": r.get("reason"),
             "created_at": r.get("created_at"),
@@ -2702,11 +2843,20 @@ def list_experience_business_refunds(
         }
         for r in raw_refunds
     ]
+    items.sort(
+        key=lambda r: (str(r.get("created_at") or ""), str(r.get("refund_id") or "")),
+        reverse=True,
+    )
+    offset = (safe_page - 1) * safe_size
     return {
         "source_available": True,
+        "completeness": "COMPLETE" if is_complete else "TRUNCATED",
+        "page": safe_page,
+        "page_size": safe_size,
         "total": len(items),
-        "items": items,
-        "observed_at": datetime.now(UTC).isoformat(),
+        "has_more": (offset + safe_size) < len(items),
+        "items": items[offset : offset + safe_size],
+        "observed_at": obs_at.isoformat(),
     }
 
 
@@ -2726,16 +2876,18 @@ def list_experience_business_inventory(
     if conn is None:
         return {
             "source_available": False,
-            "total": 0,
+            "completeness": "UNAVAILABLE",
+            "total": None,
             "items": [],
             "observed_at": datetime.now(UTC).isoformat(),
         }
     try:
-        raw_inv, _ = conn.get_inventory()
+        raw_inv, obs_at = conn.get_inventory()
     except CommerceConnectorError:
         return {
             "source_available": False,
-            "total": 0,
+            "completeness": "UNAVAILABLE",
+            "total": None,
             "items": [],
             "observed_at": datetime.now(UTC).isoformat(),
         }
@@ -2760,7 +2912,8 @@ def list_experience_business_inventory(
         )
     return {
         "source_available": True,
+        "completeness": "COMPLETE",
         "total": len(items),
         "items": items,
-        "observed_at": datetime.now(UTC).isoformat(),
+        "observed_at": obs_at.isoformat(),
     }

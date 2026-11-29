@@ -363,12 +363,13 @@ def service_get_refund_history(
 @router.get("/refunds")
 def service_list_refunds(
     status: str | None = Query(default=None, max_length=32),
+    after_id: str | None = Query(default=None, max_length=64),
     limit: int = Query(default=50, ge=1, le=200),
     principal: ServicePrincipal = Depends(get_service_principal),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
     stmt = (
-        select(RefundTransaction)
+        select(RefundTransaction, Payment.order_id)
         .join(Payment, RefundTransaction.payment_id == Payment.id)
         .join(Order, Payment.order_id == Order.id)
         .where(
@@ -379,19 +380,53 @@ def service_list_refunds(
     )
     if status:
         stmt = stmt.where(RefundTransaction.status == status.strip().upper())
-    rows = list(db.scalars(stmt.order_by(RefundTransaction.created_at.desc()).limit(limit)).all())
+    if after_id:
+        anchor = db.scalar(
+            select(RefundTransaction)
+            .join(Payment, RefundTransaction.payment_id == Payment.id)
+            .join(Order, Payment.order_id == Order.id)
+            .where(
+                RefundTransaction.id == after_id,
+                RefundTransaction.merchant_id == principal.merchant_id,
+                Order.commerce_session_id == principal.commerce_session_id,
+                Order.world_epoch == principal.world_epoch,
+            )
+        )
+        if anchor is None:
+            raise CommerceError(
+                ErrorCode.BAD_REQUEST,
+                f"Invalid refund cursor after_id '{after_id}'",
+                status_code=400,
+            )
+        stmt = stmt.where(
+            or_(
+                RefundTransaction.created_at > anchor.created_at,
+                and_(
+                    RefundTransaction.created_at == anchor.created_at,
+                    RefundTransaction.id > anchor.id,
+                ),
+            )
+        )
+    rows = list(
+        db.execute(
+            stmt.order_by(RefundTransaction.created_at.asc(), RefundTransaction.id.asc()).limit(
+                limit
+            )
+        ).all()
+    )
     return [
         {
             "id": r.id,
             "refund_request_id": r.refund_request_id,
             "payment_id": r.payment_id,
+            "order_id": oid,
             "provider": r.provider,
             "provider_refund_ref": r.provider_refund_ref,
             "amount_vnd": r.amount_vnd,
             "status": r.status,
             "created_at": r.created_at.isoformat(),
         }
-        for r in rows
+        for r, oid in rows
     ]
 
 
