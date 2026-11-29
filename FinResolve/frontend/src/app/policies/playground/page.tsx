@@ -48,6 +48,7 @@ export default async function PlaygroundPage({ searchParams }: { searchParams: P
           {result.recommendation && <p className="font-semibold text-blue-900">{policyLabel(result.recommendation)}</p>}
           {result.missing_context.length > 0 && <p className="break-words text-sm">Còn thiếu {result.missing_context.join(", ")}</p>}
           <p className="break-all text-xs text-slate-600">Snapshot {result.revision}</p>
+          <p className="break-all text-xs text-slate-600">Revision tra cứu {result.activation_revision}</p>
         </section>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

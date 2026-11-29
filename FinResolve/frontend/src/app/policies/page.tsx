@@ -50,6 +50,9 @@ export default async function PoliciesPage({ searchParams }: { searchParams: Pro
           Agent và mô phỏng đang dùng snapshot P0.
         </p>
       )}
+      <p className="break-words text-sm text-slate-700">
+        Agent tra cứu {meta.active.advisory_records} bản ghi P0. {meta.active.records - meta.active.advisory_records} bản ghi cần hiệu chỉnh chỉ còn trong lịch sử.
+      </p>
       {counts.packs.MOMO > 0 && (
         <Link prefetch={false} href={`/policies?snapshot=${snapshot}&pack=MOMO`}
           aria-current={filters.pack === "MOMO" ? "page" : undefined}
@@ -59,6 +62,8 @@ export default async function PoliciesPage({ searchParams }: { searchParams: Pro
       )}
       <details className={`${panel} text-sm`}>
         <summary className="cursor-pointer font-semibold">Tổng quan đối chiếu nghiên cứu</summary>
+        <p className="mt-3 break-all">Snapshot {counts.revision}</p>
+        <p className="break-all">Revision sử dụng cho tra cứu {meta.activation_revision}</p>
         <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {Object.entries(counts.review_statuses).map(([status, total]) => (
             <li key={status}>

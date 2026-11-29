@@ -20,6 +20,7 @@ from app.knowledge.policy_registry import (
     PolicyRecord,
     Product,
     Provider,
+    get_advisory_activation,
     get_registry,
     local_date,
 )
@@ -116,6 +117,7 @@ class PolicyHit(BaseModel):
 
 class PolicyLookup(BaseModel):
     revision: str
+    activation_revision: str | None = None
     scope: dict[str, str | bool | None]
     applicability_status: str
     hits: list[PolicyHit]
@@ -244,6 +246,7 @@ def _eligible(row: PolicyRecord, context: PolicyContext) -> tuple[Lane, list[str
 
 def lookup_policy(context: PolicyContext, args: PolicyLookupArgs) -> PolicyLookup:
     registry = get_registry()
+    activation = get_advisory_activation()
     try:
         public = get_public_catalog()
     except (OSError, ValueError, KeyError):
@@ -255,6 +258,8 @@ def lookup_policy(context: PolicyContext, args: PolicyLookupArgs) -> PolicyLooku
     known_codes = {str(context.facts[key]) for key in keys if context.facts.get(key) is not None}
     ranked: list[tuple[int, PolicyRecord, Lane, list[str]]] = []
     for row in registry.records:
+        if row.ref in activation.excluded_refs:
+            continue
         eligibility = _eligible(row, context)
         if eligibility is None or (
             args.topic and args.topic != row.topic and row.pack != "INTERNAL"
@@ -367,6 +372,7 @@ def lookup_policy(context: PolicyContext, args: PolicyLookupArgs) -> PolicyLooku
     recommendation, consulted, decision_missing = _recommend(context, hits)
     return PolicyLookup(
         revision=registry.revision,
+        activation_revision=activation.revision,
         scope={
             "payment_provider": context.payment_provider,
             "commerce_platform": context.commerce_platform,

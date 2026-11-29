@@ -17,6 +17,7 @@ export type PolicySource = {
 };
 
 export type PolicyRow = {
+  advisory_state: "ACTIVE_ADVISORY" | "QUARANTINED" | "CANDIDATE";
   ref: string;
   policy_id: string;
   version: string;
@@ -61,6 +62,7 @@ export type PolicyDetail = PolicyRow & {
 };
 
 export type SnapshotMeta = {
+  advisory_records: number;
   revision: string;
   records: number;
   unique_ids: number;
@@ -73,6 +75,7 @@ export type SnapshotMeta = {
 };
 
 export type PolicyMeta = {
+  activation_revision: string;
   active: SnapshotMeta;
   candidate: SnapshotMeta;
   review_revision: string;
@@ -81,6 +84,7 @@ export type PolicyMeta = {
 };
 
 export type PlaygroundResult = {
+  activation_revision: string;
   input: { operation: string; profile: string; facts: Record<string, string | number | boolean> };
   recommendation: string | null;
   status: string;

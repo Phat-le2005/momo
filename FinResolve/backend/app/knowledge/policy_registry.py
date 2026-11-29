@@ -202,6 +202,18 @@ class PolicyRegistry:
     sources: Mapping[str, PolicySource]
 
 
+class ActivationManifest(SnapshotModel):
+    schema_version: Literal[1]
+    snapshot_revision: str
+    excluded: dict[str, str]
+
+
+@dataclass(frozen=True)
+class AdvisoryActivation:
+    revision: str
+    excluded_refs: frozenset[str]
+
+
 def _canonical(data: Any) -> bytes:
     return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
 
@@ -291,6 +303,30 @@ def load_registry(directory: Path = DATA, *, candidate: bool = False) -> PolicyR
 def get_registry() -> PolicyRegistry:
     """A process uses one validated snapshot. No dynamic reload or network ingestion."""
     return load_registry()
+
+
+def load_advisory_activation(directory: Path, registry: PolicyRegistry) -> AdvisoryActivation:
+    manifest = ActivationManifest.model_validate_json(
+        (directory / "activation_manifest.json").read_text(encoding="utf-8")
+    )
+    if manifest.snapshot_revision != registry.revision:
+        raise ValueError("Advisory activation does not match the policy snapshot")
+    corrections = json.loads((directory / "corrections.json").read_text(encoding="utf-8"))
+    reviewed_exclusions = {row["old_ref"]: row["old_record_sha256"] for row in corrections}
+    if manifest.excluded != reviewed_exclusions:
+        raise ValueError("Known corrections must be excluded from advisory retrieval")
+    digests = {record.ref: record.record_sha256 for record in registry.records}
+    if any(digests.get(ref) != digest for ref, digest in manifest.excluded.items()):
+        raise ValueError("Advisory activation contains an unknown or changed record")
+    return AdvisoryActivation(
+        hashlib.sha256(_canonical(manifest.model_dump())).hexdigest(),
+        frozenset(manifest.excluded),
+    )
+
+
+@lru_cache(maxsize=1)
+def get_advisory_activation() -> AdvisoryActivation:
+    return load_advisory_activation(DATA, get_registry())
 
 
 def local_date(value: date | datetime | None) -> date | None:

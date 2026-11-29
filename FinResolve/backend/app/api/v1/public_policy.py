@@ -69,6 +69,7 @@ def meta(request: Request, catalog: Catalog) -> Response:
             "active": catalog.meta("active"),
             "candidate": catalog.meta("candidate"),
             "review_revision": catalog.review_revision,
+            "activation_revision": catalog.activation.revision,
             "candidate_changes": len(
                 {row.ref for row in catalog.candidate.records}
                 - {row.ref for row in catalog.active.records}
@@ -211,6 +212,7 @@ def playground(
             "scenario": scenario,
             "simulated": True,
             "revision": lookup.revision,
+            "activation_revision": lookup.activation_revision,
             "input": {
                 "operation": context.operation,
                 "profile": context.reference_profile,

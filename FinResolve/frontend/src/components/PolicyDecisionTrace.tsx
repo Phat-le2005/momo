@@ -21,6 +21,7 @@ type PolicyHit = {
 
 export type PolicyLookupTrace = {
   revision?: string;
+  activation_revision?: string | null;
   scope: Record<string, string | boolean | null>;
   applicability_status: string;
   missing_context: string[];
@@ -90,6 +91,8 @@ export function PolicyDecisionTrace({
       <p className="mt-2 text-slate-700">
         {scope.length > 0 ? scope.join(" · ") : "Phạm vi chưa xác định"}
       </p>
+      {lookup.activation_revision && <p className="break-all text-slate-600">Revision tra cứu {lookup.activation_revision}</p>}
+      {!lookup.activation_revision && <p className="text-slate-600">Tra cứu lịch sử. Xem trạng thái hiệu chỉnh trong chi tiết phiên bản.</p>}
       {lookup.recommendation && (
         <p className="mt-1 font-medium text-sky-950">
           {labels[lookup.recommendation] ?? lookup.recommendation}

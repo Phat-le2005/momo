@@ -25,6 +25,7 @@ export function PolicyCard({ policy }: { policy: PolicyRow }) {
       <p className="break-all text-xs text-slate-600">{policy.ref}</p>
       <p className="text-xs font-medium text-slate-700">
         {policy.snapshot === "candidate" && "Ứng viên · "}
+        {policy.advisory_state === "QUARANTINED" && "Chỉ lưu lịch sử · "}
         {policyLabel(policy.review_status)} · {policyLabel(policy.validity)}
       </p>
       <div className="mt-auto border-t border-blue-100 pt-3 text-xs leading-relaxed text-slate-700">

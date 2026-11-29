@@ -34,6 +34,11 @@ export default async function PolicyPage({ params, searchParams }: {
         </p>
         <CopyPolicyLink/>
       </header>
+      {policy.advisory_state === "QUARANTINED" && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          Bản ghi lịch sử đang chờ hiệu chỉnh. Agent và mô phỏng đã loại phiên bản này khỏi tra cứu.
+        </p>
+      )}
       <div className="grid gap-4 lg:grid-cols-2">
         <section className={`${panel} space-y-3`}><h2 className="text-lg font-bold">Diễn giải từ nguồn</h2><p>{policy.source_summary}</p></section>
         {policy.finresolve_guidance && (

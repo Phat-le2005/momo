@@ -1,0 +1,80 @@
+# Optional isolated LOCAL_MOCK deployment. Use a separate project and env file.
+services:
+  db:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set a unique PostgreSQL password}
+  api:
+    ports: !reset []
+    environment:
+      WEB_ORIGIN: https://${FINRESOLVE_RC_HOST:?set the FinResolve hostname}
+      COMMERCE_PUBLIC_STOREFRONT_URL: https://${FINSHOP_RC_HOST:?set the FinShop hostname}
+  web:
+    ports: !reset []
+    build:
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ""
+    environment:
+      FINRESOLVE_POLICY_API_ORIGIN: http://api:8000
+  commerce-db:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${COMMERCE_POSTGRES_PASSWORD:?set a unique Commerce PostgreSQL password}
+  commerce-api:
+    ports: !reset []
+    environment:
+      COMMERCE_WEB_ORIGIN: https://${FINSHOP_RC_HOST:?set the FinShop hostname}
+      COMMERCE_VNPAY_ENABLED: "false"
+      COMMERCE_VNPAY_TMN_CODE: ""
+      COMMERCE_VNPAY_HASH_SECRET: ""
+      COMMERCE_VNPAY_QUERYDR_ENABLED: "false"
+      COMMERCE_VNPAY_REFUND_ENABLED: "false"
+  commerce-worker:
+    environment:
+      COMMERCE_VNPAY_ENABLED: "false"
+      COMMERCE_VNPAY_TMN_CODE: ""
+      COMMERCE_VNPAY_HASH_SECRET: ""
+      COMMERCE_VNPAY_QUERYDR_ENABLED: "false"
+      COMMERCE_VNPAY_REFUND_ENABLED: "false"
+  commerce-web:
+    ports: !reset []
+    build:
+      args:
+        NEXT_PUBLIC_COMMERCE_API_BASE_URL: ""
+        NEXT_PUBLIC_FINSHOP_VNPAY_SANDBOX: "false"
+  rc-shop-gateway:
+    build:
+      context: ../../MiniStore/backend
+      dockerfile: Dockerfile
+    command: [uvicorn, "app.gateway:gateway_app", "--host", "0.0.0.0", "--port", "8200", "--no-access-log", "--no-proxy-headers"]
+    environment:
+      COMMERCE_PUBLIC_GATEWAY_ENABLED: "true"
+      COMMERCE_GATEWAY_API_UPSTREAM: http://commerce-api:8100
+      COMMERCE_GATEWAY_WEB_UPSTREAM: http://commerce-web:3100
+    depends_on:
+      commerce-api:
+        condition: service_healthy
+      commerce-web:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8200/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  rc-ingress:
+    image: nginx:alpine
+    environment:
+      NGINX_ENVSUBST_FILTER: '^(FINRESOLVE_RC_HOST|FINSHOP_RC_HOST)$'
+      FINRESOLVE_RC_HOST: ${FINRESOLVE_RC_HOST:?set the FinResolve hostname}
+      FINSHOP_RC_HOST: ${FINSHOP_RC_HOST:?set the FinShop hostname}
+    volumes:
+      - ./competition-rc-ingress.conf.template:/etc/nginx/templates/default.conf.template:ro
+    ports:
+      - "127.0.0.1:${RC_INGRESS_PORT:-8280}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+      rc-shop-gateway:
+        condition: service_healthy

@@ -21,6 +21,7 @@ test("Public Policy Center supports anonymous discovery and pinned versions", as
   await page.getByRole("link", { name: "Mở kho tri thức" }).click();
   await expect(page.getByRole("heading", { name: "Chính sách & tri thức" })).toBeVisible();
   await expect(page.getByText("60 kết quả nghiên cứu")).toBeVisible();
+  await expect(page.getByText(/Agent tra cứu 57 bản ghi P0/)).toBeVisible();
   await page.screenshot({ path: info.outputPath("policy-library.png"), animations: "disabled" });
 
   await page.getByRole("textbox", { name: "Tìm chính sách" }).focus();
@@ -45,6 +46,10 @@ test("Public Policy Center supports anonymous discovery and pinned versions", as
   await expect(page.getByRole("heading", { name: "Đối chiếu các nguồn khác nhau" })).toBeVisible();
   await expect(page.getByText(/MOMO-LAZADA-48@/)).toBeVisible();
   await page.screenshot({ path: info.outputPath("policy-compare.png"), animations: "disabled", fullPage: true });
+
+  await page.goto(`${BASE_URL}/policies/MOMO-REFUND-AUTO/research-2026-11-29?revision=f5f2f3f095a380bfd2b89e139e5095a253e204ce55acd6a7d13735cf695e6987`);
+  await expect(page.getByText(/đã loại phiên bản này khỏi tra cứu/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Lịch sử phiên bản" })).toBeVisible();
 
   await page.getByRole("link", { name: "Mô phỏng", exact: true }).click();
   await expect(page.getByText("Chờ trạng thái xác thực cuối cùng")).toBeVisible();
@@ -138,7 +143,7 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
     );
     await page.getByRole("tab", { name: "Thanh toán" }).click();
     await paymentsPromise;
-    await expect(page.getByText(/Giao dịch thanh toán/i)).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^Giao dịch thanh toán \(\d+\)$/ })).toBeVisible();
 
     // 2. Navigate to Monitoring workspace & verify real server analytics time-window switch
     await page.getByRole("link", { name: "Giám sát vận hành", exact: true }).click();

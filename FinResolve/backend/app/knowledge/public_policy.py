@@ -16,10 +16,12 @@ from pydantic import BaseModel, ConfigDict
 
 from app.knowledge.policy_registry import (
     DATA,
+    AdvisoryActivation,
     PolicyRecord,
     PolicyRegistry,
     _canonical,
     get_registry,
+    load_advisory_activation,
     load_registry,
 )
 
@@ -109,6 +111,7 @@ class PublicCatalog:
     source_reviews: dict[str, SourceReview]
     review_revision: str
     corrections: dict[str, str]
+    activation: AdvisoryActivation
 
     def snapshot(self, view: Snapshot) -> PolicyRegistry:
         return self.active if view == "active" else self.candidate
@@ -157,6 +160,13 @@ class PublicCatalog:
             review.public_visibility_proposed == "PUBLIC_CORRECTION_NOTICE_ONLY_UNTIL_REVIEW"
         )
         summary_only = review.public_visibility_proposed == "PUBLIC_SUMMARY_ONLY"
+        advisory_state = (
+            "CANDIDATE"
+            if view == "candidate"
+            else (
+                "QUARANTINED" if record.ref in self.activation.excluded_refs else "ACTIVE_ADVISORY"
+            )
+        )
         sources = [
             {
                 **self.source(view, cite.source_id),
@@ -185,6 +195,7 @@ class PublicCatalog:
             "review_revision": self.review_revision,
             "snapshot": view,
             "advisory_only": True,
+            "advisory_state": advisory_state,
             "sources": sources,
             "scope": record.scope.model_dump(exclude={"binding_selector", "reference_profiles"})
             if not summary_only
@@ -221,6 +232,9 @@ class PublicCatalog:
             ),
             "review_statuses": dict(sorted(reviews.items())),
             "owner_approved": 0,
+            "advisory_records": sum(
+                view == "active" and row.ref not in self.activation.excluded_refs for row in rows
+            ),
         }
 
 
@@ -311,7 +325,14 @@ def load_public_catalog(directory: Path, active: PolicyRegistry) -> PublicCatalo
                 ):
                     raise ValueError("Invalid public policy citation")
     revision = hashlib.sha256(_canonical([source_rows, review_rows, correction_rows])).hexdigest()
-    return PublicCatalog(active, candidate, reviews, source_reviews, revision, corrections)
+    activation = load_advisory_activation(directory, active)
+    if activation.excluded_refs != {
+        row.ref for row in active.records if reviews[row.ref].review_status == "CORRECTION_REQUIRED"
+    }:
+        raise ValueError("Advisory activation is inconsistent with the correction review")
+    return PublicCatalog(
+        active, candidate, reviews, source_reviews, revision, corrections, activation
+    )
 
 
 @lru_cache(maxsize=1)
