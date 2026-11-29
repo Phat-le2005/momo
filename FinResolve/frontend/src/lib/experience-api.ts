@@ -71,11 +71,18 @@ export type ExperienceApproval = {
 
 export type ExperienceRecoveryCommand = {
   id: string;
+  anomaly_id?: string | null;
+  case_id?: string | null;
   command: string;
   state: string;
   execution_certainty: string;
   policy_decision: string;
+  merchant_id?: string | null;
+  commerce_session_id?: string | null;
+  world_epoch?: number | null;
   target_order_id: string | null;
+  target_payment_id?: string | null;
+  target_event_id?: string | null;
   updated_at: string;
 };
 
@@ -105,6 +112,21 @@ export type ExperienceOverviewResponse = {
   sandbox_isolation_mode?: string;
   unresolved_uncertainty_guards?: number;
   updated_at: string;
+  freshness_meta?: {
+    api_responded_at?: string | null;
+    last_successful_scan_at?: string | null;
+    telemetry_window_end?: string | null;
+    worker_heartbeat_at?: string | null;
+  };
+  llm_budget?: {
+    exhausted: boolean;
+    execution_state?: string;
+    calls_used?: number;
+    budget_calls?: number;
+    tokens_used?: number;
+    budget_tokens?: number;
+    friendly_notice_vi?: string | null;
+  };
   guardian: {
     visual_state: GuardianVisualState;
     supervisor_status: string;

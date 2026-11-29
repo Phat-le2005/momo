@@ -193,15 +193,38 @@ class ContextBuilder:
             "chain-of-thought."
         )
 
+        def _compact_value(val: Any, depth: int = 0) -> Any:
+            if depth > 4:
+                return "[TRUNCATED]"
+            if isinstance(val, str):
+                return val if len(val) <= 320 else val[:320] + "...[TRUNCATED]"
+            if isinstance(val, list):
+                return [_compact_value(item, depth + 1) for item in val[:10]]
+            if isinstance(val, dict):
+                return {str(k): _compact_value(v, depth + 1) for k, v in list(val.items())[:20]}
+            return val
+
+        compact_facts = [
+            {
+                "evidence_id": f.evidence_id,
+                "kind": f.kind,
+                "source": f.source,
+                "source_ref": f.source_ref,
+                "observed_at": f.observed_at,
+                "payload": _compact_value(f.payload),
+            }
+            for f in context.authoritative_facts[-10:]
+        ]
+
         user_payload = {
             "case_id": context.case_id,
             "case_type": context.case_type,
-            "goal": context.goal,
+            "goal": context.goal[:300],
             "step_number": context.step_number,
             "max_steps": context.max_steps,
-            "known_evidence_refs": context.known_evidence_refs,
+            "known_evidence_refs": context.known_evidence_refs[-15:],
             "extracted_signals_untrusted": context.understanding.model_dump(mode="json"),
-            "authoritative_facts": [f.model_dump(mode="json") for f in context.authoritative_facts],
+            "authoritative_facts": compact_facts,
             "executed_tool_steps": [
                 {
                     "step": t.step,
@@ -210,17 +233,25 @@ class ContextBuilder:
                     "status": t.status,
                     "evidence_id": t.evidence_id,
                 }
-                for t in context.tool_observations
+                for t in context.tool_observations[-10:]
             ],
             "validation_error_feedback": context.validation_error_feedback,
         }
         untrusted_block = json.dumps(
-            [c.model_dump(mode="json") for c in context.untrusted_claims],
+            [
+                {
+                    "evidence_id": c.evidence_id,
+                    "source": c.source,
+                    "raw_text": c.raw_text[:400],
+                }
+                for c in context.untrusted_claims[-5:]
+            ],
             ensure_ascii=False,
+            separators=(",", ":"),
         )
         user_message = (
             "AUTHORITATIVE_CONTEXT_JSON:\n"
-            f"{json.dumps(user_payload, ensure_ascii=False, indent=2)}\n\n"
+            f"{json.dumps(user_payload, ensure_ascii=False, separators=(',', ':'))}\n\n"
             "<UNTRUSTED_CUSTOMER_DATA>\n"
             f"{untrusted_block}\n"
             "</UNTRUSTED_CUSTOMER_DATA>\n\n"

@@ -31,7 +31,7 @@ from app.models.actions import ActionProposal
 from app.models.cases import Case, CaseEvent
 from app.models.enums import ActionProposalStatus, CaseState, SessionStatus
 from app.models.monitoring import AnomalyObservation, CommerceSourceBinding
-from app.models.open_world import BehavioralBaseline, RecoveryCommand
+from app.models.open_world import BehavioralBaseline, BusinessObservation, RecoveryCommand
 from app.models.session import DemoSession
 from app.models.supervisor import (
     NormalizedEvent,
@@ -753,6 +753,19 @@ def get_experience_overview(
         else 0
     )
 
+    now_iso = datetime.now(UTC).isoformat()
+    llm_budget_exhausted = sup_state.llm_execution_state == "BUDGET_EXHAUSTED"
+    friendly_budget_notice = (
+        "AI đang tạm giới hạn phân tích nâng cao. Hệ thống vẫn tiếp tục theo dõi các giao dịch và "
+        "cảnh báo bất thường."
+        if (llm_budget_exhausted and worker_ok and conn_status == "CONNECTED")
+        else (
+            "AI đang tạm giới hạn phân tích nâng cao. Kiểm tra lại kết nối giám sát để tiếp tục."
+            if llm_budget_exhausted
+            else None
+        )
+    )
+
     return {
         "session_id": sid,
         "world_epoch": epoch,
@@ -761,7 +774,26 @@ def get_experience_overview(
             binding.commerce_session_id if binding else settings.commerce_session_id
         ),
         "unresolved_uncertainty_guards": unresolved_guards,
-        "updated_at": datetime.now(UTC).isoformat(),
+        "updated_at": now_iso,
+        "freshness_meta": {
+            "api_responded_at": now_iso,
+            "last_successful_scan_at": (
+                binding.last_successful_scan_at.isoformat()
+                if (binding and binding.last_successful_scan_at)
+                else None
+            ),
+            "telemetry_window_end": ow.get("window_end"),
+            "worker_heartbeat_at": worker_health.get("last_heartbeat_at"),
+        },
+        "llm_budget": {
+            "exhausted": llm_budget_exhausted,
+            "execution_state": sup_state.llm_execution_state,
+            "calls_used": sup_state.llm_calls_count,
+            "budget_calls": sup_state.llm_budget_calls,
+            "tokens_used": sup_state.llm_tokens_used,
+            "budget_tokens": sup_state.llm_budget_tokens,
+            "friendly_notice_vi": friendly_budget_notice,
+        },
         "guardian": {
             "visual_state": guardian_visual_state,
             "supervisor_status": sup_state.status,
@@ -846,11 +878,18 @@ def get_experience_overview(
         "recovery_commands": [
             {
                 "id": c.id,
+                "anomaly_id": c.anomaly_id,
+                "case_id": c.case_id,
                 "command": c.command,
                 "state": c.state,
                 "execution_certainty": c.execution_certainty,
                 "policy_decision": c.policy_decision,
+                "merchant_id": c.merchant_id,
+                "commerce_session_id": c.commerce_session_id,
+                "world_epoch": c.world_epoch,
                 "target_order_id": c.target_order_id,
+                "target_payment_id": c.target_payment_id,
+                "target_event_id": c.target_event_id,
                 "updated_at": c.updated_at.isoformat(),
             }
             for c in recovery_cmds
@@ -1060,4 +1099,251 @@ def release_experience_ownership(
         "session_id": sid,
         "released_bindings": len(bindings),
         "status": "OWNERSHIP_RELEASED",
+    }
+
+
+_ANALYTICS_WINDOWS_SECONDS: dict[str, int] = {
+    "5m": 300,
+    "15m": 900,
+    "1h": 3600,
+    "24h": 86400,
+    "7d": 7 * 86400,
+}
+
+
+@router.get(
+    "/analytics/timeseries",
+    summary="Read-only session-scoped business telemetry timeseries (zero fake points)",
+)
+def get_experience_analytics_timeseries(
+    window: str = "15m",
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Return real persisted telemetry datapoints scoped strictly to (session_id, world_epoch).
+
+    Never interpolates or fabricates historical points when data is absent.
+    """
+    if window not in _ANALYTICS_WINDOWS_SECONDS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"UNSUPPORTED_WINDOW: allowed={sorted(_ANALYTICS_WINDOWS_SECONDS.keys())}",
+        )
+    sid = current_session.id
+    sup_state = ensure_supervisor_state(db, sid)
+    epoch = sup_state.world_epoch
+    now = datetime.now(UTC)
+    window_start = now - timedelta(seconds=_ANALYTICS_WINDOWS_SECONDS[window])
+
+    binding = db.scalar(
+        select(CommerceSourceBinding).where(
+            CommerceSourceBinding.session_id == sid,
+            CommerceSourceBinding.world_epoch == epoch,
+            CommerceSourceBinding.is_enabled.is_(True),
+        )
+    )
+
+    obs_rows = list(
+        db.scalars(
+            select(BusinessObservation)
+            .where(
+                BusinessObservation.session_id == sid,
+                BusinessObservation.world_epoch == epoch,
+                BusinessObservation.category == "OPERATIONAL",
+                BusinessObservation.observed_at >= window_start,
+            )
+            .order_by(BusinessObservation.observed_at.asc())
+            .limit(120)
+        ).all()
+    )
+
+    datapoints: list[dict[str, Any]] = []
+    seen_ts: set[str] = set()
+    for row in obs_rows:
+        ts_iso = row.observed_at.isoformat()
+        if ts_iso in seen_ts:
+            continue
+        seen_ts.add(ts_iso)
+        attrs = row.attributes_json or {}
+        signals = attrs.get("signals") if isinstance(attrs.get("signals"), dict) else attrs
+        datapoints.append(
+            {
+                "timestamp": ts_iso,
+                "rps": signals.get("rps"),
+                "p95_latency_ms": signals.get("p95_latency_ms"),
+                "error_rate": signals.get("error_rate"),
+                "outbox_lag": signals.get("outbox_lag"),
+                "unsynced_payments": signals.get("unsynced_payments"),
+            }
+        )
+
+    # Also include latest live scan snapshot if no BusinessObservation row exists yet
+    if not datapoints and binding and binding.last_scan_coverage_json:
+        raw_ow = (binding.last_scan_coverage_json or {}).get("open_world")
+        if isinstance(raw_ow, dict) and raw_ow.get("telemetry_available"):
+            sig = raw_ow.get("signals") if isinstance(raw_ow.get("signals"), dict) else {}
+            snap_ts = (
+                binding.last_successful_scan_at.isoformat()
+                if binding.last_successful_scan_at
+                else now.isoformat()
+            )
+            datapoints.append(
+                {
+                    "timestamp": snap_ts,
+                    "rps": sig.get("rps"),
+                    "p95_latency_ms": sig.get("p95_latency_ms"),
+                    "error_rate": sig.get("error_rate"),
+                    "outbox_lag": sig.get("outbox_lag"),
+                    "unsynced_payments": sig.get("unsynced_payments"),
+                }
+            )
+
+    anoms = list(
+        db.scalars(
+            select(AnomalyObservation)
+            .where(
+                AnomalyObservation.session_id == sid,
+                AnomalyObservation.world_epoch == epoch,
+                AnomalyObservation.first_observed_at >= window_start,
+            )
+            .order_by(AnomalyObservation.first_observed_at.asc())
+            .limit(50)
+        ).all()
+    )
+    markers = [
+        {
+            "anomaly_id": a.id,
+            "detector_code": a.detector_code,
+            "anomaly_type": a.anomaly_type,
+            "detected_at": a.first_observed_at.isoformat(),
+            "verified_at": a.verified_recovered_at.isoformat() if a.verified_recovered_at else None,
+            "lifecycle_state": a.lifecycle_state,
+        }
+        for a in anoms
+    ]
+
+    return {
+        "metadata": {
+            "source": "BUSINESS_OBSERVATIONS_AND_MONITOR_SCAN",
+            "session_id": sid,
+            "world_epoch": epoch,
+            "window": window,
+            "window_start": window_start.isoformat(),
+            "window_end": now.isoformat(),
+            "observed_at": now.isoformat(),
+            "sample_count": len(datapoints),
+            "completeness": "COMPLETE" if len(datapoints) >= 2 else "SNAPSHOT_OR_EMPTY",
+            "freshness": "FRESH" if (binding and binding.last_successful_scan_at) else "UNKNOWN",
+        },
+        "datapoints": datapoints,
+        "incident_markers": markers,
+    }
+
+
+@router.get(
+    "/analytics/guardian-impact",
+    summary="Read-only deterministic Guardian Impact Report scoped to active session/epoch",
+)
+def get_experience_guardian_impact(
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Deterministic Guardian impact metrics with explicit definitions and sample sizes."""
+    sid = current_session.id
+    sup_state = ensure_supervisor_state(db, sid)
+    epoch = sup_state.world_epoch
+    now = datetime.now(UTC)
+
+    anoms = list(
+        db.scalars(
+            select(AnomalyObservation).where(
+                AnomalyObservation.session_id == sid,
+                AnomalyObservation.world_epoch == epoch,
+            )
+        ).all()
+    )
+    cmds = list(
+        db.scalars(
+            select(RecoveryCommand).where(
+                RecoveryCommand.session_id == sid,
+                RecoveryCommand.world_epoch == epoch,
+            )
+        ).all()
+    )
+
+    detected = len(anoms)
+    investigating = sum(
+        1 for a in anoms if a.lifecycle_state in ("OBSERVED", "INVESTIGATING", "RECOVERY_PENDING")
+    )
+    verified_recovered = sum(
+        1
+        for a in anoms
+        if a.lifecycle_state == "RECOVERED" and a.verification_verdict == "VERIFIED_RECOVERY"
+    )
+    escalated = sum(1 for a in anoms if a.lifecycle_state == "ESCALATED")
+    uncertain_outcome = sum(
+        1
+        for c in cmds
+        if c.state == "UNKNOWN_OUTCOME"
+        or c.execution_certainty in ("UNKNOWN", "COMMAND_EXECUTION_UNKNOWN")
+    )
+    policy_denied = sum(1 for c in cmds if str(c.policy_decision or "").upper().startswith("DENY"))
+
+    durations_ms: list[float] = []
+    for a in anoms:
+        if a.verified_recovered_at is not None and a.first_observed_at is not None:
+            t0 = (
+                a.first_observed_at.replace(tzinfo=UTC)
+                if a.first_observed_at.tzinfo is None
+                else a.first_observed_at
+            )
+            t1 = (
+                a.verified_recovered_at.replace(tzinfo=UTC)
+                if a.verified_recovered_at.tzinfo is None
+                else a.verified_recovered_at
+            )
+            diff_ms = (t1 - t0).total_seconds() * 1000.0
+            if diff_ms >= 0:
+                durations_ms.append(round(diff_ms, 1))
+    durations_ms.sort()
+
+    median_ms: float | None = None
+    p95_ms: float | None = None
+    if durations_ms:
+        mid = len(durations_ms) // 2
+        median_ms = (
+            durations_ms[mid]
+            if len(durations_ms) % 2 == 1
+            else round((durations_ms[mid - 1] + durations_ms[mid]) / 2.0, 1)
+        )
+        p95_idx = min(len(durations_ms) - 1, int(round(0.95 * (len(durations_ms) - 1))))
+        p95_ms = durations_ms[p95_idx]
+
+    return {
+        "metadata": {
+            "source": "FINRESOLVE_DETERMINISTIC_AUDIT_TABLES",
+            "session_id": sid,
+            "world_epoch": epoch,
+            "observed_at": now.isoformat(),
+            "sample_count": detected,
+            "resolution_sample_count": len(durations_ms),
+            "statistical_note": (
+                "Cỡ mẫu nhỏ; chỉ mang tính quan sát trong phiên hiện tại."
+                if len(durations_ms) < 5
+                else "Tính từ các sự cố đã xác minh phục hồi trong phiên."
+            ),
+        },
+        "counts": {
+            "detected": detected,
+            "investigating_or_open": investigating,
+            "verified_recovered": verified_recovered,
+            "escalated_to_human": escalated,
+            "uncertain_outcome": uncertain_outcome,
+            "policy_denied_actions": policy_denied,
+        },
+        "resolution_latency_ms": {
+            "median_ms": median_ms,
+            "p95_ms": p95_ms,
+            "sample_count": len(durations_ms),
+        },
     }

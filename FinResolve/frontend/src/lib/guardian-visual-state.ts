@@ -63,11 +63,18 @@ export interface MinimalAnomaly {
 
 export interface MinimalRecoveryCommand {
   id: string;
+  anomaly_id?: string | null;
+  case_id?: string | null;
   command: string;
   state: string;
   execution_certainty: string;
   policy_decision: string;
+  merchant_id?: string | null;
+  commerce_session_id?: string | null;
+  world_epoch?: number | null;
   target_order_id: string | null;
+  target_payment_id?: string | null;
+  target_event_id?: string | null;
   updated_at: string;
 }
 
@@ -96,6 +103,21 @@ export interface MinimalOverviewInput {
   workspace_role?: string;
   unresolved_uncertainty_guards?: number;
   updated_at: string;
+  freshness_meta?: {
+    api_responded_at?: string | null;
+    last_successful_scan_at?: string | null;
+    telemetry_window_end?: string | null;
+    worker_heartbeat_at?: string | null;
+  };
+  llm_budget?: {
+    exhausted: boolean;
+    execution_state?: string;
+    calls_used?: number;
+    budget_calls?: number;
+    tokens_used?: number;
+    budget_tokens?: number;
+    friendly_notice_vi?: string | null;
+  };
   guardian: {
     visual_state?: string;
     supervisor_status: string;
@@ -230,9 +252,16 @@ export function mapAnomalyToNodes(anomaly: MinimalAnomaly): NetworkNodeId[] {
   const code = (anomaly.detector_code || "").toUpperCase();
   const type = (anomaly.anomaly_type || "").toUpperCase();
 
+  // D07 is FINANCIAL_EVIDENCE_CONFLICT (receipt/customer/order/payment conflict — NOT open-world!)
+  if (code === "D07" || type.includes("FINANCIAL_EVIDENCE_CONFLICT")) {
+    const targets: NetworkNodeId[] = ["customer"];
+    if (anomaly.affected_order_id) targets.push("orders");
+    if (anomaly.affected_payment_id) targets.push("payment");
+    return targets;
+  }
+
   // Open-world / operational degradation without specific entity cause -> keep unattributed
   if (
-    code === "D07" ||
     code === "D08" ||
     code === "D09" ||
     type.includes("OPEN_WORLD") ||
@@ -305,8 +334,41 @@ export function isCommandUncertain(cmd: MinimalRecoveryCommand): boolean {
 }
 
 /**
+ * Strictly link a RecoveryCommand to its exact anomaly occurrence.
+ * Priority: exact `anomaly_id` match > exact `case_id` match > legacy `target_order_id` ONLY when
+ * command has no `anomaly_id` and no `case_id` (prevents linking old order commands to new incidents!).
+ */
+export function findLinkedRecoveryCommand(
+  anomaly: MinimalAnomaly,
+  commands: MinimalRecoveryCommand[],
+): MinimalRecoveryCommand | null {
+  const byAnomalyId = commands.find((c) => c.anomaly_id && c.anomaly_id === anomaly.id);
+  if (byAnomalyId) return byAnomalyId;
+
+  if (anomaly.linked_case_id) {
+    const byCaseId = commands.find(
+      (c) => !c.anomaly_id && c.case_id && c.case_id === anomaly.linked_case_id,
+    );
+    if (byCaseId) return byCaseId;
+  }
+
+  if (anomaly.affected_order_id) {
+    const byLegacyOrder = commands.find(
+      (c) =>
+        !c.anomaly_id &&
+        !c.case_id &&
+        c.target_order_id &&
+        c.target_order_id === anomaly.affected_order_id,
+    );
+    if (byLegacyOrder) return byLegacyOrder;
+  }
+
+  return null;
+}
+
+/**
  * Determine whether a single anomaly has been genuinely verified as recovered
- * (and has no conflicting UNKNOWN_OUTCOME command on the same target order).
+ * (and has no conflicting UNKNOWN_OUTCOME command linked to the same occurrence).
  */
 export function isAnomalyVerifiedRecovered(
   anomaly: MinimalAnomaly,
@@ -318,11 +380,9 @@ export function isAnomalyVerifiedRecovered(
   ) {
     return false;
   }
-  if (anomaly.affected_order_id) {
-    const hasUncertainOnTarget = commands.some(
-      (c) => c.target_order_id === anomaly.affected_order_id && isCommandUncertain(c),
-    );
-    if (hasUncertainOnTarget) return false;
+  const linked = findLinkedRecoveryCommand(anomaly, commands);
+  if (linked && isCommandUncertain(linked)) {
+    return false;
   }
   return true;
 }
@@ -391,16 +451,11 @@ export function buildSameAnomalyBeforeAfter(
   // Prefer the most recent anomaly that has a recovery command or verified/uncertain outcome,
   // otherwise the latest active anomaly.
   const target =
-    anomalies.find((a) =>
-      commands.some((c) => a.affected_order_id && c.target_order_id === a.affected_order_id),
-    ) ??
+    anomalies.find((a) => findLinkedRecoveryCommand(a, commands) !== null) ??
     anomalies.find((a) => a.lifecycle_state === "RECOVERED") ??
     anomalies[0];
 
-  const linkedCmd =
-    (target.affected_order_id
-      ? commands.find((c) => c.target_order_id === target.affected_order_id)
-      : undefined) ?? null;
+  const linkedCmd = findLinkedRecoveryCommand(target, commands);
 
   const targetRef = target.affected_order_id ?? target.affected_payment_id ?? target.id;
   const beforeSummaryVi =
@@ -526,9 +581,17 @@ export function evaluateGuardianVisualState<TAnomaly extends MinimalAnomaly>(
     !isReadOnlyPreview && overview.guardian.connectivity_status === "CONNECTED";
   const isWorkerHealthy = Boolean(overview.guardian.worker_healthy);
 
-  // Freshness evaluation
-  const updatedMs = Date.parse(overview.updated_at);
-  const isStale = Number.isFinite(updatedMs) && nowMs - updatedMs > staleThresholdMs;
+  // Prompt 15.3 Section 6.2: Evaluate freshness using BOTH actual monitor scan/observation
+  // timestamp AND API response timestamp — stale if EITHER exceeds staleThresholdMs!
+  const candidateTimestamps = [
+    overview.freshness_meta?.last_successful_scan_at,
+    overview.guardian.last_scan_at,
+    overview.freshness_meta?.telemetry_window_end,
+    overview.updated_at,
+  ]
+    .map((iso) => (iso ? Date.parse(iso) : Number.NaN))
+    .filter((ms) => Number.isFinite(ms));
+  const isStale = candidateTimestamps.some((ms) => nowMs - ms > staleThresholdMs);
   const freshness: DataFreshnessStatus = !isConnected
     ? "DISCONNECTED"
     : isStale
@@ -657,6 +720,14 @@ export function evaluateGuardianVisualState<TAnomaly extends MinimalAnomaly>(
       }
       return { status: hasObservedEvidence ? "HEALTHY" : "UNKNOWN", active, verified };
     }
+    if (id === "outbox") {
+      // Prompt 15.3 Section 6.4: Live outbox backlog (> 0) MUST NEVER be hidden behind historical
+      // recovered MISSING_EVENT_DELIVERY incidents!
+      const liveLag = overview.business_health.outbox_lag;
+      if (typeof liveLag === "number" && liveLag > 0) {
+        return { status: "ANOMALY", active, verified };
+      }
+    }
     if (verified.length > 0) {
       return { status: "VERIFIED", active, verified };
     }
@@ -772,17 +843,21 @@ export function evaluateGuardianVisualState<TAnomaly extends MinimalAnomaly>(
       new Set(list.map((a) => a.linked_case_id).filter((id): id is string => Boolean(id))),
     );
     const detailVi =
-      active.length > 0
-        ? active[0].rationale
-        : status === "DISCONNECTED"
-          ? "Mất kết nối tới nguồn dữ liệu nghiệp vụ."
-          : status === "STALE"
-            ? "Dữ liệu quan sát đã cũ, chưa thể xác nhận trạng thái hiện tại."
-            : status === "UNKNOWN"
-              ? "Chưa có đủ bằng chứng quan sát cho thành phần này trong phiên hiện tại."
-              : verified.length > 0
-                ? `Đã xác minh phục hồi cho ${verified.length} sự cố liên quan trực tiếp.`
-                : NODE_METADATA[def.id].roleVi;
+      def.id === "outbox" && typeof outboxLag === "number" && outboxLag > 0
+        ? `Hiện tại: ${outboxLag} thông tin đang chờ đồng bộ${
+            verified.length > 0 ? ` · Lịch sử: ${verified.length} sự cố đã phục hồi.` : "."
+          }`
+        : active.length > 0
+          ? active[0].rationale
+          : status === "DISCONNECTED"
+            ? "Mất kết nối tới nguồn dữ liệu nghiệp vụ."
+            : status === "STALE"
+              ? "Dữ liệu quan sát đã cũ, chưa thể xác nhận trạng thái hiện tại."
+              : status === "UNKNOWN"
+                ? "Chưa có đủ bằng chứng quan sát cho thành phần này trong phiên hiện tại."
+                : verified.length > 0
+                  ? `Đã kiểm chứng phục hồi cho ${verified.length} sự cố liên quan trực tiếp.`
+                  : NODE_METADATA[def.id].roleVi;
 
     return {
       id: def.id,
