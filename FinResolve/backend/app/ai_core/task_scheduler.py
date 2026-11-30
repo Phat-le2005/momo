@@ -20,6 +20,8 @@ Hard Safety & Concurrency Invariants:
 from __future__ import annotations
 
 import concurrent.futures
+import json
+import logging
 import threading
 import time
 import uuid
@@ -941,6 +943,10 @@ class ReadTaskScheduler:
                         )
                 for tid in graph.topological_order:
                     if tid not in outcomes_by_id:
+                        queue_ms = queue_delays.get(tid, 0)
+                        if tid in ready_since and tid not in queue_delays:
+                            queue_ms = max(0, int((time.monotonic() - ready_since[tid]) * 1000))
+                            total_queue_wait_ms += queue_ms
                         _record_outcome(
                             _make_skipped(
                                 graph.tasks_by_id[tid],
@@ -957,6 +963,7 @@ class ReadTaskScheduler:
                                 if deadline_exceeded
                                 else "CONTROLLER_REVOKED",
                                 resolved_args=submitted_args.get(tid),
+                                queue_wait_ms=queue_ms,
                             )
                         )
 
@@ -1004,6 +1011,28 @@ class ReadTaskScheduler:
         )
 
         if abort_error is not None:
+            # Persist an audit to the process log even when fencing forbids writing to
+            # a revoked investigation. No payload or late evidence enters this audit.
+            logging.getLogger(__name__).warning(
+                "READ_BATCH_ABORTED %s",
+                json.dumps(
+                    {
+                        "batch_id": batch_result.batch_id,
+                        "started_reads": started_count,
+                        "completed_reads": completed_count,
+                        "tasks": [
+                            {
+                                "task_id": o.task_id,
+                                "tool_name": o.tool_name,
+                                "started": o.started,
+                                "lifecycle_state": o.lifecycle_state,
+                                "failure_category": o.failure_category,
+                            }
+                            for o in ordered_outcomes
+                        ],
+                    }
+                ),
+            )
             # Preserve fencing exception types while exposing complete audit/budget outcomes.
             abort_error.batch_result = batch_result  # type: ignore[attr-defined]
             raise abort_error

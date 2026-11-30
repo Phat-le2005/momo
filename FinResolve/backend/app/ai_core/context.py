@@ -266,6 +266,13 @@ class ContextBuilder:
             for f in context.authoritative_facts[-10:]
         ]
 
+        planner_contracts = read_tool_contracts_for_source(context.source_system)
+        # Preserve main's bounded prompt size: schema annotations remain available in
+        # machine capabilities, while validation keywords are sufficient in this prompt.
+        for contract in planner_contracts.values():
+            for prop in contract.get("properties", {}).values():
+                prop.pop("description", None)
+                prop.pop("title", None)
         user_payload: dict[str, Any] = {
             "case_id": context.case_id,
             "case_type": context.case_type,
@@ -305,7 +312,7 @@ class ContextBuilder:
                 for t in context.tool_observations[-10:]
             ],
             "validation_error_feedback": context.validation_error_feedback,
-            "read_tool_input_schemas": read_tool_contracts_for_source(context.source_system),
+            "read_tool_input_schemas": planner_contracts,
         }
         if context.parallel_tools_enabled:
             user_payload["supported_task_output_fields"] = {
