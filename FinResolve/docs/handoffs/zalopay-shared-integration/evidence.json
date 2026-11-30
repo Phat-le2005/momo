@@ -1,0 +1,556 @@
+{
+  "status": "SHARED_SANDBOX_PRODUCT_PARTIAL",
+  "base_sha": "bc40d7e6ee516131639e7c29c3caedbc9727d227",
+  "query_runtime_code_sha": "92a1c3a89df534f2435a74da6c8222f2c3c6c61f",
+  "ci_code_and_tests_sha": "3095ef22494c5976ff02c98e5206e6688c05db43",
+  "credential_scope": "SHARED_SANDBOX",
+  "provider": "ZALOPAY_SANDBOX",
+  "app_id": 2554,
+  "prior_probe": {
+    "verdict": "SHARED_SANDBOX_QUERY_LIVE_VERIFIED",
+    "evidence_sha256": "b211bb995c5adbe6f9dd00c4cbd87a9529c6e914ecb06816f5c640d8af72bc88"
+  },
+  "live_request_counts": {
+    "create": 3,
+    "query": 6,
+    "callback_accepted": 0
+  },
+  "transactions": [
+    {
+      "scenario": "MERCHANT_PAID",
+      "order_id_sha256": "c640a145bca1453c31bbe4aac6084ccd3223d015a870035e9c9b008c7378a352",
+      "payment_id_sha256": "817a2bb1836f11525ab9a0624695d4a4579bf8954bfe81585f01a00b9f0f4c24",
+      "binding_scope": "SHARED_SANDBOX",
+      "provider_ref_sha256": "ee3fc28b790cac1e9a8bb53d79f17c3bb0b9944a2b8326faddab050b85163c9c",
+      "provider_txn_sha256": null,
+      "create_intent_sha256": "65da3fdaf86dc770893d2c3fa89f0de679877461b7cd51d821ece1ee141626bf",
+      "amount_vnd": 274000,
+      "checkout_host": "qcgateway.zalopay.vn",
+      "create_dispatches": 1,
+      "create_state": "BOUND",
+      "product_create_accepted": true,
+      "checkout_operator_reported_paid": true,
+      "created_at": "2026-11-30T13:20:10.515158+00:00",
+      "first_eligible_at": "2026-11-30T13:35:10.488+00:00",
+      "queries": [
+        {
+          "at": "2026-11-30T13:35:15.461488+00:00",
+          "http": 200,
+          "code": "0",
+          "status": "UNKNOWN",
+          "provenance": "SHARED_SANDBOX",
+          "signature_verified": false,
+          "error": null,
+          "details": {
+            "actor": "MERCHANT",
+            "credential_scope": "SHARED_SANDBOX",
+            "verification_method": "SHARED_PROVIDER_API",
+            "return_code": 3,
+            "sub_return_code": 0,
+            "amount": 0,
+            "discount_amount": 0,
+            "is_processing": true,
+            "app_id_echo_present": false,
+            "app_trans_id_echo_present": false,
+            "transaction_positive_int64": false
+          },
+          "attempt_sha256": "08355615d721367b3aa7b178d2479ba95ae097addc2dd05e41e06a78be2f1a6b"
+        },
+        {
+          "at": "2026-11-30T13:36:18.996174+00:00",
+          "http": 200,
+          "code": "0",
+          "status": "UNKNOWN",
+          "provenance": "SHARED_SANDBOX",
+          "signature_verified": false,
+          "error": null,
+          "details": {
+            "actor": "MERCHANT",
+            "credential_scope": "SHARED_SANDBOX",
+            "verification_method": "SHARED_PROVIDER_API",
+            "return_code": 3,
+            "sub_return_code": 0,
+            "amount": 0,
+            "discount_amount": 0,
+            "is_processing": true,
+            "app_id_echo_present": false,
+            "app_trans_id_echo_present": false,
+            "transaction_positive_int64": false
+          },
+          "attempt_sha256": "99f940f0561d0528d4839736f04fa6387e1adc14de1b3b6c9a9e03c74c93b260"
+        },
+        {
+          "at": "2026-11-30T13:40:13.641478+00:00",
+          "http": 200,
+          "code": "-217",
+          "status": "UNKNOWN",
+          "provenance": "SHARED_SANDBOX",
+          "signature_verified": false,
+          "error": null,
+          "details": {
+            "actor": "MERCHANT",
+            "credential_scope": "SHARED_SANDBOX",
+            "verification_method": "SHARED_PROVIDER_API",
+            "return_code": 2,
+            "sub_return_code": -217,
+            "amount": 0,
+            "discount_amount": 0,
+            "is_processing": true,
+            "app_id_echo_present": false,
+            "app_trans_id_echo_present": false,
+            "transaction_positive_int64": false
+          },
+          "attempt_sha256": "600dd6bda9416d6106225a9ce35247d5bd432d05a881f2e65de78bc852bee407"
+        }
+      ],
+      "before": {
+        "seen_at": "2026-11-30T13:35:15.176622+00:00",
+        "order_status": "PENDING_PAYMENT",
+        "order_version": 1,
+        "payment_status": "PENDING",
+        "is_synced_to_order": false,
+        "reconciliation_required": false,
+        "signature_verified": false,
+        "observation_source": "INTERNAL_LEDGER",
+        "verification_method": null,
+        "next_query_at": "2026-11-30T13:35:10.488+00:00",
+        "confirmed_at": null,
+        "reservations": [
+          {
+            "variant": "VAR-FASH-01-L",
+            "qty": 1,
+            "status": "ACTIVE",
+            "expires_at": "2026-11-30T13:38:10.488899+00:00",
+            "on_hand": 12,
+            "reserved": 1,
+            "updated_at": "2026-11-30T13:20:10.488899+00:00"
+          }
+        ]
+      },
+      "after": {
+        "seen_at": "2026-11-30T13:41:31.704699+00:00",
+        "order_status": "CANCELLED",
+        "order_version": 2,
+        "payment_status": "PENDING",
+        "is_synced_to_order": false,
+        "reconciliation_required": true,
+        "signature_verified": false,
+        "observation_source": "INTERNAL_LEDGER",
+        "verification_method": null,
+        "next_query_at": "2026-11-30T14:05:10.488+00:00",
+        "confirmed_at": null,
+        "reservations": [
+          {
+            "variant": "VAR-FASH-01-L",
+            "qty": 1,
+            "status": "EXPIRED",
+            "expires_at": "2026-11-30T13:38:10.488899+00:00",
+            "on_hand": 12,
+            "reserved": 0,
+            "updated_at": "2026-11-30T13:38:11.126132+00:00"
+          }
+        ]
+      },
+      "after_replay": {
+        "seen_at": "2026-11-30T13:41:34.485325+00:00",
+        "order_status": "CANCELLED",
+        "order_version": 2,
+        "payment_status": "PENDING",
+        "is_synced_to_order": false,
+        "reconciliation_required": true,
+        "signature_verified": false,
+        "observation_source": "INTERNAL_LEDGER",
+        "verification_method": null,
+        "next_query_at": "2026-11-30T14:05:10.488+00:00",
+        "confirmed_at": null,
+        "reservations": [
+          {
+            "variant": "VAR-FASH-01-L",
+            "qty": 1,
+            "status": "EXPIRED",
+            "expires_at": "2026-11-30T13:38:10.488899+00:00",
+            "on_hand": 12,
+            "reserved": 0,
+            "updated_at": "2026-11-30T13:38:11.126132+00:00"
+          }
+        ]
+      },
+      "actor_paid_query_verified": false,
+      "demo_order_sync_verified": false,
+      "unpaid_release_verified": false,
+      "readback": {
+        "payment_status": "PENDING",
+        "order_status": "CANCELLED",
+        "actor": "MERCHANT",
+        "order_version": 2,
+        "reservation_count": 1,
+        "authority_verified": false,
+        "finresolve_read_view": true
+      },
+      "authority_verified": false,
+      "trusted_sources": [],
+      "first_merchant_query_observed": {
+        "seen_at": "2026-11-30T13:35:16.284705+00:00",
+        "order_status": "PENDING_PAYMENT",
+        "order_version": 1,
+        "payment_status": "PENDING",
+        "is_synced_to_order": false,
+        "reconciliation_required": false,
+        "signature_verified": false,
+        "observation_source": "INTERNAL_LEDGER",
+        "verification_method": null,
+        "next_query_at": "2026-11-30T13:36:15.461488+00:00",
+        "confirmed_at": null,
+        "reservations": [
+          {
+            "variant": "VAR-FASH-01-L",
+            "qty": 1,
+            "status": "ACTIVE",
+            "expires_at": "2026-11-30T13:38:10.488899+00:00",
+            "on_hand": 12,
+            "reserved": 1,
+            "updated_at": "2026-11-30T13:20:10.488899+00:00"
+          }
+        ]
+      },
+      "merchant_http_timings": [
+        {
+          "sent_at": "2026-11-30T13:35:14.8040858+00:00",
+          "received_at": "2026-11-30T13:35:15.1405030+00:00"
+        },
+        {
+          "sent_at": "2026-11-30T13:36:18.1563522+00:00",
+          "received_at": "2026-11-30T13:36:18.3371936+00:00"
+        },
+        {
+          "sent_at": "2026-11-30T13:40:12.6891101+00:00",
+          "received_at": "2026-11-30T13:40:12.8959765+00:00"
+        }
+      ]
+    },
+    {
+      "scenario": "WORKER_PAID",
+      "order_id_sha256": "e783cab3f63089e619489234b50fb8b528f3fdce553378fefe111c34329debec",
+      "payment_id_sha256": "0ea1ca3d6d5639775e75f153c515d0142d32063a63f13da4af9f14d37728807b",
+      "binding_scope": "SHARED_SANDBOX",
+      "provider_ref_sha256": "acdc7d5915879d2e1624142871d65a4ac7d2d45024a0930e6b4c1679c8c29456",
+      "provider_txn_sha256": "69d295050ea4a0fd4de299138c5b204422f6e9ae408fee5be1785e6840af03ef",
+      "create_intent_sha256": "5331d01d0f68c4b0d50e000bd43c143d8828168d13a558e60902ae8e7085fb1b",
+      "amount_vnd": 194000,
+      "checkout_host": "qcgateway.zalopay.vn",
+      "create_dispatches": 1,
+      "create_state": "BOUND",
+      "product_create_accepted": true,
+      "checkout_operator_reported_paid": true,
+      "created_at": "2026-11-30T13:22:32.138133+00:00",
+      "first_eligible_at": "2026-11-30T13:37:32.13+00:00",
+      "queries": [
+        {
+          "at": "2026-11-30T13:37:33.542521+00:00",
+          "http": 200,
+          "code": "1",
+          "status": "SUCCEEDED",
+          "provenance": "SHARED_SANDBOX",
+          "signature_verified": false,
+          "error": null,
+          "details": {
+            "actor": "COMMERCE_WORKER",
+            "credential_scope": "SHARED_SANDBOX",
+            "verification_method": "SHARED_PROVIDER_API",
+            "return_code": 1,
+            "sub_return_code": 1,
+            "amount": 194000,
+            "discount_amount": 0,
+            "is_processing": false,
+            "app_id_echo_present": false,
+            "app_trans_id_echo_present": false,
+            "transaction_positive_int64": true
+          },
+          "attempt_sha256": "6b5a40b6ca34f729996013f6065f238592d781fb54e396bf6d14e496c6711787"
+        }
+      ],
+      "before": {
+        "seen_at": "2026-11-30T13:35:15.176622+00:00",
+        "order_status": "PENDING_PAYMENT",
+        "order_version": 1,
+        "payment_status": "PENDING",
+        "is_synced_to_order": false,
+        "reconciliation_required": false,
+        "signature_verified": false,
+        "observation_source": "INTERNAL_LEDGER",
+        "verification_method": null,
+        "next_query_at": "2026-11-30T13:37:32.13+00:00",
+        "confirmed_at": null,
+        "reservations": [
+          {
+            "variant": "VAR-FASH-02-TRANG",
+            "qty": 1,
+            "status": "ACTIVE",
+            "expires_at": "2026-11-30T13:40:32.130708+00:00",
+            "on_hand": 35,
+            "reserved": 1,
+            "updated_at": "2026-11-30T13:22:32.130708+00:00"
+          }
+        ]
+      },
+      "after": {
+        "seen_at": "2026-11-30T13:41:31.704699+00:00",
+        "order_status": "CONFIRMED",
+        "order_version": 2,
+        "payment_status": "SUCCEEDED",
+        "is_synced_to_order": true,
+        "reconciliation_required": false,
+        "signature_verified": false,
+        "observation_source": "ZALOPAY_SHARED_QUERY",
+        "verification_method": "SHARED_PROVIDER_API",
+        "next_query_at": "2026-11-30T13:38:33.542521+00:00",
+        "confirmed_at": "2026-11-30T13:37:33.725332+00:00",
+        "reservations": [
+          {
+            "variant": "VAR-FASH-02-TRANG",
+            "qty": 1,
+            "status": "CONFIRMED",
+            "expires_at": "2026-11-30T13:40:32.130708+00:00",
+            "on_hand": 34,
+            "reserved": 0,
+            "updated_at": "2026-11-30T13:37:35.055162+00:00"
+          }
+        ]
+      },
+      "after_replay": {
+        "seen_at": "2026-11-30T13:41:34.485325+00:00",
+        "order_status": "CONFIRMED",
+        "order_version": 2,
+        "payment_status": "SUCCEEDED",
+        "is_synced_to_order": true,
+        "reconciliation_required": false,
+        "signature_verified": false,
+        "observation_source": "ZALOPAY_SHARED_QUERY",
+        "verification_method": "SHARED_PROVIDER_API",
+        "next_query_at": "2026-11-30T13:38:33.542521+00:00",
+        "confirmed_at": "2026-11-30T13:37:33.725332+00:00",
+        "reservations": [
+          {
+            "variant": "VAR-FASH-02-TRANG",
+            "qty": 1,
+            "status": "CONFIRMED",
+            "expires_at": "2026-11-30T13:40:32.130708+00:00",
+            "on_hand": 34,
+            "reserved": 0,
+            "updated_at": "2026-11-30T13:37:35.055162+00:00"
+          }
+        ]
+      },
+      "actor_paid_query_verified": true,
+      "demo_order_sync_verified": true,
+      "unpaid_release_verified": false,
+      "readback": {
+        "payment_status": "SUCCEEDED",
+        "order_status": "CONFIRMED",
+        "actor": "COMMERCE_WORKER",
+        "order_version": 2,
+        "reservation_count": 1,
+        "authority_verified": false,
+        "finresolve_read_view": true
+      },
+      "authority_verified": false,
+      "trusted_sources": []
+    },
+    {
+      "scenario": "UNPAID_CONTROL",
+      "order_id_sha256": "6dca4db7808ed1347cbbc827d9b7f420741d5d922cda7896e4705c477580cc5b",
+      "payment_id_sha256": "52ddc9989fbed136ae3ebabc40c6f62a078c490a8e96d3eb7fcbf513ba197523",
+      "binding_scope": "SHARED_SANDBOX",
+      "provider_ref_sha256": "b6fd990873b9cc4f6d94459c84f60f7e01ead458da402fdf63fc5e1d354aff50",
+      "provider_txn_sha256": null,
+      "create_intent_sha256": "e2823ca4cbe8209e0cd58c387195af2c60623692e78adffefb6b47e71d754de7",
+      "amount_vnd": 490000,
+      "checkout_host": "qcgateway.zalopay.vn",
+      "create_dispatches": 1,
+      "create_state": "BOUND",
+      "product_create_accepted": true,
+      "checkout_operator_reported_paid": false,
+      "created_at": "2026-11-30T13:23:22.188092+00:00",
+      "first_eligible_at": "2026-11-30T13:38:22.17+00:00",
+      "queries": [
+        {
+          "at": "2026-11-30T13:38:24.725115+00:00",
+          "http": 200,
+          "code": "-54",
+          "status": "UNKNOWN",
+          "provenance": "SHARED_SANDBOX",
+          "signature_verified": false,
+          "error": null,
+          "details": {
+            "actor": "COMMERCE_WORKER",
+            "credential_scope": "SHARED_SANDBOX",
+            "verification_method": "SHARED_PROVIDER_API",
+            "return_code": 2,
+            "sub_return_code": -54,
+            "amount": 0,
+            "discount_amount": 0,
+            "is_processing": true,
+            "app_id_echo_present": false,
+            "app_trans_id_echo_present": false,
+            "transaction_positive_int64": false
+          },
+          "attempt_sha256": "add8c1cd3c08be954d569f15faef1e1d94379b0118b0f73989b5cfa6d621e027"
+        },
+        {
+          "at": "2026-11-30T13:39:24.950116+00:00",
+          "http": 200,
+          "code": "-54",
+          "status": "UNKNOWN",
+          "provenance": "SHARED_SANDBOX",
+          "signature_verified": false,
+          "error": null,
+          "details": {
+            "actor": "COMMERCE_WORKER",
+            "credential_scope": "SHARED_SANDBOX",
+            "verification_method": "SHARED_PROVIDER_API",
+            "return_code": 2,
+            "sub_return_code": -54,
+            "amount": 0,
+            "discount_amount": 0,
+            "is_processing": true,
+            "app_id_echo_present": false,
+            "app_trans_id_echo_present": false,
+            "transaction_positive_int64": false
+          },
+          "attempt_sha256": "1559881decf4edb1044dd9b0df0e2f2dd74237e547fed6c061a516f9f0a1cefc"
+        }
+      ],
+      "before": {
+        "seen_at": "2026-11-30T13:35:15.176622+00:00",
+        "order_status": "PENDING_PAYMENT",
+        "order_version": 1,
+        "payment_status": "PENDING",
+        "is_synced_to_order": false,
+        "reconciliation_required": false,
+        "signature_verified": false,
+        "observation_source": "INTERNAL_LEDGER",
+        "verification_method": null,
+        "next_query_at": "2026-11-30T13:38:22.17+00:00",
+        "confirmed_at": null,
+        "reservations": [
+          {
+            "variant": "VAR-TECH-01-BLK",
+            "qty": 1,
+            "status": "ACTIVE",
+            "expires_at": "2026-11-30T13:41:22.170042+00:00",
+            "on_hand": 4,
+            "reserved": 1,
+            "updated_at": "2026-11-30T13:23:22.170042+00:00"
+          }
+        ]
+      },
+      "after": {
+        "seen_at": "2026-11-30T13:41:31.704699+00:00",
+        "order_status": "CANCELLED",
+        "order_version": 2,
+        "payment_status": "PENDING",
+        "is_synced_to_order": false,
+        "reconciliation_required": true,
+        "signature_verified": false,
+        "observation_source": "INTERNAL_LEDGER",
+        "verification_method": null,
+        "next_query_at": "2026-11-30T13:43:22.17+00:00",
+        "confirmed_at": null,
+        "reservations": [
+          {
+            "variant": "VAR-TECH-01-BLK",
+            "qty": 1,
+            "status": "EXPIRED",
+            "expires_at": "2026-11-30T13:41:22.170042+00:00",
+            "on_hand": 4,
+            "reserved": 0,
+            "updated_at": "2026-11-30T13:41:23.600453+00:00"
+          }
+        ]
+      },
+      "after_replay": {
+        "seen_at": "2026-11-30T13:41:34.485325+00:00",
+        "order_status": "CANCELLED",
+        "order_version": 2,
+        "payment_status": "PENDING",
+        "is_synced_to_order": false,
+        "reconciliation_required": true,
+        "signature_verified": false,
+        "observation_source": "INTERNAL_LEDGER",
+        "verification_method": null,
+        "next_query_at": "2026-11-30T13:43:22.17+00:00",
+        "confirmed_at": null,
+        "reservations": [
+          {
+            "variant": "VAR-TECH-01-BLK",
+            "qty": 1,
+            "status": "EXPIRED",
+            "expires_at": "2026-11-30T13:41:22.170042+00:00",
+            "on_hand": 4,
+            "reserved": 0,
+            "updated_at": "2026-11-30T13:41:23.600453+00:00"
+          }
+        ]
+      },
+      "actor_paid_query_verified": false,
+      "demo_order_sync_verified": false,
+      "unpaid_release_verified": true,
+      "readback": {
+        "payment_status": "PENDING",
+        "order_status": "CANCELLED",
+        "actor": "COMMERCE_WORKER",
+        "order_version": 2,
+        "reservation_count": 1,
+        "authority_verified": false,
+        "finresolve_read_view": true
+      },
+      "authority_verified": false,
+      "trusted_sources": []
+    }
+  ],
+  "finresolve_read_only_view": "PASS",
+  "profile_isolation": {
+    "isolated_database": true,
+    "loopback_published_ports": true,
+    "owned_credentials_for_recovery": 0,
+    "accepted_notifications": 0,
+    "refunds": 0,
+    "destined_outbox": 0,
+    "shared_confirmations": 1
+  },
+  "browser": {
+    "merchant_history_verified": true,
+    "spoofed_return_stays_pending": true,
+    "capabilities": {
+      "configured": true,
+      "credential_scope": "SHARED_SANDBOX",
+      "demo_observation_sources": [
+        "ZALOPAY_SHARED_QUERY"
+      ],
+      "checkout_enabled": true,
+      "query_enabled": true,
+      "callback_enabled": false,
+      "verified_sources": [],
+      "refund_enabled": false
+    }
+  },
+  "owned_zalopay_live": "NOT_VERIFIED",
+  "ci_runs": [
+    {
+      "conclusion": "success",
+      "databaseId": 46431455677,
+      "headSha": "3095ef22494c5976ff02c98e5206e6688c05db43",
+      "name": "FinResolve CI",
+      "status": "completed",
+      "url": "https://github.com/Phat-le2005/momo/actions/runs/46431455677"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 46431455987,
+      "headSha": "3095ef22494c5976ff02c98e5206e6688c05db43",
+      "name": "Runtime Acceptance (Docker Compose)",
+      "status": "completed",
+      "url": "https://github.com/Phat-le2005/momo/actions/runs/46431455987"
+    }
+  ]
+}

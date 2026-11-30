@@ -1,0 +1,15 @@
+# ZaloPay knowledge candidates for Policy P2
+
+Review date 2026-11-30. `formal_owner_approval=PENDING`. All candidates are advisory evidence. The active P0 set and V2 candidate snapshot were left unchanged. Existing ZaloPay refs `ZALOPAY-CALLBACK`, `ZALOPAY-QUERY` and `ZALOPAY-REFUND-QUERY` remain historical.
+
+| Provisional ref | Provenance and locator | Context and operation | Proposed guidance and limit |
+|---|---|---|---|
+| `P2-ZLP-GATEWAY-CREATE` | Official [Create spec, body and response](https://docs.zalopay.vn/vi/docs/specs/order-create/) | ZALOPAY Gateway v2, Create and payment verification | Persist the original merchant app and reference. Acceptance and an order URL mean an attempt was created. Verify payment separately. |
+| `P2-ZLP-MISSING-CALLBACK-QUERY` | Official [Query guidance and schema](https://docs.zalopay.vn/vi/docs/specs/order-query/) | ZALOPAY Gateway v2, Query after missing callback | Use the original reference. Check final outcome and amount. The request identity may be absent in the response. The official default expiry is 15 minutes. FinShop's bounded retry offsets are internal policy. |
+| `P2-ZLP-TRIAL-VS-OWNED` | Official [Start A.VI and merchant onboarding B](https://developers.zalopay.vn/v2/start/), [raw callback MAC](https://docs.zalopay.vn/vi/docs/specs/callback-api/) | Shared trial vs owned provisioned app, credential and callback verification | A MAC produced with a publicly documented key does not prove exclusive provider origin. FinShop permits Shared Query for the isolated demo, excludes Shared callback and makes no owned entitlement claim. |
+| `P2-ZLP-CARD-HOSTED-DEMO` | Official [Gateway method guidance](https://docs.zalopay.vn/vi/docs/guides/payment-acceptance/payment-gateway/intro/) and observed [product evidence](./LIVE_EVIDENCE.md) | FinShop Shared demo, app 2554, hosted card | The observed test-card checkout used the QC gateway host. Host and method observations apply to this app and path. Validate owned-app configuration separately. |
+| `P2-ZLP-LATE-UNKNOWN` | Official [status codes](https://docs.zalopay.vn/vi/docs/developer-tools/knowledge-base/status-codes/) and internal hosted lifecycle | FinShop Query and synthetic inventory | Timeout or incomplete evidence remains uncertain. Use the original reference. A canceled order is never resurrected and a verified demo observation grants no financial write authority. |
+
+Provider docs, observed behavior, and internal controls are three distinct sources. Sandbox trial results confer no permission to execute refunds or use production credentials. Review the applicability of each candidate before adding it to any policy snapshot.
+
+The 2026-11-30 product run observed one matching 194,000 VND Worker Query with exactly-once demo sync. The distinct Merchant attempt returned two processing results followed by `2/-217`, which the provider code table classifies as `BANK_ERROR`. This is a dated Sandbox observation. The underlying reason for the discrepancy with the operator's checkout report was not established. [Product evidence](./LIVE_EVIDENCE.md)

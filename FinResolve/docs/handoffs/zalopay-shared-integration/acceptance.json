@@ -1,0 +1,696 @@
+{
+  "template_only": false,
+  "base_sha": "bc40d7e6ee516131639e7c29c3caedbc9727d227",
+  "code_sha": "92a1c3a89df534f2435a74da6c8222f2c3c6c61f",
+  "head_sha": "3095ef22494c5976ff02c98e5206e6688c05db43",
+  "cases": [
+    {
+      "id": "S01",
+      "area": "Default flags",
+      "requirement": "Shared unavailable without explicit demo gate; baseline method list unchanged",
+      "minimum_evidence": "OFFLINE_FIXTURE",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py"
+      ],
+      "notes": "Default-off, trial app/key, distinct merchant profile and owned admission tested."
+    },
+    {
+      "id": "S02",
+      "area": "Scope admission",
+      "requirement": "Shared accepts only configured published trial app and server demo context; other app/key/scope fails closed",
+      "minimum_evidence": "OFFLINE_FIXTURE",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py"
+      ],
+      "notes": "Default-off, trial app/key, distinct merchant profile and owned admission tested."
+    },
+    {
+      "id": "S03",
+      "area": "Owned isolation",
+      "requirement": "Public sample ids or known public keys cannot enter Owned; existing valid owned binding unaffected",
+      "minimum_evidence": "OFFLINE_FIXTURE",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py"
+      ],
+      "notes": "Default-off, trial app/key, distinct merchant profile and owned admission tested."
+    },
+    {
+      "id": "S04",
+      "area": "Callback disabled",
+      "requirement": "Shared plus callback flag rejected or callback remains disabled; valid public-Key2 MAC cannot update payment, inbox or event",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Callback inbox is empty, identities are distinct, scope trigger and runtime rollback fence tested."
+    },
+    {
+      "id": "S05",
+      "area": "Binding identity",
+      "requirement": "Shared and Owned cannot share identity even with overlapping merchant/account; legacy valid owned ids preserved",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Callback inbox is empty, identities are distinct, scope trigger and runtime rollback fence tested."
+    },
+    {
+      "id": "S06",
+      "area": "Migration",
+      "requirement": "Upgrade prior real schema/fixture with owned history; preserve Stripe refs and authority; ambiguous legacy cannot gain authority",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "./ARCHITECTURE_DECISIONS.md",
+        "./LOCAL_TESTS.md"
+      ],
+      "notes": "Isolated actual PG migration preserved legacy Stripe, rejected ambiguous trial rows, and refused downgrade after a scoped insert."
+    },
+    {
+      "id": "S07",
+      "area": "No relabel",
+      "requirement": "Config restart/change/upgrade cannot convert Shared to Owned or query via other binding",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Callback inbox is empty, identities are distinct, scope trigger and runtime rollback fence tested."
+    },
+    {
+      "id": "S08",
+      "area": "Downgrade",
+      "requirement": "Migration downgrade refuses loss of Shared/hosted data; flag rollback preserves rows",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "./ARCHITECTURE_DECISIONS.md",
+        "./LOCAL_TESTS.md"
+      ],
+      "notes": "Isolated actual PG migration preserved legacy Stripe, rejected ambiguous trial rows, and refused downgrade after a scoped insert."
+    },
+    {
+      "id": "P01",
+      "area": "Create MAC",
+      "requirement": "Exact seven-field HMAC and persisted request digest, strict VN-date reference; actual probe encoding compatible",
+      "minimum_evidence": "OFFLINE_FIXTURE",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Mocked exact Sandbox protocol on PostgreSQL; live evidence is recorded separately."
+    },
+    {
+      "id": "P02",
+      "area": "Card preference",
+      "requirement": "Shared international_card with empty bank_code; owned path unchanged; not a user override",
+      "minimum_evidence": "OFFLINE_FIXTURE",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Mocked exact Sandbox protocol on PostgreSQL; live evidence is recorded separately."
+    },
+    {
+      "id": "P03",
+      "area": "Create success",
+      "requirement": "Recorded returned qcgateway and sbgateway exact approved HTTPS hosts accepted under sandbox provenance",
+      "minimum_evidence": "OFFLINE_FIXTURE",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Mocked exact Sandbox protocol on PostgreSQL; live evidence is recorded separately."
+    },
+    {
+      "id": "P04",
+      "area": "Host abuse",
+      "requirement": "Reject suffix/prefix lookalike, userinfo, HTTP, nonapproved port, control chars, backslash, malicious redirect input",
+      "minimum_evidence": "OFFLINE_FIXTURE",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Mocked exact Sandbox protocol on PostgreSQL; live evidence is recorded separately."
+    },
+    {
+      "id": "P05",
+      "area": "Unknown Create",
+      "requirement": "Timeout/rejected URL after request keeps durable attempt; no duplicate create or LOCAL_MOCK fallback",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Intent precedes dispatch; timeout and replay preserve original reference; product restart retained live intents."
+    },
+    {
+      "id": "P06",
+      "area": "Query request",
+      "requirement": "Original app/ref, HMAC, fixed HTTPS sandbox origin, no arbitrary ref or client URL",
+      "minimum_evidence": "OFFLINE_FIXTURE",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Mocked exact Sandbox protocol on PostgreSQL; live evidence is recorded separately."
+    },
+    {
+      "id": "P07",
+      "area": "Paid schema",
+      "requirement": "Exact live-shaped 1/1, nonprocessing, amount/discount/txn; optional echoes absent allowed",
+      "minimum_evidence": "OFFLINE_FIXTURE",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Mocked exact Sandbox protocol on PostgreSQL; live evidence is recorded separately."
+    },
+    {
+      "id": "P08",
+      "area": "Query mismatch",
+      "requirement": "Wrong amount, nonzero discount, malformed/missing outcome, bool/float txn, overflow, mismatched optional IDs fail closed",
+      "minimum_evidence": "OFFLINE_FIXTURE",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Mocked exact Sandbox protocol on PostgreSQL; live evidence is recorded separately."
+    },
+    {
+      "id": "P09",
+      "area": "Non-success",
+      "requirement": "Pending/processing, expired control, HTTP failure, malformed JSON and timeout cannot confirm",
+      "minimum_evidence": "OFFLINE_FIXTURE",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Mocked exact Sandbox protocol on PostgreSQL; live evidence is recorded separately."
+    },
+    {
+      "id": "P10",
+      "area": "Provenance",
+      "requirement": "Test fixtures remain fixture; no pretend live response, no untrusted body/redirect as proof",
+      "minimum_evidence": "OFFLINE_FIXTURE",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Mocked exact Sandbox protocol on PostgreSQL; live evidence is recorded separately."
+    },
+    {
+      "id": "L01",
+      "area": "Intent",
+      "requirement": "Actual DB checkout creates payment and reservation before network; replay same cart intent cannot double-create",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Intent precedes dispatch; timeout and replay preserve original reference; product restart retained live intents."
+    },
+    {
+      "id": "L02",
+      "area": "Scope",
+      "requirement": "Other merchant/session/epoch/order, wrong provider/amount/binding rejected on create/resume/observe/read/sync",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Scoped query, lock races, fencing, original checkpoints and transactional lifecycle covered by targeted PostgreSQL tests."
+    },
+    {
+      "id": "L03",
+      "area": "Checkpoint",
+      "requirement": "Query pre-due blocked, first due at actual ZaloPay expiry, shared schedule bounded, no extra polling",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Scoped query, lock races, fencing, original checkpoints and transactional lifecycle covered by targeted PostgreSQL tests."
+    },
+    {
+      "id": "L04",
+      "area": "Race",
+      "requirement": "Manual and worker simultaneous claim -> at most one outbound call per eligible checkpoint",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Scoped query, lock races, fencing, original checkpoints and transactional lifecycle covered by targeted PostgreSQL tests."
+    },
+    {
+      "id": "L05",
+      "area": "Lease",
+      "requirement": "Stale token or expired lease cannot apply late result, consume/clear another claimant lease",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Scoped query, lock races, fencing, original checkpoints and transactional lifecycle covered by targeted PostgreSQL tests."
+    },
+    {
+      "id": "L06",
+      "area": "Crash",
+      "requirement": "Restart after durable dispatch/claim preserves original ref and uncertainty; no duplicate remote Create",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Intent precedes dispatch; timeout and replay preserve original reference; product restart retained live intents."
+    },
+    {
+      "id": "L07",
+      "area": "Atomicity",
+      "requirement": "Accepted Shared observation/history/event commit coherently; on failure no partial paid/stock state",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Scoped query, lock races, fencing, original checkpoints and transactional lifecycle covered by targeted PostgreSQL tests."
+    },
+    {
+      "id": "L08",
+      "area": "Replay",
+      "requirement": "Same accepted txn replay and duplicate worker ticks no extra order version, stock, voucher or event transition",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Scoped query, lock races, fencing, original checkpoints and transactional lifecycle covered by targeted PostgreSQL tests."
+    },
+    {
+      "id": "L09",
+      "area": "Transaction uniqueness",
+      "requirement": "Same provider transaction cannot confirm unrelated payment; cross-provider evidence rejected",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Scoped query, lock races, fencing, original checkpoints and transactional lifecycle covered by targeted PostgreSQL tests."
+    },
+    {
+      "id": "L10",
+      "area": "Expiry",
+      "requirement": "Unpaid expired reservation released and order not confirmed",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Scoped query, lock races, fencing, original checkpoints and transactional lifecycle covered by targeted PostgreSQL tests."
+    },
+    {
+      "id": "L11",
+      "area": "Late payment",
+      "requirement": "Paid after cancel/expiry goes to reconciliation, never resurrects or creates refund",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Scoped query, lock races, fencing, original checkpoints and transactional lifecycle covered by targeted PostgreSQL tests."
+    },
+    {
+      "id": "L12",
+      "area": "Worker guard",
+      "requirement": "Shared success only syncs under active isolated demo scope and current world; invalid reservation fails closed",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Scoped query, lock races, fencing, original checkpoints and transactional lifecycle covered by targeted PostgreSQL tests."
+    },
+    {
+      "id": "L13",
+      "area": "Independent read-back",
+      "requirement": "Payment/query/order/inventory actual read matches committed state and exact causal actor",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "./LIVE_EVIDENCE.md",
+        "./LOCAL_RUNBOOK.md"
+      ],
+      "notes": "Actual service read-back, false authority and absent outbound/write/callback effects; targeted negative tests."
+    },
+    {
+      "id": "A01",
+      "area": "Authority split",
+      "requirement": "Shared SUCCEEDED and demo_query_verified=true still authority_verified=false, authoritative_success=false, trusted sources empty",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "./LIVE_EVIDENCE.md",
+        "./LOCAL_RUNBOOK.md"
+      ],
+      "notes": "Actual service read-back, false authority and absent outbound/write/callback effects; targeted negative tests."
+    },
+    {
+      "id": "A02",
+      "area": "Read APIs",
+      "requirement": "List/detail/history/capabilities/merchant/storefront consistent scope and demo vs trusted flags; no raw secret/token",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "./LIVE_EVIDENCE.md",
+        "./LOCAL_RUNBOOK.md"
+      ],
+      "notes": "Actual service read-back, false authority and absent outbound/write/callback effects; targeted negative tests."
+    },
+    {
+      "id": "A03",
+      "area": "Recovery deny",
+      "requirement": "FinResolve signed sync and refund/recovery endpoints cannot mutate Shared; manual reconciliation, mock/chaos cannot bypass scope",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "./LIVE_EVIDENCE.md",
+        "./LOCAL_RUNBOOK.md"
+      ],
+      "notes": "Actual service read-back, false authority and absent outbound/write/callback effects; targeted negative tests."
+    },
+    {
+      "id": "A04",
+      "area": "Event fence",
+      "requirement": "Shared cannot deliver or ingest a trusted normal-world payment success; event provenance retained locally",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "./LIVE_EVIDENCE.md",
+        "./LOCAL_RUNBOOK.md"
+      ],
+      "notes": "Actual service read-back, false authority and absent outbound/write/callback effects; targeted negative tests."
+    },
+    {
+      "id": "A05",
+      "area": "Trusted totals",
+      "requirement": "No Shared contribution to owned/trusted financial totals, verification and recovery; isolated synthetic totals clearly labeled",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "./LIVE_EVIDENCE.md",
+        "./LOCAL_RUNBOOK.md"
+      ],
+      "notes": "Actual service read-back, false authority and absent outbound/write/callback effects; targeted negative tests."
+    },
+    {
+      "id": "A06",
+      "area": "Config isolation",
+      "requirement": "Ordinary/public/owned deployment refuses Shared; separate DB/network/service tokens, no shared write key, no callback gateway",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_zalopay_shared_sandbox.py",
+        "./LIVE_EVIDENCE.md",
+        "./LOCAL_RUNBOOK.md"
+      ],
+      "notes": "Actual service read-back, false authority and absent outbound/write/callback effects; targeted negative tests."
+    },
+    {
+      "id": "A07",
+      "area": "Reserved code",
+      "requirement": "No changes to B1/AEA/Agent Runtime/connector contracts/policy execution; other branch work not overwritten",
+      "minimum_evidence": "CI_EXACT_SHA",
+      "status": "PASS",
+      "evidence_refs": [
+        "https://github.com/Phat-le2005/momo/compare/bc40d7e...feat/zalopay-shared-sandbox-integration"
+      ],
+      "notes": "Git diff reviewed; reserved paths outside the delta."
+    },
+    {
+      "id": "U01",
+      "area": "Checkout UI",
+      "requirement": "Real existing cart/checkout shows test-only Shared label and correct server method availability",
+      "minimum_evidence": "BROWSER_LOCAL",
+      "status": "PASS",
+      "evidence_refs": [
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Real cart and browser Shared checkout; spoofed Return stayed in demo pending on control."
+    },
+    {
+      "id": "U02",
+      "area": "Return UI",
+      "requirement": "Scoped status and query eligibility; redirect tampering cannot mark paid; resume only server URL",
+      "minimum_evidence": "BROWSER_LOCAL",
+      "status": "PASS",
+      "evidence_refs": [
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Real cart and browser Shared checkout; spoofed Return stayed in demo pending on control."
+    },
+    {
+      "id": "U03",
+      "area": "Merchant UI",
+      "requirement": "Query actor/history, no callback/refund, explicit scope and non-authority display",
+      "minimum_evidence": "BROWSER_LOCAL",
+      "status": "PASS",
+      "evidence_refs": [
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Merchant Center login, Shared label and durable actor history in browser."
+    },
+    {
+      "id": "U04",
+      "area": "FinResolve view",
+      "requirement": "Existing isolated read-only projection shows same state/label, no trusted recovery or writes; PARTIAL if not safe within reserved scope",
+      "minimum_evidence": "BROWSER_LOCAL",
+      "status": "PASS",
+      "evidence_refs": [
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Isolated FinResolve server view read actual statuses through scoped GETs."
+    },
+    {
+      "id": "R01",
+      "area": "Stripe regression",
+      "requirement": "Owned Stripe paths remain valid incl prior query/CLI callback provenance, identity and late observations",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LOCAL_TESTS.md"
+      ],
+      "notes": "Existing owned Stripe/ZaloPay and LOCAL_MOCK/VNPAY regression suites on disposable PG."
+    },
+    {
+      "id": "R02",
+      "area": "Owned ZaloPay regression",
+      "requirement": "Owned fixtures still validate signed callback and direct Query; public app excluded",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LOCAL_TESTS.md"
+      ],
+      "notes": "Existing owned Stripe/ZaloPay and LOCAL_MOCK/VNPAY regression suites on disposable PG."
+    },
+    {
+      "id": "R03",
+      "area": "Local/VNPAY regression",
+      "requirement": "LOCAL_MOCK and VNPAY Limited baseline intact incl blocked QueryDR/refund",
+      "minimum_evidence": "POSTGRES_INTEGRATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "MiniStore/backend/tests/test_hosted_sandbox.py",
+        "./LOCAL_TESTS.md"
+      ],
+      "notes": "Existing owned Stripe/ZaloPay and LOCAL_MOCK/VNPAY regression suites on disposable PG."
+    },
+    {
+      "id": "R04",
+      "area": "Infrastructure",
+      "requirement": "Actual separate Compose health, ports, OCR/volumes if running full baseline, existing stack unchanged",
+      "minimum_evidence": "BROWSER_LOCAL",
+      "status": "PASS",
+      "evidence_refs": [
+        "./LOCAL_RUNBOOK.md",
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Loopback Compose readiness, dedicated PG and unchanged baseline health."
+    },
+    {
+      "id": "R05",
+      "area": "CI",
+      "requirement": "Exact pushed revision passes relevant CI and Runtime Acceptance; failures transparently reported",
+      "minimum_evidence": "CI_EXACT_SHA",
+      "status": "PASS",
+      "evidence_refs": [
+        "https://github.com/Phat-le2005/momo/actions/runs/46431455677",
+        "https://github.com/Phat-le2005/momo/actions/runs/46431455987"
+      ],
+      "notes": "GitHub Actions for exact pushed code/tests revision."
+    },
+    {
+      "id": "R06",
+      "area": "Handoff safety",
+      "requirement": "Redacted logs/evidence/URLs, no keys/customer/card/checkout tokens, rollback and known limitations",
+      "minimum_evidence": "CI_EXACT_SHA",
+      "status": "PASS",
+      "evidence_refs": [
+        "./LIVE_EVIDENCE.md",
+        "./evidence.json"
+      ],
+      "notes": "Report/diff scan for private keys, checkout tokens and customer data."
+    },
+    {
+      "id": "V01",
+      "area": "Live paid Merchant Create",
+      "requirement": "FinShop real cart creates distinct ZaloPay Sandbox order, human test-card payment",
+      "minimum_evidence": "LIVE_PROVIDER",
+      "status": "PASS",
+      "evidence_refs": [
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Actual Cart and Create; operator reported test-card completion for Merchant path."
+    },
+    {
+      "id": "V02",
+      "area": "Live Merchant Query",
+      "requirement": "Callback off, auto-worker paused as needed, eligible Query 1/1 actual original ref; durable actor and false authority",
+      "minimum_evidence": "LIVE_PROVIDER",
+      "status": "BLOCKED",
+      "evidence_refs": [
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Merchant paid Query requires strict final result. Non-final provider codes remain unconfirmed."
+    },
+    {
+      "id": "V03",
+      "area": "Live Merchant sync",
+      "requirement": "Worker resumes, order confirmed and synthetic inventory/reservation consumed once; independent read-back",
+      "minimum_evidence": "LIVE_PROVIDER",
+      "status": "BLOCKED",
+      "evidence_refs": [
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Merchant observation was only eligible for synthetic fulfillment with an active reservation."
+    },
+    {
+      "id": "V04",
+      "area": "Live worker paid",
+      "requirement": "New FinShop payment, automatic due Query (no manual/agent/callback), correct causal evidence",
+      "minimum_evidence": "LIVE_PROVIDER",
+      "status": "PASS",
+      "evidence_refs": [
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Worker actor, exact provider payment, version increment, inventory/reservation and replay proof."
+    },
+    {
+      "id": "V05",
+      "area": "Live worker sync",
+      "requirement": "Exactly-once confirmed demo order and stock independently observed",
+      "minimum_evidence": "LIVE_PROVIDER",
+      "status": "PASS",
+      "evidence_refs": [
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Worker actor, exact provider payment, version increment, inventory/reservation and replay proof."
+    },
+    {
+      "id": "V06",
+      "area": "Live unpaid control",
+      "requirement": "Separate unpaid attempt, real query after expiry, no false payment/order confirmation; released reservation",
+      "minimum_evidence": "LIVE_PROVIDER",
+      "status": "PASS",
+      "evidence_refs": [
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Real unpaid Query and release with unchanged stock."
+    },
+    {
+      "id": "V07",
+      "area": "Live trust isolation",
+      "requirement": "All live Shared rows scope persisted, non-authoritative, no trusted delivery/financial action; no baseline mutation",
+      "minimum_evidence": "LIVE_PROVIDER",
+      "status": "PASS",
+      "evidence_refs": [
+        "./LIVE_EVIDENCE.md"
+      ],
+      "notes": "Zero trusted outbox/recovery/callback/refund state. Demo provenance scoped."
+    },
+    {
+      "id": "K01",
+      "area": "Knowledge delta",
+      "requirement": "Official doc, observed live result and internal rule separated; candidate only, active P0/V2 state unchanged",
+      "minimum_evidence": "CI_EXACT_SHA",
+      "status": "PASS",
+      "evidence_refs": [
+        "./ZALOPAY_POLICY_DELTA.md"
+      ],
+      "notes": "Candidate-only knowledge. No active policy artifacts changed."
+    }
+  ]
+}
