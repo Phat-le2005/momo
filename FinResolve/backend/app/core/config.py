@@ -88,6 +88,13 @@ class Settings(BaseSettings):
     model_max_retries: int = Field(default=2, ge=0, le=5)
     model_budget_tokens: int = Field(default=20000, ge=0)
 
+    # Research B1 — Adaptive Parallel Read-Tool Calling (disabled by default to preserve B0)
+    agent_parallel_tools_enabled: bool = False
+    agent_max_parallel_reads: int = Field(default=3, ge=1, le=8)
+    agent_max_batch_tasks: int = Field(default=6, ge=1, le=12)
+    agent_max_graph_depth: int = Field(default=3, ge=1, le=6)
+    agent_max_total_read_tools: int = Field(default=12, ge=1, le=50)
+
     demo_max_scenario_runs_per_session: int = Field(default=10, ge=1, le=200)
     demo_stale_run_timeout_seconds: int = Field(default=120, ge=1, le=3600)
     max_request_body_bytes: int = Field(default=1_048_576, ge=1024, le=10_485_760)
