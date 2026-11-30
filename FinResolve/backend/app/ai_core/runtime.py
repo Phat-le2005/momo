@@ -25,6 +25,7 @@ import json
 import re
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -43,6 +44,12 @@ from app.ai_core.schemas import (
     ToolObservationRecord,
     is_strict_int,
 )
+from app.ai_core.task_graph import (
+    TaskGraphValidationError,
+    make_tool_signature,
+    validate_read_task_graph,
+)
+from app.ai_core.task_scheduler import ReadTaskScheduler
 from app.ai_core.telemetry import (
     BudgetExhaustedError,
     JobCancelledError,
@@ -53,7 +60,7 @@ from app.ai_core.telemetry import (
 )
 from app.ai_core.understanding import analyze_vietnamese_complaint
 from app.cases.state_machine import can_transition, transition_case
-from app.connectors.read_tools import ReadToolRegistry
+from app.connectors.read_tools import ReadToolRegistry, ToolResult
 from app.core.config import get_settings
 from app.core.errors import AppError, ErrorCode
 from app.models.actions import ActionProposal
@@ -269,6 +276,15 @@ class BoundedAgentRuntime:
         token_budget: int | None = None,
         manage_transactions: bool = True,
         stale_investigation_timeout_seconds: int = 120,
+        parallel_tools_enabled: bool | None = None,
+        max_parallel_reads: int | None = None,
+        max_batch_tasks: int | None = None,
+        max_graph_depth: int | None = None,
+        max_total_read_tools: int | None = None,
+        deterministic_replay: bool = False,
+        scheduler_session_factory: Callable[[], Session] | None = None,
+        scheduler_tool_executor_factory: Callable[[], Callable[[str, dict[str, Any]], ToolResult]]
+        | None = None,
     ) -> None:
         settings = get_settings()
         self._db = db
@@ -281,6 +297,46 @@ class BoundedAgentRuntime:
         )
         self._manage_transactions = manage_transactions
         self._stale_investigation_timeout_seconds = max(1, stale_investigation_timeout_seconds)
+        self._parallel_tools_enabled = (
+            settings.agent_parallel_tools_enabled
+            if parallel_tools_enabled is None
+            else bool(parallel_tools_enabled)
+        )
+        self._max_parallel_reads = max(
+            1,
+            min(
+                max_parallel_reads
+                if max_parallel_reads is not None
+                else settings.agent_max_parallel_reads,
+                8,
+            ),
+        )
+        self._max_batch_tasks = max(
+            1,
+            min(
+                max_batch_tasks if max_batch_tasks is not None else settings.agent_max_batch_tasks,
+                12,
+            ),
+        )
+        self._max_graph_depth = max(
+            1,
+            min(
+                max_graph_depth if max_graph_depth is not None else settings.agent_max_graph_depth,
+                6,
+            ),
+        )
+        self._max_total_read_tools = max(
+            1,
+            min(
+                max_total_read_tools
+                if max_total_read_tools is not None
+                else settings.agent_max_total_read_tools,
+                50,
+            ),
+        )
+        self._deterministic_replay = bool(deterministic_replay)
+        self._scheduler_session_factory = scheduler_session_factory
+        self._scheduler_tool_executor_factory = scheduler_tool_executor_factory
 
     def _maybe_commit(self) -> None:
         """Commit the current short transaction unless an outer caller owns transaction scope."""
@@ -584,6 +640,10 @@ class BoundedAgentRuntime:
         steps_executed = 0
         replans_used = 0
         total_tokens_used = 0
+        total_tool_executions = 0
+        batch_count = 0
+        max_concurrent_reads = 0
+        graph_depths: list[int] = []
         validation_feedback: str | None = None
         last_decision_summary = ""
         last_unknowns: list[str] = []
@@ -674,6 +734,9 @@ class BoundedAgentRuntime:
                 tool_observations=tool_observations,
                 understanding=understanding,
                 validation_error_feedback=validation_feedback,
+                parallel_tools_enabled=self._parallel_tools_enabled,
+                max_batch_tasks=self._max_batch_tasks,
+                max_graph_depth=self._max_graph_depth,
             )
             # Release any read transaction BEFORE calling external LLM so zero DB locks/txns
             # are held across network I/O.
@@ -847,6 +910,17 @@ class BoundedAgentRuntime:
                         break
                     continue
 
+                if total_tool_executions >= self._max_total_read_tools:
+                    stop_reason = "READ_BUDGET_EXCEEDED"
+                    last_decision_summary = (
+                        "Dừng điều tra do đạt giới hạn số lần đọc công cụ "
+                        f"({total_tool_executions}/{self._max_total_read_tools})."
+                    )
+                    case = self._safe_transition(
+                        case, CaseState.ESCALATED, reason=last_decision_summary
+                    )
+                    break
+
                 if exec_ctx is not None:
                     exec_ctx.check_guard(f"before_tool_{tool_name}")
                     exec_ctx.emit_activity(
@@ -856,6 +930,9 @@ class BoundedAgentRuntime:
                         {"tool_name": tool_name, "step": steps_executed},
                     )
                 executed_tool_signatures.add(signature)
+                total_tool_executions += 1
+                if max_concurrent_reads < 1:
+                    max_concurrent_reads = 1
                 tool_result = tool_registry.execute(
                     tool_name,
                     tool_args,
@@ -967,6 +1044,269 @@ class BoundedAgentRuntime:
 
                 # Commit short step transaction so Evidence & Trace are durable and row lock is
                 # released before the next LLM step.
+                expected_case_version = case.version
+                self._maybe_commit()
+                continue
+
+            if step_kind == PlanStepKind.READ_TOOL_BATCH:
+                if not self._parallel_tools_enabled:
+                    replans_used += 1
+                    validation_feedback = (
+                        "READ_TOOL_BATCH is disabled in this runtime configuration. "
+                        "Use a single READ_TOOL step instead."
+                    )
+                    self._record_event(
+                        case=case,
+                        event_type="PLAN_VALIDATION_FAILED",
+                        payload={
+                            "run_id": effective_run_id,
+                            "step": steps_executed,
+                            "error": validation_feedback,
+                        },
+                    )
+                    if replans_used > self._max_replans:
+                        stop_reason = "MAX_REPLANS_EXCEEDED"
+                        last_decision_summary = validation_feedback
+                        case = self._safe_transition(
+                            case, CaseState.ESCALATED, reason=last_decision_summary
+                        )
+                        break
+                    expected_case_version = case.version
+                    self._maybe_commit()
+                    continue
+
+                try:
+                    validated_graph = validate_read_task_graph(
+                        list(plan.next_step.tasks),
+                        max_tasks=self._max_batch_tasks,
+                        max_depth=self._max_graph_depth,
+                        already_executed_signatures=executed_tool_signatures,
+                    )
+                except TaskGraphValidationError as graph_err:
+                    replans_used += 1
+                    validation_feedback = (
+                        "READ_TOOL_BATCH validation failed (no tools were executed): "
+                        + "; ".join(graph_err.errors)
+                    )
+                    self._record_event(
+                        case=case,
+                        event_type="PLAN_VALIDATION_FAILED",
+                        payload={
+                            "run_id": effective_run_id,
+                            "step": steps_executed,
+                            "replan_attempt": replans_used,
+                            "errors": graph_err.errors,
+                        },
+                    )
+                    if replans_used > self._max_replans:
+                        stop_reason = "MAX_REPLANS_EXCEEDED"
+                        last_decision_summary = (
+                            "Dừng điều tra an toàn: Biểu đồ tác vụ đọc không hợp lệ sau "
+                            f"{self._max_replans} lần điều chỉnh."
+                        )
+                        case = self._safe_transition(
+                            case, CaseState.ESCALATED, reason=last_decision_summary
+                        )
+                        break
+                    expected_case_version = case.version
+                    self._maybe_commit()
+                    continue
+
+                remaining_reads = max(0, self._max_total_read_tools - total_tool_executions)
+                if remaining_reads <= 0:
+                    stop_reason = "READ_BUDGET_EXCEEDED"
+                    last_decision_summary = (
+                        "Dừng điều tra do đạt giới hạn số lần đọc công cụ "
+                        f"({total_tool_executions}/{self._max_total_read_tools})."
+                    )
+                    case = self._safe_transition(
+                        case, CaseState.ESCALATED, reason=last_decision_summary
+                    )
+                    break
+
+                if exec_ctx is not None:
+                    exec_ctx.check_guard(f"before_batch_step_{steps_executed}")
+                    exec_ctx.emit_activity(
+                        "TOOL_BATCH_INVOKED",
+                        f"AI gọi song song {len(validated_graph.tasks_by_id)} công cụ đọc",
+                        f"Độ sâu DAG: {validated_graph.depth}, "
+                        f"số đợt: {len(validated_graph.waves)}.",
+                        {
+                            "step": steps_executed,
+                            "task_count": len(validated_graph.tasks_by_id),
+                            "graph_depth": validated_graph.depth,
+                        },
+                    )
+
+                # Commit before releasing locks for concurrent worker reads
+                expected_case_version = case.version
+                self._maybe_commit()
+
+                scheduler = ReadTaskScheduler(
+                    session_id=session_id,
+                    source_system=case.source_system,
+                    source_binding_id=case.source_binding_id,
+                    max_concurrency=self._max_parallel_reads,
+                    deterministic_replay=self._deterministic_replay,
+                    session_factory=self._scheduler_session_factory,
+                    tool_executor_factory=self._scheduler_tool_executor_factory,
+                )
+                deadline_mono = start_monotonic + self._max_wall_time_seconds
+                batch_res = scheduler.execute_graph(
+                    validated_graph,
+                    sequential_registry=tool_registry,
+                    already_executed_signatures=executed_tool_signatures,
+                    remaining_read_budget=remaining_reads,
+                    deadline_monotonic=deadline_mono,
+                    check_guard=exec_ctx.check_guard if exec_ctx is not None else None,
+                    simulate_timeout=simulate_timeout,
+                )
+
+                if exec_ctx is not None:
+                    exec_ctx.check_guard(f"after_batch_step_{steps_executed}")
+
+                # Re-acquire Case in a short write transaction on the single coordinator thread
+                case = self._reacquire_investigating_case(
+                    case_id=case_id,
+                    session_id=session_id,
+                    expected_version=expected_case_version,
+                    run_id=effective_run_id,
+                )
+
+                batch_count += 1
+                graph_depths.append(batch_res.graph_depth)
+                total_tool_executions += batch_res.executed_count
+                if batch_res.max_observed_concurrency > max_concurrent_reads:
+                    max_concurrent_reads = batch_res.max_observed_concurrency
+
+                batch_obs_records: list[ToolObservationRecord] = []
+                for outcome in batch_res.task_outcomes:
+                    if outcome.tool_result is None:
+                        continue
+                    t_res = outcome.tool_result
+                    executed_tool_signatures.add(
+                        make_tool_signature(outcome.tool_name, outcome.resolved_args)
+                    )
+                    ev_kind = (
+                        EvidenceKind.UNKNOWN.value
+                        if t_res.status in ("TIMEOUT", "ERROR")
+                        else EvidenceKind.OBSERVED_FACT.value
+                    )
+                    new_ev = Evidence(
+                        id=f"EVD-{uuid.uuid4().hex[:10].upper()}",
+                        case_id=case.id,
+                        session_id=session_id,
+                        kind=ev_kind,
+                        source=t_res.source,
+                        source_ref=t_res.source_ref,
+                        payload_json={
+                            "tool_name": outcome.tool_name,
+                            "task_id": outcome.task_id,
+                            "batch_id": batch_res.batch_id,
+                            "wave_index": outcome.wave_index,
+                            "duration_ms": outcome.duration_ms,
+                            "status": t_res.status,
+                            "source_mode": t_res.source_mode,
+                            "freshness_ms": t_res.freshness_ms,
+                            "data": t_res.data,
+                        },
+                        confidence=1.0 if ev_kind == EvidenceKind.OBSERVED_FACT.value else None,
+                        observed_at=t_res.observed_at,
+                    )
+                    self._db.add(new_ev)
+                    self._db.flush()
+
+                    obs_rec = ToolObservationRecord(
+                        step=steps_executed,
+                        tool_name=outcome.tool_name,
+                        args=outcome.resolved_args,
+                        status=t_res.status,
+                        evidence_id=new_ev.id,
+                        source=t_res.source,
+                        source_ref=t_res.source_ref,
+                        source_mode=t_res.source_mode,
+                        freshness_ms=t_res.freshness_ms,
+                        observed_at=t_res.observed_at,
+                        data=t_res.data,
+                        batch_id=batch_res.batch_id,
+                        task_id=outcome.task_id,
+                        duration_ms=outcome.duration_ms,
+                    )
+                    tool_observations.append(obs_rec)
+                    batch_obs_records.append(obs_rec)
+
+                    self._record_event(
+                        case=case,
+                        event_type="TOOL_READ_COMPLETED",
+                        payload={
+                            "run_id": effective_run_id,
+                            "step": steps_executed,
+                            "batch_id": batch_res.batch_id,
+                            "task_id": outcome.task_id,
+                            "wave_index": outcome.wave_index,
+                            "duration_ms": outcome.duration_ms,
+                            "tool_name": outcome.tool_name,
+                            "args": outcome.resolved_args,
+                            "status": t_res.status,
+                            "evidence_id": new_ev.id,
+                            "evidence_kind": ev_kind,
+                            "source": t_res.source,
+                            "source_ref": t_res.source_ref,
+                            "source_mode": t_res.source_mode,
+                            "freshness_ms": t_res.freshness_ms,
+                        },
+                    )
+
+                self._record_event(
+                    case=case,
+                    event_type="TOOL_READ_BATCH_COMPLETED",
+                    payload={
+                        "run_id": effective_run_id,
+                        "step": steps_executed,
+                        "batch_id": batch_res.batch_id,
+                        "graph_depth": batch_res.graph_depth,
+                        "wave_count": batch_res.wave_count,
+                        "executed_count": batch_res.executed_count,
+                        "skipped_count": batch_res.skipped_count,
+                        "max_observed_concurrency": batch_res.max_observed_concurrency,
+                        "deterministic_replay": batch_res.deterministic_replay,
+                        "wall_duration_ms": batch_res.wall_duration_ms,
+                        "has_timeout": batch_res.has_timeout,
+                        "replan_notes": list(batch_res.replan_notes),
+                    },
+                )
+
+                step_traces.append(
+                    InvestigationStepTrace(
+                        step_number=steps_executed,
+                        model_mode=invocation.model_mode,
+                        adapter_name=invocation.adapter_name,
+                        is_fallback=invocation.is_fallback,
+                        plan=plan,
+                        tool_observation=batch_obs_records[0] if batch_obs_records else None,
+                        batch_observations=batch_obs_records,
+                    )
+                )
+
+                if batch_res.has_timeout:
+                    stop_reason = "PROVIDER_TIMEOUT_UNKNOWN"
+                    last_decision_summary = (
+                        f"Tác vụ '{batch_res.timeout_task_id}' trong đợt đọc song song bị "
+                        "TIMEOUT. Giữ trạng thái UNKNOWN_OUTCOME, không thực hiện ghi."
+                    )
+                    case = self._safe_transition(
+                        case, CaseState.UNKNOWN_OUTCOME, reason=last_decision_summary
+                    )
+                    expected_case_version = case.version
+                    self._maybe_commit()
+                    break
+
+                if batch_res.replan_notes:
+                    validation_feedback = (
+                        "Partial batch feedback (other tasks succeeded): "
+                        + "; ".join(batch_res.replan_notes)
+                    )
+
                 expected_case_version = case.version
                 self._maybe_commit()
                 continue
@@ -1206,6 +1546,11 @@ class BoundedAgentRuntime:
             step_traces=step_traces,
             proposed_action_ids=proposed_action_ids,
             risk_signal_ids=risk_signal_ids,
+            planner_rounds=steps_executed,
+            total_tool_executions=total_tool_executions,
+            batch_count=batch_count,
+            max_concurrent_reads=max_concurrent_reads,
+            graph_depths=graph_depths,
         )
 
     @staticmethod
