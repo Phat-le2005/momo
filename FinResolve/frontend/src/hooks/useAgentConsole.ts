@@ -4,11 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { deduplicateTraceEvents, getAgentRunDetail, getConsoleOverview, getRunEventsPage, listAgentRuns,
   type AgentConsoleOverviewResponse, type AgentRunDetail, type AgentRunSummary, type TraceEventEnvelope } from "@/lib/agent-console-api";
 import { bootstrapExperience, EXPERIENCE_TOKEN_STORAGE_KEY } from "@/lib/experience-api";
+import { existingSession, getOrCreateSession } from "@/lib/demo-session";
+import { selectConsoleSession, type ConsoleSessionSource } from "@/lib/agent-console-session";
 
 type InspectorTab = "inspector" | "technical_json" | "evidence" | "tools";
 
 export function useAgentConsole(initialRunId?: string | null) {
   const [token, setToken] = useState<string | null>(null);
+  const [sessionSource, setSessionSource] = useState<ConsoleSessionSource>("guardian");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [overview, setOverview] = useState<AgentConsoleOverviewResponse | null>(null);
@@ -54,13 +57,25 @@ export function useAgentConsole(initialRunId?: string | null) {
       if (!active) return;
       const linked = new URL(window.location.href).searchParams.get("run");
       if (linked) selectRun(linked);
-      const saved = window.sessionStorage.getItem(EXPERIENCE_TOKEN_STORAGE_KEY);
-      // Reuse Guardian without acquiring another controller.
-      if (saved) { setToken(saved); return; }
-      const boot = await bootstrapExperience(null);
-      if (!active) return;
-      window.sessionStorage.setItem(EXPERIENCE_TOKEN_STORAGE_KEY, boot.session.token);
-      setToken(boot.session.token);
+      const linkedCase = new URL(window.location.href).searchParams.get("case");
+      if (linkedCase) updateSearch(linkedCase);
+      const chosen = selectConsoleSession(
+        new URL(window.location.href).searchParams.get("source"),
+        window.sessionStorage.getItem(EXPERIENCE_TOKEN_STORAGE_KEY),
+        existingSession()?.token ?? null,
+      );
+      setSessionSource(chosen.source);
+      if (chosen.token) { setToken(chosen.token); return; }
+      if (chosen.source === "mission-control") {
+        const mission = await getOrCreateSession();
+        if (active) setToken(mission.token);
+      } else {
+        // Reuse Guardian without acquiring another controller or replacing the demo session.
+        const boot = await bootstrapExperience(null);
+        if (!active) return;
+        window.sessionStorage.setItem(EXPERIENCE_TOKEN_STORAGE_KEY, boot.session.token);
+        setToken(boot.session.token);
+      }
     }).catch(e => { if (active) { setError(String(e)); setLoading(false); } });
     const onPop = () => selectRun(new URL(window.location.href).searchParams.get("run"));
     window.addEventListener("popstate", onPop);
@@ -138,7 +153,15 @@ export function useAgentConsole(initialRunId?: string | null) {
     if (step) setSelectedStepId(step.id);
   };
 
-  return {loading, error, overview, runs, totalRuns, selectedRunId, runDetail,
+  return {loading, error, overview, runs, totalRuns, selectedRunId, runDetail, sessionSource,
+    changeSessionSource:(source:ConsoleSessionSource) => {
+      const url = new URL(window.location.href);
+      url.searchParams.set("source", source);
+      url.searchParams.delete("run");
+      url.searchParams.delete("case");
+      // Reload clears every trace cursor/selection before reading the other authorized scope.
+      window.location.assign(url.toString());
+    },
     events: isReplayMode ? events.slice(0, replayStep) : events, selectedStepId, selectedEventId,
     activeInspectorTab, statusFilter, searchTerm, actorFilter, isPaused, isConnected,
     page, hasMoreRuns, setPage, isReplayMode, replayStep, isReplayPlaying, totalReplaySteps:events.length,

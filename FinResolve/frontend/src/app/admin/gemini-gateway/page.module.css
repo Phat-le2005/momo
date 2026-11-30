@@ -1,0 +1,26 @@
+.main {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 2rem clamp(1rem, 4vw, 3rem);
+  line-height: 1.5;
+}
+.main h1 { font-size: 2rem; font-weight: 700; }
+.main h2 { font-size: 1.18rem; font-weight: 650; margin-bottom: .75rem; }
+.main section { padding: 1.2rem 0; border-top: 1px solid #cbd5e1; }
+.login, .actions { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin: 1rem 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(15rem,1fr)); gap: .9rem; margin-top: 1rem; }
+.main label { display: grid; align-content: start; gap: .3rem; font-size: .92rem; }
+.main input:not([type=checkbox]), .main select { min-width: 0; width: 100%; padding: .5rem .65rem; background: #fff; color: #0f172a; border: 1px solid #94a3b8; border-radius: .45rem; }
+.main .inline { display: flex; align-items: center; gap: .45rem; }
+.main button { background: #134e4a; color: white; padding: .49rem .8rem; border-radius: .4rem; width: fit-content; align-self: end; }
+.main button:disabled { opacity: .45; }
+.main .danger { background: #991b1b; }
+.scroll { overflow-x: auto; }
+.main table { border-collapse: collapse; width: 100%; text-align: left; font-size: .9rem; }
+.main th, .main td { padding: .6rem .7rem; border-bottom: 1px solid #cbd5e1; vertical-align: top; }
+.main small { opacity: .78; }
+.main details { padding: .65rem 0; }
+.main summary { cursor: pointer; font-weight: 600; }
+.error, .notice { margin: .8rem 0; padding: .65rem; border-radius: .4rem; background: #f1f5f9; color: #0f172a; }
+.error { background: #fef2f2; color: #991b1b; }
+.main .probe { margin: 0 .35rem .35rem; padding: .2rem .45rem; font-size: .8rem; }

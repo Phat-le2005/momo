@@ -18,7 +18,7 @@ const MANAGEMENT_NAV = [
 ] as const;
 
 const TECHNICAL_NAV = [
-  { href: "/agent-console", label: "Agent Console" },
+  { href: "/agent-console?source=guardian", label: "Agent Console" },
   { href: "/cases", label: "Case Center (Kỹ thuật)" },
   { href: "/risks", label: "Rủi ro & Chính sách" },
   { href: "/judge", label: "Judge Lab" },

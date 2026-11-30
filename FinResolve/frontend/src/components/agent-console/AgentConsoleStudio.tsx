@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useAgentConsole } from "@/hooks/useAgentConsole";
+import { AgentConsoleSessionSelector } from "./AgentConsoleSessionSelector";
 import { actorId, buildAgentInteractions, logTone, ROLE_LABELS, type InteractionEdge, type InteractionNode } from "@/lib/agent-interactions";
 import { formatVietnamTime } from "@/lib/agent-console-utils";
 import type { TraceEventEnvelope } from "@/lib/agent-console-api";
@@ -21,6 +22,10 @@ function Icon({name,size=18}:{name:string;size?:number}) {
     shield:<><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8 12 3 3 5-6"/></>,
     close:<path d="m6 6 12 12M6 18 18 6"/>,
     clock:<><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
+    spark:<><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z"/></>,
+    expand:<><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></>,
+    download:<><path d="M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5"/></>,
+    activity:<path d="M2 12h5l3-8 4 16 3-8h5"/>,
   };
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]??paths.network}</svg>;
 }
@@ -30,40 +35,58 @@ const statusLabels:Record<string,string> = {RUNNING:"Đang xử lý",QUEUED:"Ch�
 const roleLabel = (id:string) => ROLE_LABELS[id]?.label ?? id;
 const time = (value:string) => new Date(value).toLocaleTimeString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh",hour12:false,hour:"2-digit",minute:"2-digit",second:"2-digit"});
 
-function Network({nodes,edges,selectedRole,selectedEdge,onNode,onEdge,reference}:{nodes:InteractionNode[];edges:InteractionEdge[];selectedRole:string;selectedEdge:string|null;onNode:(id:string)=>void;onEdge:(edge:InteractionEdge)=>void;reference:boolean}) {
+const roleColors: Record<string, string> = {SUPERVISOR:"mint",PLANNER:"violet",TOOL_EXECUTOR:"blue",POLICY_GATEWAY:"amber",ACTION_EXECUTOR:"pink",VERIFIER:"mint"};
+const roleIcons: Record<string, string> = {SUPERVISOR:"network",PLANNER:"spark",TOOL_EXECUTOR:"terminal",POLICY_GATEWAY:"shield",ACTION_EXECUTOR:"activity",VERIFIER:"shield"};
+
+function Network({nodes,edges,selectedRole,selectedEdge,onNode,onEdge,reference,motion,activeEventId,activeRole}:{nodes:InteractionNode[];edges:InteractionEdge[];selectedRole:string;selectedEdge:string|null;onNode:(id:string)=>void;onEdge:(edge:InteractionEdge)=>void;reference:boolean;motion:boolean;activeEventId:string|null;activeRole:string|null}) {
+  const scrollRef=useRef<HTMLDivElement>(null);
+  const [compact,setCompact]=useState(false);
+  useEffect(()=>{
+    const element=scrollRef.current;
+    if(!element)return;
+    const observer=new ResizeObserver(([entry])=>setCompact(entry.contentRect.width<540));
+    observer.observe(element);
+    return ()=>observer.disconnect();
+  },[]);
   const positions = new Map<string,{x:number;y:number}>();
   const rows=Math.ceil(nodes.length/4);
-  const slots = nodes.length===1 ? [[50,50]] : nodes.length===2 ? [[28,50],[72,50]] : nodes.length===3 ? [[17,52],[50,31],[83,52]] : nodes.length===4 ? [[18,50],[50,24],[82,50],[50,78]] : nodes.length<=6 ? [[18,27],[50,27],[82,27],[18,76],[50,76],[82,76]] : nodes.map((_,i)=>[15+(i%4)*23,(Math.floor(i/4)+.5)*100/rows]);
+  const compactRows=Math.ceil(nodes.length/2);
+  const slots = compact ? nodes.map((_,i)=>[Math.floor(i/2)%2===0?(i%2===0?26:74):(i%2===0?74:26),(Math.floor(i/2)+.5)*100/compactRows]) : nodes.length===1 ? [[50,50]] : nodes.length===2 ? [[25,50],[75,50]] : nodes.length===3 ? [[18,50],[50,50],[82,50]] : nodes.length===4 ? [[23,29],[77,29],[77,77],[23,77]] : nodes.length<=6 ? [[18,29],[50,29],[82,29],[82,77],[50,77],[18,77]] : nodes.map((_,i)=>[15+(i%4)*23,(Math.floor(i/4)+.5)*100/rows]);
   nodes.forEach((n,i)=>positions.set(n.id,{x:slots[i][0],y:slots[i][1]}));
-  const height = nodes.length>8 ? 420 : 320;
-  return <div className={s.networkScroll}><div className={s.networkPlane} style={{height,minHeight:nodes.length>6?rows*110:205}}>
+  const height = compact?Math.max(300,compactRows*175):nodes.length>8 ? 420 : 320;
+  return <div ref={scrollRef} className={s.networkScroll} data-motion={motion} data-reference={reference} data-compact={compact}><div className={s.canvasLabel}><span className={s.canvasCross}>+</span> {reference?"ARCHITECTURE / PREVIEW":"TRACE / INTERACTIONS"}</div><div className={s.networkPlane} style={{height,minHeight:compact?height:nodes.length>6?rows*150:280}}>
     <svg className={s.connections} viewBox={`0 0 1000 ${height}`} preserveAspectRatio="none" role="img" aria-label={reference?"Sơ đồ kiến trúc tham chiếu, chưa có hoạt động":"Liên kết vai trò và thứ tự quan sát từ log"}>
       <defs><marker id="console-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 9 5 L 0 9" fill="none" stroke="currentColor" strokeWidth="1.4"/></marker></defs>
-      {edges.map(edge=>{
+      {edges.map((edge,index)=>{
         const a=positions.get(edge.source),b=positions.get(edge.target);
         if(!a||!b)return null;
+        const vertical=a.x===b.x;
         const sign=b.x>a.x?1:-1;
-        const x1=a.x*10+sign*65,x2=b.x*10-sign*65,y1=a.y*height/100,y2=b.y*height/100;
+        const signY=b.y>a.y?1:-1;
+        const x1=a.x*10+(vertical?0:sign*92),x2=b.x*10-(vertical?0:sign*92),y1=a.y*height/100+(vertical?signY*51:0),y2=b.y*height/100-(vertical?signY*51:0);
         const reverse=edges.some(e=>e.source===edge.target&&e.target===edge.source);
         const parallel=edges.filter(e=>e.source===edge.source&&e.target===edge.target).length>1;
         const offset=reverse?sign*32:parallel?(edge.kind==="recorded"?-20:20):0;
-        const d=`M${x1} ${y1} C${x1+sign*75} ${y1+offset},${x2-sign*75} ${y2+offset},${x2} ${y2}`;
-        return <g key={edge.id} className={`${s.connection} ${edge.kind==="sequence"?s.sequence:""} ${selectedEdge===edge.id?s.edgeSelected:""}`}>
-          <path d={d} markerEnd="url(#console-arrow)" onClick={()=>!reference&&onEdge(edge)}/>
-          {!reference&&<text x={(x1+x2)/2} y={(y1+y2)/2+offset*.75-9} textAnchor="middle">{edge.count}</text>}
+        const d=vertical?`M${x1} ${y1} C${x1+offset} ${y1+signY*28},${x2+offset} ${y2-signY*28},${x2} ${y2}`:`M${x1} ${y1} C${x1+sign*70} ${y1+offset},${x2-sign*70} ${y2+offset},${x2} ${y2}`;
+        const active=reference||edge.id===selectedEdge||Boolean(activeEventId&&edge.eventIds.includes(activeEventId));
+        return <g key={edge.id} data-active={active} style={{"--flow-delay":`${index*-.65}s`} as CSSProperties} className={`${s.connection} ${edge.kind==="sequence"?s.sequence:""} ${selectedEdge===edge.id?s.edgeSelected:""}`}>
+          <path className={s.connectionTrack} d={d} markerEnd="url(#console-arrow)"/>
+          {!reference&&<path className={s.connectionHit} d={d} onClick={()=>onEdge(edge)}/>}
+          {active&&<path className={s.flowPacket} d={d} pathLength="100"/>}
+          {!reference&&<text x={(x1+x2)/2+(vertical?18:0)} y={(y1+y2)/2+offset*.75-10} textAnchor="middle">{edge.count}</text>}
         </g>;
       })}
     </svg>
     {nodes.map(node=>{
       const p=positions.get(node.id)!;
       return <button type="button" key={node.id} disabled={reference} onClick={()=>onNode(node.id)} aria-label={`Vai trò ${node.label}, ${node.count} sự kiện`} aria-pressed={!reference&&selectedRole===node.id}
-        className={`${s.agentNode} ${reference?s.referenceNode:""} ${node.hasError?s.nodeError:""}`} style={{left:`${p.x}%`,top:`${p.y}%`}}>
-        <span className={s.nodeSymbol}><Icon name={node.id.includes("POLICY")?"shield":node.id.includes("TOOL")?"terminal":node.id==="VERIFIER"?"shield":"network"}/></span>
+        data-color={roleColors[node.id]??"blue"} data-active={!reference&&node.id===activeRole} className={`${s.agentNode} ${reference?s.referenceNode:""} ${node.hasError?s.nodeError:""}`} style={{left:`${p.x}%`,top:`${p.y}%`}}>
+        <span className={s.nodeSymbol}><Icon name={roleIcons[node.id]??"network"} size={20}/></span>
         <span className={s.nodeLabel}>{node.label}</span><span className={s.nodeCategory}>{node.category}</span>
-        <span className={s.nodeActivity}>{reference?"Chưa có hoạt động":node.count?`${node.count} sự kiện`:"Được nhắc trong liên kết"}</span>
+        <span className={s.nodeActivity}><span className={s.activityLine}/>{reference?"Thành phần tham chiếu":node.count?`${node.count} sự kiện`:"Có trong liên kết"}</span>
         {!reference&&<span className={s.nodeDot} data-error={node.hasError}/>}</button>;
     })}
-  </div></div>;
+  </div><span className={s.canvasHint}><Icon name={reference?"spark":"search"} size={13}/>{reference?"Luồng minh họa · không phải hoạt động thực":"Chọn Agent hoặc đường nối để khám phá"}</span></div>;
 }
 
 function EventDetails({event,tab,setTab,runId}:{event:TraceEventEnvelope|null;tab:"event"|"json";setTab:(tab:"event"|"json")=>void;runId:string|null}) {
@@ -73,7 +96,7 @@ function EventDetails({event,tab,setTab,runId}:{event:TraceEventEnvelope|null;ta
     <div className={s.panelHeading}><span><Icon name="layer" size={16}/> Chi tiết sự kiện</span><span className={s.smallLabel}>{event?`#${event.seq}`:"—"}</span></div>
     <div className={s.tabs} role="tablist" aria-label="Kiểu chi tiết"><button type="button" role="tab" aria-selected={tab==="event"} aria-controls="console-event-panel" onClick={()=>setTab("event")}>Sự kiện</button><button type="button" role="tab" aria-selected={tab==="json"} aria-controls="console-event-panel" onClick={()=>setTab("json")}>JSON kỹ thuật</button></div>
     <div className={s.detailBody} id="console-event-panel" role="tabpanel">
-      {!event?<div className={s.inspectorEmpty}><span className={s.emptySymbol}><Icon name="code" size={26}/></span><h3>Đi sâu vào từng tương tác</h3><p>Chọn một Agent, liên kết hoặc dòng log để xem dữ liệu đã ghi nhận.</p><div className={s.detailSkeleton}><i/><i/><i/></div></div>:tab==="json"?<><div className={s.copyBar}><span>Payload đã lọc phía server</span><button type="button" onClick={copy}>{copyResult||"Sao chép JSON"}</button></div><pre className={s.json}>{JSON.stringify(event,null,2)}</pre></>:<>
+      {!event?<div className={s.inspectorEmpty}><div className={s.inspectorOrbit}><i/><i/><span className={s.emptySymbol}><Icon name="code" size={29}/></span></div><span className={s.emptyLabel}>EVENT INSPECTOR</span><h3>Mỗi tương tác,<br/>một góc nhìn rõ ràng.</h3><p>Chọn một Agent, đường nối hoặc dòng nhật ký để khám phá dữ liệu vào, quyết định và kết quả.</p><div className={s.inspectorFeatures}><span><Icon name="terminal" size={15}/> Input & Output</span><span><Icon name="shield" size={15}/> Dữ liệu đã lọc</span></div></div>:tab==="json"?<><div className={s.copyBar}><span>Payload đã lọc phía server</span><button type="button" onClick={copy}>{copyResult||"Sao chép JSON"}</button></div><pre className={s.json}>{JSON.stringify(event,null,2)}</pre></>:<>
         <div className={s.detailLead}><span className={s.eventType}>{event.component} / {event.actor_role}</span><h2>Sự kiện #{event.seq}: {event.title_vi}</h2><span className={s.status} data-tone={logTone(event.status)}>{event.status}</span></div>
         <dl className={s.properties}><div><dt>Vai trò</dt><dd>{roleLabel(actorId(event.actor_role))}</dd></div><div><dt>Thời điểm</dt><dd>{formatVietnamTime(event.timestamp)}</dd></div><div><dt>Loại sự kiện</dt><dd>{event.kind}</dd></div><div><dt>Run</dt><dd>{runId||event.run_id||"Chưa xác định"}</dd></div>{event.tool_name&&<div><dt>Công cụ</dt><dd>{event.tool_name}</dd></div>}</dl>
         {event.decision_summary&&<section className={s.detailSection}><h3>Ghi nhận từ runtime</h3><p>{event.decision_summary}</p></section>}
@@ -97,6 +120,7 @@ export function AgentConsoleStudio() {
   const [limit,setLimit]=useState(300);
   const [onlyRecorded,setOnlyRecorded]=useState(false);
   const [collapsedMap,setCollapsedMap]=useState(false);
+  const [motion,setMotion]=useState(true);
   const logRef=useRef<HTMLDivElement>(null);
   const graph=useMemo(()=>buildAgentInteractions(c.events),[c.events]);
   const currentSelection=selection.run===c.selectedRunId?selection:{run:c.selectedRunId,role:"ALL",edge:null};
@@ -109,7 +133,7 @@ export function AgentConsoleStudio() {
   const visibleLogs=filtered.slice(-limit);
   const selectedEvent=c.events.find(e=>e.event_id===c.selectedEventId)??c.events.at(-1)??null;
   const summary=c.runDetail?.summary;
-  const reference=c.events.length===0;
+  const reference=c.events.length===0&&!c.isReplayMode;
   const nodes=reference?referenceRoles.map(id=>({id,...ROLE_LABELS[id],count:0,eventIds:[],hasError:false})):graph.nodes;
   const shownEdges=reference?referenceRoles.slice(1).map((role,i)=>({id:`ref-${i}`,source:referenceRoles[i],target:role,kind:"sequence" as const,count:0,eventIds:[]})):graph.edges.filter(e=>!onlyRecorded||e.kind==="recorded");
   const latestSeq=c.events.at(-1)?.seq??0;
@@ -125,12 +149,12 @@ export function AgentConsoleStudio() {
   };
   const connection=c.isPaused?"Đã tạm dừng xem":c.isReplayMode?"Replay lịch sử":c.isConnected?"Đã kết nối API":"Đang kết nối API";
   const exportLogs=()=>{
-    const blob=new Blob([JSON.stringify({run_id:c.selectedRunId,scope:c.overview?.session_id,world_epoch:c.overview?.world_epoch,events:c.events},null,2)],{type:"application/json"});
+    const blob=new Blob([JSON.stringify({schema_version:"finresolve.run-trace/1.0",trace_scope:"SINGLE_RUN",run_id:c.selectedRunId,scope:c.overview?.session_id,world_epoch:c.overview?.world_epoch,summary:c.runDetail?.summary,history_complete:c.events.length===(c.runDetail?.total_events_in_run??-1),events:c.events},null,2)],{type:"application/json"});
     const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=`agent-trace-${(c.selectedRunId||"log").replace(/[^a-z0-9_-]/gi,"_")}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
 
   return <div className={s.studio}>
-    <header className={s.appHeader}><a className={s.brand} href="/agent-console"><span className={s.brandIcon}><Icon name="network" size={22}/></span><span>Agent Console<small>FINRESOLVE OBSERVABILITY</small></span></a><div className={s.headerContext}><span className={s.workspaceLabel}>Workspace</span><span className={s.contextSlash}>/</span><span>Luồng Agent & nhật ký thực thi</span></div><div className={s.headerActions}><span className={s.sourceBadge}>MOCK</span><a href="/experience">Về Guardian <span aria-hidden="true">↗</span></a></div></header>
+    <header className={s.appHeader}><a className={s.brand} href={`/agent-console?source=${c.sessionSource}`}><span className={s.brandIcon}><Icon name="network" size={23}/></span><span>Agent Console<small>FINRESOLVE / OBSERVABILITY</small></span></a><div className={s.headerContext}><span className={s.workspaceLabel}>Workspace</span><span className={s.contextSlash}>/</span><span>Agent Console</span></div><div className={s.headerActions}><span className={s.readOnlyBadge}><Icon name="shield" size={14}/> Chỉ đọc</span><span className={s.sourceBadge}>MOCK</span><a href="/experience">Về Guardian</a></div></header>
     <div className={s.body}>
       <aside className={s.sidebar} aria-label="Danh sách lượt chạy">
         <div className={s.sidebarTitle}><span><Icon name="layer" size={16}/> Lượt chạy</span><span className={s.count}>{c.totalRuns}</span></div>
@@ -142,17 +166,24 @@ export function AgentConsoleStudio() {
       </aside>
 
       <section className={s.workspace}>
-        <div className={s.workspaceHeading}><div><div className={s.eyebrow}>TRACE EXPLORER</div><h1>{summary?"Luồng tương tác Agent":"Không gian quan sát Agent"}</h1><div className={s.runContext}><code>{c.selectedRunId||"Chưa chọn lượt chạy"}</code>{summary&&!c.isReplayMode&&<span className={s.status} data-tone={logTone(summary.status)}>{statusLabels[summary.status]||summary.status_label_vi}</span>}</div></div><div className={s.toolbar}><button type="button" className={s.toolButton} aria-label={c.isPaused?"Tiếp tục cập nhật":"Tạm dừng cập nhật"} onClick={c.togglePause}><Icon name={c.isPaused?"play":"pause"}/><span>{c.isPaused?"Tiếp tục":"Tạm dừng"}</span></button><button type="button" className={`${s.toolButton} ${c.isReplayMode?s.activeTool:""}`} disabled={!c.totalReplaySteps} onClick={c.isReplayMode?c.exitReplay:c.enterReplay}><Icon name="clock"/><span>{c.isReplayMode?"Thoát Replay":"Xem Replay lịch sử"}</span></button><button type="button" className={s.toolButton} aria-label="Làm mới log" onClick={c.refreshNow} disabled={c.isReplayMode}><Icon name="refresh"/></button><button type="button" className={s.exportButton} onClick={exportLogs} disabled={!c.events.length||c.isReplayMode}>Xuất log <span>↓</span></button></div></div>
+        <AgentConsoleSessionSelector source={c.sessionSource} onChange={c.changeSessionSource} empty={!c.loading&&!c.totalRuns&&!c.searchTerm&&c.statusFilter==="ALL"}/>
+        <div className={s.workspaceHeading}><div><div className={s.eyebrow}><span/> AGENT OBSERVABILITY</div><h1>Không gian quan sát Agent<span className={s.titleDot}>.</span></h1><p className={s.workspaceDescription}>Theo dõi luồng dữ liệu. Thấu hiểu từng quyết định.</p><div className={s.runContext}><code>{c.selectedRunId||"Workspace / Chưa chọn lượt chạy"}</code>{summary&&!c.isReplayMode&&<span className={s.status} data-tone={logTone(summary.status)}>{statusLabels[summary.status]||summary.status_label_vi}</span>}</div></div><div className={s.toolbar}><button type="button" className={s.toolButton} aria-label={c.isPaused?"Tiếp tục cập nhật":"Tạm dừng cập nhật"} onClick={c.togglePause}><Icon name={c.isPaused?"play":"pause"} size={16}/><span>{c.isPaused?"Tiếp tục":"Tạm dừng"}</span></button><button type="button" className={`${s.toolButton} ${c.isReplayMode?s.activeTool:""}`} disabled={!c.totalReplaySteps} onClick={c.isReplayMode?c.exitReplay:c.enterReplay}><Icon name="clock" size={16}/><span>{c.isReplayMode?"Thoát Replay":"Xem Replay lịch sử"}</span></button><button type="button" className={s.toolButton} aria-label="Làm mới log" title="Làm mới log" onClick={c.refreshNow} disabled={c.isReplayMode}><Icon name="refresh" size={16}/></button><button type="button" className={s.exportButton} onClick={exportLogs} disabled={!c.events.length||c.isReplayMode}><Icon name="download" size={16}/> Xuất log</button></div></div>
+        <div className={s.metrics} aria-label="Tổng quan phiên quan sát">
+          <div className={s.metric}><span className={s.metricIcon} data-color="blue"><Icon name="layer" size={19}/></span><div><span>Lượt chạy trong phiên</span><strong>{c.totalRuns}<small>{c.overview?.active_runs_count??0} đang xử lý</small></strong></div></div>
+          <div className={s.metric}><span className={s.metricIcon} data-color="mint"><Icon name="network" size={19}/></span><div><span>Vai trò đã ghi nhận</span><strong>{graph.nodes.length}<small>{reference?"Chờ trace đầu tiên":"trong lượt chạy này"}</small></strong></div></div>
+          <div className={s.metric}><span className={s.metricIcon} data-color="violet"><Icon name="terminal" size={19}/></span><div><span>Sự kiện đã tải</span><strong>{c.events.length}<small>{graph.edges.filter(e=>e.kind==="recorded").length} liên kết có bản ghi</small></strong></div></div>
+          <div className={s.metric}><span className={s.metricIcon} data-color="amber"><Icon name="activity" size={19}/></span><div><span>Kết nối nguồn dữ liệu</span><strong className={s.connectionValue}>{c.isPaused?"Tạm dừng":c.isReplayMode?"Replay":c.isConnected?"Đã kết nối":c.error?"Gián đoạn":"Đang kết nối"}<small>{c.isReplayMode?"Đang xem lịch sử":"Cập nhật từ API"}</small></strong></div></div>
+        </div>
         <div className={s.mobilePicker}><select aria-label="Chọn lượt chạy" value={c.selectedRunId??""} onChange={e=>c.selectRun(e.target.value)}><option value="">Chọn lượt chạy</option>{c.runs.map(r=><option key={r.run_id} value={r.run_id}>{r.run_id}</option>)}</select></div>
         {c.error&&<div className={s.errorBanner} role="alert">{c.error} <a href="/experience">Kiểm tra phiên trong Guardian ↗</a></div>}
         <div className={s.mobileTabs} role="tablist" aria-label="Vùng làm việc">{[["map","Bản đồ Agent"],["logs","Nhật ký"],["detail","Chi tiết"]].map(([id,label])=><button key={id} type="button" role="tab" aria-selected={mobileView===id} onClick={()=>setMobileView(id)}>{label}</button>)}</div>
 
-        <div className={s.workbench} data-view={mobileView}>
-          <div className={s.center} data-map-collapsed={collapsedMap}>
-            <section className={s.networkPanel} aria-label="Bản đồ tương tác Agent"><div className={s.panelHeading}><span><Icon name="network" size={17}/> Bản đồ tương tác <span className={s.panelCount}>{graph.nodes.length} vai trò</span></span><div className={s.graphHeadingActions}><span className={s.smallLabel}>{reference?"KIẾN TRÚC THAM CHIẾU":`${graph.edges.filter(e=>e.kind==="recorded").length} liên kết được ghi`}</span><button type="button" onClick={()=>setCollapsedMap(v=>!v)}>{collapsedMap?"Hiện bản đồ":"Thu gọn bản đồ"}</button></div></div>
-              {!collapsedMap&&<>{reference&&<div className={s.emptyCanvasMessage}><span className={s.emptyLabel}>ĐANG CHỜ TRACE</span><h2>{c.selectedRunId?"Lượt chạy chưa có log tương tác":"Sẵn sàng quan sát luồng Agent"}</h2><p>Sơ đồ dưới đây là các thành phần tham chiếu. Chọn một lượt chạy để xem hoạt động thực tế.</p></div>}
-              <Network nodes={nodes} edges={shownEdges} reference={reference} selectedRole={currentSelection.role} selectedEdge={currentSelection.edge} onNode={focusRole} onEdge={focusEdge}/>
-              <div className={s.graphFooter}><div className={s.legend}><span><i/> Liên kết có bản ghi</span><span><i className={s.dashed}/> Thứ tự log</span></div>{!reference&&<label className={s.check}><input type="checkbox" checked={onlyRecorded} onChange={e=>setOnlyRecorded(e.target.checked)}/> Chỉ liên kết có bản ghi</label>}</div>
+        <div className={s.workbench} data-view={mobileView} data-reference={reference}>
+          <div className={s.center} data-map-collapsed={collapsedMap} data-reference={reference}>
+            <section className={s.networkPanel} aria-label="Bản đồ tương tác Agent"><div className={s.panelHeading}><span><span className={s.headingIcon}><Icon name="network" size={17}/></span> Bản đồ tương tác <span className={s.panelCount}>{graph.nodes.length} vai trò</span></span><div className={s.graphHeadingActions}><span className={s.smallLabel}>{reference?"KIẾN TRÚC THAM CHIẾU":c.isReplayMode?"REPLAY LỊCH SỬ":"TRACE ĐÃ GHI NHẬN"}</span><button type="button" aria-label={collapsedMap?"Hiện bản đồ":"Thu gọn bản đồ"} title={collapsedMap?"Hiện bản đồ":"Thu gọn bản đồ"} onClick={()=>setCollapsedMap(v=>!v)}><Icon name={collapsedMap?"expand":"close"} size={15}/></button></div></div>
+              {!collapsedMap&&<>{reference&&<div className={s.emptyCanvasMessage}><div><span className={s.emptyLabel}>KHÁM PHÁ CÁCH CÁC AGENT PHỐI HỢP</span><h2>Từ tín hiệu đến kết quả được kiểm chứng.</h2><p>Chọn lượt chạy để theo dõi hoạt động thực tế. Sơ đồ hiện tại là luồng minh họa.</p></div><span className={s.previewBadge}><Icon name="spark" size={13}/> Minh họa</span></div>}
+              <Network nodes={nodes} edges={shownEdges} reference={reference} motion={motion&&!c.isPaused&&(!c.isReplayMode||c.isReplayPlaying)} activeEventId={selectedEvent?.event_id??null} activeRole={selectedEvent?actorId(selectedEvent.actor_role):null} selectedRole={currentSelection.role} selectedEdge={currentSelection.edge} onNode={focusRole} onEdge={focusEdge}/>
+              <div className={s.graphFooter}><div className={s.legend}><span><i/> {reference?"Luồng minh họa":"Liên kết có bản ghi"}</span><span><i className={s.dashed}/> {reference?"Chưa có trace thực":"Thứ tự log"}</span></div><div className={s.flowControls}>{!reference&&<label className={s.check}><input type="checkbox" checked={onlyRecorded} onChange={e=>setOnlyRecorded(e.target.checked)}/> Chỉ liên kết có bản ghi</label>}<button type="button" className={s.motionButton} aria-pressed={motion} aria-label={motion?"Tắt chuyển động luồng dữ liệu":"Bật chuyển động luồng dữ liệu"} onClick={()=>setMotion(v=>!v)}><Icon name={motion?"pause":"play"} size={13}/>{motion?"Dừng chuyển động":"Phát chuyển động"}</button></div></div>
               {!reference&&shownEdges.length>0&&<div className={s.edgeList} aria-label="Chọn liên kết tương tác">{shownEdges.map(e=><button type="button" key={e.id} data-edge-kind={e.kind} aria-pressed={e.id===currentSelection.edge} onClick={()=>focusEdge(e)}><span>{roleLabel(e.source)}</span><Icon name="arrow" size={12}/><span>{roleLabel(e.target)}</span><b>{e.count}</b></button>)}</div>}
               </>}
             </section>
