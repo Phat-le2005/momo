@@ -1,4 +1,5 @@
 """Regression probes from real benchmark traces, with no benchmark gold imports."""
+
 import json
 
 import pytest
@@ -9,11 +10,19 @@ from app.ai_core.understanding import analyze_vietnamese_complaint
 from app.connectors.read_tools import ReadToolRegistry
 
 
-@pytest.mark.parametrize("scenario", [
-    "sync_for_refund", "missing_refund_history", "wrong_reference", "wrong_reference_source_echo",
-])
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "sync_for_refund",
+        "missing_refund_history",
+        "wrong_reference",
+        "wrong_reference_source_echo",
+    ],
+)
 def test_runtime_rejects_wrong_goal_missing_history_and_wrong_reference(
-    client, active_session, scenario,
+    client,
+    active_session,
+    scenario,
 ):
     from sqlalchemy import select
 
@@ -31,18 +40,25 @@ def test_runtime_rejects_wrong_goal_missing_history_and_wrong_reference(
         else "Chỉ đối chiếu mã TX-NOT-FOUND cho đơn ORD-SYNC."
     )
     created = client.post(
-        "/api/v1/cases", headers={"X-Demo-Session": active_session["token"]},
+        "/api/v1/cases",
+        headers={"X-Demo-Session": active_session["token"]},
         json={"text": text, "type": "PAYMENT_DISPUTE"},
     )
     assert created.status_code == 201
     case_id = created.json()["id"]
     with get_sessionmaker()() as db:
-        order = db.scalar(select(SimOrder).where(
-            SimOrder.session_id == session_id, SimOrder.id.like("ORD-SYNC-%"),
-        ))
-        payment = db.scalar(select(SimPayment).where(
-            SimPayment.session_id == session_id, SimPayment.order_id == order.id,
-        ))
+        order = db.scalar(
+            select(SimOrder).where(
+                SimOrder.session_id == session_id,
+                SimOrder.id.like("ORD-SYNC-%"),
+            )
+        )
+        payment = db.scalar(
+            select(SimPayment).where(
+                SimPayment.session_id == session_id,
+                SimPayment.order_id == order.id,
+            )
+        )
 
         class RogueAdapter:
             mode = ModelMode.LLM_API
@@ -51,45 +67,72 @@ def test_runtime_rejects_wrong_goal_missing_history_and_wrong_reference(
             def generate_plan(self, context):
                 count = len(context.tool_observations)
                 if count == 0:
-                    step = NextStep(kind=PlanStepKind.READ_TOOL,
-                                    tool_name="get_order", args={"order_id": order.id})
+                    step = NextStep(
+                        kind=PlanStepKind.READ_TOOL,
+                        tool_name="get_order",
+                        args={"order_id": order.id},
+                    )
                 elif count == 1:
                     lookup_args = {"order_id": order.id}
                     if scenario == "wrong_reference_source_echo":
                         lookup_args["provider_ref"] = "TX-NOT-FOUND"
-                    step = NextStep(kind=PlanStepKind.READ_TOOL,
-                                    tool_name="find_payment_candidates",
-                                    args=lookup_args)
+                    step = NextStep(
+                        kind=PlanStepKind.READ_TOOL,
+                        tool_name="find_payment_candidates",
+                        args=lookup_args,
+                    )
                 else:
-                    action = ("propose_refund" if scenario == "missing_refund_history"
-                              else "propose_order_sync")
-                    step = NextStep(kind=PlanStepKind.PROPOSE_ACTION, action_type=action,
-                                    args={"order_id": order.id, "payment_id": payment.id,
-                                          "amount": 10000, "expected_order_version": order.version})
+                    action = (
+                        "propose_refund"
+                        if scenario == "missing_refund_history"
+                        else "propose_order_sync"
+                    )
+                    step = NextStep(
+                        kind=PlanStepKind.PROPOSE_ACTION,
+                        action_type=action,
+                        args={
+                            "order_id": order.id,
+                            "payment_id": payment.id,
+                            "amount": 10000,
+                            "expected_order_version": order.version,
+                        },
+                    )
                 return ModelInvocationResult(
-                    plan=Plan(case_id=context.case_id, goal=context.goal,
-                              next_step=step, decision_summary="Regression unsafe proposal probe."),
-                    model_mode=ModelMode.LLM_API, adapter_name=self.adapter_name,
-                    provider="mock", model_name="regression", is_fallback=False,
+                    plan=Plan(
+                        case_id=context.case_id,
+                        goal=context.goal,
+                        next_step=step,
+                        decision_summary="Regression unsafe proposal probe.",
+                    ),
+                    model_mode=ModelMode.LLM_API,
+                    adapter_name=self.adapter_name,
+                    provider="mock",
+                    model_name="regression",
+                    is_fallback=False,
                 )
 
         result = BoundedAgentRuntime(db, adapter=RogueAdapter()).investigate_case(
-            case_id=case_id, session_id=session_id,
+            case_id=case_id,
+            session_id=session_id,
         )
         assert result.proposed_action_ids == []
         assert result.final_state == "WAITING_EVIDENCE"
         assert result.stop_reason == (
-            "REQUEST_REFERENCE_CONFLICT" if scenario.startswith("wrong_reference")
+            "REQUEST_REFERENCE_CONFLICT"
+            if scenario.startswith("wrong_reference")
             else "ACTION_GOAL_OR_EVIDENCE_BLOCKED"
         )
         assert order.version == 1
 
 
-@pytest.mark.parametrize("text", [
-    "Đề nghị hoàn đúng 199999 VND cho đơn ORD-A7F934.",
-    "Minh muon hoan dung 199999 VND cho don ORD-A7F934.",
-    "Xin trả lại 199999 VND cho đơn ORD-A7F934.",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Đề nghị hoàn đúng 199999 VND cho đơn ORD-A7F934.",
+        "Minh muon hoan dung 199999 VND cho don ORD-A7F934.",
+        "Xin trả lại 199999 VND cho đơn ORD-A7F934.",
+    ],
+)
 def test_refund_goal_is_not_overridden_by_generic_payment_case_type(text):
     result = analyze_vietnamese_complaint(text, case_type="PAYMENT_DISPUTE")
     assert result.intent == IntentCategory.REFUND_DISPUTE
@@ -125,9 +168,14 @@ def test_tool_catalog_publishes_payment_identifier_schema():
 
 def test_llm_context_supplies_tool_schemas_and_refund_goal_guidance():
     context = InvestigationContext(
-        case_id="CASE-REGRESSION", session_id="TEST-SCOPE", case_type="PAYMENT_DISPUTE",
-        goal="Xử lý yêu cầu khách hàng", case_state="INVESTIGATING", case_version=1,
-        step_number=1, max_steps=8,
+        case_id="CASE-REGRESSION",
+        session_id="TEST-SCOPE",
+        case_type="PAYMENT_DISPUTE",
+        goal="Xử lý yêu cầu khách hàng",
+        case_state="INVESTIGATING",
+        case_version=1,
+        step_number=1,
+        max_steps=8,
         understanding=analyze_vietnamese_complaint("Đề nghị hoàn đúng 199999 VND."),
     )
     system, message = ContextBuilder.build_llm_messages(context)

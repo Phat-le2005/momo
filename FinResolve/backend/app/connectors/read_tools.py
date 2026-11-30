@@ -396,12 +396,19 @@ class ReadToolRegistry:
         errors = argument_errors(tool_name, args)
         if errors:
             return ToolResult(
-                tool_name=tool_name, status="ERROR", source="TOOL_ARGUMENT_VALIDATOR",
-                source_ref=f"tool-contract:{tool_name}", observed_at=datetime.now(UTC),
-                data={"error_code": "INVALID_TOOL_ARGUMENTS", "errors": errors,
-                      "input_schema": read_tool_input_schemas()[tool_name],
-                      "hint": ("Correct the arguments. "
-                               "This is not evidence that a record is absent.")},
+                tool_name=tool_name,
+                status="ERROR",
+                source="TOOL_ARGUMENT_VALIDATOR",
+                source_ref=f"tool-contract:{tool_name}",
+                observed_at=datetime.now(UTC),
+                data={
+                    "error_code": "INVALID_TOOL_ARGUMENTS",
+                    "errors": errors,
+                    "input_schema": read_tool_input_schemas()[tool_name],
+                    "hint": (
+                        "Correct the arguments. This is not evidence that a record is absent."
+                    ),
+                },
             )
 
         start_ns = time.perf_counter_ns()

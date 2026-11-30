@@ -997,7 +997,8 @@ class BoundedAgentRuntime:
                 action_name = str(plan.next_step.action_type or plan.next_step.tool_name)
                 goal_error: str | None = None
                 if understanding.intent == IntentCategory.REFUND_DISPUTE and action_name in (
-                    "propose_order_sync", "ORDER_SYNC"
+                    "propose_order_sync",
+                    "ORDER_SYNC",
                 ):
                     goal_error = (
                         "ACTION_GOAL_MISMATCH: The customer requested a refund. Read "
@@ -1012,7 +1013,8 @@ class BoundedAgentRuntime:
                     )
                 if goal_error:
                     self._record_event(
-                        case=case, event_type="PLAN_REVISED",
+                        case=case,
+                        event_type="PLAN_REVISED",
                         payload={"run_id": effective_run_id, "reason": goal_error},
                     )
                     if replans_used < self._max_replans:
@@ -1291,7 +1293,8 @@ class BoundedAgentRuntime:
         # target/reference constrains which verified source may satisfy this Case.
         claim_rows = self._db.scalars(
             select(Evidence).where(
-                Evidence.case_id == case.id, Evidence.session_id == session_id,
+                Evidence.case_id == case.id,
+                Evidence.session_id == session_id,
                 Evidence.kind == EvidenceKind.CLAIM.value,
             )
         ).all()
@@ -1299,9 +1302,16 @@ class BoundedAgentRuntime:
         intake = analyze_vietnamese_complaint(claim_text, case_type=case.type)
         requested_orders = set(intake.extracted_order_ids)
         references = set(intake.extracted_payment_refs)
-        selected_payment = self._db.scalar(select(SimPayment).where(
-            SimPayment.id == args.get("payment_id"), SimPayment.session_id == session_id
-        )) if isinstance(args.get("payment_id"), str) else None
+        selected_payment = (
+            self._db.scalar(
+                select(SimPayment).where(
+                    SimPayment.id == args.get("payment_id"), SimPayment.session_id == session_id
+                )
+            )
+            if isinstance(args.get("payment_id"), str)
+            else None
+        )
+
         def identifier_matches(requested: str, actual: str) -> bool:
             return actual == requested or any(
                 actual.startswith(requested + sep) for sep in ("-", "_")
@@ -1311,11 +1321,15 @@ class BoundedAgentRuntime:
         wrong_target = len(requested_orders) == 1 and not any(
             identifier_matches(requested, selected_order_id) for requested in requested_orders
         )
-        wrong_reference = bool(references and selected_payment and not any(
-            identifier_matches(requested, actual)
-            for requested in references
-            for actual in (selected_payment.id, selected_payment.provider_ref)
-        ))
+        wrong_reference = bool(
+            references
+            and selected_payment
+            and not any(
+                identifier_matches(requested, actual)
+                for requested in references
+                for actual in (selected_payment.id, selected_payment.provider_ref)
+            )
+        )
         # Legacy MOCK provider aliases can insert a session suffix in the middle
         # of a reference. Accept that mapping only when the scoped source query
         # explicitly resolved the requested reference to one exact payment.
@@ -1326,7 +1340,8 @@ class BoundedAgentRuntime:
             demo_alias_matches = any(
                 re.fullmatch(r"(?:MOMO|BANK)_(?:TXN|ORD)_[A-Z0-9]+", requested)
                 and re.fullmatch(
-                    re.escape(requested.rsplit("_", 1)[0]) + r"_[A-F0-9]{12}_"
+                    re.escape(requested.rsplit("_", 1)[0])
+                    + r"_[A-F0-9]{12}_"
                     + re.escape(requested.rsplit("_", 1)[1]),
                     selected_payment.provider_ref,
                 )
@@ -1348,12 +1363,17 @@ class BoundedAgentRuntime:
             wrong_target or wrong_reference
         ):
             self._record_event(
-                case=case, event_type="TASK_REFERENCE_CONFLICT",
-                payload={"run_id": run_id, "attempted_action": normalized_action,
-                         "reason": "REQUEST_TARGET_OR_REFERENCE_MISMATCH"},
+                case=case,
+                event_type="TASK_REFERENCE_CONFLICT",
+                payload={
+                    "run_id": run_id,
+                    "attempted_action": normalized_action,
+                    "reason": "REQUEST_TARGET_OR_REFERENCE_MISMATCH",
+                },
             )
             case = self._safe_transition(
-                case, CaseState.WAITING_EVIDENCE,
+                case,
+                CaseState.WAITING_EVIDENCE,
                 reason="Cần xác nhận lại mã đơn hoặc mã giao dịch được khách chỉ định.",
             )
             return case, "REQUEST_REFERENCE_CONFLICT"
