@@ -32,8 +32,9 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models.entities import CommerceEvent, CommerceSession, EventOutbox
+from app.models.entities import CommerceEvent, CommerceSession, EventOutbox, Payment
 from app.models.enums import OutboxFailureCategory, OutboxStatus
+from app.payments.hosted_protocol import SHARED_SCOPE
 
 FINRESOLVE_SUPPORTED_EVENT_MAP: dict[str, str] = {
     "ORDER_CREATED": "ORDER_CREATED",
@@ -87,6 +88,20 @@ def record_commerce_event(
         if csess is not None:
             finresolve_session_id = csess.finresolve_session_id
 
+    settings = get_settings()
+    shared = settings.zalopay_shared_demo_enabled
+    if not shared and (order_id or payment_id):
+        shared = bool(
+            db.scalar(
+                select(Payment.id)
+                .where(
+                    Payment.credential_scope == SHARED_SCOPE,
+                    Payment.id == payment_id if payment_id else Payment.order_id == order_id,
+                )
+                .limit(1)
+            )
+        )
+
     # Derive truthful source_mode provenance (never mislabel VNPAY_SANDBOX/TEST_FIXTURE as MOCK)
     derived_source_mode = (
         str(
@@ -108,8 +123,6 @@ def record_commerce_event(
         "PRODUCTION",
     ):
         if payment_id:
-            from app.models.entities import Payment
-
             pay_row = db.get(Payment, payment_id)
             if pay_row is not None and pay_row.provider_environment:
                 derived_source_mode = pay_row.provider_environment.strip().upper()
@@ -123,6 +136,10 @@ def record_commerce_event(
         "PRODUCTION",
     ):
         derived_source_mode = get_settings().source_mode.strip().upper() or "MOCK"
+
+    if shared:
+        derived_source_mode = SHARED_SCOPE
+        finresolve_session_id = None
 
     ev = CommerceEvent(
         id=f"EV-{uuid.uuid4().hex[:12].upper()}",
@@ -144,13 +161,14 @@ def record_commerce_event(
             "source_system": "FINSHOP_LIVE_COMMERCE",
             "adapter_version": "1.1",
             **(provenance or {}),
+            **({"credential_scope": SHARED_SCOPE, "authority_verified": False} if shared else {}),
         },
     )
     db.add(ev)
     db.flush()
 
-    mapped_type = FINRESOLVE_SUPPORTED_EVENT_MAP.get(norm_type)
-    target_epoch = get_settings().finresolve_target_world_epoch
+    mapped_type = None if shared else FINRESOLVE_SUPPORTED_EVENT_MAP.get(norm_type)
+    target_epoch = None if shared else settings.finresolve_target_world_epoch
     outbox = EventOutbox(
         id=f"OUT-{uuid.uuid4().hex[:12].upper()}",
         commerce_event_id=ev.id,
@@ -203,7 +221,7 @@ def _claim_outbox_batch(
     claimed: list[_ClaimedOutboxItem] = []
     for row in rows:
         ev = db.get(CommerceEvent, row.commerce_event_id)
-        if ev is None or not row.finresolve_mapped_type:
+        if ev is None or ev.source_mode == SHARED_SCOPE or not row.finresolve_mapped_type:
             row.status = OutboxStatus.SKIPPED_UNSUPPORTED.value
             row.updated_at = now
             continue
@@ -249,6 +267,8 @@ def dispatch_pending_outbox_events(
     (`PENDING`) and Commerce operations continue unaffected.
     """
     settings = get_settings()
+    if settings.zalopay_shared_demo_enabled:
+        return 0
     base_url = settings.finresolve_api_base_url.strip().rstrip("/")
     sess_tok = settings.finresolve_session_token.get_secret_value().strip()
     svc_tok = settings.finresolve_service_token.get_secret_value().strip()

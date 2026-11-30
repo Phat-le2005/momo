@@ -9,6 +9,7 @@ import {
   type CustomerIdentityDTO,
   type OrderDTO,
   type PaymentDTO,
+  paymentCheckoutUrl,
   type PaymentMethodDTO,
   commerceFetch,
   ensureCustomerBootstrap,
@@ -135,8 +136,9 @@ function CheckoutContent() {
       setCreatedOrder(res.order);
       setCreatedPayment(res.payment);
       const returnPath = hostedPaymentReturnPath(res.payment.provider, res.order.id);
-      if ((res.payment.provider === "VNPAY_SANDBOX" || returnPath) && res.payment.redirect_url) {
-        window.location.assign(res.payment.redirect_url);
+      const redirect = paymentCheckoutUrl(res.payment);
+      if ((res.payment.provider === "VNPAY_SANDBOX" || returnPath) && redirect) {
+        window.location.assign(redirect);
       } else if (returnPath) {
         window.location.assign(returnPath);
       }
@@ -219,11 +221,11 @@ function CheckoutContent() {
             <div>
               <span className="text-slate-500">Trạng thái thanh toán: </span>
               <strong className="text-slate-900">
-                {paymentStatusLabelVi(createdPayment.status, createdPayment.provider)}
+                {paymentStatusLabelVi(createdPayment.status, createdPayment.provider, createdPayment.credential_scope)}
               </strong>
             </div>
             <div>
-              <span className="text-slate-500">Mã giao dịch MOCK: </span>
+              <span className="text-slate-500">Mã giao dịch </span>
               <code className="font-mono text-[11px]">{createdPayment.provider_ref}</code>
             </div>
             <div>

@@ -19,8 +19,10 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import CommerceError, ErrorCode
 from app.models.entities import (
+    CommerceSession,
     InventoryReservation,
     Order,
     Payment,
@@ -38,7 +40,18 @@ from app.models.enums import (
     ReservationStatus,
     can_transition_payment,
 )
-from app.payments.hosted_protocol import CALLBACK_METHOD, QUERY_METHOD, SOURCES
+from app.payments.hosted_protocol import (
+    CALLBACK_METHOD,
+    OWNED_SCOPE,
+    QUERY_METHOD,
+    SHARED_METHOD,
+    SHARED_QUERY_SOURCE,
+    SHARED_SCOPE,
+    SHARED_SESSION_ID,
+    SOURCES,
+    configured_binding,
+    hosted_credential_scope,
+)
 from app.services.events import record_commerce_event
 
 
@@ -242,7 +255,7 @@ def build_payment_observation(db: Session, *, payment: Payment) -> PaymentObserv
             **(
                 {
                     "verification_method": payment.verification_method,
-                    "credential_scope": "OWNED_SANDBOX",
+                    "credential_scope": hosted_credential_scope(payment),
                 }
                 if payment.provider_binding_id
                 else {}
@@ -285,8 +298,9 @@ def apply_authoritative_payment_observation(
     expected_querydr_claim_token: str | None = None,
     expected_provider_binding: str | None = None,
     verification_method: str | None = None,
+    commit: bool = True,
 ) -> tuple[Payment, bool]:
-    """Shared atomic domain service for applying an authoritative payment state observation.
+    """Apply a payment observation atomically, with separate owned and demo-only trust gates.
 
     Enforces:
     - Cross-provider isolation (`payment.provider == expected_provider`).
@@ -397,7 +411,36 @@ def apply_authoritative_payment_observation(
         )
     if hosted:
         sources = SOURCES[expected_provider]
-        if verification_method == QUERY_METHOD:
+        scope = hosted_credential_scope(payment)
+        shared = scope == SHARED_SCOPE
+        if shared:
+            binding = configured_binding(get_settings(), expected_provider)
+            world = db.get(CommerceSession, payment.commerce_session_id)
+            if (
+                not binding
+                or not binding.query
+                or binding.credential_scope != SHARED_SCOPE
+                or binding.identity != expected_provider_binding
+                or order is None
+                or world is None
+                or world.id != SHARED_SESSION_ID
+                or world.merchant_id != merchant_id
+                or world.world_epoch != order.world_epoch
+                or not (payment.hosted_create or {}).get("dispatches")
+                or clean_nid is not None
+            ):
+                raise CommerceError(
+                    ErrorCode.FORBIDDEN, "Shared demo scope mismatch", status_code=403
+                )
+        valid_observations = (
+            {(SHARED_METHOD, False, SHARED_QUERY_SOURCE)}
+            if shared
+            else {
+                (QUERY_METHOD, False, sources[0]),
+                *((CALLBACK_METHOD, True, source) for source in sources[1:]),
+            }
+        )
+        if verification_method in {QUERY_METHOD, SHARED_METHOD}:
             lease_expires = payment.querydr_locked_until
             if (
                 expected_querydr_claim_token is None
@@ -420,11 +463,9 @@ def apply_authoritative_payment_observation(
             or order.total_vnd != amount_vnd
             or target_status != PaymentStatus.SUCCEEDED
             or not provider_txn_no
+            or scope not in {OWNED_SCOPE, SHARED_SCOPE}
             or (verification_method, signature_verified, observation_source)
-            not in {
-                (QUERY_METHOD, False, sources[0]),
-                *((CALLBACK_METHOD, True, source) for source in sources[1:]),
-            }
+            not in valid_observations
         ):
             raise CommerceError(
                 ErrorCode.FORBIDDEN, "Hosted observation scope mismatch", status_code=403
@@ -539,8 +580,11 @@ def apply_authoritative_payment_observation(
             if order is not None:
                 order.reconciliation_status = ReconciliationStatus.RECONCILIATION_REQUIRED.value
                 order.reconciliation_reason = reconciliation_note
-        db.commit()
-        db.refresh(payment)
+        if commit:
+            db.commit()
+            db.refresh(payment)
+        else:
+            db.flush()
         return payment, True
 
     if not can_transition_payment(curr, target_status):
@@ -659,7 +703,9 @@ def apply_authoritative_payment_observation(
             order.reconciliation_reason = recon_reason
 
     ev_type = (
-        "PAYMENT_SUCCEEDED"
+        "DEMO_PAYMENT_CONFIRMED"
+        if hosted and verification_method == SHARED_METHOD
+        else "PAYMENT_SUCCEEDED"
         if target_status == PaymentStatus.SUCCEEDED
         else "PAYMENT_FAILED"
         if target_status == PaymentStatus.FAILED
@@ -716,8 +762,11 @@ def apply_authoritative_payment_observation(
             },
         )
 
-    db.commit()
-    db.refresh(payment)
+    if commit:
+        db.commit()
+        db.refresh(payment)
+    else:
+        db.flush()
     return payment, False
 
 

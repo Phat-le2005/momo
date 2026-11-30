@@ -140,6 +140,11 @@ export interface PaymentDTO {
   signature_verified: boolean;
   verification_method?: string | null;
   verified_sources?: string[];
+  credential_scope?: string | null;
+  authority_verified?: boolean;
+  demo_query_verified?: boolean;
+  demo_observation_sources?: string[];
+  query_next_attempt_at?: string | null;
   hosted_create_state?: string | null;
   last_observed_at: string | null;
   redirect_url: string | null;
@@ -153,6 +158,15 @@ export interface PaymentDTO {
   reconciliation_note: string | null;
   confirmed_at: string | null;
   created_at: string;
+}
+
+export function paymentCheckoutUrl(payment: PaymentDTO): string | null {
+  const value = payment.redirect_url;
+  if (payment.credential_scope !== "SHARED_SANDBOX" || !value) return value;
+  if (!/^https:\/\/(sbgateway|qcgateway)\.zalopay\.vn\/openinapp\?/u.test(value)) return null;
+  if ([...value].some(char => char === "\\" || /\s/u.test(char) || char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) return null;
+  const url = new URL(value);
+  return url.search && !value.includes("#") ? value : null;
 }
 
 export function hostedPaymentReturnPath(provider: string, orderId: string): string | null {
@@ -173,6 +187,8 @@ export interface PaymentQueryAttemptDTO {
   signature_verified: boolean;
   mapped_payment_status: string | null;
   observation_provenance: string;
+  actor?: string | null;
+  credential_scope?: string | null;
   error_message: string | null;
   created_at: string;
 }

@@ -82,6 +82,7 @@ class CommerceSettings(BaseSettings):
     zalopay_checkout_enabled: bool = False
     zalopay_query_enabled: bool = False
     zalopay_callback_enabled: bool = False
+    zalopay_shared_demo_enabled: bool = False
     zalopay_credential_scope: str = "NONE"
     zalopay_app_id: int = 0
     zalopay_key1: SecretStr = SecretStr("")
@@ -223,6 +224,59 @@ class CommerceSettings(BaseSettings):
                     "COMMERCE_TEST_MERCHANT_PASSWORD must be overridden with a strong "
                     ">= 12-char password in deployed environments"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_shared_deployment(self) -> CommerceSettings:
+        if (
+            not self.zalopay_shared_demo_enabled
+            and self.zalopay_credential_scope != "SHARED_SANDBOX"
+        ):
+            return self
+        database = urlparse(self.database_url).path
+        isolated_database = database == "/finshop_zalopay_shared" or (
+            self.app_env == "test" and database == "/finshop_commerce_test"
+        )
+        if (
+            not self.zalopay_shared_demo_enabled
+            or self.zalopay_credential_scope != "SHARED_SANDBOX"
+            or self.app_env not in {"local", "test"}
+            or self.source_mode != "SANDBOX"
+            or not isolated_database
+            or self.hosted_sandbox_merchant_id != "MERCHANT_FINSHOP_01"
+            or self.public_gateway_enabled
+            or self.hosted_callback_gateway_enabled
+            or self.zalopay_callback_enabled
+            or self.zalopay_callback_url
+            or self.zalopay_key2.get_secret_value()
+            or self.stripe_checkout_enabled
+            or self.stripe_query_enabled
+            or self.stripe_callback_enabled
+            or self.vnpay_enabled
+            or self.vnpay_refund_enabled
+            or self.vnpay_only_checkout
+            or self.recovery_write_enabled
+            or self.chaos_enabled
+            or self.enable_mock_payment_test_api
+            or self.service_write_api_key.get_secret_value()
+            or self.command_auth_signing_secret.get_secret_value()
+            or self.finresolve_api_base_url
+            or self.finresolve_service_token.get_secret_value()
+            or self.finresolve_session_token.get_secret_value()
+        ):
+            raise ValueError("Shared ZaloPay requires an isolated local demo deployment")
+        for origin in [*self.cors_origins, self.hosted_sandbox_return_origin]:
+            parsed = urlparse(origin)
+            if (
+                parsed.scheme != "http"
+                or parsed.hostname not in {"localhost", "127.0.0.1"}
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise ValueError("Shared ZaloPay requires loopback origins")
         return self
 
     @property

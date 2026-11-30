@@ -34,7 +34,12 @@ from app.payments.adapter import (
 )
 from app.payments.hosted_protocol import (
     CALLBACK_METHOD,
+    OWNED_SCOPE,
     QUERY_METHOD,
+    SHARED_METHOD,
+    SHARED_QUERY_SOURCE,
+    SHARED_SCOPE,
+    SHARED_SESSION_ID,
     SOURCES,
     STRIPE,
     ZALOPAY,
@@ -43,6 +48,7 @@ from app.payments.hosted_protocol import (
     ProtocolError,
     configured_binding,
     create_parameters,
+    hosted_credential_scope,
     stripe_event,
     transaction_reference,
     zalo_event,
@@ -62,7 +68,12 @@ PENDING = (PaymentStatus.INITIATED.value, PaymentStatus.PENDING.value, PaymentSt
 
 def hosted_payment_verified(payment: Payment) -> bool:
     sources = SOURCES.get(payment.provider)
-    if not sources or not payment.provider_binding_id or not payment.provider_txn_no:
+    if (
+        not sources
+        or hosted_credential_scope(payment) != OWNED_SCOPE
+        or not payment.provider_binding_id
+        or not payment.provider_txn_no
+    ):
         return False
     return (
         payment.provider_environment == payment.provider
@@ -76,6 +87,33 @@ def hosted_payment_verified(payment: Payment) -> bool:
             and payment.observation_source in sources[1:]
         )
     )
+
+
+def shared_query_verified(payment: Payment) -> bool:
+    return (
+        payment.credential_scope == SHARED_SCOPE
+        and payment.provider == payment.provider_environment == ZALOPAY
+        and payment.status == PaymentStatus.SUCCEEDED.value
+        and bool(payment.provider_binding_id and payment.provider_txn_no)
+        and not payment.signature_verified
+        and payment.observation_source == SHARED_QUERY_SOURCE
+        and payment.verification_method == SHARED_METHOD
+    )
+
+
+def hosted_evidence(payment: Payment) -> dict[str, Any]:
+    demo_verified = shared_query_verified(payment)
+    return {
+        "verification_method": payment.verification_method,
+        "verified_sources": hosted_verified_sources(payment),
+        "credential_scope": hosted_credential_scope(payment),
+        "authority_verified": hosted_payment_verified(payment),
+        "demo_query_verified": demo_verified,
+        "demo_observation_sources": [SHARED_QUERY_SOURCE] if demo_verified else [],
+        "query_next_attempt_at": payment.querydr_next_attempt_at
+        if payment.status in PENDING and not payment.querydr_exhausted
+        else None,
+    }
 
 
 def hosted_verified_sources(payment: Payment) -> list[str]:
@@ -171,6 +209,7 @@ class HostedSandboxAdapter:
         binding = self.binding
         if (
             not binding
+            or hosted_credential_scope(payment) != binding.credential_scope
             or payment.provider != binding.provider
             or payment.provider_binding_id != binding.identity
             or payment.provider_environment != binding.provider
@@ -178,6 +217,33 @@ class HostedSandboxAdapter:
         ):
             raise _error("Hosted sandbox credential binding unavailable", 503)
         return binding
+
+    def shared_checkout_is_active(self, payment: Payment) -> bool:
+        binding = self.binding
+        parameters = (payment.hosted_create or {}).get("parameters")
+        return bool(
+            binding
+            and binding.checkout
+            and binding.credential_scope == SHARED_SCOPE
+            and payment.provider_binding_id == binding.identity
+            and isinstance(parameters, dict)
+            and type(parameters.get("app_time")) is int
+            and type(parameters.get("expire_duration_seconds")) is int
+            and parameters["app_time"] + parameters["expire_duration_seconds"] * 1000
+            > int(datetime.now(UTC).timestamp() * 1000)
+        )
+
+    def _assert_shared_world(self, db: Session, order: Order, binding: HostedBinding) -> None:
+        if binding.credential_scope != SHARED_SCOPE:
+            return
+        world = db.get(CommerceSession, order.commerce_session_id)
+        if (
+            world is None
+            or world.id != SHARED_SESSION_ID
+            or world.merchant_id != binding.merchant_id
+            or world.world_epoch != order.world_epoch
+        ):
+            raise _error("Hosted demo world unavailable")
 
     def create_payment(
         self,
@@ -191,6 +257,7 @@ class HostedSandboxAdapter:
         binding = self.binding
         if not binding or not binding.checkout or binding.merchant_id != order.merchant_id:
             raise _error("Hosted sandbox checkout unavailable", 503)
+        self._assert_shared_world(db, order, binding)
         if order.total_vnd <= 0:
             raise _error("Hosted sandbox requires a positive VND total")
         ensure_no_active_payment_for_order(db, order_id=order.id)
@@ -207,6 +274,7 @@ class HostedSandboxAdapter:
             provider_environment=binding.provider,
             provider_ref=ref,
             provider_binding_id=binding.identity,
+            credential_scope=binding.credential_scope,
             amount_vnd=order.total_vnd,
             correlation_id=correlation_id,
             status=PaymentStatus.INITIATED.value,
@@ -228,6 +296,7 @@ class HostedSandboxAdapter:
             db.commit()
             return payment
         binding = self._matches(payment)
+        self._assert_shared_world(db, order, binding)
         world = db.get(CommerceSession, order.commerce_session_id)
         intent = payment.hosted_create or {}
         dispatches = int(intent.get("dispatches", 0))
@@ -336,6 +405,7 @@ class HostedSandboxAdapter:
                 expected_provider_binding=binding.identity,
                 verification_method=method,
                 expected_querydr_claim_token=lease,
+                commit=lease is None,
             )
         except IntegrityError as exc:
             db.rollback()
@@ -430,9 +500,20 @@ class HostedSandboxAdapter:
             event_id=event_id,
         )
 
-    def query_payment_status(self, db: Session, *, payment_id: str) -> PaymentObservation:
-        _, payment = _lock(db, payment_id)
+    def query_payment_status(
+        self,
+        db: Session,
+        *,
+        payment_id: str,
+        actor: str = "MERCHANT",
+    ) -> PaymentObservation:
+        if actor not in {"MERCHANT", "COMMERCE_WORKER"}:
+            raise _error("Invalid hosted query actor")
+        order, payment = _lock(db, payment_id)
         binding = self._matches(payment)
+        self._assert_shared_world(db, order, binding)
+        shared = binding.credential_scope == SHARED_SCOPE
+        method = SHARED_METHOD if shared else QUERY_METHOD
         now = datetime.now(UTC)
         intent = payment.hosted_create or {}
         remote = payment.remote_checkout_ref or (
@@ -449,6 +530,16 @@ class HostedSandboxAdapter:
         ):
             raise _error("Hosted payment query unavailable or not yet eligible")
         parameters = intent["parameters"]
+        if shared and (
+            payment.amount_vnd != order.total_vnd
+            or order.payment_method != payment.provider
+            or order.merchant_id != payment.merchant_id
+            or order.commerce_session_id != payment.commerce_session_id
+            or _fingerprint(parameters) != intent.get("digest")
+            or parameters.get("app_trans_id") != payment.provider_ref
+            or parameters.get("app_id") != int(binding.account)
+        ):
+            raise _error("Hosted query intent or order scope mismatch")
         last_attempt = db.scalar(
             select(func.max(PaymentQueryAttempt.created_at)).where(
                 PaymentQueryAttempt.payment_id == payment.id,
@@ -466,6 +557,7 @@ class HostedSandboxAdapter:
             raise _error("Hosted payment query unavailable or not yet eligible")
         token = uuid.uuid4().hex
         payment.querydr_claim_token = token
+        payment.querydr_claimed_by = actor
         payment.querydr_locked_until = now + CLAIM_TTL
         payment.querydr_next_attempt_at = _next_query_checkpoint(
             binding.provider, parameters, after=now
@@ -481,7 +573,8 @@ class HostedSandboxAdapter:
                 provider=binding.provider,
                 request_id=token,
                 command="hosted-query",
-                observation_provenance=binding.provider,
+                observation_provenance=SHARED_SCOPE if shared else binding.provider,
+                response_json={"actor": actor, "credential_scope": binding.credential_scope},
                 error_message="IN_FLIGHT",
                 created_at=now,
             )
@@ -500,8 +593,8 @@ class HostedSandboxAdapter:
                     binding,
                     payment=observed_payment,
                     transaction=result.transaction,
-                    source=SOURCES[binding.provider][0],
-                    method=QUERY_METHOD,
+                    source=SHARED_QUERY_SOURCE if shared else SOURCES[binding.provider][0],
+                    method=method,
                     lease=token,
                 )
         except ProtocolError as exc:
@@ -521,11 +614,12 @@ class HostedSandboxAdapter:
                 if result and result.transaction and not error
                 else PaymentStatus.UNKNOWN.value
             )
-            attempt.response_json = (
-                {"verification_method": QUERY_METHOD} if result and not error else {}
+            attempt.response_json = (attempt.response_json or {}) | (
+                {"verification_method": method, **result.query_evidence} if result else {}
             )
         if payment.querydr_claim_token == token:
             payment.querydr_claim_token = None
+            payment.querydr_claimed_by = None
             payment.querydr_locked_until = None
         db.commit()
         return build_payment_observation(db, payment=payment)
@@ -594,7 +688,9 @@ def reconcile_hosted_payments(db: Session, *, limit: int = 5) -> int:
     count = 0
     for payment_id, provider in rows:
         try:
-            HostedSandboxAdapter(provider).query_payment_status(db, payment_id=payment_id)
+            HostedSandboxAdapter(provider).query_payment_status(
+                db, payment_id=payment_id, actor="COMMERCE_WORKER"
+            )
             count += 1
         except CommerceError:
             db.rollback()

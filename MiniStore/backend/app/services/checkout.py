@@ -406,6 +406,10 @@ def create_order_from_items(
             status_code=400,
         )
     norm_pm = payment_method.strip().upper()
+    if get_settings().zalopay_shared_demo_enabled and norm_pm != "ZALOPAY_SANDBOX":
+        raise CommerceError(
+            ErrorCode.FORBIDDEN, "Shared demo accepts only ZaloPay", status_code=403
+        )
     if norm_pm != "VNPAY_SANDBOX" and get_settings().vnpay_only_checkout:
         label = "LOCAL_MOCK" if norm_pm == "LOCAL_MOCK" else "This payment method"
         raise CommerceError(
