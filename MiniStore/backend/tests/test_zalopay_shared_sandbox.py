@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from test_commerce_acceptance import _create_guest_headers, _merchant_headers, _service_headers
-from test_hosted_sandbox import K1, _checkout, _transport, query_clock  # noqa: F401
+from test_hosted_sandbox import K1, K2, _checkout, _transport, query_clock  # noqa: F401
 
 from app.core.config import CommerceSettings, get_settings
 from app.db.session import get_sessionmaker
@@ -217,6 +217,7 @@ def test_shared_query_success_and_expiry():
 def test_shared_durable_race_authority_and_inventory(
     client,
     shared_settings,
+    monkeypatch,
     query_clock,  # noqa: F811
 ):
     shopper = _create_guest_headers(client)
@@ -275,7 +276,7 @@ def test_shared_durable_race_authority_and_inventory(
         )
         client.post(
             "/api/v1/payments/zalopay/callback",
-            json={"type": 1, "data": data, "mac": mac(K1, data)},
+            json={"type": 1, "data": data, "mac": mac(K2, data)},
         )
         query_clock(16)
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -307,6 +308,27 @@ def test_shared_durable_race_authority_and_inventory(
         f"/api/v1/service/payments/{payment_id}",
         headers=service | {"X-World-Epoch": "2"},
     ).status_code in {403, 404, 409}
+    assert client.post(
+        "/api/v1/service/recovery/execute",
+        headers=service | {"X-Commerce-Write-Key": service["X-Commerce-Service-Key"]},
+        json={},
+    ).status_code in {401, 403}
+    assert (
+        client.post(
+            f"/api/v1/merchant/orders/{payment['order_id']}/reconciliation/resolve",
+            headers=merchant,
+            json={"resolution_note": "Fixture Shared reconciliation"},
+        ).status_code
+        == 403
+    )
+    with monkeypatch.context() as disabled, get_sessionmaker()() as db:
+        disabled.setenv("COMMERCE_ZALOPAY_SHARED_DEMO_ENABLED", "false")
+        disabled.setenv("COMMERCE_ZALOPAY_CREDENTIAL_SCOPE", "NONE")
+        get_settings.cache_clear()
+        assert worker_query() == 0
+        assert sync_confirmed_payments_to_orders(db) == 0
+        assert not db.get(Payment, payment_id).is_synced_to_order
+    get_settings.cache_clear()
     assert worker_query() == 0
     with get_sessionmaker()() as db:
         assert db.scalar(select(func.count(ProviderNotification.id))) == 0
@@ -345,6 +367,16 @@ def test_shared_durable_race_authority_and_inventory(
             db.scalar(select(func.count(EventOutbox.id)).where(EventOutbox.status == "PENDING"))
             == 0
         )
+    assert (
+        client.patch(
+            f"/api/v1/merchant/orders/{payment['order_id']}/status",
+            headers=merchant,
+            json={"status": "PROCESSING"},
+        ).status_code
+        == 403
+    )
+    metrics = client.get("/api/v1/merchant/overview", headers=merchant).json()
+    assert metrics["confirmed_revenue_vnd"] == 0 and metrics["pending_fulfillment"] == 0
 
 
 def test_shared_late_query_preserves_cancellation(client, shared_settings, query_clock):  # noqa: F811
