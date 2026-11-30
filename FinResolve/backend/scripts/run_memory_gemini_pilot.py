@@ -266,6 +266,7 @@ class Meter:
         )
 
     def handle(self, req: httpx.Request) -> httpx.Response:
+        _require_durable_research()
         if self.halt or req.method != "POST" or str(req.url) != self.endpoint + ":generateContent":
             self.stop(self.halt or "UNEXPECTED_PROVIDER_ENDPOINT")
         if len(self.counts) + len(self.generation) + 2 > self.args.max_requests:
@@ -1005,7 +1006,12 @@ def reconstruct_smoke_context(path: Path) -> dict[str, Any]:
     }
 
 
+def _require_durable_research() -> None:
+    raise RuntimeError("Historical live Gemini driver requires durable research admission")
+
+
 def main() -> int:
+    _require_durable_research()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--model-config", type=Path)

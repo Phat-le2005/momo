@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -140,7 +141,7 @@ def assert_execution_fencing_in_txn(db: Session, *, session_id: str) -> None:
         DemoSession -> SupervisorState -> SupervisorJob -> (domain rows)
     """
     ctx = get_execution_context()
-    if ctx is None or not ctx.job_id or not ctx.claim_token:
+    if ctx is None or (not ctx.durable_scope and not ctx.job_id):
         return
     if ctx.session_id != session_id:
         raise JobSupersededError("Execution context session_id mismatch during fenced write")
@@ -149,29 +150,37 @@ def assert_execution_fencing_in_txn(db: Session, *, session_id: str) -> None:
     from app.models.session import DemoSession
     from app.models.supervisor import SupervisorJob, SupervisorState
 
-    # Lock ONLY SupervisorJob FOR UPDATE inside the writer transaction:
-    # - Serializes with request_job_cancellation, recover_stale_supervisor_jobs,
-    #   _JobHeartbeatThread, and bump_world_epoch_on_reset (which updates SupervisorJob).
-    # - Avoids locking SupervisorState FOR UPDATE inside a writer txn that may invoke
-    #   out-of-band telemetry/activity commits in a separate DB session (no self-deadlock).
-    job = db.scalar(select(SupervisorJob).where(SupervisorJob.id == ctx.job_id).with_for_update())
-    if job is None or job.claim_token != ctx.claim_token:
-        raise JobSupersededError(
-            "FENCING_VIOLATION: Worker lost claim_token ownership before write commit"
+    # Workers serialize with reset through the job row. Direct writers share-lock
+    # the epoch row before taking Case locks, in the same order as world reset.
+    if ctx.job_id:
+        job = db.scalar(
+            select(SupervisorJob).where(SupervisorJob.id == ctx.job_id).with_for_update()
         )
-    if (
-        job.status in (SupervisorJobStatus.CANCELLING.value, SupervisorJobStatus.CANCELLED.value)
-        or job.cancel_requested_at is not None
-    ):
-        raise JobCancelledError("Job cancellation detected inside fenced write transaction")
-    if job.status != SupervisorJobStatus.RUNNING.value:
-        raise JobSupersededError(f"Job is no longer RUNNING (status={job.status})")
+        if (
+            job is None
+            or job.claim_token != ctx.claim_token
+            or (job.locked_until is not None and job.locked_until <= datetime.now(UTC))
+        ):
+            raise JobSupersededError(
+                "FENCING_VIOLATION: Worker lost claim_token ownership before write commit"
+            )
+        if (
+            job.status
+            in (SupervisorJobStatus.CANCELLING.value, SupervisorJobStatus.CANCELLED.value)
+            or job.cancel_requested_at is not None
+        ):
+            raise JobCancelledError("Job cancellation detected inside fenced write transaction")
+        if job.status != SupervisorJobStatus.RUNNING.value:
+            raise JobSupersededError(f"Job is no longer RUNNING (status={job.status})")
 
     sess = db.scalar(select(DemoSession).where(DemoSession.id == session_id))
     if sess is None or not sess.is_active:
         raise JobSupersededError("DemoSession expired or inactive before fenced write commit")
 
-    state = db.scalar(select(SupervisorState).where(SupervisorState.session_id == session_id))
+    state_query = select(SupervisorState).where(SupervisorState.session_id == session_id)
+    if not ctx.job_id:
+        state_query = state_query.with_for_update(read=True)
+    state = db.scalar(state_query.execution_options(populate_existing=True))
     if state is None or state.world_epoch != ctx.world_epoch:
         raise JobSupersededError("world_epoch changed (session reset) before fenced write commit")
 

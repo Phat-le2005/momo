@@ -13,7 +13,6 @@ from pathlib import Path
 from .common import REPO, ROOT, digest, lines, read, source_hashes, utc, write
 from .grader import grade
 from .sandbox import Sandbox
-from .gemini_gateway import GeminiGateway
 
 
 class Worker:
@@ -153,7 +152,9 @@ def run_eval(args):
     if not tasks or args.trials < 1 or args.timeout <= 0:
         raise ValueError("Nonempty subset, positive trials and timeout required")
     hashes = source_hashes()
-    env = model_config(args.model_config) if args.mode == "agent" else {}
+    if args.mode == "agent" and args.allow_model_api:
+        raise ValueError("Standalone live execution is disabled pending a durable evaluator adapter")
+    env = {}
     image = subprocess.run(["docker", "image", "inspect", args.image, "--format", "{{.Id}}"], text=True, capture_output=True)
     config = {"data_id": manifest["data_id"], "split": args.split, "case_ids": [t["case_id"] for t in tasks],
         "trials": args.trials, "mode": args.mode, "seed": args.seed, "timeout": args.timeout,
@@ -190,18 +191,7 @@ def run_eval(args):
     if image.returncode:
         reason = "NO_ADAPTER"
     if args.mode == "agent":
-        if not args.allow_model_api:
-            reason = "NOT_RUN_OPT_IN_REQUIRED"
-        elif not all(env.get(k) for k in ["MODEL_PROVIDER", "MODEL_NAME", "MODEL_API_KEY"]):
-            reason = "NOT_RUN_NO_MODEL_CONFIG"
-        elif env["MODEL_PROVIDER"].lower() not in {"gemini", "google", "google_gemini"}:
-            reason = "NO_ADAPTER_BUDGETED_GEMINI_ONLY"
-        elif not all(v is not None and v > 0 for v in [args.max_model_calls, args.max_tokens, args.max_cost, args.input_usd_per_million, args.output_usd_per_million]):
-            reason = "NOT_RUN_EXPLICIT_BUDGET_AND_PRICING_REQUIRED"
-        else:
-            gateway = GeminiGateway(env["MODEL_NAME"], env["MODEL_API_KEY"],
-                {k: config[k] for k in ["max_model_calls", "max_tokens", "max_cost", "input_usd_per_million", "output_usd_per_million", "max_output_tokens", "thinking_level", "thinking_budget", "min_model_interval", "provider_retries", "retry_base_seconds"]},
-                output / "provider_ledger.json", timeout=min(args.model_timeout, args.timeout))
+        reason = "NOT_RUN_OPT_IN_REQUIRED"
     try:
         for task in tasks:
             c = contracts[task["case_id"]]

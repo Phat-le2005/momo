@@ -786,6 +786,8 @@ def bump_world_epoch_on_reset(db: Session, session_id: str) -> int:
     """Invalidate all queued/running Supervisor jobs when a session's MOCK world is reset."""
     state = ensure_supervisor_state(db, session_id)
     state.world_epoch += 1
+    state.llm_reserved_calls = 0
+    state.llm_reserved_tokens = 0
     state.active_job_id = None
     state.active_case_id = None
     state.updated_at = datetime.now(UTC)
@@ -1174,6 +1176,22 @@ def _summarize_tool_observation_vi(tool_name: str, status: str, data: dict[str, 
     return f"Kết quả công cụ {tool_name}: {status}."
 
 
+def model_budget_subject(db: Session, session_id: str, subject: str | None) -> str | None:
+    if subject is None:
+        return None
+    from app.models.incidents import IncidentCase
+
+    return (
+        db.scalar(
+            select(IncidentCase.incident_id)
+            .where(IncidentCase.session_id == session_id, IncidentCase.case_id == subject)
+            .order_by(IncidentCase.created_at, IncidentCase.incident_id)
+            .limit(1)
+        )
+        or subject
+    )
+
+
 def _build_execution_context(
     *,
     job_id: str,
@@ -1209,8 +1227,10 @@ def _build_execution_context(
                 or job.cancel_requested_at is not None
             ):
                 raise JobCancelledError("Cooperative cancellation requested for running job")
-            if job.status == SupervisorJobStatus.SUPERSEDED.value:
-                raise JobSupersededError("Job was superseded")
+            if job.status != SupervisorJobStatus.RUNNING.value or (
+                job.locked_until is not None and job.locked_until <= datetime.now(UTC)
+            ):
+                raise JobSupersededError("Job no longer has an active lease")
 
     def _before_llm_call(descriptor: Any | None = None) -> str | None:
         reservation_id = uuid.uuid4().hex if descriptor is not None else None
@@ -1472,6 +1492,8 @@ def _build_execution_context(
             )
             adb.commit()
 
+    with maker() as scope_db:
+        subject = model_budget_subject(scope_db, session_id, case_id)
     return RuntimeExecutionContext(
         job_id=job_id,
         session_id=session_id,
@@ -1483,12 +1505,14 @@ def _build_execution_context(
         emit_activity=_emit_activity,
         release_llm_reservation=_release_llm_reservation,
         durable_scope=True,
-        budget_subject=case_id,
+        budget_subject=subject,
     )
 
 
 @contextmanager
-def session_budget_context(session_id: str, *, subject: str | None = None) -> Iterator[None]:
+def session_budget_context(
+    session_id: str, *, subject: str | None = None, expected_epoch: int | None = None
+) -> Iterator[None]:
     """Attach a lightweight session-level LLM budget context for legacy/manual API routes
     when no Supervisor worker execution context is already active."""
     from app.ai_core.telemetry import get_execution_context
@@ -1623,8 +1647,17 @@ def session_budget_context(session_id: str, *, subject: str | None = None) -> It
             state.updated_at = now
             rdb.commit()
 
-    def _noop_guard(_stage: str) -> None:
-        return None
+    def _check_session_epoch(_stage: str) -> None:
+        with maker() as db:
+            state = db.get(SupervisorState, session_id)
+            session = db.get(DemoSession, session_id)
+            if (
+                state is None
+                or state.world_epoch != active_epoch
+                or not session
+                or not session.is_active
+            ):
+                raise JobSupersededError("Session execution scope is stale")
 
     def _noop_emit(
         _kind: str,
@@ -1640,19 +1673,22 @@ def session_budget_context(session_id: str, *, subject: str | None = None) -> It
             scope_state = ensure_supervisor_state(scope_db, session_id)
             scope_db.commit()
         active_epoch = scope_state.world_epoch
+        canonical_subject = model_budget_subject(scope_db, session_id, subject)
+    if expected_epoch is not None and active_epoch != expected_epoch:
+        raise JobSupersededError("Background investigation belongs to an earlier world")
 
     ctx = RuntimeExecutionContext(
         job_id="",
         session_id=session_id,
         claim_token="",
         world_epoch=active_epoch,
-        check_guard=_noop_guard,
+        check_guard=_check_session_epoch,
         before_llm_call=_before_llm_call,
         record_llm_outcome=_record_llm_outcome,
         emit_activity=_noop_emit,
         release_llm_reservation=_release_llm_reservation,
         durable_scope=True,
-        budget_subject=subject,
+        budget_subject=canonical_subject,
     )
     tok = set_execution_context(ctx)
     try:

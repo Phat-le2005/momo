@@ -17,6 +17,7 @@ import json
 import random
 import time
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -285,9 +286,13 @@ class LLMModelAdapter:
                     )
 
                     try:
-                        guard_cm = llm_concurrency_guard(
-                            session_id=exec_ctx.session_id if exec_ctx is not None else None,
-                            provider=self._provider,
+                        guard_cm = (
+                            nullcontext()
+                            if is_gemini
+                            else llm_concurrency_guard(
+                                session_id=exec_ctx.session_id if exec_ctx is not None else None,
+                                provider=self._provider,
+                            )
                         )
                         guard_cm.__enter__()
                     except Exception:
@@ -470,15 +475,21 @@ class LLMModelAdapter:
         raw_json_str, p_tok, c_tok, t_tok, run = self._invoke_provider(system_prompt, user_message)
 
         parsed_obj = self._extract_json_dict(raw_json_str)
-        validated_plan = Plan.model_validate(parsed_obj)
+        try:
+            validated_plan = Plan.model_validate(parsed_obj)
+        except ValueError:
+            self._record_plan_status(run, "INVALID_PLAN")
+            raise
 
         # Hardening 3: Validate that planner.case_id matches the currently investigated Case
         if validated_plan.case_id != context.case_id:
+            self._record_plan_status(run, "PLAN_CASE_MISMATCH")
             raise ValueError(
                 f"Planner output case_id '{validated_plan.case_id}' does not match "
                 f"currently investigated Case '{context.case_id}'"
             )
 
+        self._record_plan_status(run, "PLAN_SCHEMA_VALID")
         latency_ms = max(0, int((time.perf_counter_ns() - start_ns) / 1_000_000))
 
         return ModelInvocationResult(
@@ -533,6 +544,12 @@ class LLMModelAdapter:
             retry_count=run.retry_count,
             fallback_reason=run.fallback_reason,
         )
+
+    def _record_plan_status(self, run: _ProviderRun, status: str) -> None:
+        if run.generation is not None and run.generation.attempt_id:
+            from app.ai_core.gemini_store import GeminiStore
+
+            GeminiStore(self._settings).record_plan_status(run.generation.attempt_id, status)
 
     def _resolve_openai_url(self) -> str:
         base_urls = {

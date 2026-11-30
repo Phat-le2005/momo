@@ -132,23 +132,39 @@ def _execute_background_investigation(
     case_id: str,
     session_id: str,
     run_id: str,
+    world_epoch: int,
     max_steps: int,
     simulate_timeout: bool,
 ) -> None:
     """Execute bounded AI investigation in an isolated background DB session."""
+    from app.ai_core.telemetry import JobCancelledError, JobSupersededError
+    from app.models.supervisor import SupervisorState
+    from app.supervisor.service import session_budget_context
+
     maker = get_sessionmaker()
     with maker() as bg_db:
         try:
-            runtime = BoundedAgentRuntime(bg_db, max_steps=max_steps)
-            runtime.investigate_case(
-                case_id=case_id,
-                session_id=session_id,
-                simulate_timeout=simulate_timeout,
-                run_id=run_id,
-            )
+            with session_budget_context(session_id, subject=case_id, expected_epoch=world_epoch):
+                runtime = BoundedAgentRuntime(bg_db, max_steps=max_steps)
+                runtime.investigate_case(
+                    case_id=case_id,
+                    session_id=session_id,
+                    simulate_timeout=simulate_timeout,
+                    run_id=run_id,
+                )
+        except (JobCancelledError, JobSupersededError):
+            bg_db.rollback()
         except Exception as exc:  # noqa: BLE001
             logger.exception("Background investigation run %s failed for case %s", run_id, case_id)
             bg_db.rollback()
+            state = bg_db.get(SupervisorState, session_id, with_for_update={"read": True})
+            if state is None or state.world_epoch != world_epoch:
+                return
+            case = bg_db.get(Case, case_id, with_for_update=True)
+            if case is None or case.session_id != session_id:
+                return
+            if _extract_run_job_status(case.events) != (run_id, "RUNNING"):
+                return
             err_evt = CaseEvent(
                 id=f"EVT-{uuid.uuid4().hex[:12].upper()}",
                 case_id=case_id,
@@ -157,7 +173,7 @@ def _execute_background_investigation(
                 payload_json={
                     "run_id": run_id,
                     "job_status": "FAILED",
-                    "error": str(exc)[:300],
+                    "error": type(exc).__name__,
                 },
                 created_at=datetime.now(UTC),
             )
@@ -375,12 +391,25 @@ def investigate_case(
     req = payload or InvestigateCaseRequest()
 
     if req.run_async:
+        from app.models.supervisor import SupervisorState
+        from app.supervisor.service import ensure_supervisor_state
+
+        ensure_supervisor_state(db, current_session.id)
         # Recover any stale crashed worker before checking overlapping investigation lock
         recover_stale_investigation(
             db,
             case_id=case_id,
             session_id=current_session.id,
         )
+        state = db.get(
+            SupervisorState,
+            current_session.id,
+            with_for_update={"read": True},
+            populate_existing=True,
+        )
+        if state is None:
+            raise AppError(ErrorCode.CONFLICT, "Session was reset", status_code=409)
+        world_epoch = state.world_epoch
         # Validate Case ownership, non-overlapping lock, and rate limit before scheduling
         try:
             case_obj = db.scalar(
@@ -460,6 +489,7 @@ def investigate_case(
             case_id=case_obj.id,
             session_id=current_session.id,
             run_id=run_id,
+            world_epoch=world_epoch,
             max_steps=req.max_steps,
             simulate_timeout=req.simulate_timeout,
         )

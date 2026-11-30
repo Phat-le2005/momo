@@ -23,6 +23,7 @@ from app.ai_core.gemini_store import (
     expected_health,
     pacific_window,
     project_lock,
+    quota_footprint,
 )
 from app.ai_core.gemini_types import GatewayError, GeminiTask
 from app.ai_core.telemetry import BudgetExhaustedError
@@ -455,16 +456,16 @@ def gateway_status(
                 GeminiAttempt.model == limit.model,
                 GeminiAttempt.kind == "GENERATE",
             )
-            minute = GeminiAttempt.started_at > now - 60
+            minute = quota_footprint(now - 60)
             rpm, tpm, rpd, queued = db.execute(
                 select(
                     func.count().filter(minute),
                     func.coalesce(func.sum(GeminiAttempt.reserved_input).filter(minute), 0),
-                    func.count().filter(GeminiAttempt.started_at >= day_start),
+                    func.count().filter(quota_footprint(day_start)),
                     func.count().filter(
                         GeminiAttempt.status == "QUEUED", GeminiAttempt.deadline > now
                     ),
-                ).where(*match, GeminiAttempt.queued_at >= min(day_start, now - 60))
+                ).where(*match)
             ).one()
             models.append(
                 {

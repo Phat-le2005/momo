@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar, copy_context
+from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
 from typing import Any
@@ -16,6 +17,7 @@ import httpx
 
 from app.ai_core import gemini_provider as provider
 from app.ai_core.context import ContextBuilder, InvestigationContext
+from app.ai_core.gemini_budget import RESEARCH_SCOPE
 from app.ai_core.gemini_store import (
     ENV_SHARED_PROJECT,
     FAILOVER_ERRORS,
@@ -113,8 +115,14 @@ class GeminiGateway:
             raise GatewayError("PROJECT_MISMATCH")
         return str(project), str(resource)
 
-    def _authorize(self, route: Route, payload: dict[str, Any]) -> int:
-        now = datetime.now(UTC)
+    def _authorize(
+        self, route: Route, payload: dict[str, Any], dispatch_time: float | None = None
+    ) -> int:
+        now = (
+            datetime.now(UTC)
+            if dispatch_time is None
+            else datetime.fromtimestamp(dispatch_time, UTC)
+        )
         if route.project == ENV_SHARED_PROJECT:
             raise GatewayError("PROJECT_ENTITLEMENT_UNKNOWN")
         if (
@@ -155,6 +163,35 @@ class GeminiGateway:
         if "thinkingLevel" in thinking:
             return output * 2
         return output + int(thinking.get("thinkingBudget", 0))
+
+    def run_research(
+        self, *, run_id: str, trial_id: str, project: str, system: str, message: str
+    ) -> GatewayResult:
+        """Trusted evaluator entry point. The sandbox worker never receives credentials."""
+        if (
+            not self.settings.gemini_gateway_research_enabled
+            or not self.settings.gemini_gateway_enabled
+            or get_execution_context() is not None
+            or self.settings.gemini_gateway_data_class != "SYNTHETIC"
+            or not project.isdecimal()
+        ):
+            raise GatewayError("RESEARCH_SCOPE_NOT_AUTHORIZED")
+        ids = (run_id, trial_id)
+        if not all(re.fullmatch(r"[A-Za-z0-9_-]{1,48}", value) for value in ids):
+            raise GatewayError("INVALID_RESEARCH_IDENTITY")
+        token = RESEARCH_SCOPE.set((f"research:{run_id}", trial_id))
+        try:
+            return self.run(
+                GeminiTask.STRUCTURED,
+                1,
+                system,
+                message,
+                project=project,
+                allow_fallback=False,
+                max_retries_override=0,
+            )
+        finally:
+            RESEARCH_SCOPE.reset(token)
 
     def run(
         self,
@@ -289,7 +326,15 @@ class GeminiGateway:
             ):
                 if ctx is not None:
                     ctx.check_guard("gemini_count_dispatch")
-                self.store.dispatch(route, attempt, task, difficulty, deadline_monotonic=deadline)
+                dispatch_key = self.store.dispatch(
+                    route,
+                    attempt,
+                    task,
+                    difficulty,
+                    deadline_monotonic=deadline,
+                    authorize=lambda candidate, now: self._authorize(candidate, payload, now),
+                )
+                key = dispatch_key or key
                 sent = True
                 timeout = _remaining(deadline)
                 count = provider.count_input(
@@ -371,7 +416,10 @@ class GeminiGateway:
                     session_factory=self.store.maker,
                 ):
                     started = time.monotonic()
-                    timeout = self._dispatch(route, attempt, task, difficulty, deadline)
+                    timeout, dispatch_key = self._dispatch(
+                        route, attempt, task, difficulty, deadline, payload
+                    )
+                    key = dispatch_key or key
                     sent = True
                     try:
                         generation = provider.generate(
@@ -407,7 +455,7 @@ class GeminiGateway:
                     _remaining(deadline)
                     if error:
                         raise error
-                    return GatewayResult(generation, route, sends)
+                    return GatewayResult(replace(generation, attempt_id=attempt), route, sends)
             except AppError as exc:
                 if not sent and exc.status_code == 429:
                     raise GatewayError("CONCURRENCY_LIMIT") from None
@@ -422,14 +470,30 @@ class GeminiGateway:
                     ctx.release_llm_reservation(reservation_id)
 
     def _dispatch(
-        self, route: Route, attempt: str, task: GeminiTask, difficulty: int, deadline: float
-    ) -> float:
+        self,
+        route: Route,
+        attempt: str,
+        task: GeminiTask,
+        difficulty: int,
+        deadline: float,
+        payload: dict[str, Any],
+        *,
+        legacy_key: str | None = None,
+    ) -> tuple[float, str | None]:
         ctx = get_execution_context()
         if ctx is not None:
             ctx.check_guard("gemini_generation_dispatch")
         _remaining(deadline)
-        self.store.dispatch(route, attempt, task, difficulty, deadline_monotonic=deadline)
-        return _remaining(deadline)
+        key = self.store.dispatch(
+            route,
+            attempt,
+            task,
+            difficulty,
+            deadline_monotonic=deadline,
+            authorize=lambda candidate, now: self._authorize(candidate, payload, now),
+            legacy_key=legacy_key,
+        )
+        return _remaining(deadline), key
 
     def run_legacy_once(
         self,
@@ -454,15 +518,31 @@ class GeminiGateway:
         start = time.monotonic()
         sent = False
         try:
-            timeout = self._dispatch(route, attempt, GeminiTask.STRUCTURED, 1, deadline)
-            sent = True
-            generation = provider.generate(client, key, model, payload, timeout_seconds=timeout)
+            ctx = get_execution_context()
+            with llm_concurrency_guard(
+                session_id=ctx.session_id if ctx and ctx.durable_scope else None,
+                provider="gemini",
+                session_factory=self.store.maker,
+            ):
+                timeout, _ = self._dispatch(
+                    route,
+                    attempt,
+                    GeminiTask.STRUCTURED,
+                    1,
+                    deadline,
+                    payload,
+                    legacy_key=key,
+                )
+                sent = True
+                generation = provider.generate(client, key, model, payload, timeout_seconds=timeout)
         except GatewayError as exc:
             self.store.finish(route, attempt, error=exc, unsent=not sent, latency_ms=_ms(start))
             raise
-        except BaseException:
+        except BaseException as exc:
             if not sent:
                 self.store.finish(route, attempt, unsent=True)
+                if isinstance(exc, AppError) and exc.status_code == 429:
+                    raise GatewayError("CONCURRENCY_LIMIT") from None
             raise
         error = GatewayError(generation.error, 200) if generation.error else None
         if error is None:
@@ -484,7 +564,10 @@ class GeminiGateway:
             if error.code == "INVALID_STRUCTURED_OUTPUT"
             else None,
         )
-        return generation
+        if ctx is not None:
+            ctx.check_guard("gemini_generation_response")
+        _remaining(deadline)
+        return replace(generation, attempt_id=attempt)
 
     def _record(
         self,
@@ -595,6 +678,7 @@ class ManagedGeminiAdapter:
         except (TypeError, ValueError):
             raise GatewayError("INVALID_STRUCTURED_OUTPUT") from None
         return parsed, {
+            "_attempt_id": result.generation.attempt_id,
             "model_mode": self.mode,
             "adapter_name": self.adapter_name,
             "provider": "gemini",
@@ -613,12 +697,16 @@ class ManagedGeminiAdapter:
         system, message = ContextBuilder.build_llm_messages(context)
         difficulty = 2 if context.step_number >= 3 or context.validation_error_feedback else 1
         parsed, meta = self._result(GeminiTask.PLANNER, difficulty, system, message)
+        attempt = meta.pop("_attempt_id")
         try:
             plan = Plan.model_validate(parsed)
         except ValueError:
+            self.gateway.store.record_plan_status(attempt, "INVALID_PLAN")
             raise GatewayError("INVALID_PLAN") from None
         if plan.case_id != context.case_id:
+            self.gateway.store.record_plan_status(attempt, "PLAN_CASE_MISMATCH")
             raise GatewayError("PLAN_CASE_MISMATCH")
+        self.gateway.store.record_plan_status(attempt, "PLAN_SCHEMA_VALID")
         return ModelInvocationResult(plan=plan, **meta)
 
     def generate_structured_json(

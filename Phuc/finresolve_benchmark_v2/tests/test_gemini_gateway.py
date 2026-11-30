@@ -1,10 +1,8 @@
 import json
 import math
-import io
 import sys
 import tempfile
 import unittest
-import urllib.error
 from unittest.mock import patch
 from pathlib import Path
 
@@ -135,10 +133,9 @@ class GeminiBudgetTests(unittest.TestCase):
             key = "PRIVATE-TEST-KEY"
             body = {"error": {"status": "RESOURCE_EXHAUSTED", "message": "Quota for " + key,
                 "details": [{"violations": [{"quotaId": "RequestsPerMinute", "quotaValue": "5"}]}, {"retryDelay": "12s"}]}}
-            error = urllib.error.HTTPError("https://generativelanguage.googleapis.com", 429, "Quota", {}, io.BytesIO(json.dumps(body).encode()))
-            gateway = GeminiGateway("verified-test-model", key, limits(), Path(tmp) / "ledger.json")
-            with patch("benchmark.gemini_gateway.urllib.request.urlopen", side_effect=error):
-                status, reply = gateway._post("generateContent", {})
+            gateway = GeminiGateway("verified-test-model", key, limits(), Path(tmp) / "ledger.json",
+                                    post=lambda _operation, _payload: (429, body))
+            status, reply = gateway._post("generateContent", {})
             self.assertEqual(status, 429)
             self.assertNotIn(key, json.dumps(reply))
             self.assertEqual(reply["error"]["quota_violations"][0]["quotaId"], "RequestsPerMinute")

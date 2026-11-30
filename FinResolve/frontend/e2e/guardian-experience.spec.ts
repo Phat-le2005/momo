@@ -217,3 +217,75 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
     expect(hasOverflow).toBe(false);
   });
 });
+
+
+test("Gemini Gateway admin renders account status and redacts credentials with fake API", async ({ page }) => {
+  const token = "synthetic-admin-token";
+  const key = "synthetic-provider-credential";
+  const model = "gemini-fixture";
+  const project = "910001";
+  let enabled = false;
+  let probes = 0;
+  const cors = {
+    "access-control-allow-origin": "*",
+    "access-control-allow-headers": "content-type,x-gemini-admin-token",
+    "access-control-allow-methods": "GET,POST,PATCH,OPTIONS",
+  };
+  await page.route("**/api/v1/admin/gemini-gateway/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: cors });
+    } else if (request.headers()["x-gemini-admin-token"] !== token) {
+      await route.fulfill({ status: 401, headers: cors, json: { error: { message: "Unauthorized" } } });
+    } else if (path.endsWith("/status")) {
+      await route.fulfill({ headers: cors, json: {
+        enabled: true, env_pool: false, usage_hours: 24, rpd_resets_at: 1800000000,
+        accounts: [{ id: "fixture", label: "Synthetic account", project, models: [model],
+                     enabled, failover: false, health: "VERIFIED", checked_at: 1800000000 }],
+        models: [{ project, model, quota_state: "VERIFIED", expires_at: 1800000000,
+                   rpm: 0, rpm_limit: 5, tpm_reserved: 0, tpm_limit: 100,
+                   rpd: 0, rpd_limit: 10, queue_depth: 0, cooldown_reason: null }],
+        usage: [], actual_billing: [],
+      } });
+    } else if (request.method() === "PATCH" && path.endsWith("/accounts/fixture")) {
+      enabled = request.postDataJSON().enabled;
+      await route.fulfill({ status: 200, headers: cors, json: {} });
+    } else if (request.method() === "POST" && path.endsWith("/probe/" + model)) {
+      probes += 1;
+      await route.fulfill({ status: 200, headers: cors, json: { total_tokens: 25 } });
+    } else if (request.method() === "POST" && path.endsWith("/accounts")) {
+      expect(request.postDataJSON().api_key).toBe(key);
+      await route.fulfill({ status: 201, headers: cors, json: {} });
+    } else {
+      throw new Error("Unexpected synthetic admin request");
+    }
+  });
+
+  await page.goto(BASE_URL + "/admin/gemini-gateway");
+  const tokenInput = page.locator('input[type="password"]').first();
+  await tokenInput.fill("wrong");
+  await page.locator('main > form button[type="submit"]').click();
+  await expect(page.getByRole("alert")).toHaveText("Unauthorized");
+  await tokenInput.fill(token);
+  await page.locator('main > form button[type="submit"]').click();
+  const account = page.getByRole("row").filter({ hasText: "Synthetic account" });
+  await expect(account).toBeVisible();
+  await account.getByRole("button", { name: "Bật", exact: true }).click();
+  const probe = account.getByRole("button", { name: "Gọi thử", exact: true });
+  await probe.click();
+  await expect(page.getByRole("status")).toBeVisible();
+  expect(probes).toBe(1);
+  await account.getByRole("button", { name: "Tắt", exact: true }).click();
+  await expect(probe).toHaveCount(0);
+
+  const details = page.locator("details").filter({ has: page.locator('input[name="api_key"]') });
+  await details.locator("summary").click();
+  await details.locator('input[name="label"]').fill("Synthetic account");
+  await details.locator('input[name="project"]').fill(project);
+  await details.locator('input[name="api_key"]').fill(key);
+  await details.locator('input[name="models"]').fill(model);
+  await details.locator('button[type="submit"]').click();
+  await expect(details.locator('input[name="api_key"]')).toHaveValue("");
+  await expect(page.locator("body")).not.toContainText(key);
+});

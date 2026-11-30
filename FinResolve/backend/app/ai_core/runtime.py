@@ -609,6 +609,17 @@ class BoundedAgentRuntime:
         run_id: str | None = None,
     ) -> InvestigationRunResult:
         """Execute a bounded investigation loop for a session-scoped Case."""
+        from app.ai_core.gemini_gateway import ManagedGeminiAdapter
+        from app.ai_core.model_adapter import LLMModelAdapter
+
+        ctx = get_execution_context()
+        if isinstance(self._adapter, (LLMModelAdapter, ManagedGeminiAdapter)) and (
+            ctx is None or not ctx.durable_scope or ctx.session_id != session_id
+        ):
+            raise JobSupersededError(
+                "Business investigation requires an authenticated execution scope"
+            )
+
         start_monotonic = time.monotonic()
         effective_run_id = run_id or f"RUN-{uuid.uuid4().hex[:10].upper()}"
 

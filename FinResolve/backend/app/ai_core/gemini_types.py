@@ -148,6 +148,7 @@ class Generation:
     error: str | None = None
     model_version: str | None = None
     finish_reason: str | None = None
+    attempt_id: str | None = None
 
 
 @dataclass(frozen=True)

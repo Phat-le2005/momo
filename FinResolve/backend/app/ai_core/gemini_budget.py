@@ -1,5 +1,6 @@
 """Budget participation in GeminiStore's short PostgreSQL transactions."""
 
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -21,6 +22,9 @@ from app.models.session import DemoSession
 from app.models.supervisor import SupervisorState
 
 RESOURCE_LOCK = "__resource_budget__"
+RESEARCH_SCOPE: ContextVar[tuple[str, str] | None] = ContextVar(
+    "gemini_research_scope", default=None
+)
 
 
 def scoped_state(db: Session, row: GeminiAttempt, *, fence: bool) -> SupervisorState | None:
@@ -52,6 +56,9 @@ def scoped_state(db: Session, row: GeminiAttempt, *, fence: bool) -> SupervisorS
 
 def bind_scope(row: GeminiAttempt, logical_turn_id: str | None) -> None:
     row.logical_turn_id = logical_turn_id or row.id
+    research = RESEARCH_SCOPE.get()
+    if research is not None:
+        row.budget_subject, row.budget_task_id = research
     ctx = get_execution_context()
     if ctx is not None and ctx.durable_scope:
         row.budget_session_id = ctx.session_id
@@ -95,36 +102,27 @@ def reserve(
             raise BudgetExhaustedError("Gemini administrative request cap reached")
         row.reserved_output = row.accounted_input = row.accounted_output = 0
         row.accounted_cost_usd = Decimal(0)
-        row.status, row.started_at, row.deadline = "RESERVED", now, now + 60
+        row.status, row.deadline = "RESERVED", now + 60
         return
     is_generate = row.kind == "GENERATE"
     input_bound = row.reserved_input if is_generate else 0
     result_bound = output_bound if is_generate else 0
     price_bound = Decimal(0)
     if is_generate:
-        rates = standard_text_rates(route.model, datetime.fromtimestamp(now, UTC))
-        if route.input_rate is not None and route.output_rate is not None:
-            rates = TextRates(
-                route.input_rate, route.cached_rate, route.output_rate, "operator-reference"
-            )
-        if rates is not None:
-            row.price_snapshot = {
-                "input": str(rates.input),
-                "cached": str(rates.cached_input) if rates.cached_input is not None else None,
-                "output": str(rates.output),
-                "version": rates.version,
-            }
-        # Charge the highest dated/approved price. Unpriced legacy routes use the conservative
-        # local exposure rate; this is never reported as a provider cost.
+        rates = reference_rates(route, now)
         high = standard_text_rates(
             route.model, max(datetime.fromtimestamp(now, UTC), PROMOTION_END)
         )
         price_bound = (
             input_bound
-            * max((r.input for r in (rates, high) if r is not None), default=Decimal(10))
+            * max((rate.input for rate in (rates, high) if rate is not None), default=Decimal(10))
             + result_bound
-            * max((r.output for r in (rates, high) if r is not None), default=Decimal(10))
+            * max((rate.output for rate in (rates, high) if rate is not None), default=Decimal(10))
         ) / 1_000_000
+        row.outcome_metadata = {
+            "reserved_reference": rates.version if rates else None,
+            "reserved_cost_usd": str(price_bound),
+        }
 
     if (
         (generations >= settings.gemini_budget_global_generations)
@@ -175,9 +173,24 @@ def reserve(
             raise BudgetExhaustedError("Gemini task budget exhausted")
 
     if state is not None:
+        session_calls, session_tokens = db.execute(
+            select(
+                func.count(),
+                func.coalesce(
+                    func.sum(GeminiAttempt.accounted_input + GeminiAttempt.accounted_output), 0
+                ),
+            ).where(
+                *live,
+                GeminiAttempt.kind == "GENERATE",
+                GeminiAttempt.budget_session_id == row.budget_session_id,
+            )
+        ).one()
         if (
-            state.llm_attempts_count + state.llm_reserved_calls >= state.llm_budget_calls
-            or state.llm_tokens_used + state.llm_reserved_tokens + input_bound + result_bound
+            max(session_calls, state.llm_attempts_count + state.llm_reserved_calls)
+            >= state.llm_budget_calls
+            or max(session_tokens or 0, state.llm_tokens_used + state.llm_reserved_tokens)
+            + input_bound
+            + result_bound
             > state.llm_budget_tokens
         ):
             raise BudgetExhaustedError("Session LLM budget exhausted")
@@ -190,7 +203,6 @@ def reserve(
     row.accounted_output = result_bound
     row.accounted_cost_usd = price_bound
     row.status = "RESERVED"
-    row.started_at = now  # includes quota held before intent
     row.deadline = now + settings.model_timeout_seconds + 30
 
 
@@ -223,7 +235,27 @@ def _activity(
     )
 
 
-def dispatched(db: Session, row: GeminiAttempt) -> None:
+def reference_rates(route: Route, now: float) -> TextRates | None:
+    if route.input_rate is not None and route.output_rate is not None:
+        version = f"operator:{route.input_rate}:{route.cached_rate}:{route.output_rate}"
+        return TextRates(route.input_rate, route.cached_rate, route.output_rate, version)
+    return standard_text_rates(route.model, datetime.fromtimestamp(now, UTC))
+
+
+def dispatched(db: Session, row: GeminiAttempt, route: Route, now: float) -> None:
+    if row.kind == "GENERATE" and (rates := reference_rates(route, now)) is not None:
+        exposure = (
+            row.reserved_input * rates.input + (row.reserved_output or 0) * rates.output
+        ) / 1_000_000
+        if exposure > (row.accounted_cost_usd or 0):
+            raise GatewayError("DISPATCH_PRICE_EXCEEDS_RESERVATION")
+        row.price_snapshot = {
+            "input": str(rates.input),
+            "cached": str(rates.cached_input) if rates.cached_input is not None else None,
+            "output": str(rates.output),
+            "version": rates.version,
+        }
+    row.started_at = now
     state = scoped_state(db, row, fence=True)
     if state is not None and row.kind == "GENERATE":
         state.llm_dispatched_count += 1
@@ -251,11 +283,14 @@ def settle(
     usage: Usage,
     error: GatewayError | None,
     model_version: str | None,
+    *,
+    recovered: bool = False,
 ) -> None:
     if row.kind != "GENERATE":
         row.status = "FAILED" if error else "SUCCESS"
         return
     state = scoped_state(db, row, fence=False)
+    previous_tokens = (row.accounted_input or 0) + (row.accounted_output or 0)
     uncertain = usage.completeness != "COMPLETE"
     if row.price_snapshot and (model_version is None or row.model == model_version):
         snapshot = row.price_snapshot
@@ -277,6 +312,13 @@ def settle(
         row.accounted_cost_usd = row.paid_estimate_usd
     row.status = "UNKNOWN" if usage.completeness == "UNKNOWN" else "FAILED" if error else "SUCCESS"
     if state is None:
+        return
+    if recovered:
+        state.llm_tokens_used = max(0, state.llm_tokens_used - previous_tokens) + max(
+            usage.total or 0, (row.accounted_input or 0) + (row.accounted_output or 0)
+        )
+        if not uncertain:
+            state.llm_tokens_unknown_count = max(0, state.llm_tokens_unknown_count - 1)
         return
     state.llm_reserved_calls = max(0, state.llm_reserved_calls - 1)
     state.llm_reserved_tokens = max(

@@ -99,6 +99,7 @@ class Settings(BaseSettings):
     model_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
     model_max_retries: int = Field(default=2, ge=0, le=5)
     model_budget_tokens: int = Field(default=20000, ge=0)
+    gemini_gateway_research_enabled: bool = False
     gemini_gateway_enabled: bool = False
     gemini_gateway_env_pool: bool = False
     gemini_gateway_env_rpm: int = Field(default=5, ge=1, le=100)
