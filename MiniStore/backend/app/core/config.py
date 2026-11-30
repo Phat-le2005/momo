@@ -68,6 +68,26 @@ class CommerceSettings(BaseSettings):
     vnpay_querydr_min_age_seconds: int = Field(default=30, ge=0, le=3600)
     vnpay_querydr_server_ip: str = "127.0.0.1"
 
+    hosted_sandbox_merchant_id: str = ""
+    hosted_sandbox_return_origin: str = "http://127.0.0.1:3100"
+    hosted_callback_gateway_enabled: bool = False
+    hosted_callback_gateway_host: str = ""
+    stripe_checkout_enabled: bool = False
+    stripe_query_enabled: bool = False
+    stripe_callback_enabled: bool = False
+    stripe_account_id: str = ""
+    stripe_secret_key: SecretStr = SecretStr("")
+    stripe_webhook_secret: SecretStr = SecretStr("")
+    stripe_callback_transport: str = "SANDBOX_HTTPS"
+    zalopay_checkout_enabled: bool = False
+    zalopay_query_enabled: bool = False
+    zalopay_callback_enabled: bool = False
+    zalopay_credential_scope: str = "NONE"
+    zalopay_app_id: int = 0
+    zalopay_key1: SecretStr = SecretStr("")
+    zalopay_key2: SecretStr = SecretStr("")
+    zalopay_callback_url: str = ""
+
     # Public HTTPS gateway configuration (explicitly disabled by default)
     public_gateway_enabled: bool = False
     public_base_url: str = ""

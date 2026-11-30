@@ -66,7 +66,9 @@ class PolicyContext:
     product: Product | None = None
     actor: Actor | None = None
     payment_method: Method | None = None
-    environment: Literal["LOCAL_MOCK", "VNPAY_SANDBOX"] | None = None
+    environment: (
+        Literal["LOCAL_MOCK", "VNPAY_SANDBOX", "STRIPE_SANDBOX", "ZALOPAY_SANDBOX"] | None
+    ) = None
     reference_profile: Literal["MOMO_SIMULATION", "FINSHOP_DEMO_RETURN"] | None = None
     binding_selector: str | None = None
     query_enabled: bool | None = None

@@ -406,17 +406,22 @@ def create_order_from_items(
             status_code=400,
         )
     norm_pm = payment_method.strip().upper()
-    if norm_pm == "LOCAL_MOCK" and get_settings().vnpay_only_checkout:
+    if norm_pm != "VNPAY_SANDBOX" and get_settings().vnpay_only_checkout:
+        label = "LOCAL_MOCK" if norm_pm == "LOCAL_MOCK" else "This payment method"
         raise CommerceError(
-            ErrorCode.FORBIDDEN, "LOCAL_MOCK is disabled in this profile", status_code=403
+            ErrorCode.FORBIDDEN, f"{label} is disabled in this profile", status_code=403
         )
-    if norm_pm not in {"LOCAL_MOCK", "VNPAY_SANDBOX"}:
+    from app.models.enums import HOSTED_SANDBOX_PROVIDERS, PaymentProvider
+    from app.payments.hosted_protocol import (
+        HOSTED_SETTLEMENT_GRACE_SECONDS,
+        HOSTED_TTL_SECONDS,
+        configured_binding,
+    )
+
+    if norm_pm not in {provider.value for provider in PaymentProvider}:
         raise CommerceError(
             ErrorCode.BAD_REQUEST,
-            (
-                f"Phương thức thanh toán '{payment_method}' không được hỗ trợ. "
-                "Hỗ trợ: LOCAL_MOCK, VNPAY_SANDBOX."
-            ),
+            ("Phương thức thanh toán không được hỗ trợ."),
             status_code=400,
         )
     if norm_pm == "VNPAY_SANDBOX" and not get_settings().is_vnpay_configured:
@@ -457,6 +462,13 @@ def create_order_from_items(
             payment_method=norm_pm,
         )
 
+    if norm_pm in HOSTED_SANDBOX_PROVIDERS:
+        binding = configured_binding(get_settings(), norm_pm)
+        if not binding or not binding.checkout or binding.merchant_id != customer.merchant_id:
+            raise CommerceError(
+                ErrorCode.BAD_REQUEST, "Hosted Sandbox checkout unavailable", status_code=503
+            )
+
     if not raw_items:
         raise CommerceError(
             ErrorCode.BAD_REQUEST, "Giỏ hàng trống, không thể tạo đơn", status_code=400
@@ -475,6 +487,8 @@ def create_order_from_items(
     sorted_vids = sorted(merged.keys())
     now = datetime.now(UTC)
     ttl_s = get_settings().reservation_ttl_seconds
+    if norm_pm in HOSTED_TTL_SECONDS:
+        ttl_s = max(ttl_s, HOSTED_TTL_SECONDS[norm_pm] + HOSTED_SETTLEMENT_GRACE_SECONDS)
     expires_at = now + timedelta(seconds=ttl_s)
     corr_id = f"CORR-{uuid.uuid4().hex[:12].upper()}"
     order_id = f"ORD-{uuid.uuid4().hex[:10].upper()}"

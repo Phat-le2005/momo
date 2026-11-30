@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import get_settings
 from app.models.entities import (
+    CommerceSession,
     Inventory,
     InventoryReservation,
     LiveProduct,
@@ -23,12 +24,14 @@ from app.models.entities import (
     PaymentQueryAttempt,
 )
 from app.models.enums import (
+    HOSTED_SANDBOX_PROVIDERS,
     OrderStatus,
     PaymentProvider,
     PaymentStatus,
     ReconciliationStatus,
     ReservationStatus,
 )
+from app.payments.hosted import hosted_payment_verified
 from app.services.checkout import release_order_reservations_and_voucher
 from app.services.events import record_commerce_event
 
@@ -95,6 +98,10 @@ def sync_single_confirmed_payment_to_order(
             ErrorCode.CONFLICT,
             f"VERSION_MISMATCH: expected {expected_version}, got {order.version}",
             status_code=409,
+        )
+    if pay.provider in HOSTED_SANDBOX_PROVIDERS:
+        raise CommerceError(
+            ErrorCode.FORBIDDEN, "Sandbox sync belongs to the Commerce Worker", status_code=403
         )
     if order.status == OrderStatus.CANCELLED.value:
         raise CommerceError(
@@ -268,6 +275,24 @@ def sync_confirmed_payments_to_orders(db: Session, *, limit: int = 25) -> int:
         )
         if pay is None or pay.is_synced_to_order:
             continue
+        is_hosted = pay.provider in HOSTED_SANDBOX_PROVIDERS
+        if is_hosted:
+            world = db.get(CommerceSession, order.commerce_session_id)
+            if (
+                not hosted_payment_verified(pay)
+                or world is None
+                or world.world_epoch != order.world_epoch
+                or pay.merchant_id != order.merchant_id
+                or pay.commerce_session_id != order.commerce_session_id
+                or pay.amount_vnd != order.total_vnd
+                or order.payment_method != pay.provider
+            ):
+                pay.is_synced_to_order = True
+                pay.reconciliation_required = True
+                pay.reconciliation_note = (
+                    "Hosted payment cannot be synchronized in this order scope"
+                )
+                continue
 
         # Case 1 (Section 5.3): Payment fully REFUNDED before sync -> NEVER confirm or fulfill!
         # Release eligible ACTIVE reservations & voucher capacity exactly once.
@@ -364,7 +389,17 @@ def sync_confirmed_payments_to_orders(db: Session, *, limit: int = 25) -> int:
             for r in reservations:
                 reserved_qty[r.variant_id] = reserved_qty.get(r.variant_id, 0) + r.quantity
 
-            if not reservations or expected_qty != reserved_qty:
+            hosted_expired = is_hosted and any(
+                (r.expires_at if r.expires_at.tzinfo else r.expires_at.replace(tzinfo=UTC)) <= now
+                for r in reservations
+            )
+            if hosted_expired:
+                release_order_reservations_and_voucher(
+                    db, order=order, reason_status=ReservationStatus.EXPIRED
+                )
+                order.status = OrderStatus.CANCELLED.value
+                order.version += 1
+            if hosted_expired or not reservations or expected_qty != reserved_qty:
                 reason = (
                     "ACTIVE inventory reservations do not match OrderItems at sync "
                     f"(expected={expected_qty}, reserved={reserved_qty}). "
@@ -510,16 +545,16 @@ def expire_stale_reservations(db: Session, *, limit: int = 25) -> int:
             continue
 
         was_unknown_payment = order.payment_status == PaymentStatus.UNKNOWN.value
-        unresolved_vnpay = None
+        unresolved_hosted = None
         if (
-            order.payment_method == PaymentProvider.VNPAY_SANDBOX.value
+            order.payment_method in HOSTED_SANDBOX_PROVIDERS | {PaymentProvider.VNPAY_SANDBOX.value}
             and order.payment_status in UNRESOLVED_PAYMENT_STATUSES
         ):
-            unresolved_vnpay = db.scalar(
+            unresolved_hosted = db.scalar(
                 select(Payment)
                 .where(
                     Payment.order_id == order.id,
-                    Payment.provider == PaymentProvider.VNPAY_SANDBOX.value,
+                    Payment.provider == order.payment_method,
                     Payment.status.in_(UNRESOLVED_PAYMENT_STATUSES),
                 )
                 .with_for_update()
@@ -533,19 +568,20 @@ def expire_stale_reservations(db: Session, *, limit: int = 25) -> int:
         order.version += 1
         order.updated_at = now
 
-        if was_unknown_payment or unresolved_vnpay is not None:
+        if was_unknown_payment or unresolved_hosted is not None:
             reason_prefix = (
-                "Order reservation expired without a definitive VNPAY payment result. "
-                if unresolved_vnpay is not None
+                "Order reservation expired without a definitive "
+                f"{order.payment_method} payment result. "
+                if unresolved_hosted is not None
                 else "Order reservation expired while payment status was UNKNOWN. "
             )
             reason = reason_prefix + "Reservations released; manual reconciliation required."
             order.reconciliation_status = ReconciliationStatus.RECONCILIATION_REQUIRED.value
             order.reconciliation_reason = reason
-            if unresolved_vnpay is not None:
-                unresolved_vnpay.reconciliation_required = True
-                unresolved_vnpay.reconciliation_note = reason
-                unresolved_vnpay.updated_at = now
+            if unresolved_hosted is not None:
+                unresolved_hosted.reconciliation_required = True
+                unresolved_hosted.reconciliation_note = reason
+                unresolved_hosted.updated_at = now
             record_commerce_event(
                 db,
                 merchant_id=order.merchant_id,
@@ -553,7 +589,7 @@ def expire_stale_reservations(db: Session, *, limit: int = 25) -> int:
                 world_epoch=order.world_epoch,
                 event_type="PAYMENT_RECONCILIATION_REQUIRED",
                 order_id=order.id,
-                payment_id=unresolved_vnpay.id if unresolved_vnpay is not None else None,
+                payment_id=unresolved_hosted.id if unresolved_hosted is not None else None,
                 correlation_id=order.correlation_id,
                 payload={"reason": reason, "payment_status": order.payment_status},
             )

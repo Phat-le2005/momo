@@ -93,3 +93,15 @@ def enforce_vnpay_ipn_rate_limit(request: Request) -> None:
             status_code=429,
             details={"retry_after_seconds": retry},
         )
+
+
+def enforce_hosted_callback_rate_limit(request: Request) -> None:
+    limit = get_settings().rate_limit_payment_per_minute
+    ok, retry = _limiter.check(f"hosted:{request.url.path}:{_client_ip(request)}", limit=limit)
+    if not ok:
+        raise CommerceError(
+            ErrorCode.RATE_LIMITED,
+            "Hosted callback quota exceeded",
+            status_code=429,
+            details={"retry_after_seconds": retry},
+        )

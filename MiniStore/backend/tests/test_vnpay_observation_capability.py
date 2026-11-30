@@ -40,11 +40,17 @@ def test_vnpay_capability_excludes_fixture_and_out_of_scope_evidence(
         payment.observation_source = "VNPAY_IPN"
         payment.provider_environment = ObservationProvenance.TEST_FIXTURE.value
         db.flush()
-        assert service_payment_capabilities(principal, db) == {
+        capabilities = service_payment_capabilities(principal, db)
+        hosted = capabilities.pop("hosted_sandbox")
+        assert capabilities == {
             "vnpay_configured": True,
             "vnpay_querydr_available": False,
             "vnpay_evidence_sources": [],
         }
+        assert set(hosted) == {"STRIPE_SANDBOX", "ZALOPAY_SANDBOX"}
+        assert all(
+            not item["configured"] and not item["verified_sources"] for item in hosted.values()
+        )
 
         payment.provider_environment = ObservationProvenance.VNPAY_SANDBOX.value
         attempt = PaymentQueryAttempt(

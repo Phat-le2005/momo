@@ -12,7 +12,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from app.connectors.commerce import CommerceMetricsSnapshot
+from app.connectors.commerce import (
+    HOSTED_OBSERVATION_SOURCES,
+    CommerceMetricsSnapshot,
+    is_verified_hosted_payment,
+)
+
+EXTERNAL_PAYMENT_PROVIDERS = (*HOSTED_OBSERVATION_SOURCES, "VNPAY_SANDBOX")
 
 
 @dataclass(frozen=True)
@@ -75,6 +81,10 @@ def detect_d01_payment_sync_mismatch(
     anomalies: list[DetectedAnomaly] = []
 
     for pay in snapshot.payments:
+        if pay.get("provider") in HOSTED_OBSERVATION_SOURCES and not is_verified_hosted_payment(
+            pay
+        ):
+            continue
         pay_id = str(pay.get("payment_id") or "")
         order_id = str(pay.get("order_id") or "")
         if not pay_id or not order_id:
@@ -117,6 +127,7 @@ def detect_d01_payment_sync_mismatch(
                         "provider_environment": pay.get("provider_environment"),
                         "observation_source": pay.get("observation_source"),
                         "signature_verified": pay.get("signature_verified"),
+                        "verification_method": pay.get("verification_method"),
                         "is_synced_to_order": is_synced,
                         "age_seconds": round(age_s, 1),
                     },
@@ -133,7 +144,7 @@ def detect_d01_payment_sync_mismatch(
                 case_type="PAYMENT_SYNC_MISMATCH",
                 recommended_action_hint=(
                     "REVIEW_EXTERNAL_PAYMENT_SYNC"
-                    if pay.get("provider") == "VNPAY_SANDBOX"
+                    if pay.get("provider") in EXTERNAL_PAYMENT_PROVIDERS
                     else "SYNC_ORDER_FROM_CONFIRMED_PAYMENT"
                 ),
             )
@@ -149,6 +160,10 @@ def detect_d02_late_payment_on_cancelled_order(
     anomalies: list[DetectedAnomaly] = []
 
     for pay in snapshot.payments:
+        if pay.get("provider") in HOSTED_OBSERVATION_SOURCES and not is_verified_hosted_payment(
+            pay
+        ):
+            continue
         pay_id = str(pay.get("payment_id") or "")
         order_id = str(pay.get("order_id") or "")
         pay_status = str(pay.get("status") or "").upper()
@@ -178,6 +193,7 @@ def detect_d02_late_payment_on_cancelled_order(
                         "provider_environment": pay.get("provider_environment"),
                         "observation_source": pay.get("observation_source"),
                         "signature_verified": pay.get("signature_verified"),
+                        "verification_method": pay.get("verification_method"),
                         "amount_vnd": pay.get("amount_vnd"),
                     },
                     {
@@ -194,7 +210,7 @@ def detect_d02_late_payment_on_cancelled_order(
                 case_type="PAYMENT_DISPUTE",
                 recommended_action_hint=(
                     "REVIEW_EXTERNAL_LATE_PAYMENT"
-                    if pay.get("provider") == "VNPAY_SANDBOX"
+                    if pay.get("provider") in EXTERNAL_PAYMENT_PROVIDERS
                     else "HUMAN_APPROVAL_REFUND_OR_RECONCILE"
                 ),
             )

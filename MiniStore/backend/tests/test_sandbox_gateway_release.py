@@ -31,6 +31,9 @@ def public_gateway_settings(monkeypatch: pytest.MonkeyPatch) -> None:
         public_ipn_host="ipn.example.test",
         public_base_url=SHOP,
         is_vnpay_configured=False,
+        vnpay_only_checkout=True,
+        hosted_callback_gateway_enabled=False,
+        hosted_callback_gateway_host="",
         max_request_body_bytes=1024,
     )
     monkeypatch.setattr(gateway, "get_settings", lambda: settings)

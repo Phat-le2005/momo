@@ -32,6 +32,7 @@ from app.models.entities import (
     VoucherRedemption,
 )
 from app.models.enums import (
+    HOSTED_SANDBOX_PROVIDERS,
     ObservationProvenance,
     OrderStatus,
     OutboxStatus,
@@ -40,6 +41,11 @@ from app.models.enums import (
     ReconciliationStatus,
 )
 from app.payments.adapter import build_payment_observation
+from app.payments.hosted import (
+    HostedSandboxAdapter,
+    hosted_payment_verified,
+    hosted_verified_sources,
+)
 
 router = APIRouter(prefix="/service", tags=["service-read-connectors"])
 
@@ -48,7 +54,7 @@ router = APIRouter(prefix="/service", tags=["service-read-connectors"])
 def service_payment_capabilities(
     principal: ServicePrincipal = Depends(get_service_principal),
     db: Session = Depends(get_db),
-) -> dict[str, bool | list[Literal["VNPAY_IPN", "VNPAY_QUERYDR"]]]:
+) -> dict[str, Any]:
     """Read local configuration and accepted Sandbox evidence in the caller's scope."""
     settings = get_settings()
     provider = PaymentProvider.VNPAY_SANDBOX.value
@@ -94,10 +100,39 @@ def service_payment_capabilities(
         .limit(1)
     ):
         sources.append("VNPAY_QUERYDR")
+    hosted = {}
+    for name in sorted(HOSTED_SANDBOX_PROVIDERS):
+        binding = HostedSandboxAdapter(name).binding
+        if binding is not None and binding.merchant_id != principal.merchant_id:
+            binding = None
+        recent = db.scalars(
+            select(Payment)
+            .join(Order, Payment.order_id == Order.id)
+            .where(
+                Payment.provider == name,
+                Payment.merchant_id == principal.merchant_id,
+                Payment.commerce_session_id == principal.commerce_session_id,
+                Order.world_epoch == principal.world_epoch,
+                Payment.status == PaymentStatus.SUCCEEDED.value,
+            )
+            .order_by(Payment.confirmed_at.desc())
+            .limit(100)
+        ).all()
+        hosted[name] = {
+            "configured": binding is not None,
+            "checkout_enabled": bool(binding and binding.checkout),
+            "query_enabled": bool(binding and binding.query),
+            "callback_enabled": bool(binding and binding.callback),
+            "verified_sources": sorted(
+                {source for row in recent for source in hosted_verified_sources(row)}
+            ),
+            "refund_enabled": False,
+        }
     return {
         "vnpay_configured": settings.is_vnpay_configured,
         "vnpay_querydr_available": settings.is_vnpay_configured and settings.vnpay_querydr_enabled,
         "vnpay_evidence_sources": sources,
+        "hosted_sandbox": hosted,
     }
 
 
@@ -263,6 +298,7 @@ def service_list_payments(
                 ),
                 "observed_at": obs.observed_at.isoformat(),
                 "authoritative_provenance": obs.authoritative_provenance,
+                **_hosted_evidence(payment),
             }
         )
     return result
@@ -315,6 +351,18 @@ def service_get_payment_observation(
         "last_observed_at": obs.last_observed_at.isoformat() if obs.last_observed_at else None,
         "observed_at": obs.observed_at.isoformat(),
         "authoritative_provenance": obs.authoritative_provenance,
+        **_hosted_evidence(payment),
+    }
+
+
+def _hosted_evidence(payment: Payment) -> dict[str, Any]:
+    if payment.provider not in HOSTED_SANDBOX_PROVIDERS:
+        return {}
+    return {
+        "verification_method": payment.verification_method,
+        "verified_sources": hosted_verified_sources(payment),
+        "authority_verified": hosted_payment_verified(payment),
+        "credential_scope": "OWNED_SANDBOX",
     }
 
 

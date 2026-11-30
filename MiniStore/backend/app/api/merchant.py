@@ -897,6 +897,40 @@ def merchant_list_payments(
     return [_to_payment_response(p) for p in rows]
 
 
+@router.post("/payments/{payment_id}/observe")
+def merchant_observe_hosted_payment(
+    payment_id: str,
+    principal: MerchantPrincipal = Depends(get_current_merchant),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.models.enums import HOSTED_SANDBOX_PROVIDERS
+    from app.payments.hosted import HostedSandboxAdapter, hosted_payment_verified
+
+    payment = db.scalar(
+        select(Payment)
+        .join(Order, Payment.order_id == Order.id)
+        .where(
+            Payment.id == payment_id,
+            Payment.provider.in_(HOSTED_SANDBOX_PROVIDERS),
+            Payment.merchant_id == principal.merchant_id,
+            Order.merchant_id == principal.merchant_id,
+            Payment.commerce_session_id == principal.commerce_session_id,
+            Order.commerce_session_id == principal.commerce_session_id,
+            Order.world_epoch == principal.world_epoch,
+        )
+    )
+    if payment is None:
+        raise CommerceError(ErrorCode.NOT_FOUND, "Payment not found", status_code=404)
+    obs = HostedSandboxAdapter(payment.provider).query_payment_status(db, payment_id=payment.id)
+    return {
+        "payment_id": obs.payment_id,
+        "status": obs.status,
+        "observation_source": obs.observation_source,
+        "verification_method": payment.verification_method,
+        "authority_verified": hosted_payment_verified(payment),
+    }
+
+
 @router.post("/payments/{payment_id}/querydr")
 def merchant_querydr_payment(
     payment_id: str,
@@ -910,7 +944,7 @@ def merchant_querydr_payment(
             Payment.merchant_id == principal.merchant_id,
         )
     )
-    if payment is None:
+    if payment is None or payment.provider in {"STRIPE_SANDBOX", "ZALOPAY_SANDBOX"}:
         raise CommerceError(ErrorCode.NOT_FOUND, "Payment not found", status_code=404)
 
     adapter = get_payment_adapter(payment.provider)

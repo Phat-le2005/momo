@@ -489,7 +489,7 @@ export default function MerchantCenterPage() {
                       </p>
                       <p className="mt-1">
                         Đơn: <strong>{orderStatusLabelVi(o.status)}</strong> · Thanh toán:{" "}
-                        <strong>{paymentStatusLabelVi(o.payment_status)}</strong>
+                        <strong>{paymentStatusLabelVi(o.payment_status, o.payment?.provider)}</strong>
                       </p>
                       {o.reconciliation_reason && (
                         <p className="mt-1 text-[11px] font-medium text-amber-900">
@@ -640,7 +640,7 @@ export default function MerchantCenterPage() {
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex gap-1.5">
-                  {(["ALL", "LOCAL_MOCK", "VNPAY_SANDBOX"] as const).map((prov) => (
+                  {(["ALL", "LOCAL_MOCK", "VNPAY_SANDBOX", "STRIPE_SANDBOX", "ZALOPAY_SANDBOX"] as const).map((prov) => (
                     <button
                       key={prov}
                       type="button"
@@ -709,11 +709,18 @@ export default function MerchantCenterPage() {
                             )}
                           </td>
                           <td className="p-3">
-                            <p className="font-semibold">{paymentStatusLabelVi(p.status)}</p>
+                            <p className="font-semibold">{paymentStatusLabelVi(p.status, p.provider)}</p>
                             <p className="text-[10px] text-slate-500">
                               {p.observation_source} ·{" "}
-                              {p.signature_verified ? "Chữ ký hợp lệ" : "Chưa xác thực chữ ký"}
+                              {p.verification_method === "AUTHENTICATED_PROVIDER_API"
+                                ? "Đã xác minh qua API"
+                                : p.signature_verified ? "Chữ ký hợp lệ" : "Chưa xác thực chữ ký"}
                             </p>
+                            {!!p.verified_sources?.length && (
+                              <p className="text-[10px] text-slate-500">
+                                Nguồn đã xác minh · {p.verified_sources.join(", ")}
+                              </p>
+                            )}
                           </td>
                           <td className="p-3 space-y-1">
                             <div>
@@ -743,6 +750,21 @@ export default function MerchantCenterPage() {
                                 className="rounded-lg border border-blue-300 bg-blue-50 px-2 py-1 text-[10px] font-bold text-blue-800 hover:bg-blue-100"
                               >
                                 Truy vấn QueryDr
+                              </button>
+                            )}
+                            {["STRIPE_SANDBOX", "ZALOPAY_SANDBOX"].includes(p.provider) &&
+                              ["INITIATED", "UNKNOWN", "PENDING"].includes(p.status) && (
+                              <button
+                                type="button"
+                                onClick={() => void runAction(
+                                  () => commerceFetch(`/api/v1/merchant/payments/${p.id}/observe`, {
+                                    method: "POST", merchantToken,
+                                  }),
+                                  "Đã cập nhật kết quả truy vấn Sandbox",
+                                )}
+                                className="rounded-lg border border-blue-300 bg-blue-50 px-2 py-1 text-[10px] font-bold text-blue-800"
+                              >
+                                Truy vấn Sandbox
                               </button>
                             )}
                           </td>

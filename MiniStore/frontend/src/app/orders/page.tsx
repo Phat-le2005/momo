@@ -7,6 +7,7 @@ import {
   type CustomerIdentityDTO,
   type OrderDTO,
   VNPAY_SANDBOX_STOREFRONT,
+  hostedPaymentReturnPath,
   commerceFetch,
   ensureCustomerBootstrap,
 } from "@/lib/commerce-api";
@@ -143,7 +144,7 @@ export default function OrdersPage() {
                     Đơn hàng: {orderStatusLabelVi(ord.status)}
                   </span>
                   <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-[#fe2c55]">
-                    Thanh toán: {paymentStatusLabelVi(ord.payment_status)}
+                    Thanh toán: {paymentStatusLabelVi(ord.payment_status, ord.payment?.provider)}
                   </span>
                   {reconciliationLabelVi(ord.reconciliation_status) && (
                     <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-900">
@@ -192,10 +193,11 @@ export default function OrdersPage() {
                   {ord.status === "PENDING_PAYMENT" && (
                     <>
                       <Link
-                        href={`/checkout?order_id=${encodeURIComponent(ord.id)}`}
+                        href={hostedPaymentReturnPath(ord.payment?.provider ?? "", ord.id) ??
+                          `/checkout?order_id=${encodeURIComponent(ord.id)}`}
                         className="rounded-xl bg-[#fe2c55] px-3 py-1.5 text-xs font-bold text-white"
                       >
-                        {ord.payment?.provider === "VNPAY_SANDBOX" ? "Xem thanh toán" : "Thanh toán MOCK"}
+                        {ord.payment?.provider === "LOCAL_MOCK" ? "Thanh toán MOCK" : "Xem thanh toán"}
                       </Link>
                       <button
                         type="button"

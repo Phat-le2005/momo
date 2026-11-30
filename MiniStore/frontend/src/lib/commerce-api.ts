@@ -138,6 +138,9 @@ export interface PaymentDTO {
   provider_transaction_status: string | null;
   observation_source: string;
   signature_verified: boolean;
+  verification_method?: string | null;
+  verified_sources?: string[];
+  hosted_create_state?: string | null;
   last_observed_at: string | null;
   redirect_url: string | null;
   correlation_id: string;
@@ -150,6 +153,11 @@ export interface PaymentDTO {
   reconciliation_note: string | null;
   confirmed_at: string | null;
   created_at: string;
+}
+
+export function hostedPaymentReturnPath(provider: string, orderId: string): string | null {
+  const slug = provider === "STRIPE_SANDBOX" ? "stripe" : provider === "ZALOPAY_SANDBOX" ? "zalopay" : null;
+  return slug ? `/payment/${slug}/return?order_id=${encodeURIComponent(orderId)}` : null;
 }
 
 export interface PaymentQueryAttemptDTO {

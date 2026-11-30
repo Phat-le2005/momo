@@ -510,6 +510,18 @@ export function ExperienceCommandCenter() {
               <p><strong>Bằng chứng</strong> · {vnpay.evidence}</p>
               <p><strong>QueryDR</strong> · {vnpay.querydr}</p>
             </div>
+            {(["STRIPE_SANDBOX", "ZALOPAY_SANDBOX"] as const).map((provider) => {
+              const capability = bootstrap?.sandbox.hosted_sandbox?.[provider];
+              return (
+                <div key={provider} className="mt-2 leading-relaxed">
+                  <p><strong>{provider === "STRIPE_SANDBOX" ? "Stripe" : "ZaloPay"}</strong> · {
+                    capability ? (capability.configured ? "Đã cấu hình Sandbox" : "Chưa cấu hình") : "Chưa rõ khả năng"
+                  }</p>
+                  {capability && <p>Truy vấn · {capability.query_enabled ? "Đã bật" : "Không khả dụng"}</p>}
+                  {capability && <p>Bằng chứng · {capability.verified_sources.join(", ") || "Chưa ghi nhận"}</p>}
+                </div>
+              );
+            })}
             {overview && (
               <p className="mt-2 font-mono text-[11px] text-[#94A3B8]">
                 {overview.session_id} · Epoch #{overview.world_epoch}

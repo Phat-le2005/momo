@@ -29,6 +29,7 @@ from app.models.entities import (
     RefundTransaction,
 )
 from app.models.enums import (
+    HOSTED_SANDBOX_PROVIDERS,
     OrderStatus,
     PaymentProvider,
     PaymentStatus,
@@ -37,6 +38,7 @@ from app.models.enums import (
     ReservationStatus,
     can_transition_payment,
 )
+from app.payments.hosted_protocol import CALLBACK_METHOD, QUERY_METHOD, SOURCES
 from app.services.events import record_commerce_event
 
 
@@ -237,9 +239,26 @@ def build_payment_observation(db: Session, *, payment: Payment) -> PaymentObserv
             "observation_source": payment.observation_source,
             "signature_verified": payment.signature_verified,
             "is_mock_only": payment.provider == "LOCAL_MOCK",
+            **(
+                {
+                    "verification_method": payment.verification_method,
+                    "credential_scope": "OWNED_SANDBOX",
+                }
+                if payment.provider_binding_id
+                else {}
+            ),
         },
         redirect_url=payment.redirect_url,
     )
+
+
+def _record_hosted_observation(payment: Payment, source: str, now: datetime) -> None:
+    payload = payment.provider_payload_json or {}
+    observations = payload.get("hosted_observations", {})
+    if source not in observations:
+        payment.provider_payload_json = payload | {
+            "hosted_observations": observations | {source: now.isoformat()}
+        }
 
 
 def apply_authoritative_payment_observation(
@@ -264,6 +283,8 @@ def apply_authoritative_payment_observation(
     reconciliation_note: str | None = None,
     raw_payload: dict[str, Any] | None = None,
     expected_querydr_claim_token: str | None = None,
+    expected_provider_binding: str | None = None,
+    verification_method: str | None = None,
 ) -> tuple[Payment, bool]:
     """Shared atomic domain service for applying an authoritative payment state observation.
 
@@ -275,6 +296,7 @@ def apply_authoritative_payment_observation(
     - Late-payment reconciliation when `SUCCEEDED` arrives after cancellation/expiry.
     - Atomic `CommerceEvent` + `EventOutbox` recording in the same transaction.
     """
+    hosted = expected_provider in HOSTED_SANDBOX_PROVIDERS
     clean_nid = notification_id.strip() if notification_id else None
     payload_hash = (
         compute_notification_payload_hash(
@@ -289,8 +311,13 @@ def apply_authoritative_payment_observation(
         else ""
     )
 
-    # 1. Check durable provider_notifications inbox first when notification_id is supplied
-    if clean_nid:
+    if clean_nid and hosted:
+        payload_hash = hashlib.sha256(
+            f"{payload_hash}|{expected_provider_binding}|{provider_txn_no}".encode()
+        ).hexdigest()
+
+    # Hosted observations validate identity under the payment lock before duplicate ACK.
+    if clean_nid and not hosted:
         existing_notif = db.scalar(
             select(ProviderNotification).where(
                 ProviderNotification.provider == expected_provider,
@@ -368,8 +395,62 @@ def apply_authoritative_payment_observation(
             (f"NOTIFICATION_AMOUNT_MISMATCH: expected {payment.amount_vnd} VND, got {amount_vnd}"),
             status_code=409,
         )
+    if hosted:
+        sources = SOURCES[expected_provider]
+        if verification_method == QUERY_METHOD:
+            lease_expires = payment.querydr_locked_until
+            if (
+                expected_querydr_claim_token is None
+                or lease_expires is None
+                or (lease_expires if lease_expires.tzinfo else lease_expires.replace(tzinfo=UTC))
+                <= datetime.now(UTC)
+            ):
+                raise CommerceError(
+                    ErrorCode.CONFLICT, "Hosted query lease expired", status_code=409
+                )
+        if (
+            not expected_provider_binding
+            or payment.provider_binding_id != expected_provider_binding
+            or payment.provider_environment != expected_provider
+            or provider_environment != expected_provider
+            or order is None
+            or order.merchant_id != merchant_id
+            or order.commerce_session_id != payment.commerce_session_id
+            or order.payment_method != expected_provider
+            or order.total_vnd != amount_vnd
+            or target_status != PaymentStatus.SUCCEEDED
+            or not provider_txn_no
+            or (verification_method, signature_verified, observation_source)
+            not in {
+                (QUERY_METHOD, False, sources[0]),
+                *((CALLBACK_METHOD, True, source) for source in sources[1:]),
+            }
+        ):
+            raise CommerceError(
+                ErrorCode.FORBIDDEN, "Hosted observation scope mismatch", status_code=403
+            )
+        if payment.provider_txn_no and payment.provider_txn_no != provider_txn_no:
+            raise CommerceError(ErrorCode.CONFLICT, "Hosted transaction mismatch", status_code=409)
+        if clean_nid:
+            duplicate = db.scalar(
+                select(ProviderNotification).where(
+                    ProviderNotification.provider == expected_provider,
+                    ProviderNotification.notification_id == clean_nid,
+                )
+            )
+            if duplicate is not None:
+                if duplicate.payment_id != payment.id or duplicate.payload_hash != payload_hash:
+                    raise CommerceError(
+                        ErrorCode.CONFLICT, "Hosted notification mismatch", status_code=409
+                    )
+                return payment, True
 
     now = datetime.now(UTC)
+    notification_evidence = (
+        {"observation_source": observation_source, "verification_method": verification_method}
+        if hosted
+        else {}
+    )
     curr = PaymentStatus(payment.status)
     observed_status = target_status
     if expected_provider == PaymentProvider.VNPAY_SANDBOX.value and (
@@ -383,7 +464,9 @@ def apply_authoritative_payment_observation(
         PaymentStatus.REFUNDED: PaymentStatus.SUCCEEDED,
         PaymentStatus.FAILED: PaymentStatus.FAILED,
     }.get(curr)
-    preserve_terminal = observation_source == "VNPAY_IPN" and terminal_expected is not None
+    preserve_terminal = (
+        observation_source == "VNPAY_IPN" or hosted
+    ) and terminal_expected is not None
     if preserve_terminal:
         if (
             target_status != terminal_expected
@@ -391,7 +474,11 @@ def apply_authoritative_payment_observation(
             or (payment.provider_pay_date and provider_pay_date != payment.provider_pay_date)
         ):
             force_reconciliation = True
-            reconciliation_note = "Signed VNPAY IPN conflicts with terminal payment"
+            reconciliation_note = (
+                "Hosted observation conflicts with terminal payment"
+                if hosted
+                else "Signed VNPAY IPN conflicts with terminal payment"
+            )
         target_status = curr
 
     # 3. Same-state replay path (Section 5.5: MUST validate payload_hash even on IntegrityError!)
@@ -406,7 +493,11 @@ def apply_authoritative_payment_observation(
                 merchant_id=payment.merchant_id,
                 payload_hash=payload_hash,
                 outcome=observed_status.value,
-                response_json={"status": payment.status, "idempotent_same_state": True},
+                response_json={
+                    "status": payment.status,
+                    "idempotent_same_state": True,
+                    **notification_evidence,
+                },
                 received_at=now,
                 processed_at=now,
             )
@@ -421,6 +512,8 @@ def apply_authoritative_payment_observation(
                         ProviderNotification.notification_id == clean_nid,
                     )
                 )
+                if hosted and (dup is None or dup.payment_id != payment.id):
+                    raise
                 if dup is not None and dup.payload_hash != payload_hash:
                     raise CommerceError(
                         ErrorCode.CONFLICT,
@@ -438,6 +531,8 @@ def apply_authoritative_payment_observation(
             payment.provider_environment = provider_environment
             payment.provider_response_code = provider_response_code
             payment.provider_transaction_status = provider_transaction_status
+        if hosted and curr == observed_status == PaymentStatus.SUCCEEDED:
+            _record_hosted_observation(payment, observation_source, now)
         if force_reconciliation and not payment.reconciliation_required:
             payment.reconciliation_required = True
             payment.reconciliation_note = reconciliation_note
@@ -466,7 +561,11 @@ def apply_authoritative_payment_observation(
             merchant_id=payment.merchant_id,
             payload_hash=payload_hash,
             outcome=target_status.value,
-            response_json={"previous_status": curr.value, "new_status": target_status.value},
+            response_json={
+                "previous_status": curr.value,
+                "new_status": target_status.value,
+                **notification_evidence,
+            },
             received_at=now,
             processed_at=now,
         )
@@ -482,7 +581,7 @@ def apply_authoritative_payment_observation(
                 )
             )
             if dup is not None:
-                if dup.payload_hash != payload_hash:
+                if dup.payload_hash != payload_hash or (hosted and dup.payment_id != payment.id):
                     raise CommerceError(
                         ErrorCode.CONFLICT,
                         f"NOTIFICATION_PAYLOAD_CONFLICT for '{clean_nid}'",
@@ -496,6 +595,9 @@ def apply_authoritative_payment_observation(
     payment.provider_environment = provider_environment
     payment.observation_source = observation_source
     payment.signature_verified = signature_verified
+    if hosted:
+        payment.verification_method = verification_method
+        payment.redirect_url = None
     payment.last_observed_at = now
     if clean_nid:
         payment.last_notification_id = clean_nid
@@ -519,6 +621,8 @@ def apply_authoritative_payment_observation(
         **({"last_notification_id": clean_nid} if clean_nid else {}),
         **(raw_payload or {}),
     }
+    if hosted:
+        _record_hosted_observation(payment, observation_source, now)
     payment.updated_at = now
 
     world_epoch = order.world_epoch if order is not None else 1
@@ -579,6 +683,7 @@ def apply_authoritative_payment_observation(
             "provider_txn_no": payment.provider_txn_no,
             "observation_source": observation_source,
             "signature_verified": signature_verified,
+            **({"verification_method": verification_method} if hosted else {}),
             "previous_status": curr.value,
             "new_status": target_status.value,
             "amount_vnd": payment.amount_vnd,
@@ -589,6 +694,7 @@ def apply_authoritative_payment_observation(
             "provider_environment": provider_environment,
             "observation_source": observation_source,
             "signature_verified": signature_verified,
+            **({"verification_method": verification_method} if hosted else {}),
         },
     )
     if needs_reconciliation:

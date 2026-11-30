@@ -25,7 +25,12 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.ai_core.schemas import ALLOWED_READ_TOOLS, is_strict_int
-from app.connectors.commerce import CommerceConnectorError, CommerceReadConnector
+from app.connectors.commerce import (
+    HOSTED_OBSERVATION_SOURCES,
+    CommerceConnectorError,
+    CommerceReadConnector,
+    is_verified_hosted_payment,
+)
 from app.connectors.tool_contracts import argument_errors, read_tool_input_schemas
 from app.knowledge.policy_lookup import PolicyContext, PolicyLookupArgs, lookup_policy
 from app.models.actions import ActionProposal
@@ -279,6 +284,12 @@ class ReadToolRegistry:
                 payment_id = _safe_str(args, "payment_id")
                 if payment_id:
                     env = conn.get_payment(payment_id)
+                    payment = env["data"]
+                    if payment.get("provider") in HOSTED_OBSERVATION_SOURCES:
+                        payment = {
+                            **payment,
+                            "authoritative_success": is_verified_hosted_payment(payment),
+                        }
                     return ToolResult(
                         tool_name=tool_name,
                         status="OK",
@@ -286,12 +297,18 @@ class ReadToolRegistry:
                         source_ref=env["endpoint"],
                         source_mode=str(env["data"].get("provider_environment") or "MOCK"),
                         observed_at=datetime.fromisoformat(env["observed_at"]),
-                        data={"payment": env["data"]},
+                        data={"payment": payment},
                     )
                 payments, obs_at = conn.list_payments(limit=50)
                 order_id = _safe_str(args, "order_id")
                 if order_id:
                     payments = [p for p in payments if p.get("order_id") == order_id]
+                payments = [
+                    {**p, "authoritative_success": is_verified_hosted_payment(p)}
+                    if p.get("provider") in HOSTED_OBSERVATION_SOURCES
+                    else p
+                    for p in payments
+                ]
                 return ToolResult(
                     tool_name=tool_name,
                     status="OK",
@@ -1257,12 +1274,17 @@ class ReadToolRegistry:
                 data={"error": "Invalid policy lookup arguments"},
             )
         context = self.policy_context
-        if context.payment_provider == "VNPAY":
+        if context.payment_provider == "VNPAY" or context.environment in HOSTED_OBSERVATION_SOURCES:
             connector = self._resolve_commerce_connector()
             if connector is not None:
                 try:
                     state = connector.get_vnpay_capability()
-                    context = replace(context, query_enabled=state.vnpay_querydr_available)
+                    if context.payment_provider == "VNPAY":
+                        context = replace(context, query_enabled=state.vnpay_querydr_available)
+                    elif context.environment in ("STRIPE_SANDBOX", "ZALOPAY_SANDBOX"):
+                        hosted = (state.hosted_sandbox or {}).get(context.environment)
+                        if hosted:
+                            context = replace(context, query_enabled=hosted.query_enabled)
                 except (CommerceConnectorError, ValueError):
                     pass
         result = lookup_policy(context, request)
