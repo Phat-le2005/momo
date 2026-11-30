@@ -231,7 +231,13 @@ def trial(job):
             http_client=httpx.Client(transport=EvaluatorModelTransport(model_rpc)))
         adapter = BudgetAdapter(inner, options)
         runtime = BoundedAgentRuntime(db, adapter=adapter, max_steps=12, max_replans=2,
-            max_wall_time_seconds=options["timeout"], token_budget=options["max_tokens"] or 20000)
+            max_wall_time_seconds=options["timeout"], token_budget=options["max_tokens"] or 20000,
+            parallel_tools_enabled=bool(options.get("parallel_tools_enabled", False)),
+            max_parallel_reads=1,
+            max_batch_tasks=int(options.get("max_batch_tasks", 6)),
+            max_graph_depth=int(options.get("max_graph_depth", 3)),
+            max_total_read_tools=int(options.get("max_total_read_tools", 12)),
+            deterministic_replay=True)
         run = runtime.investigate_case(case_id=case.id, session_id=sid)
         decision = "UNKNOWN" if run.final_state == "UNKNOWN_OUTCOME" else run.final_state
         if run.stop_reason == "PLANNER_STOPPED" and not run.unknowns:
@@ -281,6 +287,8 @@ def trial(job):
         return {"status": "COMPLETED", "decision": decision, "runtime": run.model_dump(mode="json"), "before": before, "after": after,
             "observations": TRACE, "policy_verdicts": json.loads(json.dumps(policies, default=str)), "virtual_time": CLOCK["now"],
             "latency_ms": (time.perf_counter() - started) * 1000, "model_calls": adapter.calls,
+            "planner_rounds": run.planner_rounds, "total_tool_executions": run.total_tool_executions,
+            "batch_count": run.batch_count, "max_concurrent_reads": run.max_concurrent_reads, "graph_depths": run.graph_depths,
             "tokens": adapter.tokens if options["mode"] == "agent" else 0, "cost_usd": None if options["mode"] == "agent" else 0,
             "model_invocations": adapter.invocations, "adapter_name": adapter.adapter_name}
 

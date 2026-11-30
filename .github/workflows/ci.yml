@@ -2,9 +2,11 @@ name: FinResolve CI
 
 on:
   push:
-    branches: [main, "feat/**"]
+    branches: [main, "feat/**", "research/b1-parallel-tool-calling", "research/b1-main-integration"]
   pull_request:
     branches: [main]
+
+  workflow_dispatch:
 
 jobs:
   frontend:
@@ -126,3 +128,15 @@ jobs:
       - run: python -m ruff format --check .
       - run: python -m mypy app
       - run: python -m pytest -q
+
+  b1-benchmark:
+    name: B1 benchmark protocol unit tests (offline, no model API)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pytest
+      - run: python -m pytest tests -q
+        working-directory: Phuc/finresolve_benchmark_v2

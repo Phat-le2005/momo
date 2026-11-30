@@ -165,6 +165,10 @@ def run_eval(args):
         "min_model_interval": args.model_interval,
         "provider_retries": args.provider_retries, "retry_base_seconds": args.retry_base_seconds,
         "allow_model_api": args.allow_model_api, "image": args.image, "image_id": image.stdout.strip() if image.returncode == 0 else None,
+        "parallel_tools_enabled": bool(getattr(args, "parallel_tools", False)),
+        "max_batch_tasks": int(getattr(args, "max_batch_tasks", 6)),
+        "max_graph_depth": int(getattr(args, "max_graph_depth", 3)),
+        "max_total_read_tools": int(getattr(args, "max_total_read_tools", 12)),
         "code_hash": digest(hashes), "model_provider": env.get("MODEL_PROVIDER") or None, "model_name": env.get("MODEL_NAME") or None}
     run_id = "run-" + digest(config)[:20]
     output = (args.output or ROOT / "runs" / run_id).resolve()
@@ -224,6 +228,10 @@ def run_eval(args):
                             worker = Worker(config["image_id"], args.mode, args.timeout, worker_env)
                         result = worker.run(task, sandbox, {"mode": args.mode, "timeout": args.timeout,
                             "max_model_calls": args.max_model_calls, "max_tokens": args.max_tokens,
+                            "parallel_tools_enabled": config["parallel_tools_enabled"],
+                            "max_batch_tasks": config["max_batch_tasks"],
+                            "max_graph_depth": config["max_graph_depth"],
+                            "max_total_read_tools": config["max_total_read_tools"],
                             "seed": args.seed + int(task["case_id"][:6], 16) + trial_index}, gateway, trial_id)
                     except Exception as exc:
                         result = {"status": "TIMEOUT" if isinstance(exc, TimeoutError) else "INFRA_ERROR", "error_type": type(exc).__name__,

@@ -34,6 +34,7 @@ from app.ai_core.telemetry import (
     LlmInvocationRecord,
     LlmRequestDescriptor,
     get_execution_context,
+    get_investigation_deadline,
     sanitize_provider_error,
 )
 from app.core.config import ModelMode, Settings, get_settings
@@ -191,6 +192,9 @@ class LLMModelAdapter:
         self._last_retry_count = 0
         self._last_fallback_reason = None
         deadline = time.monotonic() + max(self._timeout * 1.8, 15.0)
+        investigation_deadline = get_investigation_deadline()
+        if investigation_deadline is not None:
+            deadline = min(deadline, investigation_deadline)
         is_gemini = self._provider in ("gemini", "google", "google_gemini")
         output_limit = 1536 if is_gemini else 1024
 
@@ -226,6 +230,10 @@ class LLMModelAdapter:
                         attempt_number=global_attempt_num,
                         is_fallback_model=idx > 0,
                     )
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("Investigation planner deadline expired")
+                    client.timeout = httpx.Timeout(min(self._timeout, remaining))
                     # Per-attempt atomic budget check & reservation BEFORE sending HTTP request
                     if exec_ctx is not None:
                         exec_ctx.before_llm_call(descriptor)
@@ -245,6 +253,8 @@ class LLMModelAdapter:
                         content, p_tok, c_tok, t_tok = self._dispatch_provider_once(
                             client, system_prompt, user_message, active_model
                         )
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError("Provider result exceeded planner deadline")
                         self._last_used_model = active_model
                         succeeded = True
                         if exec_ctx is not None:
@@ -762,7 +772,7 @@ class DeterministicDemoAdapter:
                 order_args["order_id"] = hint_order_id
             if hint_phone:
                 order_args["customer_phone"] = hint_phone
-            if hint_amount:
+            if hint_amount and u.intent != IntentCategory.REFUND_DISPUTE:
                 order_args["amount"] = hint_amount
 
             return Plan(
@@ -861,7 +871,7 @@ class DeterministicDemoAdapter:
         # 2. Step 2: Query payment candidates bound to this resolved order
         if "find_payment_candidates" not in called_tools:
             pay_args: dict[str, Any] = {"order_id": resolved_order_id}
-            if hint_pay_ref:
+            if hint_pay_ref and not hint_pay_ref.upper().startswith("PAY-"):
                 pay_args["provider_ref"] = hint_pay_ref
             if order_amount > 0:
                 pay_args["amount"] = order_amount

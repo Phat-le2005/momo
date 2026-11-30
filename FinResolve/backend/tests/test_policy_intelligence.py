@@ -192,6 +192,7 @@ def test_vnpay_run_persists_advice_and_asks_for_ipn(
     }
     payment = {
         "payment_id": "PAY-PI-2026",
+        "amount_vnd": 700000,
         "order_id": order["id"],
         "merchant_id": "fixture-merchant",
         "status": "PENDING",
