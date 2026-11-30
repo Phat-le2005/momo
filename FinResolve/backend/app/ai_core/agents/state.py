@@ -35,6 +35,7 @@ class AgentEvidenceKind(StrEnum):
     OBSERVED_ABSENCE = "OBSERVED_ABSENCE"
     CLAIM = "CLAIM"
     POLICY_REFERENCE = "POLICY_REFERENCE"
+    EXPERIENCE_REFERENCE = "EXPERIENCE_REFERENCE"
     HYPOTHESIS = "HYPOTHESIS"
     UNKNOWN = "UNKNOWN"
     TOOL_ERROR = "TOOL_ERROR"
@@ -74,6 +75,7 @@ class AuthoritativeObservation:
     scope_world_epoch: int = 1
     data_version: int | None = None
     payload_sha256: str = ""
+    read_use: str | None = None
 
     def __post_init__(self) -> None:
         frozen_payload = deepcopy(self.payload)

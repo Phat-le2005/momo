@@ -34,6 +34,7 @@ from typing import Any, Literal
 from sqlalchemy.orm import Session
 
 from app.ai_core.schemas import ReadTaskSpec
+from app.ai_core.shared_reads import SharedReadAdmission
 from app.ai_core.task_graph import (
     NormalizedEntityRefs,
     ScopeExpectation,
@@ -330,6 +331,8 @@ class ReadTaskScheduler:
         self,
         *,
         session_id: str,
+        case_id: str | None = None,
+        shared_admission: SharedReadAdmission | None = None,
         source_system: str = "SIMULATOR",
         source_binding_id: str | None = None,
         scope_expectation: ScopeExpectation | None = None,
@@ -343,6 +346,8 @@ class ReadTaskScheduler:
         | None = None,
     ) -> None:
         self._session_id = session_id
+        self._case_id = case_id
+        self._shared_admission = shared_admission
         self._source_system = (source_system or "SIMULATOR").strip().upper()
         self._source_binding_id = source_binding_id
         self._scope_expectation = scope_expectation
@@ -361,6 +366,7 @@ class ReadTaskScheduler:
         resolved_args: dict[str, Any],
         *,
         timeout_seconds: float | None = None,
+        simulate_timeout: bool = False,
     ) -> ToolResult:
         """Run one read tool in a thread-isolated DB session (never shares caller ORM Session)."""
         if self._tool_executor_factory is not None:
@@ -373,6 +379,7 @@ class ReadTaskScheduler:
                 self._session_id,
                 source_system=self._source_system,
                 source_binding_id=self._source_binding_id,
+                case_id=self._case_id,
             )
             if self._policy_context is not None:
                 registry.policy_context = self._policy_context
@@ -380,6 +387,7 @@ class ReadTaskScheduler:
                 tool_name,
                 resolved_args,
                 timeout_seconds=timeout_seconds,
+                simulate_timeout=simulate_timeout,
             )
 
     def execute_graph(
@@ -529,6 +537,14 @@ class ReadTaskScheduler:
                 )
 
             sig = make_tool_signature(task.tool_name, resolved_args)
+            if self._shared_admission is not None and task.fresh_read_reason:
+                return None, _make_skipped(
+                    task,
+                    outcome_status="SKIPPED_DUPLICATE",
+                    lifecycle_state="SKIPPED_DUPLICATE",
+                    reason="REFRESH_REQUIRES_SERVER_AUTHORIZATION",
+                    resolved_args=resolved_args,
+                )
             if sig in seen_sigs and (not task.fresh_read_reason or sig in refreshed_sigs):
                 reason = (
                     f"Task '{tid}' ({task.tool_name}) skipped: identical read already executed."
@@ -639,7 +655,20 @@ class ReadTaskScheduler:
                 t_start = datetime.now(UTC)
                 t0_ns = time.perf_counter_ns()
                 try:
-                    if use_sequential:
+                    if self._shared_admission is not None:
+                        res = self._shared_admission.execute(
+                            task.tool_name,
+                            resolved_args,
+                            lambda: self._run_isolated_read(
+                                task.tool_name,
+                                resolved_args,
+                                timeout_seconds=_remaining_seconds(),
+                                simulate_timeout=simulate_timeout,
+                            ),
+                            deadline_monotonic,
+                            check_guard,
+                        )
+                    elif use_sequential:
                         if self._tool_executor_factory is not None:
                             res = self._tool_executor_factory()(task.tool_name, resolved_args)
                         elif sequential_registry is not None:
@@ -651,11 +680,17 @@ class ReadTaskScheduler:
                             )
                         else:
                             res = self._run_isolated_read(
-                                task.tool_name, resolved_args, timeout_seconds=rem
+                                task.tool_name,
+                                resolved_args,
+                                timeout_seconds=rem,
+                                simulate_timeout=simulate_timeout,
                             )
                     else:
                         res = self._run_isolated_read(
-                            task.tool_name, resolved_args, timeout_seconds=rem
+                            task.tool_name,
+                            resolved_args,
+                            timeout_seconds=rem,
+                            simulate_timeout=simulate_timeout,
                         )
                     dur_ms = max(0, int((time.perf_counter_ns() - t0_ns) / 1_000_000))
                     completed_at = datetime.now(UTC)

@@ -127,6 +127,9 @@ class Settings(BaseSettings):
 
     # Research B1 — Adaptive Parallel Read-Tool Calling (disabled by default to preserve B0)
     agent_parallel_tools_enabled: bool = False
+    agent_specialist_b1_enabled: bool = False
+    agent_shared_reads_enabled: bool = False
+    agent_semantic_context_enabled: bool = False
     agent_max_parallel_reads: int = Field(default=3, ge=1, le=8)
     agent_max_batch_tasks: int = Field(default=6, ge=1, le=12)
     agent_max_graph_depth: int = Field(default=3, ge=1, le=6)

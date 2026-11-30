@@ -21,7 +21,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
@@ -103,6 +103,21 @@ class ToolResult(BaseModel):
     observed_at: datetime
     freshness_ms: int = 0
     data: dict[str, Any] = Field(default_factory=dict)
+    _scope_attested: bool = PrivateAttr(default=False)
+    _shared_attempt_id: str | None = PrivateAttr(default=None)
+    _shared_use: str | None = PrivateAttr(default=None)
+
+    @property
+    def shared_attempt_id(self) -> str | None:
+        return self._shared_attempt_id
+
+    @property
+    def shared_use(self) -> str | None:
+        return self._shared_use
+
+    @property
+    def scope_attested(self) -> bool:
+        return self._scope_attested
 
 
 class ReadToolRegistry:
@@ -914,6 +929,9 @@ class ReadToolRegistry:
         }
         handler = dispatch_map[tool_name]
         result = handler(args, simulate_timeout=simulate_timeout)
+        # These handlers execute scoped local queries. External NOT_FOUND needs its
+        # own positively verified completeness contract before it can attest absence.
+        result._scope_attested = result.status == "NOT_FOUND" and result.data.get("found") is False
         elapsed_ms = max(0, int((time.perf_counter_ns() - start_ns) / 1_000_000))
         result.freshness_ms = elapsed_ms
         return result

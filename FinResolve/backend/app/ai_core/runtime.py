@@ -27,6 +27,7 @@ import time
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 from sqlalchemy import func, select
@@ -36,7 +37,9 @@ from sqlalchemy.orm import Session
 from app.ai_core.case_parallel import ParallelCaseReview
 from app.ai_core.context import ContextBuilder
 from app.ai_core.model_adapter import ModelAdapter, get_model_adapter
+from app.ai_core.observation import ObservationKind, classify_observation
 from app.ai_core.schemas import (
+    ALLOWED_READ_TOOLS,
     Hypothesis,
     IntentCategory,
     InvestigationRunResult,
@@ -45,6 +48,7 @@ from app.ai_core.schemas import (
     ToolObservationRecord,
     is_strict_int,
 )
+from app.ai_core.shared_reads import SharedReadAdmission, SharedReadScope
 from app.ai_core.task_graph import (
     ScopeExpectation,
     TaskGraphValidationError,
@@ -74,6 +78,7 @@ from app.cases.state_machine import can_transition, transition_case
 from app.connectors.read_tools import ReadToolRegistry, ToolResult
 from app.core.config import get_settings
 from app.core.errors import AppError, ErrorCode
+from app.db.session import get_engine, get_sessionmaker
 from app.knowledge.agent_memory import (
     MemoryConflictError,
     MemoryScope,
@@ -107,6 +112,14 @@ from app.models.simulator import SimOrder, SimPayment, SimRefund
 from app.models.supervisor import SupervisorState
 
 MAX_INVESTIGATIONS_PER_CASE = 5
+
+
+def _case_evidence_kind(kind: ObservationKind) -> str:
+    if kind == ObservationKind.OBSERVED_FACT:
+        return EvidenceKind.OBSERVED_FACT.value
+    if kind in (ObservationKind.POLICY_REFERENCE, ObservationKind.EXPERIENCE_REFERENCE):
+        return EvidenceKind.HYPOTHESIS.value
+    return EvidenceKind.UNKNOWN.value
 
 
 def recover_stale_investigation(
@@ -425,6 +438,28 @@ class BoundedAgentRuntime:
             "reason_vi": "Đã đọc lại đơn PAID và payment SUCCESS đã xác thực; không cần ghi.",
         }
 
+    def _isolated_read(
+        self,
+        session_id: str,
+        case_id: str,
+        original: ReadToolRegistry,
+        tool: str,
+        args: dict[str, Any],
+        *,
+        simulate_timeout: bool,
+        deadline: float,
+    ) -> ToolResult:
+        factory = self._scheduler_session_factory or get_sessionmaker()
+        with factory() as db:
+            registry = ReadToolRegistry(db, session_id, case_id=case_id)
+            registry.policy_context = original.policy_context
+            return registry.execute(
+                tool,
+                args,
+                simulate_timeout=simulate_timeout,
+                timeout_seconds=max(0.0, deadline - time.monotonic()),
+            )
+
     def _persist_tool_observation(
         self,
         case: Case,
@@ -435,13 +470,8 @@ class BoundedAgentRuntime:
         tool_name: str | None = None,
     ) -> tuple[ToolObservationRecord, str]:
         tool_name = tool_name or result.tool_name
-        kind = (
-            EvidenceKind.UNKNOWN.value
-            if result.status in ("TIMEOUT", "ERROR")
-            else EvidenceKind.HYPOTHESIS.value
-            if tool_name in {"get_policy", "get_incident_experience"}
-            else EvidenceKind.OBSERVED_FACT.value
-        )
+        semantic_kind = classify_observation(tool_name, result)
+        kind = _case_evidence_kind(semantic_kind)
         evidence_id = f"EVD-{uuid.uuid4().hex[:10].upper()}"
         self._db.add(
             Evidence(
@@ -454,6 +484,9 @@ class BoundedAgentRuntime:
                 payload_json={
                     "tool_name": tool_name,
                     "status": result.status,
+                    "observation_kind": semantic_kind.value,
+                    "origin_observation_id": result.shared_attempt_id,
+                    "read_use": result.shared_use,
                     "source_mode": result.source_mode,
                     "freshness_ms": result.freshness_ms,
                     "data": result.data,
@@ -475,6 +508,8 @@ class BoundedAgentRuntime:
             freshness_ms=result.freshness_ms,
             observed_at=result.observed_at,
             data=result.data,
+            observation_id=result.shared_attempt_id,
+            read_use=result.shared_use,
         ), kind
 
     def _maybe_commit(self) -> None:
@@ -853,6 +888,25 @@ class BoundedAgentRuntime:
             if binding is not None
             else None
         )
+        shared_admission = None
+        if (
+            get_settings().agent_shared_reads_enabled
+            and self._manage_transactions
+            and case.source_system == "SIMULATOR"
+            and case.source_binding_id is None
+        ):
+            supervisor = self._db.get(SupervisorState, session_id)
+            shared_admission = SharedReadAdmission(
+                get_engine(),
+                SharedReadScope(
+                    session_id,
+                    case.id,
+                    supervisor.world_epoch if supervisor else 1,
+                    effective_run_id,
+                    frozenset(ALLOWED_READ_TOOLS),
+                ),
+                logical_limit=self._max_total_read_tools,
+            )
         cancel_token = CancellationToken()
         investigation_deadline = start_monotonic + self._max_wall_time_seconds
         tool_observations: list[ToolObservationRecord] = []
@@ -1325,12 +1379,38 @@ class BoundedAgentRuntime:
                         total_tool_executions += 1
                         if max_concurrent_reads < 1:
                             max_concurrent_reads = 1
-                        tool_result = tool_registry.execute(
-                            tool_name,
-                            tool_args,
-                            simulate_timeout=simulate_timeout,
-                            timeout_seconds=max(0.0, investigation_deadline - time.monotonic()),
-                        )
+                        if shared_admission is None:
+                            tool_result = tool_registry.execute(
+                                tool_name,
+                                tool_args,
+                                simulate_timeout=simulate_timeout,
+                                timeout_seconds=max(0.0, investigation_deadline - time.monotonic()),
+                            )
+                        else:
+                            expected_case_version = case.version
+                            self._maybe_commit()
+                            tool_result = shared_admission.execute(
+                                tool_name,
+                                tool_args,
+                                partial(
+                                    self._isolated_read,
+                                    session_id,
+                                    case_id,
+                                    tool_registry,
+                                    tool_name,
+                                    tool_args,
+                                    simulate_timeout=simulate_timeout,
+                                    deadline=investigation_deadline,
+                                ),
+                                investigation_deadline,
+                                exec_ctx.check_guard if exec_ctx is not None else None,
+                            )
+                            case = self._reacquire_investigating_case(
+                                case_id=case_id,
+                                session_id=session_id,
+                                expected_version=expected_case_version,
+                                run_id=effective_run_id,
+                            )
                 except TimeoutError:
                     stop_reason = "TIME_BUDGET_EXCEEDED"
                     case = self._safe_transition(
@@ -1497,6 +1577,8 @@ class BoundedAgentRuntime:
                     continue
 
                 try:
+                    if any(task.fresh_read_reason for task in plan.next_step.tasks):
+                        raise TaskGraphValidationError(["REFRESH_REQUIRES_SERVER_AUTHORIZATION"])
                     validated_graph = validate_read_task_graph(
                         list(plan.next_step.tasks),
                         max_tasks=self._max_batch_tasks,
@@ -1570,6 +1652,8 @@ class BoundedAgentRuntime:
                 )
                 scheduler = ReadTaskScheduler(
                     session_id=session_id,
+                    shared_admission=shared_admission,
+                    case_id=case.id,
                     source_system=case.source_system,
                     source_binding_id=case.source_binding_id,
                     max_concurrency=self._max_parallel_reads,
@@ -1648,11 +1732,8 @@ class BoundedAgentRuntime:
                     executed_tool_signatures.add(
                         make_tool_signature(outcome.tool_name, outcome.resolved_args)
                     )
-                    ev_kind = (
-                        EvidenceKind.UNKNOWN.value
-                        if t_res.status in ("TIMEOUT", "ERROR")
-                        else EvidenceKind.OBSERVED_FACT.value
-                    )
+                    semantic_kind = classify_observation(outcome.tool_name, t_res, scope=scope)
+                    ev_kind = _case_evidence_kind(semantic_kind)
                     new_ev = Evidence(
                         id=f"EVD-{uuid.uuid4().hex[:10].upper()}",
                         case_id=case.id,
@@ -1680,6 +1761,9 @@ class BoundedAgentRuntime:
                             else None,
                             "duration_ms": outcome.duration_ms,
                             "status": t_res.status,
+                            "observation_kind": semantic_kind.value,
+                            "origin_observation_id": t_res.shared_attempt_id,
+                            "read_use": t_res.shared_use,
                             "source_mode": t_res.source_mode,
                             "freshness_ms": t_res.freshness_ms,
                             "data": t_res.data,
@@ -1702,6 +1786,8 @@ class BoundedAgentRuntime:
                         freshness_ms=t_res.freshness_ms,
                         observed_at=t_res.observed_at,
                         data=t_res.data,
+                        observation_id=t_res.shared_attempt_id,
+                        read_use=t_res.shared_use,
                         batch_id=batch_res.batch_id,
                         task_id=outcome.task_id,
                         duration_ms=outcome.duration_ms,
@@ -2110,11 +2196,11 @@ class BoundedAgentRuntime:
         for obs in tool_observations:
             if (
                 obs.status != "OK"
+                or obs.read_use in {"CACHE_HIT", "FLIGHT_FOLLOWER"}
                 or obs.tool_name in {"get_policy", "get_incident_experience"}
                 or obs.source == "EXPERIENCE_MEMORY"
             ):
                 continue
-            evidence_ids.append(obs.evidence_id)
             refs = normalize_tool_output(
                 obs.tool_name,
                 ToolResult(
@@ -2136,6 +2222,7 @@ class BoundedAgentRuntime:
                 continue
             if obs.tool_name == "get_order" and refs.order_id:
                 observed_order_ids.add(refs.order_id)
+                evidence_ids.append(obs.evidence_id)
             if (
                 obs.tool_name in ("get_payment_record", "find_payment_candidates")
                 and refs.payment_id
@@ -2150,6 +2237,7 @@ class BoundedAgentRuntime:
                     )
                 if isinstance(raw, dict):
                     observed_payments[refs.payment_id] = raw
+                    evidence_ids.append(obs.evidence_id)
 
         return observed_order_ids, observed_payments, evidence_ids
 

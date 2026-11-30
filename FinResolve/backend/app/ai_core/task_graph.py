@@ -292,7 +292,7 @@ def normalize_tool_output(
             merchant_id=top_merchant,
             commerce_session_id=top_session,
             world_epoch=top_epoch,
-            candidate_count=int(data.get("candidate_count") or 0),
+            candidate_count=max(0, _strict_int_or_none(data.get("candidate_count")) or 0),
             is_ambiguous=top_ambiguous,
             requires_identifier=top_requires_id,
             truncated=truncated,

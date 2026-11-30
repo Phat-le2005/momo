@@ -467,6 +467,8 @@ class ToolObservationRecord(BaseModel):
     started_at: datetime | None = None
     completed_at: datetime | None = None
     normalized_refs: dict[str, Any] | None = None
+    observation_id: str | None = None
+    read_use: str | None = None
 
 
 class InvestigationStepTrace(BaseModel):

@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai_core.context_packet import compile_packet, packet_fact
 from app.ai_core.schemas import (
     ALLOWED_PROPOSAL_ACTIONS,
     ALLOWED_READ_TOOLS,
@@ -26,6 +27,7 @@ from app.ai_core.schemas import (
 )
 from app.ai_core.understanding import analyze_vietnamese_complaint
 from app.connectors.tool_contracts import read_tool_contracts_for_source
+from app.core.config import get_settings
 from app.models.cases import Case, Evidence
 from app.models.enums import EvidenceKind
 
@@ -331,6 +333,23 @@ class ContextBuilder:
             )
         if context.shared_memory:
             user_payload["shared_checkpoint_advisory"] = _compact_value(context.shared_memory[-3:])
+        if get_settings().agent_semantic_context_enabled:
+            user_payload.pop("authoritative_facts")
+            user_payload.pop("executed_tool_steps")
+            user_payload["context_packet"] = compile_packet(
+                packet_fact(
+                    evidence_id=row.evidence_id,
+                    kind=str(row.payload.get("observation_kind") or row.kind),
+                    tool=str(row.payload.get("tool_name") or "historical"),
+                    source=row.source,
+                    observed_at=row.observed_at,
+                    payload=row.payload.get("data", {})
+                    if isinstance(row.payload.get("data"), dict)
+                    else {},
+                    read_use=row.payload.get("read_use"),
+                )
+                for row in context.authoritative_facts
+            )
         untrusted_block = json.dumps(
             [
                 {

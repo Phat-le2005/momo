@@ -428,7 +428,7 @@ def test_duplicate_suppression_concurrent_budget_retries_and_deadline() -> None:
         {"get_order": {"id": "ORD-1", "status": "PENDING_PAYMENT", "version": 1}}
     )
 
-    # Duplicate tool call with whitespace difference is suppressed; force_refresh=True re-reads
+    # Duplicate input is reused; a model-supplied refresh cannot authorize another source read.
     planner = _ScriptedPlanner(
         [
             AgentStepDecision(
@@ -462,8 +462,9 @@ def test_duplicate_suppression_concurrent_budget_retries_and_deadline() -> None:
     )
     res = rt.run(st)
     assert res.execution_metrics.duplicate_tool_calls_suppressed == 1
-    assert res.execution_metrics.tool_calls_executed == 2
-    assert len(backend.calls) == 2
+    assert res.execution_metrics.tool_calls_executed == 1
+    assert len(backend.calls) == 1
+    assert st.executed_tool_calls[-1].error_reason == "REFRESH_REQUIRES_SERVER_AUTHORIZATION"
 
     # Concurrent agents sharing IncidentBudget cannot exceed shared max_llm_requests
     sess_budget = BudgetNode(

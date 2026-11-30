@@ -57,7 +57,7 @@ def reconcile_financial_state(
     order: ExtractedOrderFact | None = None
     if target_order_id and target_order_id in bundle.orders:
         order = bundle.orders[target_order_id]
-    elif len(bundle.orders) == 1:
+    elif not target_order_id and len(bundle.orders) == 1:
         order = next(iter(bundle.orders.values()))
 
     # Identify unique payment candidates relevant to this investigation
@@ -67,10 +67,10 @@ def reconcile_financial_state(
     payment: ExtractedPaymentFact | None = None
     ambiguous_count = 0
 
-    if target_payment_id and target_payment_id in bundle.payments:
-        payment = bundle.payments[target_payment_id]
-    elif len(unique_cands) >= 2 and not target_payment_id:
-        ambiguous_count = len(unique_cands)
+    if target_payment_id:
+        payment = bundle.payments.get(target_payment_id)
+    elif max(len(unique_cands), bundle.ambiguous_candidate_count) >= 2:
+        ambiguous_count = max(len(unique_cands), bundle.ambiguous_candidate_count)
         unknowns.append(
             f"AMBIGUOUS_PAYMENT: {ambiguous_count} distinct payment candidates found without "
             "disambiguating payment_id"
@@ -87,7 +87,7 @@ def reconcile_financial_state(
         ]
         if len(confirmed_on_order) >= 2:
             risk_indicators.append("DUPLICATE_PAYMENT_SUSPECTED")
-            payment = confirmed_on_order[0]
+            ambiguous_count = len(confirmed_on_order)
         else:
             ambiguous_count = len(bundle.payments)
             unknowns.append(f"Multiple ({ambiguous_count}) payments observed; ambiguous linkage")
@@ -136,7 +136,11 @@ def reconcile_financial_state(
     currency = (payment.currency if payment else None) or (order.currency if order else None)
     order_amt = order.amount_minor if order else None
     confirmed_paid: int | None = None
-    if payment is not None and payment.status in CONFIRMED_PAYMENT_STATUSES:
+    if (
+        payment is not None
+        and payment.status in CONFIRMED_PAYMENT_STATUSES
+        and payment.payment_confirmation is not False
+    ):
         confirmed_paid = payment.amount_minor
 
     completed_refund: int | None = None

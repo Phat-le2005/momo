@@ -29,9 +29,19 @@ from app.ai_core.agents.state import (
     AuthoritativeObservation,
     ExecutedToolCallRecord,
 )
-from app.ai_core.schemas import ALLOWED_READ_TOOLS, FORBIDDEN_PRIVILEGE_KEYS
+from app.ai_core.observation import classify_observation
+from app.ai_core.schemas import ALLOWED_READ_TOOLS, FORBIDDEN_PRIVILEGE_KEYS, ReadTaskSpec
+from app.ai_core.shared_reads import SharedReadAdmission, SharedReadScope
+from app.ai_core.task_graph import validate_read_task_graph
+from app.ai_core.task_scheduler import (
+    ReadTaskScheduler,
+    bounded_read_permit,
+    get_global_read_governor,
+)
 from app.connectors.read_tools import ReadToolRegistry, ToolResult
 from app.connectors.tool_contracts import argument_errors
+from app.core.config import get_settings
+from app.db.session import get_engine, get_sessionmaker
 
 
 class ScopeMismatchError(PermissionError):
@@ -151,22 +161,10 @@ def canonicalize_tool_args(tool_name: str, args: dict[str, Any]) -> str:
     return json.dumps({"tool": tool_name.strip(), "args": cleaned}, sort_keys=True)
 
 
-def _classify_evidence_kind(tool_name: str, status: str) -> AgentEvidenceKind:
-    if status == "TIMEOUT":
-        return AgentEvidenceKind.TIMEOUT
-    if status == "ERROR":
-        return AgentEvidenceKind.TOOL_ERROR
-    if status == "NOT_FOUND":
-        return AgentEvidenceKind.OBSERVED_ABSENCE
-    if tool_name == "get_policy":
-        return AgentEvidenceKind.POLICY_REFERENCE
-    return AgentEvidenceKind.OBSERVED_FACT
-
-
 def _default_ttl_for_kind(tool_name: str, kind: AgentEvidenceKind) -> float:
-    if kind in (AgentEvidenceKind.TOOL_ERROR, AgentEvidenceKind.TIMEOUT):
+    if kind in (AgentEvidenceKind.TOOL_ERROR, AgentEvidenceKind.TIMEOUT, AgentEvidenceKind.UNKNOWN):
         return 0.0
-    if kind == AgentEvidenceKind.POLICY_REFERENCE:
+    if kind in (AgentEvidenceKind.POLICY_REFERENCE, AgentEvidenceKind.EXPERIENCE_REFERENCE):
         return 300.0
     if kind == AgentEvidenceKind.OBSERVED_ABSENCE:
         return 5.0
@@ -175,13 +173,14 @@ def _default_ttl_for_kind(tool_name: str, kind: AgentEvidenceKind) -> float:
     return 30.0
 
 
-def _extract_version(data: dict[str, Any]) -> int | None:
+def _extract_version(tool_name: str, data: dict[str, Any]) -> int | None:
     raw = data.get("version")
     if isinstance(raw, int) and not isinstance(raw, bool):
         return raw
-    order = data.get("order")
-    if isinstance(order, dict) and isinstance(order.get("version"), int):
-        return int(order["version"])
+    field = {"get_order": "order", "get_payment_record": "payment"}.get(tool_name)
+    record = data.get(field) if field else None
+    if isinstance(record, dict) and type(record.get("version")) is int:
+        return int(record["version"])
     return None
 
 
@@ -276,6 +275,34 @@ class ScopedAgentToolExecutor:
                     f"'{scope.merchant_id}'"
                 )
 
+    def _shared_admission(self) -> SharedReadAdmission | None:
+        settings = get_settings()
+        if not settings.agent_shared_reads_enabled:
+            return None
+        if (
+            not isinstance(self._backend, ReadToolRegistry)
+            or not self._state.case_id
+            or self._state.source_system != "SIMULATOR"
+            or self._state.source_binding_id is not None
+            or self._state.merchant_id != "MERCHANT_MOCK_01"
+        ):
+            raise ValueError("SPECIALIST_SHARED_SCOPE_UNAVAILABLE")
+        return SharedReadAdmission(
+            get_engine(),
+            SharedReadScope(
+                self._state.session_id,
+                self._state.case_id,
+                self._state.world_epoch,
+                self._state.agent_run_id,
+                frozenset(self._definition.allowed_read_tools),
+            ),
+            logical_limit=settings.agent_max_total_read_tools,
+        )
+
+    def _guard(self, stage: str) -> None:
+        self._state.assert_fencing()
+        self._deadline.assert_can_continue()
+
     def execute_one(self, req: ToolCallRequest) -> ScopedToolOutcome:
         """Validate scope, schema, budget, deadline, fencing, and TTL cache before execution."""
         self._state.assert_fencing()
@@ -364,7 +391,30 @@ class ScopedAgentToolExecutor:
                 error_message=msg,
             )
 
-        if not req.force_refresh:
+        if req.force_refresh:
+            rec = ExecutedToolCallRecord(
+                step=self._state.current_step,
+                tool_name=tool_name,
+                canonical_args_key=canonical_key,
+                args=dict(req.args),
+                status="DENIED",
+                evidence_id=None,
+                duration_ms=0.0,
+                error_reason="REFRESH_REQUIRES_SERVER_AUTHORIZATION",
+                evidence_kind=AgentEvidenceKind.TOOL_ERROR,
+            )
+            self._state.executed_tool_calls.append(rec)
+            return ScopedToolOutcome(
+                "DENIED",
+                tool_name,
+                canonical_key,
+                None,
+                rec,
+                "REFRESH_REQUIRES_SERVER_AUTHORIZATION",
+                rec.error_reason,
+            )
+
+        if not get_settings().agent_shared_reads_enabled:
             cached_obs = self._cache.get(
                 self._scope_key, canonical_key, world_epoch=self._state.world_epoch
             )
@@ -392,22 +442,60 @@ class ScopedAgentToolExecutor:
         self._budget.consume_tool_call(1)
 
         t0_ns = time.perf_counter_ns()
-        result = self._backend.execute(
-            tool_name,
-            dict(req.args),
-            simulate_timeout=self._simulate_timeout,
-        )
+        admission = self._shared_admission()
+        backend = self._backend
+        if admission is None:
+            result = backend.execute(
+                tool_name, dict(req.args), simulate_timeout=self._simulate_timeout
+            )
+        else:
+            deadline = self._deadline.deadline_monotonic
+            if not isinstance(backend, ReadToolRegistry):
+                raise ValueError("SPECIALIST_SHARED_SCOPE_UNAVAILABLE")
+
+            def physical_read() -> ToolResult:
+                with get_sessionmaker()() as db:
+                    registry = ReadToolRegistry(
+                        db, self._state.session_id, case_id=self._state.case_id
+                    )
+                    registry.policy_context = backend.policy_context
+                    return registry.execute(
+                        tool_name,
+                        req.args,
+                        simulate_timeout=self._simulate_timeout,
+                        timeout_seconds=self._deadline.remaining_seconds(),
+                    )
+
+            with bounded_read_permit(
+                get_global_read_governor(),
+                f"SIMULATOR:{self._state.session_id}",
+                deadline=deadline,
+                check_guard=self._guard,
+            ):
+                result = admission.execute(
+                    tool_name, req.args, physical_read, deadline, self._guard
+                )
         dur_ms = round((time.perf_counter_ns() - t0_ns) / 1_000_000.0, 3)
 
         # Re-check fencing & deadline AFTER external/tool execution before recording evidence!
         self._state.assert_fencing()
         self._deadline.assert_can_continue()
 
-        evd_kind = _classify_evidence_kind(tool_name, result.status)
+        return self._record_result(req, result, duration_ms=dur_ms)
+
+    def _record_result(
+        self, req: ToolCallRequest, result: ToolResult, *, duration_ms: float
+    ) -> ScopedToolOutcome:
+        tool_name = req.tool_name
+        canonical_key = canonicalize_tool_args(tool_name, req.args)
+        evd_kind = AgentEvidenceKind(classify_observation(tool_name, result).value)
         if evd_kind in (AgentEvidenceKind.OBSERVED_FACT, AgentEvidenceKind.OBSERVED_ABSENCE):
             self._verify_payload_scope(dict(result.data))
 
-        evd_id = f"EVD-{self._definition.role.value[:3]}-{uuid.uuid4().hex[:8].upper()}"
+        evd_id = (
+            result.shared_attempt_id
+            or f"EVD-{self._definition.role.value[:3]}-{uuid.uuid4().hex[:8].upper()}"
+        )
         obs = AuthoritativeObservation(
             evidence_id=evd_id,
             tool_name=tool_name,
@@ -425,11 +513,12 @@ class ScopedAgentToolExecutor:
             scope_session_id=self._state.session_id,
             scope_merchant_id=self._state.merchant_id,
             scope_world_epoch=self._state.world_epoch,
-            data_version=_extract_version(dict(result.data)),
+            data_version=_extract_version(tool_name, result.data),
+            read_use=result.shared_use,
         )
         self._state.record_observation(obs)
         ttl = _default_ttl_for_kind(tool_name, evd_kind)
-        if ttl > 0.0:
+        if ttl > 0.0 and result.shared_use is None:
             self._cache.put(
                 self._scope_key,
                 canonical_key,
@@ -443,12 +532,14 @@ class ScopedAgentToolExecutor:
             tool_name=tool_name,
             canonical_args_key=canonical_key,
             args=dict(req.args),
-            status=result.status,
+            status="CACHED"
+            if result.shared_use in ("CACHE_HIT", "FLIGHT_FOLLOWER")
+            else result.status,
+            from_cache=result.shared_use in ("CACHE_HIT", "FLIGHT_FOLLOWER"),
             evidence_id=evd_id
             if evd_kind not in (AgentEvidenceKind.TOOL_ERROR, AgentEvidenceKind.TIMEOUT)
             else None,
-            duration_ms=dur_ms,
-            from_cache=False,
+            duration_ms=duration_ms,
             error_reason=(
                 None if result.status in ("OK", "NOT_FOUND") else f"TOOL_{result.status}"
             ),
@@ -456,7 +547,7 @@ class ScopedAgentToolExecutor:
         )
         self._state.executed_tool_calls.append(rec)
         return ScopedToolOutcome(
-            status=result.status,
+            status="CACHED" if rec.from_cache else result.status,
             tool_name=tool_name,
             canonical_args_key=canonical_key,
             observation=obs,
@@ -464,6 +555,66 @@ class ScopedAgentToolExecutor:
             error_code=None if result.status in ("OK", "NOT_FOUND") else f"TOOL_{result.status}",
             error_message=None if result.status in ("OK", "NOT_FOUND") else f"Tool {result.status}",
         )
+
+    def execute_graph(
+        self, requests: list[ToolCallRequest], tasks: list[ReadTaskSpec] | None
+    ) -> list[ScopedToolOutcome]:
+        if not get_settings().agent_specialist_b1_enabled:
+            if tasks is not None:
+                raise ValueError("SPECIALIST_DAG_DISABLED")
+            return self.execute_batch(requests)
+        if not isinstance(self._backend, ReadToolRegistry):
+            raise ValueError("SPECIALIST_DAG_REQUIRES_SCOPED_REGISTRY")
+        graph_tasks = (
+            tasks
+            if tasks is not None
+            else [
+                ReadTaskSpec(task_id=f"read-{index}", tool_name=req.tool_name, args=req.args)
+                for index, req in enumerate(requests)
+            ]
+        )
+        if any(req.force_refresh for req in requests) or any(
+            task.fresh_read_reason for task in graph_tasks
+        ):
+            raise ValueError("REFRESH_REQUIRES_SERVER_AUTHORIZATION")
+        if any(task.tool_name not in self._definition.allowed_read_tools for task in graph_tasks):
+            raise ValueError("TOOL_PERMISSION_DENIED")
+        if self._state.source_system != "SIMULATOR":
+            raise ValueError("SPECIALIST_DAG_SOURCE_UNAVAILABLE")
+        graph = validate_read_task_graph(graph_tasks, source_system=self._state.source_system)
+        self._budget.consume_tool_call(len(graph_tasks))
+        scheduler = ReadTaskScheduler(
+            shared_admission=self._shared_admission(),
+            max_concurrency=get_settings().agent_max_parallel_reads,
+            session_id=self._state.session_id,
+            case_id=self._state.case_id,
+            source_system=self._state.source_system,
+            source_binding_id=self._state.source_binding_id,
+            policy_context=self._backend.policy_context,
+        )
+
+        batch = scheduler.execute_graph(
+            graph,
+            deadline_monotonic=self._deadline.deadline_monotonic,
+            check_guard=self._guard,
+            simulate_timeout=self._simulate_timeout,
+        )
+        self._guard("specialist_read_results")
+        outcomes: list[ScopedToolOutcome] = []
+        for task in batch.task_outcomes:
+            request = ToolCallRequest(tool_name=task.tool_name, args=task.resolved_args)
+            result = task.tool_result
+            if result is None:
+                result = ToolResult(
+                    tool_name=task.tool_name,
+                    status="ERROR",
+                    source="B1_SCHEDULER",
+                    source_ref=task.task_id,
+                    observed_at=datetime.now(UTC),
+                    data={"reason": task.skip_reason},
+                )
+            outcomes.append(self._record_result(request, result, duration_ms=task.duration_ms))
+        return outcomes
 
     def execute_batch(self, requests: list[ToolCallRequest]) -> list[ScopedToolOutcome]:
         """Execute independent read-tool batch sequentially (B1 parallel-compatible boundary)."""

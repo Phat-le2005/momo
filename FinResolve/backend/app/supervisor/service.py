@@ -1094,7 +1094,11 @@ def _build_evidence_grounded_conclusion(
             ChallengeStatus.COMPLETED.value,
         )
 
-    has_unknown_ev = any(e.kind == EvidenceKind.UNKNOWN.value for e in evidences)
+    has_unknown_ev = any(
+        e.kind == EvidenceKind.UNKNOWN.value
+        and (e.payload_json or {}).get("observation_kind") in (None, "TIMEOUT", "TOOL_ERROR")
+        for e in evidences
+    )
     if case_obj.state == CaseState.UNKNOWN_OUTCOME.value or has_unknown_ev:
         return (
             "Kết quả truy vấn từ nguồn ngoài chưa xác định (UNKNOWN) — hệ thống giữ nguyên "
@@ -1105,7 +1109,9 @@ def _build_evidence_grounded_conclusion(
 
     if case_obj.state == CaseState.WAITING_EVIDENCE.value:
         obs_facts = [e for e in evidences if e.kind == EvidenceKind.OBSERVED_FACT.value]
-        not_found = any((e.payload_json or {}).get("status") == "NOT_FOUND" for e in obs_facts)
+        not_found = any(
+            (e.payload_json or {}).get("observation_kind") == "OBSERVED_ABSENCE" for e in evidences
+        ) or any((e.payload_json or {}).get("status") == "NOT_FOUND" for e in obs_facts)
         if not_found:
             return (
                 "Không tìm thấy giao dịch khớp trong sổ cái xác thực — AI không xác nhận "

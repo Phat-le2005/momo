@@ -14,7 +14,9 @@ from app.ai_core.agents.definitions import AgentDefinition, LoadedSystemPrompt
 from app.ai_core.agents.finance.evidence import extract_financial_bundle
 from app.ai_core.agents.finance.reconciliation import reconcile_financial_state
 from app.ai_core.agents.state import AgentRunState
+from app.ai_core.context_packet import DecisionObligation, specialist_packet
 from app.connectors.tool_contracts import read_tool_input_schemas
+from app.core.config import get_settings
 
 
 class FinanceContextBuilder:
@@ -145,6 +147,46 @@ class FinanceContextBuilder:
             "allowed_tool_schemas": self._scoped_tool_schemas,
             "output_contract": COMPACT_STEP_DECISION_CONTRACT,
         }
+
+        if get_settings().agent_specialist_b1_enabled:
+            user_payload["output_contract"] = {
+                **COMPACT_STEP_DECISION_CONTRACT,
+                "read_tasks": [
+                    {
+                        "task_id": "node",
+                        "tool_name": "string",
+                        "args": {},
+                        "depends_on": [],
+                        "arg_refs": {},
+                    }
+                ],
+                "read_tasks_rule": "Use only with PARALLEL_READ_TOOLS and empty tool_calls.",
+            }
+        if get_settings().agent_semantic_context_enabled:
+            user_payload.pop("authoritative_facts")
+            user_payload.pop("executed_tool_calls", None)
+            user_payload["target_entities"] = {
+                key: value
+                for key, value in state.target_entities.items()
+                if key in {"order_id", "payment_id", "refund_id", "product_id"}
+            }
+            user_payload["context_packet"] = specialist_packet(
+                state.authoritative_observations + state.tool_errors,
+                obligations=(
+                    DecisionObligation(
+                        "exact_payment_confirmation",
+                        "AMBIGUOUS"
+                        if rec.summary.ambiguous_candidate_count >= 2
+                        else "MISSING"
+                        if rec.summary.confirmed_paid_amount_minor is None
+                        else "SATISFIED",
+                        tuple(bundle.evidence_ids)
+                        if rec.summary.confirmed_paid_amount_minor is not None
+                        and rec.summary.ambiguous_candidate_count < 2
+                        else (),
+                    ),
+                ),
+            )
 
         untrusted_block = json.dumps(
             [

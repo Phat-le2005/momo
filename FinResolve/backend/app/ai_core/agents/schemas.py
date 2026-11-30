@@ -16,7 +16,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.ai_core.schemas import FORBIDDEN_PRIVILEGE_KEYS
+from app.ai_core.schemas import FORBIDDEN_PRIVILEGE_KEYS, ReadTaskSpec
 
 _URL_RE = re.compile(
     r"(?:https?|ftp|file|ws|wss|gopher|javascript|data)://",
@@ -155,6 +155,7 @@ class AgentStepDecision(BaseModel):
 
     action_kind: AgentStepActionKind
     tool_calls: list[ToolCallRequest] = Field(default_factory=list)
+    read_tasks: list[ReadTaskSpec] | None = Field(default=None, min_length=1, max_length=6)
     hypotheses: list[AgentHypothesis] = Field(default_factory=list)
     findings: list[AgentFinding] = Field(default_factory=list)
     missing_information: list[str] = Field(default_factory=list)
@@ -165,6 +166,10 @@ class AgentStepDecision(BaseModel):
 
     @model_validator(mode="after")
     def _validate_action_consistency(self) -> AgentStepDecision:
+        if self.read_tasks is not None:
+            if self.tool_calls or self.action_kind != AgentStepActionKind.PARALLEL_READ_TOOLS:
+                raise ValueError("read_tasks requires PARALLEL_READ_TOOLS without tool_calls")
+            return self
         if self.action_kind == AgentStepActionKind.READ_TOOL and len(self.tool_calls) != 1:
             raise ValueError("READ_TOOL action requires exactly 1 ToolCallRequest")
         if self.action_kind == AgentStepActionKind.PARALLEL_READ_TOOLS and not self.tool_calls:

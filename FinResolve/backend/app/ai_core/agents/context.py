@@ -19,7 +19,9 @@ from app.ai_core.agents.budget import BudgetNode, DeadlineController
 from app.ai_core.agents.definitions import AgentDefinition, LoadedSystemPrompt
 from app.ai_core.agents.schemas import AgentStepActionKind
 from app.ai_core.agents.state import AgentRunState
+from app.ai_core.context_packet import specialist_packet
 from app.connectors.tool_contracts import read_tool_input_schemas
+from app.core.config import get_settings
 
 PRESERVED_FINANCIAL_KEYS: frozenset[str] = frozenset(
     {
@@ -234,6 +236,32 @@ class RoleContextBuilder:
             "allowed_tool_schemas": self._scoped_tool_schemas,
             "output_contract": COMPACT_STEP_DECISION_CONTRACT,
         }
+
+        if get_settings().agent_specialist_b1_enabled:
+            user_payload["output_contract"] = {
+                **COMPACT_STEP_DECISION_CONTRACT,
+                "read_tasks": [
+                    {
+                        "task_id": "node",
+                        "tool_name": "string",
+                        "args": {},
+                        "depends_on": [],
+                        "arg_refs": {},
+                    }
+                ],
+                "read_tasks_rule": "Use only with PARALLEL_READ_TOOLS and empty tool_calls.",
+            }
+        if get_settings().agent_semantic_context_enabled:
+            user_payload.pop("authoritative_facts")
+            user_payload.pop("executed_tool_calls", None)
+            user_payload["target_entities"] = {
+                key: value
+                for key, value in state.target_entities.items()
+                if key in {"order_id", "payment_id", "refund_id", "product_id"}
+            }
+            user_payload["context_packet"] = specialist_packet(
+                state.authoritative_observations + state.tool_errors,
+            )
 
         untrusted_block = json.dumps(
             [

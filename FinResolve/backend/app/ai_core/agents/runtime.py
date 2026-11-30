@@ -57,6 +57,7 @@ from app.ai_core.agents.scoped_tools import (
     ScopedAgentToolExecutor,
 )
 from app.ai_core.agents.state import AgentEvidenceKind, AgentRunState
+from app.ai_core.context_packet import ContextPacketOverflowError
 from app.ai_core.model_adapter import LLMModelAdapter, ModelAdapter
 from app.ai_core.telemetry import (
     BudgetExhaustedError,
@@ -625,7 +626,11 @@ class IndependentAgentRuntime:
 
                 kind = decision.action_kind
                 if kind in (AgentStepActionKind.READ_TOOL, AgentStepActionKind.PARALLEL_READ_TOOLS):
-                    outcomes = tool_exec.execute_batch(decision.tool_calls)
+                    try:
+                        outcomes = tool_exec.execute_graph(decision.tool_calls, decision.read_tasks)
+                    except ValueError as exc:
+                        state.validation_feedback = str(exc)
+                        continue
                     for oc in outcomes:
                         if oc.status == "CACHED":
                             dup_suppressed += 1
@@ -699,6 +704,11 @@ class IndependentAgentRuntime:
             state.run_status = AgentRunStatus.TIMED_OUT
             outcome = AgentOutcome.TIMED_OUT
             term_reason = AgentTerminationReason.DEADLINE_EXCEEDED
+        except ContextPacketOverflowError:
+            state.missing_information.append("CONTEXT_PACKET_OVERFLOW")
+            state.run_status = AgentRunStatus.COMPLETED
+            outcome = AgentOutcome.INCOMPLETE
+            term_reason = AgentTerminationReason.INSUFFICIENT_EVIDENCE
         except BudgetExhaustedError:
             state.run_status = AgentRunStatus.BUDGET_EXHAUSTED
             outcome = AgentOutcome.BUDGET_EXHAUSTED

@@ -49,6 +49,7 @@ class ExtractedPaymentFact:
     verified_at: str | None
     evidence_id: str
     source: str
+    payment_confirmation: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,7 @@ class ExtractedFinancialBundle:
     payments: dict[str, ExtractedPaymentFact] = field(default_factory=dict)
     refunds: dict[str, ExtractedRefundFact] = field(default_factory=dict)
     payment_candidates: list[ExtractedPaymentFact] = field(default_factory=list)
+    ambiguous_candidate_count: int = 0
     policy_refs: list[str] = field(default_factory=list)
     evidence_ids: list[str] = field(default_factory=list)
     has_refund_history_observation: bool = False
@@ -100,6 +102,23 @@ def extract_financial_bundle(state: AgentRunState) -> ExtractedFinancialBundle:
                         ref = str(h["ref"])
                         if ref not in bundle.policy_refs:
                             bundle.policy_refs.append(ref)
+            continue
+
+        if (
+            obs.tool_name == "find_payment_candidates"
+            and obs.evidence_kind == AgentEvidenceKind.UNKNOWN
+        ):
+            candidates = payload.get("candidates")
+            if isinstance(candidates, list):
+                count = len(
+                    {
+                        row.get("payment_id") or row.get("id")
+                        for row in candidates
+                        if isinstance(row, dict)
+                        and isinstance(row.get("payment_id") or row.get("id"), str)
+                    }
+                )
+                bundle.ambiguous_candidate_count = max(bundle.ambiguous_candidate_count, count)
             continue
 
         if obs.tool_name == "get_order" and obs.evidence_kind == AgentEvidenceKind.OBSERVED_FACT:
@@ -162,6 +181,9 @@ def extract_financial_bundle(state: AgentRunState) -> ExtractedFinancialBundle:
                         else None
                     ),
                     verified_at=str(raw_pay["verified_at"]) if raw_pay.get("verified_at") else None,
+                    payment_confirmation=raw_pay.get("authoritative_success")
+                    if type(raw_pay.get("authoritative_success")) is bool
+                    else None,
                     evidence_id=obs.evidence_id,
                     source=obs.source,
                 )
@@ -198,6 +220,9 @@ def extract_financial_bundle(state: AgentRunState) -> ExtractedFinancialBundle:
                             else None
                         ),
                         verified_at=str(item["verified_at"]) if item.get("verified_at") else None,
+                        payment_confirmation=item.get("authoritative_success")
+                        if type(item.get("authoritative_success")) is bool
+                        else None,
                         evidence_id=obs.evidence_id,
                         source=obs.source,
                     )
