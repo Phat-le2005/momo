@@ -7,3 +7,5 @@
 The deterministic context compiler keeps typed IDs, amounts, currency, versions, status and explicit gaps supplied by the source. It strips noncontract payload fields. Policy and experience use advisory references. Finance preserves its deterministic reconciliation, and its obligation hint uses the same reconciliation result. The compiler reports overflow before returning a partial mandatory packet. The Gateway still authorizes and budgets its real input.
 
 The server can issue an order refresh after verifying that its actual simulator version advanced from a linked observation. The one-use ticket binds Case, grants, subject, arguments and version. A stale reply cannot satisfy the refresh barrier. Planner-facing refresh strings and booleans carry no authority.
+
+The existing Policy Engine also filters reuse-marked evidence at its own boundary, independent of filtering in the runtime proposal builder. The regression exercises both cache and follower markers against an otherwise-valid synthetic proposal.

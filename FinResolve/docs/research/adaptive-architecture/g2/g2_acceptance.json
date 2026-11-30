@@ -14,13 +14,15 @@
       "master_priority": "P0",
       "requirement": "Existing payment evidence then >10 recent logs: mandatory identity/amount/version/authority retained in projection.",
       "required_offline": true,
-      "status": "BLOCKED",
-      "evidence_refs": [],
-      "test_sha": null,
-      "observed": null,
-      "transport": null,
-      "database": null,
-      "note": "Early payment fixture covers amount and identity. Version and authority were measured on a separate fixture. Compound case remains open."
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_packet_preserves_early_payment_and_strips_noncontract_fields"
+      ],
+      "test_sha": "79407a10c5b327bea2f1d20b540dcb41d5a37fe6",
+      "observed": "25 later gaps did not displace identity, amount, version or authority.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": null
     },
     {
       "id": "B02",
@@ -178,13 +180,16 @@
       "master_priority": "P0",
       "requirement": "Cache hit does not pretend fresh observation/current-run provenance; action contract still enforced.",
       "required_offline": true,
-      "status": "BLOCKED",
-      "evidence_refs": [],
-      "test_sha": null,
-      "observed": null,
-      "transport": null,
-      "database": null,
-      "note": "Reuse has original time and explicit use mode. Compound action and verifier denial test with reused evidence is open."
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_policy_guard_rejects_reused_order_provenance",
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_scope_version_and_durable_logical_budget"
+      ],
+      "test_sha": "79407a10c5b327bea2f1d20b540dcb41d5a37fe6",
+      "observed": "Paired cache and flight reuse controls failed the real Policy Engine even with the source and legacy Evidence kind present.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": null
     },
     {
       "id": "B14",
@@ -271,13 +276,15 @@
       "master_priority": "P0",
       "requirement": "Typed arg_ref order→candidate→payment with independent refund; exact schema validation and source output binding.",
       "required_offline": true,
-      "status": "BLOCKED",
-      "evidence_refs": [],
-      "test_sha": null,
-      "observed": null,
-      "transport": null,
-      "database": null,
-      "note": "A real Finance typed DAG executed order, candidates and exact payment through the registry. Independent refund in the same new application test is open."
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_finance_runtime_executes_real_registry_dag"
+      ],
+      "test_sha": "79407a10c5b327bea2f1d20b540dcb41d5a37fe6",
+      "observed": "Finance executed the order-to-candidate-to-exact-payment chain and independent refund lookup through the actual B1 registry. All four physical observations persisted.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": null
     },
     {
       "id": "C03",
@@ -351,13 +358,15 @@
       "master_priority": "P0",
       "requirement": "Multi-agent concurrency shares physical read caps/governor, no per-Agent multiplication.",
       "required_offline": true,
-      "status": "BLOCKED",
-      "evidence_refs": [],
-      "test_sha": null,
-      "observed": null,
-      "transport": null,
-      "database": null,
-      "note": "PostgreSQL slot admission is implemented. Multi-process distinct-key cap saturation at both caps remains open."
+      "status": "PASS",
+      "evidence_refs": [
+        "pg-process-results.json"
+      ],
+      "test_sha": "79407a10c5b327bea2f1d20b540dcb41d5a37fe6",
+      "observed": "Eight processes exercised each physical cap. One source started four reads and denied four. Two sources started six reads and denied two.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": null
     },
     {
       "id": "C09",
@@ -489,7 +498,7 @@
       "observed": null,
       "transport": null,
       "database": null,
-      "note": "Session locks release when a backend ends. Crash-before/after-start lifecycle and reconciliation for abandoned unique keys are open."
+      "note": "Killed owner after dispatch in a versioned simulator lookup. Successor recorded the old row UNKNOWN and its new read COMPLETE. Pre-start crash and full abandoned-key reconciliation remain open."
     },
     {
       "id": "X05",
@@ -551,5 +560,5 @@
   "real_payment_requests": 0,
   "public_deployment": false,
   "stop_marker": "STOP_FOR_G2_REVIEW",
-  "source_checkpoint_sha": "d1749eb537119cc3578674e397f09c829a0e2068"
+  "source_checkpoint_sha": "79407a10c5b327bea2f1d20b540dcb41d5a37fe6"
 }

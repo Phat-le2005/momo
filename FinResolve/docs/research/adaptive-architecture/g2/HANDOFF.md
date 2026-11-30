@@ -4,9 +4,9 @@
 
 - Research branch `research/adaptive-agent-g2-shared-evidence-b1`
 - Accepted G1 `635bc348f1bbb4af0aa69e3841cafef948dba51b`
-- Source checkpoint `d1749eb537119cc3578674e397f09c829a0e2068`
+- Source checkpoint `79407a10c5b327bea2f1d20b540dcb41d5a37fe6`
 - Observed main `d321538daafaa8dd6a8142df8d90d6b2d5abea17`, an ancestor of G1
-- Mandatory offline criteria `7 PASS / 32 BLOCKED / 1 NOT_RUN` in the committed matrix before remote attestation
+- Mandatory offline criteria `11 PASS / 28 BLOCKED / 1 NOT_RUN` in the committed matrix before remote attestation
 
 The implementation adds scoped PostgreSQL read attempts and consumer links for managed simulator investigations, simulator order-version cache reuse, one-use server refresh tickets, a typed context projection and a specialist adapter to the existing B1 scheduler. Legacy single and batch readers share admission where the caller can release its transaction. The same classifier separates policy and experience from facts on both runtimes. Gemini G1 remains the only inference gateway. The existing ZaloPay Shared restrictions and payment write contracts remain in force.
 
