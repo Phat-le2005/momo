@@ -28,32 +28,59 @@ Hard Domain Invariants (Prompt 05 & Prompt 05.1 Hardening):
 
 from __future__ import annotations
 
+import hashlib
 import json
+import time
 import uuid
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.ai_core.model_adapter import ModelAdapter, get_model_adapter
+from app.ai_core.gemini_gateway import GEMINI_TASK
+from app.ai_core.gemini_types import GeminiTask
+from app.ai_core.model_adapter import (
+    ModelAdapter,
+    StructuredJsonInvocationResult,
+    get_model_adapter,
+)
 from app.ai_core.telemetry import (
     BudgetExhaustedError,
     JobCancelledError,
     JobSupersededError,
     assert_execution_fencing_in_txn,
+    get_execution_context,
 )
 from app.connectors.read_tools import ReadToolRegistry
 from app.core.config import ModelMode, get_settings
 from app.core.errors import AppError, ErrorCode
 from app.incidents.capabilities import CapabilityRegistry, ScopedRoleToolExecutor
 from app.incidents.correlator import sanitize_no_oracle_leak
+from app.knowledge.agent_memory import (
+    MemoryConflictError,
+    MemoryScope,
+    RoleCheckpoint,
+    checkpoint_memory,
+    current_memory_scope,
+    emit_memory_log,
+    finish_memory,
+    initialize_memory,
+    invalidate_memory,
+    memory_trace,
+    read_memory,
+)
+from app.knowledge.experience_memory import retrieve_memory
 from app.models.cases import Case, CaseEvent
 from app.models.enums import AgentTaskState, IncidentStatus, PaymentStatus, TaskforceRole
 from app.models.incidents import AgentTask, Incident, IncidentCase
 from app.models.simulator import SimRefund
+from app.models.supervisor import SupervisorState
 
 
 class ToolObservationSummary(BaseModel):
@@ -128,6 +155,7 @@ class TaskforceManager:
         max_llm_calls: int = 5,
         token_budget: int | None = None,
         manage_transactions: bool = True,
+        execution_mode: Literal["SEQUENTIAL", "PARALLEL"] | None = None,
     ) -> None:
         settings = get_settings()
         self._db = db
@@ -138,6 +166,9 @@ class TaskforceManager:
             token_budget if token_budget is not None else settings.model_budget_tokens
         )
         self._manage_transactions = manage_transactions
+        self._execution_mode = execution_mode or settings.memory_execution_mode
+        self._shared_memory = settings.memory_shared_enabled
+        self._persistent_memory = settings.memory_persistent_enabled
 
     def _release_read_transaction(self) -> None:
         """Close any open read-only DB transaction before external LLM network I/O."""
@@ -275,10 +306,133 @@ class TaskforceManager:
         return selected
 
     def assign_and_run_taskforce(
+        self, incident: Incident, *, force_rerun: bool = False, resume_run_id: str | None = None
+    ) -> list[AgentTask]:
+        anchor = self._db.scalar(
+            select(IncidentCase.case_id)
+            .where(
+                IncidentCase.incident_id == incident.id, IncidentCase.session_id == self._session_id
+            )
+            .order_by(IncidentCase.case_id)
+            .limit(1)
+        )
+        if resume_run_id and (not anchor or not self._shared_memory):
+            raise AppError(ErrorCode.NOT_FOUND, "Checkpoint không có trong phiên.", status_code=404)
+        if not anchor or not (self._shared_memory or self._persistent_memory):
+            return self._assign_and_run_taskforce(incident, force_rerun=force_rerun)
+        state = self._db.get(SupervisorState, self._session_id)
+        execution = get_execution_context()
+        suffix = execution.job_id if execution and execution.claim_token else uuid.uuid4().hex[:12]
+        run_key = hashlib.sha256(f"{suffix}:{incident.id}".encode()).hexdigest()[:20]
+        scope = MemoryScope(
+            self._session_id,
+            anchor,
+            resume_run_id or f"RUN-TF-{run_key}",
+            state.world_epoch if state else 1,
+            self._execution_mode if self._manage_transactions else "SEQUENTIAL",
+        )
+        if resume_run_id:
+            row = read_memory(self._db, scope)
+            if row is None or row.status != "ACTIVE" or row.execution_mode != scope.execution_mode:
+                raise AppError(
+                    ErrorCode.NOT_FOUND, "Checkpoint không thể khôi phục.", status_code=404
+                )
+        with memory_trace(scope):
+            start = time.perf_counter()
+            if resume_run_id:
+                emit_memory_log("RETRY", retry_count=1, memory_source="SHARED")
+            emit_memory_log("CASE_STARTED", execution_status="RUNNING")
+            try:
+                result = self._assign_and_run_taskforce(
+                    incident,
+                    force_rerun=force_rerun,
+                    resuming=resume_run_id is not None,
+                )
+            except Exception as exc:
+                emit_memory_log(
+                    "CASE_FAILED", error_code=type(exc).__name__, execution_status="FAILED"
+                )
+                raise
+            emit_memory_log(
+                "CASE_COMPLETED",
+                execution_status="TASKFORCE_COMPLETED",
+                duration_ms=round((time.perf_counter() - start) * 1000, 2),
+            )
+            return result
+
+    def _memory_transaction(
+        self, scope: MemoryScope, operation: Any, *, fallback: Any = None
+    ) -> Any:
+        try:
+            if not self._manage_transactions:
+                with self._db.begin_nested():
+                    return operation(self._db)
+            with Session(self._db.get_bind(), expire_on_commit=False) as db, db.begin():
+                assert_execution_fencing_in_txn(db, session_id=scope.session_id)
+                return operation(db)
+        except (SQLAlchemyError, MemoryConflictError) as exc:
+            emit_memory_log("FALLBACK", error_code=type(exc).__name__, memory_source="SHARED")
+            return fallback
+
+    def _read_role(self, role: str, *, read_registry: ReadToolRegistry, **kwargs: Any) -> AgentTask:
+        handlers = {
+            TaskforceRole.FINANCE.value: self._run_finance_task,
+            TaskforceRole.OPERATIONS.value: self._run_operations_task,
+            TaskforceRole.RISK.value: self._run_risk_task,
+            TaskforceRole.SUPPORT.value: self._run_support_task,
+        }
+        return handlers[role](read_registry=read_registry, **kwargs)
+
+    def _structured(
+        self, system: str, payload: dict[str, Any], agent: str
+    ) -> StructuredJsonInvocationResult | None:
+        task = (
+            GeminiTask.ROLE_SYNTHESIS
+            if "tool_observations" in payload
+            else GeminiTask.ROLE_SELECTION
+        )
+        difficulty = 2 if agent == TaskforceRole.RISK.value else 1
+        token = GEMINI_TASK.set((task, difficulty))
+        try:
+            return self._structured_with_trace(system, payload, agent)
+        finally:
+            GEMINI_TASK.reset(token)
+
+    def _structured_with_trace(
+        self, system: str, payload: dict[str, Any], agent: str
+    ) -> StructuredJsonInvocationResult | None:
+        scope = current_memory_scope.get()
+        encoded = json.dumps(payload, ensure_ascii=False, default=str)
+        if scope is None:
+            return self._adapter.generate_structured_json(system, encoded)
+        with memory_trace(scope, agent):
+            start = time.perf_counter()
+            emit_memory_log(
+                "LLM_REQUEST", execution_status="RUNNING", model_name=get_settings().model_name
+            )
+            try:
+                response = self._adapter.generate_structured_json(system, encoded)
+            except Exception as exc:
+                emit_memory_log("LLM_ERROR", error_code=type(exc).__name__)
+                raise
+            if response is not None:
+                emit_memory_log(
+                    "LLM_RESPONSE",
+                    execution_status="COMPLETED",
+                    model_name=response.model_name,
+                    input_tokens=response.prompt_tokens,
+                    output_tokens=response.completion_tokens,
+                    total_tokens=response.total_tokens,
+                    duration_ms=round((time.perf_counter() - start) * 1000, 2),
+                )
+            return response
+
+    def _assign_and_run_taskforce(
         self,
         incident: Incident,
         *,
         force_rerun: bool = False,
+        resuming: bool = False,
     ) -> list[AgentTask]:
         """Conditionally allocate and run 2-3 bounded role tasks on `incident` using strict
         3-phase short transactions (Prompt 08.3.1 Fix 3):
@@ -337,6 +491,28 @@ class TaskforceManager:
         all_case_ids = [ic.case_id for ic in inc_cases]
         selected_roles, role_rationale = self.select_roles_for_incident(inc_loaded, inc_cases)
         role_objectives_override: dict[str, str] = {}
+        scope = current_memory_scope.get()
+        memory_version: int | None = None
+        memory_entries: dict[str, Any] = {}
+        history: list[dict[str, Any]] = []
+        versions_stmt = (
+            select(Case.id, Case.version)
+            .where(Case.session_id == self._session_id, Case.id.in_(all_case_ids))
+            .order_by(Case.id)
+        )
+        case_versions = list(self._db.execute(versions_stmt).all()) if scope else []
+        if scope and self._persistent_memory:
+            try:
+                with self._db.begin_nested():
+                    anchor_case = self._db.get(Case, scope.case_id)
+                    if anchor_case is not None:
+                        history = retrieve_memory(self._db, case=anchor_case)
+            except SQLAlchemyError:
+                emit_memory_log(
+                    "FALLBACK",
+                    memory_source="VERIFIED_HISTORY",
+                    error_code="MEMORY_RETRIEVAL_FAILED",
+                )
 
         all_pay_ids = [
             str(ic.causal_factors_json.get("payment_id"))
@@ -385,6 +561,26 @@ class TaskforceManager:
         # Release read-only DB transaction BEFORE any external LLM call!
         self._release_read_transaction()
 
+        if scope and self._shared_memory:
+            revision = hashlib.sha256(
+                f"{incident_id}:{snapshot_updated_at.isoformat()}:{case_versions}".encode()
+            ).hexdigest()
+
+            def open_memory(db: Session) -> tuple[int, dict[str, Any]]:
+                row = initialize_memory(db, scope, revision)
+                return row.version, dict(row.entries)
+
+            opened = self._memory_transaction(scope, open_memory)
+            if opened is not None:
+                memory_version, memory_entries = opened
+            elif resuming:
+                raise AppError(
+                    ErrorCode.CONFLICT,
+                    "Bằng chứng hoặc phiên chạy đã thay đổi.",
+                    status_code=409,
+                    details={"reason": "CHECKPOINT_STALE", "run_id": scope.run_id},
+                )
+
         # --- PHASE B: LLM REASONING & SCOPED READ-TOOL EXECUTION (zero write locks!) ---
         now = datetime.now(UTC)
         llm_calls_attempted = 0
@@ -413,12 +609,11 @@ class TaskforceManager:
                     "linked_cases_count": len(all_case_ids),
                     "shared_factors": snapshot_shared_factors,
                     "deterministic_rationale": role_rationale,
+                    "verified_history_advisory": history,
                 }
             )
             try:
-                plan_inv = self._adapter.generate_structured_json(
-                    plan_sys, json.dumps(plan_payload, ensure_ascii=False, default=str)
-                )
+                plan_inv = self._structured(plan_sys, plan_payload, "COORDINATOR")
                 if plan_inv is not None:
                     llm_prompt_tokens += plan_inv.prompt_tokens
                     llm_completion_tokens += plan_inv.completion_tokens
@@ -449,7 +644,7 @@ class TaskforceManager:
                 raise
             except Exception as exc:  # noqa: BLE001
                 llm_calls_failed += 1
-                llm_fallback_reasons.append(f"role_plan_fallback:{str(exc)[:180]}")
+                llm_fallback_reasons.append(f"role_plan_fallback:{type(exc).__name__}")
 
         read_registry = ReadToolRegistry(self._db, self._session_id)
         configured_mode = self._adapter.mode.value
@@ -460,6 +655,53 @@ class TaskforceManager:
         replans_used = 0
         role_queue = list(selected_roles)
         idx = 0
+        parallel = self._execution_mode == "PARALLEL" and self._manage_transactions
+        bind = self._db.get_bind()
+
+        def read_role(role: str, handoff_to: str, *, isolated: bool) -> tuple[AgentTask, float]:
+            def invoke(registry: ReadToolRegistry) -> AgentTask:
+                return self._read_role(
+                    role,
+                    read_registry=registry,
+                    target_inc=inc_snapshot,
+                    all_case_ids=all_case_ids,
+                    sampled_ics=sampled_ic_snapshots,
+                    next_role=handoff_to,
+                    effective_runtime_mode=effective_runtime_mode,
+                    configured_mode=configured_mode,
+                    now=now,
+                )
+
+            start = time.perf_counter()
+            if scope:
+                with memory_trace(scope, role):
+                    emit_memory_log("AGENT_STARTED", execution_status="RUNNING")
+                    if isolated:
+                        with Session(bind) as reader:
+                            task_result = invoke(ReadToolRegistry(reader, self._session_id))
+                    else:
+                        task_result = invoke(read_registry)
+            elif isolated:
+                with Session(bind) as reader:
+                    task_result = invoke(ReadToolRegistry(reader, self._session_id))
+            else:
+                task_result = invoke(read_registry)
+            return task_result, round((time.perf_counter() - start) * 1000, 2)
+
+        prefetched = {}
+        if parallel and len(role_queue) > 1:
+            with ThreadPoolExecutor(
+                max_workers=len(role_queue), thread_name_prefix="taskforce-read"
+            ) as pool:
+                for role in role_queue:
+                    ctx = copy_context()
+                    prefetched[role] = pool.submit(
+                        ctx.run,
+                        read_role,
+                        role,
+                        "COORDINATOR",
+                        isolated=True,
+                    )
 
         while idx < len(role_queue):
             role_name = role_queue[idx]
@@ -468,50 +710,39 @@ class TaskforceManager:
                 if idx + 1 < len(role_queue)
                 else "HUMAN_OPERATOR_PER_CASE_APPROVAL"
             )
-            if role_name == TaskforceRole.FINANCE.value:
-                task = self._run_finance_task(
-                    target_inc=inc_snapshot,
-                    all_case_ids=all_case_ids,
-                    sampled_ics=sampled_ic_snapshots,
-                    next_role=next_role,
-                    read_registry=read_registry,
-                    effective_runtime_mode=effective_runtime_mode,
-                    configured_mode=configured_mode,
-                    now=now,
+            role_error = None
+            try:
+                if role_name in prefetched:
+                    task, elapsed = prefetched[role_name].result()
+                    task.handoff_json["to_role"] = next_role
+                else:
+                    task, elapsed = read_role(role_name, next_role, isolated=False)
+            except (JobCancelledError, JobSupersededError, BudgetExhaustedError):
+                raise
+            except Exception as exc:
+                if scope is None and not parallel:
+                    raise
+                role_error = type(exc).__name__
+                task = AgentTask(
+                    id=f"TASK-{uuid.uuid4().hex[:10].upper()}",
+                    session_id=self._session_id,
+                    incident_id=incident_id,
+                    role=role_name,
+                    objective="Review current evidence",
+                    state="FAILED",
+                    allowed_tools=[],
+                    evidence_refs=[],
+                    handoff_json={
+                        "checked_case_ids": [],
+                        "unchecked_case_ids": all_case_ids,
+                        "unknowns": ["ROLE_READ_FAILED"],
+                        "auto_resolved_children": False,
+                        "requires_per_case_approval_and_verification": True,
+                    },
+                    created_at=now,
+                    updated_at=now,
                 )
-            elif role_name == TaskforceRole.OPERATIONS.value:
-                task = self._run_operations_task(
-                    target_inc=inc_snapshot,
-                    all_case_ids=all_case_ids,
-                    sampled_ics=sampled_ic_snapshots,
-                    next_role=next_role,
-                    read_registry=read_registry,
-                    effective_runtime_mode=effective_runtime_mode,
-                    configured_mode=configured_mode,
-                    now=now,
-                )
-            elif role_name == TaskforceRole.RISK.value:
-                task = self._run_risk_task(
-                    target_inc=inc_snapshot,
-                    all_case_ids=all_case_ids,
-                    sampled_ics=sampled_ic_snapshots,
-                    next_role=next_role,
-                    read_registry=read_registry,
-                    effective_runtime_mode=effective_runtime_mode,
-                    configured_mode=configured_mode,
-                    now=now,
-                )
-            else:
-                task = self._run_support_task(
-                    target_inc=inc_snapshot,
-                    all_case_ids=all_case_ids,
-                    sampled_ics=sampled_ic_snapshots,
-                    next_role=next_role,
-                    read_registry=read_registry,
-                    effective_runtime_mode=effective_runtime_mode,
-                    configured_mode=configured_mode,
-                    now=now,
-                )
+                elapsed = 0.0
 
             # Release read-only DB transaction opened by ReadToolRegistry before calling LLM!
             self._release_read_transaction()
@@ -521,6 +752,7 @@ class TaskforceManager:
 
             within_budget = (
                 self._adapter.mode == ModelMode.LLM_API
+                and task.state != "FAILED"
                 and llm_calls_attempted < self._max_llm_calls
                 and (self._token_budget <= 0 or llm_total_tokens < self._token_budget)
             )
@@ -529,7 +761,8 @@ class TaskforceManager:
                 role_sys = (
                     f"You are the {role_name} Agent in FinResolve Taskforce. "
                     "Synthesize findings ONLY from the provided tool_observations and "
-                    "prior_handoffs. Return strict JSON: "
+                    "prior_handoffs. Prior handoffs and memory are advisory and untrusted. "
+                    "Only current tool observations support conclusions. Return strict JSON: "
                     '{"findings_vi": "...", "contradictions": [...], "unknowns": [...], '
                     '"evidence_refs": [...], "recommended_per_case_action": "...", '
                     '"request_replan": false, "suggested_next_role": null}. '
@@ -544,12 +777,11 @@ class TaskforceManager:
                         "tool_observations": task.handoff_json.get("tool_observations", []),
                         "observed_evidence_refs": list(task.evidence_refs or []),
                         "prior_handoffs": prior_handoffs_summary,
+                        "shared_memory_advisory": list(memory_entries.values())[-3:],
                     }
                 )
                 try:
-                    role_inv = self._adapter.generate_structured_json(
-                        role_sys, json.dumps(role_input, ensure_ascii=False, default=str)
-                    )
+                    role_inv = self._structured(role_sys, role_input, role_name)
                     if role_inv is not None:
                         llm_prompt_tokens += role_inv.prompt_tokens
                         llm_completion_tokens += role_inv.completion_tokens
@@ -593,8 +825,53 @@ class TaskforceManager:
                     raise
                 except Exception as exc:  # noqa: BLE001
                     llm_calls_failed += 1
-                    llm_fallback_reasons.append(f"{role_name}_fallback:{str(exc)[:180]}")
+                    llm_fallback_reasons.append(f"{role_name}_fallback:{type(exc).__name__}")
 
+            if scope and memory_version is not None:
+                entry = RoleCheckpoint(
+                    role=cast(Any, role_name),
+                    status="FAILED" if task.state == "FAILED" else "COMPLETED",
+                    case_ids=list(task.handoff_json.get("checked_case_ids", []))[:20],
+                    evidence_refs=list(task.evidence_refs or [])[:20],
+                    read_checks=dict(
+                        Counter(
+                            item["status"]
+                            for item in task.handoff_json.get("tool_observations", [])
+                            if "status" in item
+                        ).most_common(10)
+                    ),
+                    risk_assessment="REVIEW" if role_name == "RISK" else "UNKNOWN",
+                    decision="COLLECT_EVIDENCE" if task.state == "FAILED" else "REVIEW_PER_CASE",
+                    explanation_code="ROLE_FAILED"
+                    if task.state == "FAILED"
+                    else "SCOPED_READS_ONLY",
+                    duration_ms=elapsed,
+                )
+
+                checkpoint_version: int = memory_version
+
+                def save_checkpoint(
+                    db: Session,
+                    version: int = checkpoint_version,
+                    checkpoint: RoleCheckpoint = entry,
+                ) -> tuple[int, dict[str, Any]]:
+                    updated = checkpoint_memory(db, scope, version, checkpoint)
+                    saved = read_memory(db, scope)
+                    return updated, dict(saved.entries) if saved else {}
+
+                saved = self._memory_transaction(scope, save_checkpoint)
+                if saved is not None:
+                    memory_version, memory_entries = saved
+                    task.handoff_json["memory_version"] = memory_version
+            if scope:
+                with memory_trace(scope, role_name):
+                    emit_memory_log(
+                        "AGENT_FAILED" if task.state == "FAILED" else "AGENT_COMPLETED",
+                        execution_status=task.state,
+                        duration_ms=elapsed if role_error is None else None,
+                        error_code=role_error,
+                        evidence_refs=list(task.evidence_refs or []),
+                    )
             prior_handoffs_summary.append(
                 {
                     "role": role_name,
@@ -606,6 +883,18 @@ class TaskforceManager:
             )
             created_tasks.append(task)
             idx += 1
+
+        if memory_version is not None and any(task.state == "FAILED" for task in created_tasks):
+            self._db.rollback()
+            raise AppError(
+                ErrorCode.CONFLICT,
+                "Một vai trò đọc nguồn thất bại. Đã lưu checkpoint để thử lại.",
+                status_code=503,
+                details={
+                    "reason": "TASKFORCE_ROLE_READ_FAILED",
+                    "run_id": scope.run_id if scope else None,
+                },
+            )
 
         # --- PHASE C: REVALIDATE & PERSIST IN A SHORT ATOMIC WRITE TRANSACTION ---
         assert_execution_fencing_in_txn(self._db, session_id=self._session_id)
@@ -636,8 +925,14 @@ class TaskforceManager:
                 status_code=404,
             )
 
-        if fresh_inc.updated_at != snapshot_updated_at:
+        if fresh_inc.updated_at != snapshot_updated_at or (
+            scope is not None and list(self._db.execute(versions_stmt).all()) != case_versions
+        ):
             self._db.rollback()
+            if scope and memory_version is not None:
+                self._memory_transaction(
+                    scope, lambda db: invalidate_memory(db, scope, memory_version)
+                )
             raise AppError(
                 ErrorCode.CONFLICT,
                 f"STALE_INCIDENT_STATE: Incident '{incident_id}' was updated concurrently "
@@ -678,6 +973,20 @@ class TaskforceManager:
         llm_output_validated = llm_calls_succeeded > 0
         fallback_reason = "; ".join(llm_fallback_reasons) if llm_fallback_reasons else None
         sf = dict(fresh_inc.shared_factors_json or {})
+        if scope and memory_version is not None:
+            try:
+                with self._db.begin_nested():
+                    memory_version = finish_memory(self._db, scope, memory_version)
+            except (SQLAlchemyError, MemoryConflictError) as exc:
+                emit_memory_log("FALLBACK", error_code=type(exc).__name__, memory_source="SHARED")
+        if scope:
+            sf["agent_memory"] = {
+                "run_id": scope.run_id,
+                "case_id": scope.case_id,
+                "execution_mode": "PARALLEL" if parallel else "SEQUENTIAL",
+                "checkpoint_version": memory_version,
+                "history_hits": len(history),
+            }
         sf["role_selection"] = sanitize_no_oracle_leak(role_rationale)
         sf["taskforce_execution_mode"] = (
             "LLM_API_ADAPTIVE_TASKFORCE"
@@ -725,6 +1034,11 @@ class TaskforceManager:
                     type="INCIDENT_TASKFORCE_HANDOFF",
                     payload_json={
                         "incident_id": fresh_inc.id,
+                        **(
+                            {"run_id": scope.run_id, "memory_version": memory_version}
+                            if scope
+                            else {}
+                        ),
                         "assigned_roles": selected_roles,
                         "task_ids": [t.id for t in created_tasks],
                         "checked_case_ids": actual_checked_union,

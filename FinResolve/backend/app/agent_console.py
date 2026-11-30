@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.cases.verification import covers_case_version, order_readback_still_matches
 from app.core.config import get_settings
 from app.core.errors import AppError, ErrorCode
 from app.models.actions import ActionExecution, ActionProposal, Approval, Verification
@@ -72,9 +73,11 @@ def epoch_for(db: Session, sid: str) -> int:
 
 def event_stage(kind: str) -> str:
     k = kind.upper()
+    if k == "NO_ACTION_CONFIRMED":
+        return "verification"
     if "VERIF" in k:
         return "verification"
-    if any(s in k for s in ("POLICY", "APPROVAL", "UNSAFE", "BLOCKED")):
+    if any(s in k for s in ("POLICY", "APPROV", "UNSAFE", "BLOCKED")):
         return "policy"
     if any(s in k for s in ("COMMAND", "EXECUT", "ACTION_FAILED")):
         return "execution"
@@ -110,6 +113,9 @@ class Run:
     evidence: list[Evidence] = field(default_factory=list)
     commands: list[RecoveryCommand] = field(default_factory=list)
     anomaly: AnomalyObservation | None = None
+    case_events: list[CaseEvent] = field(default_factory=list)
+    superseded_verification: bool = False
+    source_current: bool = True
 
 
 def load_runs(db: Session, session: DemoSession) -> tuple[int, dict[str, Run]]:
@@ -198,7 +204,21 @@ def load_runs(db: Session, session: DemoSession) -> tuple[int, dict[str, Run]]:
     for p in props:
         if p.investigation_run_id in runs:
             runs[p.investigation_run_id].proposals.append(p)
-    prop_ids = {p.id for r in runs.values() for p in r.proposals}
+        # A worker execution run is bound by its durable job payload, not by
+        # temporal proximity to the investigation. Keep both run IDs.
+        for run in runs.values():
+            if (
+                run.job
+                and run.job.job_type == "EXECUTE_APPROVED_ACTION"
+                and run.job.payload_json.get("proposal_id") == p.id
+                and run.case
+                and run.case.id == p.case_id
+                and p not in run.proposals
+            ):
+                run.proposals.append(p)
+    # Unbound legacy proposals cannot be attached to a guessed run, but their
+    # newer executions must still invalidate an older Case-level proof.
+    prop_ids = {p.id for p in props}
     executions = (
         list(db.scalars(select(ActionExecution).where(ActionExecution.proposal_id.in_(prop_ids))))
         if prop_ids
@@ -216,6 +236,7 @@ def load_runs(db: Session, session: DemoSession) -> tuple[int, dict[str, Run]]:
     )
     evidence = list(db.scalars(select(Evidence).where(Evidence.session_id == sid)))
     for run in runs.values():
+        run.case_events = [e for e in ces if run.case and e.case_id == run.case.id]
         pids = {p.id for p in run.proposals}
         run.executions = sorted(
             (e for e in executions if e.proposal_id in pids), key=lambda e: e.created_at
@@ -230,7 +251,9 @@ def load_runs(db: Session, session: DemoSession) -> tuple[int, dict[str, Run]]:
         for ce in ces:
             payload = ce.payload_json or {}
             linked = (
-                payload.get("proposal_id") in pids or payload.get("action_execution_id") in xids
+                payload.get("proposal_id") in pids
+                or payload.get("action_execution_id") in xids
+                or payload.get("execution_id") in xids
             )
             if (
                 (payload.get("run_id") == run.id or (not payload.get("run_id") and linked))
@@ -257,6 +280,42 @@ def load_runs(db: Session, session: DemoSession) -> tuple[int, dict[str, Run]]:
         cmd_ids = {str(e.payload["command_id"]) for e in run.events if e.payload.get("command_id")}
         run.commands = [c for c in commands if c.id in cmd_ids]
         run.events.sort(key=lambda e: (e.at, e.key))
+        if run.case and run.case.state == "NO_ACTION":
+            proof = next(
+                (e.payload for e in reversed(run.events) if e.kind == "NO_ACTION_CONFIRMED"), {}
+            )
+            run.source_current = bool(proof) and order_readback_still_matches(
+                db,
+                sid,
+                proof,
+                {
+                    "observed_order_version": proof.get("order_version"),
+                    "observed_order_status": "PAID",
+                    "observed_order_payment_status": "PAID",
+                },
+            )
+        if run.verifications and run.case:
+            latest = run.verifications[-1]
+            execution = next(
+                (e for e in run.executions if e.id == latest.action_execution_id), None
+            )
+            proposal = next(
+                (p for p in run.proposals if execution and p.id == execution.proposal_id), None
+            )
+            if proposal and proposal.action_type == "ORDER_SYNC":
+                run.source_current = order_readback_still_matches(
+                    db,
+                    sid,
+                    proposal.params_json,
+                    latest.postconditions_json,
+                )
+            run.superseded_verification = any(
+                v.case_id == run.case.id and v.checked_at > latest.checked_at for v in versions
+            ) or any(
+                e.created_at > latest.checked_at
+                and any(p.id == e.proposal_id and p.case_id == run.case.id for p in props)
+                for e in executions
+            )
     linked_commands = {c.id for r in runs.values() for c in r.commands}
     for command in commands:
         if command.id not in linked_commands:
@@ -289,11 +348,15 @@ def status_for(run: Run) -> tuple[str, str]:
             return "RUNNING", "Đang thực thi / kiểm chứng"
     if run.verifications:
         v = run.verifications[-1]
+        if not run.source_current:
+            return "UNKNOWN", "Nguồn đã thay đổi sau kiểm chứng; cần điều tra lại"
+        if run.superseded_verification:
+            return "UNKNOWN", "Có thực thi hoặc kiểm chứng mới hơn trong hồ sơ"
         if run.executions and (
             v.action_execution_id != run.executions[-1].id or run.executions[-1].state != "EXECUTED"
         ):
             return "UNKNOWN", "Lần thực thi mới nhất chưa được kiểm chứng"
-        if v.verdict == "PASSED" and run.case and v.case_version == run.case.version:
+        if run.case and covers_case_version(v, run.case, run.case_events):
             return "VERIFIED", "Hậu điều kiện đã được kiểm chứng"
         if v.verdict in {"FAILED", "STILL_INCONSISTENT"}:
             return "STILL_INCONSISTENT", "Hậu điều kiện chưa đạt"
@@ -302,6 +365,16 @@ def status_for(run: Run) -> tuple[str, str]:
         return "WAITING_APPROVAL", "Đề xuất đang chờ phê duyệt"
     if any(p.status == "REJECTED" for p in run.proposals):
         return "BLOCKED", "Đề xuất đã bị từ chối"
+    if (
+        run.case
+        and run.case.state == "NO_ACTION"
+        and run.source_current
+        and any(
+            e.kind == "NO_ACTION_CONFIRMED" and e.payload.get("case_version") == run.case.version
+            for e in run.events
+        )
+    ):
+        return "NO_ACTION", "Đơn đã đúng; không cần hành động"
     terminal = next(
         (
             e
@@ -358,7 +431,14 @@ def summary_for(run: Run) -> AgentRunSummary:
         else ("SUPERVISOR_JOB" if job else "CASE_INVESTIGATION"),
         job_id=job.id if job else None,
         case_id=run.case.id if run.case else None,
-        order_id=run.anomaly.affected_order_id if run.anomaly else None,
+        order_id=run.anomaly.affected_order_id
+        if run.anomaly
+        else next(
+            (p.params_json.get("order_id") for p in run.proposals),
+            next(
+                (e.payload.get("order_id") for e in run.events if e.payload.get("order_id")), None
+            ),
+        ),
         payment_id=run.anomaly.affected_payment_id if run.anomaly else None,
         anomaly_id=run.anomaly.id if run.anomaly else None,
         challenge_id=job.challenge_id if job else None,
@@ -375,7 +455,9 @@ def summary_for(run: Run) -> AgentRunSummary:
         else (f"Tác vụ {job.job_type}" if job else "Lệnh phục hồi"),
         decision_summary_vi=next((e.detail for e in reversed(run.events) if e.detail), None)
         or (job.error_message if job else None),
-        model_mode=str(meta.get("model_mode") or "UNKNOWN"),
+        model_mode="NOT_APPLICABLE"
+        if job and job.job_type == "EXECUTE_APPROVED_ACTION"
+        else str(meta.get("model_mode") or "UNKNOWN"),
         is_fallback=meta.get("is_fallback"),
         tools_called_count=tool_count,
         evidence_count=len(run.evidence),
@@ -544,6 +626,9 @@ def flow_for(run: Run, events: list[TraceEventEnvelope]) -> list[StepNode]:
         statuses["verification"] = status_for(run)[0]
         if statuses["verification"] not in {"VERIFIED", "STILL_INCONSISTENT", "UNKNOWN"}:
             statuses["verification"] = "UNKNOWN"
+    if status_for(run)[0] == "NO_ACTION":
+        statuses["execution"] = "NOT_NEEDED"
+        statuses["verification"] = "NO_ACTION"
     labels = {
         "PASSED": "Đã ghi nhận",
         "TRACE_MISSING": "Chưa có trace",
@@ -555,6 +640,8 @@ def flow_for(run: Run, events: list[TraceEventEnvelope]) -> list[StepNode]:
         "FAILED": "Thất bại",
         "VERIFIED": "Đã kiểm chứng",
         "STILL_INCONSISTENT": "Còn bất nhất",
+        "NOT_NEEDED": "Không cần thực hiện",
+        "NO_ACTION": "Đã đọc lại: không cần hành động",
     }
     if (
         statuses["policy"] in {"WAITING_APPROVAL", "BLOCKED"}

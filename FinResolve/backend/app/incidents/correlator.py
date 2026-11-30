@@ -39,6 +39,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.ai_core.gemini_gateway import GEMINI_TASK
+from app.ai_core.gemini_types import GeminiTask
 from app.ai_core.model_adapter import ModelAdapter, get_model_adapter
 from app.ai_core.telemetry import (
     BudgetExhaustedError,
@@ -323,9 +325,13 @@ class IncidentCorrelator:
             }
         )
         try:
-            inv = self._adapter.generate_structured_json(
-                sys_prompt, json.dumps(payload, ensure_ascii=False, default=str)
-            )
+            route_token = GEMINI_TASK.set((GeminiTask.CORRELATION, 2))
+            try:
+                inv = self._adapter.generate_structured_json(
+                    sys_prompt, json.dumps(payload, ensure_ascii=False, default=str)
+                )
+            finally:
+                GEMINI_TASK.reset(route_token)
             if inv is None:
                 return None
             review = CorrelationReviewOutput.model_validate(inv.data)

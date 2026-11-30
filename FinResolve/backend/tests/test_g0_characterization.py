@@ -427,7 +427,7 @@ def test_g0_shared_zalopay_stays_non_authoritative_across_b1_lookup_variants():
         assert candidates.data["candidates"][0]["authoritative_success"] is False
 
 
-def test_g0_session_fallback_dispatch_leaves_outstanding_reservation(active_session):
+def test_session_model_fallback_settles_each_physical_attempt(active_session):
     sid = active_session["id"]
     seen = []
 
@@ -450,10 +450,7 @@ def test_g0_session_fallback_dispatch_leaves_outstanding_reservation(active_sess
     assert result.total_tokens == 50
     with get_sessionmaker()() as db:
         row = db.get(SupervisorState, sid)
-        assert row.llm_dispatched_count == 2 and row.llm_attempts_count == 1
-        assert row.llm_fallback_count == 1 and row.llm_reserved_calls == 1
-        assert row.llm_reserved_tokens > 0
-        assert row.llm_tokens_used == 0
-    print(
-        "GAP-07 observed: 2 HTTPs, 1 counted attempt, 1 leftover reservation, 0 billed-token proxy"
-    )
+        assert row.llm_dispatched_count == row.llm_attempts_count == 2
+        assert row.llm_reserved_calls == row.llm_reserved_tokens == 0
+        assert row.llm_tokens_used == 50
+        assert row.llm_fallback_count == 0  # No deterministic fallback.

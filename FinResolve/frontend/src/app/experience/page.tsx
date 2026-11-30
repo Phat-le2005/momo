@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CaseWorkflowPanel } from "@/components/experience/CaseWorkflowPanel";
 import { useEffect, useState } from "react";
 import {
   formatMetricOrEmpty,
@@ -43,6 +44,7 @@ export default function ExperienceOverviewPage() {
 
   return (
     <div className="space-y-6">
+      <CaseWorkflowPanel />
       {/* A. Tóm tắt điều hành (1 single truthful sentence) */}
       <section
         aria-label="Tóm tắt điều hành"

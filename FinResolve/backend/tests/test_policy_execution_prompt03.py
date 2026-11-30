@@ -172,6 +172,13 @@ def test_t01_full_e2e_complaint_investigate_propose_approve_execute_verify_resol
     assert len(case_final["verifications"]) == 1
     assert case_final["verifications"][0]["verdict"] == "PASSED"
 
+    # Regression: completing VERIFYING increments the Case version, but must not
+    # invalidate the verification that authorized that exact completion.
+    console = client.get(f"/api/v1/agent-console/runs/{inv_data['run_id']}", headers=guest_headers)
+    assert console.status_code == 200, console.text
+    assert console.json()["summary"]["status"] == "VERIFIED"
+    assert console.json()["flow_steps"][-1]["status"] == "VERIFIED"
+
     events_res = client.get(f"/api/v1/cases/{case_id}/events", headers=guest_headers)
     assert events_res.status_code == 200
     event_types = [e["type"] for e in events_res.json()]

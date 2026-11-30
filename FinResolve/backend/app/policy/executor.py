@@ -42,12 +42,16 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.ai_core.telemetry import assert_execution_fencing_in_txn
 from app.cases.state_machine import can_transition, transition_case
+from app.core.config import get_settings
 from app.core.errors import AppError, ErrorCode
 from app.db.session import get_sessionmaker
+from app.knowledge.agent_memory import MemoryScope, emit_memory_log, memory_trace
+from app.knowledge.experience_memory import consolidate_memory, persist_memory
 from app.models.actions import ActionExecution, ActionProposal, Approval, Verification
 from app.models.cases import Case, CaseEvent
 from app.models.enums import (
@@ -406,12 +410,42 @@ class ActionExecutor:
         simulate_verification_failure: bool = False,
     ) -> ExecutionOutcome:
         with _get_proposal_exec_lock(proposal_id):
-            return self._execute_proposal_locked(
-                proposal_id=proposal_id,
-                idempotency_key=idempotency_key,
-                simulate_timeout=simulate_timeout,
-                simulate_verification_failure=simulate_verification_failure,
-            )
+            scope = None
+            if get_settings().memory_persistent_enabled:
+                case_run = self._db.execute(
+                    select(
+                        ActionProposal.case_id,
+                        ActionProposal.investigation_run_id,
+                    ).where(
+                        ActionProposal.id == proposal_id,
+                        ActionProposal.session_id == self._session_id,
+                    )
+                ).first()
+                if case_run and case_run.case_id:
+                    scope = MemoryScope(
+                        self._session_id,
+                        case_run.case_id,
+                        case_run.investigation_run_id or proposal_id,
+                        1,
+                        "SEQUENTIAL",
+                        "EXECUTOR",
+                    )
+            try:
+                return self._execute_proposal_locked(
+                    proposal_id=proposal_id,
+                    idempotency_key=idempotency_key,
+                    simulate_timeout=simulate_timeout,
+                    simulate_verification_failure=simulate_verification_failure,
+                )
+            except AppError as exc:
+                if scope:
+                    emit_memory_log(
+                        "EXECUTION_BLOCKED",
+                        scope=scope,
+                        execution_status="BLOCKED",
+                        error_code=str(exc.code),
+                    )
+                raise
 
     def _execute_proposal_locked(
         self,
@@ -822,6 +856,17 @@ class ActionExecutor:
         """Open a fresh independent PostgreSQL session after Phase 1 commit to re-read the
         actual committed SimOrder, SimPayment, and SimRefund rows, verify all postconditions,
         and only then transition Case from VERIFYING to RESOLVED (or FAILED)."""
+        # Hold the Case lock through read-back and completion. Do not rebind an
+        # old verification to a concurrently changed Case version.
+        if case_obj is not None:
+            checked_version = case_obj.version
+            self._db.refresh(case_obj, with_for_update=True)
+            if case_obj.version != checked_version:
+                raise AppError(
+                    ErrorCode.CONFLICT,
+                    "CASE_CHANGED_BEFORE_VERIFICATION: cần đọc lại hồ sơ",
+                    status_code=409,
+                )
         verifier = Verifier(self._db, self._session_id)
         verification = verifier.verify_execution(
             execution=execution,
@@ -897,8 +942,44 @@ class ActionExecutor:
                     },
                 )
 
+        scope = None
+        saved_id = None
+        if case_obj is not None and get_settings().memory_persistent_enabled:
+            scope = MemoryScope(
+                self._session_id,
+                case_obj.id,
+                proposal.investigation_run_id or execution.id,
+                1,
+                "SEQUENTIAL",
+                "VERIFIER",
+            )
+            with memory_trace(scope):
+                emit_memory_log(
+                    "DECISION_VERIFIED" if verification.verdict == "PASSED" else "MEMORY_REJECTED",
+                    verification_status=verification.verdict,
+                    decision=proposal.action_type,
+                )
+                if verification.verdict == "PASSED":
+                    try:
+                        with self._db.begin_nested():
+                            experience = consolidate_memory(
+                                self._db, case_obj, verification, execution
+                            )
+                            if experience is not None:
+                                saved_id = persist_memory(self._db, experience).id
+                    except SQLAlchemyError:
+                        emit_memory_log("FALLBACK", error_code="MEMORY_PERSISTENCE_FAILED")
+
         # Commit Phase 2 (Verification record and VERIFYING -> RESOLVED/FAILED transition)
         self._db.commit()
+        if scope and saved_id:
+            emit_memory_log(
+                "MEMORY_PERSISTED",
+                scope=scope,
+                memory_source="VERIFIED_HISTORY",
+                evidence_refs=[saved_id],
+                verification_status="PASSED",
+            )
 
         self._db.refresh(execution)
         self._db.refresh(proposal)

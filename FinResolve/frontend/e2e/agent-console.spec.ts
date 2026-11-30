@@ -161,5 +161,73 @@ test("empty workspace shows architecture reference without fake activity",async(
   await expect(page.getByText("KIẾN TRÚC THAM CHIẾU")).toBeVisible();
   await expect(page.getByText("0 / 0 sự kiện")).toBeVisible();
   await expect(page.getByRole("button",{name:/Vai trò Supervisor,/})).toBeDisabled();
+  await expect(page.getByText("Chưa có lượt chạy",{exact:true})).toBeVisible();
+  await expect(page.getByText("Đã kết nối API",{exact:true})).toBeVisible();
+  const map=page.getByRole("region",{name:"Bản đồ tương tác Agent"});
+  const mapBox=await map.boundingBox();
+  const verifierBox=await page.getByRole("button",{name:/Vai trò Verifier,/}).boundingBox();
+  expect(verifierBox!.y+verifierBox!.height).toBeLessThan(mapBox!.y+mapBox!.height);
+  await expect(page.getByRole("button",{name:"Tắt chuyển động luồng dữ liệu"})).toBeVisible();
   await page.screenshot({path:test.info().outputPath("console-empty-desktop.png")});
+});
+
+test("illustrative flow animates, can pause, and respects reduced motion",async({page})=>{
+  const mock=await fixtures(page,{empty:true});
+  await page.goto(`${base}/agent-console`);
+  await expect(page.getByText("Luồng minh họa · không phải hoạt động thực")).toBeVisible();
+  const packets=page.locator('path[pathLength="100"]');
+  await expect(packets).toHaveCount(5);
+  const packet=packets.first();
+  const offset=await packet.evaluate(el=>getComputedStyle(el).strokeDashoffset);
+  await expect.poll(()=>packet.evaluate(el=>getComputedStyle(el).strokeDashoffset)).not.toBe(offset);
+  await page.getByRole("button",{name:"Tắt chuyển động luồng dữ liệu"}).click();
+  await expect(packet).toHaveCSS("animation-play-state","paused");
+  await expect(packet).toHaveCSS("opacity","0");
+  await page.getByRole("button",{name:"Bật chuyển động luồng dữ liệu"}).click();
+  await expect(packet).toHaveCSS("animation-play-state","running");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await expect(packet).toHaveCSS("display","none");
+  expect(mock.requests.every(method=>method==="GET")).toBeTruthy();
+});
+
+test("selected recorded interactions animate and update pause freezes the flow",async({page})=>{
+  await fixtures(page);
+  await page.goto(`${base}/agent-console`);
+  await page.getByRole("button",{name:/Vai trò AI Planner,/}).click();
+  await expect(page.getByRole("heading",{name:/Sự kiện #4:/})).toBeVisible();
+  const packet=page.locator('path[pathLength="100"]').first();
+  await expect(packet).toBeVisible();
+  await expect(packet).toHaveCSS("animation-play-state","running");
+  await page.getByRole("button",{name:"Tạm dừng cập nhật"}).click();
+  await expect(packet).toHaveCSS("animation-play-state","paused");
+  await page.getByRole("button",{name:"Tiếp tục cập nhật"}).click();
+  await expect(packet).toHaveCSS("animation-play-state","running");
+  await page.screenshot({path:test.info().outputPath("console-trace-desktop.png")});
+});
+
+test("phone portrait and short landscape keep flow controls and details usable",async({page})=>{
+  await fixtures(page,{empty:true});
+  await page.goto(`${base}/agent-console`);
+  for(const viewport of [{width:390,height:844},{width:844,height:390}]){
+    await page.setViewportSize(viewport);
+    await page.getByRole("tab",{name:"Bản đồ Agent",exact:true}).click();
+    await expect(page.getByRole("button",{name:"Tắt chuyển động luồng dữ liệu"})).toBeVisible();
+    const verifier=page.getByRole("button",{name:/Vai trò Verifier,/});
+    await verifier.scrollIntoViewIfNeeded();
+    await expect(verifier).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1)).toBeFalsy();
+    const plane=page.locator('[data-compact="true"]');
+    if(viewport.width===390){
+      await expect(plane).toHaveCount(1);
+      const bounds=await plane.boundingBox();
+      for(const node of await page.getByRole("button",{name:/Vai trò .*, 0 sự kiện/}).all()){
+        const box=await node.boundingBox();
+        expect(box!.x).toBeGreaterThanOrEqual(bounds!.x);
+        expect(box!.x+box!.width).toBeLessThanOrEqual(bounds!.x+bounds!.width+1);
+      }
+    }
+    await page.screenshot({path:test.info().outputPath(`console-preview-${viewport.width}.png`),fullPage:true});
+    await page.getByRole("tab",{name:"Chi tiết",exact:true}).click();
+    await expect(page.getByRole("complementary",{name:"Chi tiết sự kiện"})).toBeVisible();
+  }
 });

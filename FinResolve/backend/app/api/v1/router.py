@@ -8,9 +8,11 @@ from pydantic import BaseModel
 from app import __version__
 from app.api.v1.actions import router as actions_router
 from app.api.v1.agent_console import router as agent_console_router
+from app.api.v1.case_workflow import router as case_workflow_router
 from app.api.v1.cases import router as cases_router
 from app.api.v1.demo_scenarios import router as demo_scenarios_router
 from app.api.v1.experience import router as experience_router
+from app.api.v1.gemini_gateway import router as gemini_gateway_router
 from app.api.v1.incidents import router as incidents_router
 from app.api.v1.judge import router as judge_router
 from app.api.v1.monitoring import router as monitoring_router
@@ -31,8 +33,10 @@ api_v1_router.include_router(supervisor_router)
 api_v1_router.include_router(monitoring_router)
 api_v1_router.include_router(judge_router)
 api_v1_router.include_router(experience_router)
+api_v1_router.include_router(case_workflow_router)
 api_v1_router.include_router(agent_console_router)
 api_v1_router.include_router(public_policy_router)
+api_v1_router.include_router(gemini_gateway_router)
 
 
 class ApiMeta(BaseModel):

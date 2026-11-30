@@ -23,6 +23,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
 
 from app.ai_core.schemas import ALLOWED_READ_TOOLS, SUPPORTED_TASK_OUTPUT_FIELDS, is_strict_int
@@ -36,8 +37,12 @@ from app.connectors.tool_contracts import (
     argument_errors,
     read_tool_contracts_for_source,
 )
+from app.core.config import get_settings
+from app.knowledge.agent_memory import emit_memory_log
+from app.knowledge.experience_memory import retrieve_memory
 from app.knowledge.policy_lookup import PolicyContext, PolicyLookupArgs, lookup_policy
 from app.models.actions import ActionProposal
+from app.models.cases import Case
 from app.models.enums import PaymentStatus, RefundStatus
 from app.models.monitoring import CommerceSourceBinding
 from app.models.simulator import (
@@ -111,12 +116,14 @@ class ReadToolRegistry:
         source_system: str = "SIMULATOR",
         source_binding_id: str | None = None,
         commerce_connector: CommerceReadConnector | None = None,
+        case_id: str | None = None,
     ) -> None:
         self._db = db
         self._session_id = session_id
         self._source_system = (source_system or "SIMULATOR").strip().upper()
         self._source_binding_id = source_binding_id
         self._commerce_connector = commerce_connector
+        self._case_id = case_id
         self.policy_context = PolicyContext(
             payment_provider="LOCAL_MOCK" if self._source_system == "SIMULATOR" else None,
             environment="LOCAL_MOCK" if self._source_system == "SIMULATOR" else None,
@@ -1753,7 +1760,10 @@ class ReadToolRegistry:
                     state = connector.get_vnpay_capability()
                     if context.payment_provider == "VNPAY":
                         context = replace(context, query_enabled=state.vnpay_querydr_available)
-                    elif context.environment in ("STRIPE_SANDBOX", "ZALOPAY_SANDBOX"):
+                    elif (
+                        context.environment == "STRIPE_SANDBOX"
+                        or context.environment == "ZALOPAY_SANDBOX"
+                    ):
                         hosted = (state.hosted_sandbox or {}).get(context.environment)
                         if hosted:
                             context = replace(context, query_enabled=hosted.query_enabled)
@@ -1961,28 +1971,37 @@ class ReadToolRegistry:
     def _get_incident_experience(
         self, args: dict[str, Any], *, simulate_timeout: bool = False
     ) -> ToolResult:
-        from app.knowledge.experience_memory import retrieve_similar_experiences
-
         now = datetime.now(UTC)
-        merchant_id = _safe_str(args, "merchant_id") or "MERCHANT_FINSHOP_01"
-        query = _safe_str(args, "query") or _safe_str(args, "symptom") or "payment order anomaly"
-        experiences = retrieve_similar_experiences(
-            self._db,
-            session_id=self._session_id,
-            merchant_id=merchant_id,
-            symptom_query=query,
-            limit=3,
-        )
+        experiences: list[dict[str, Any]] = []
+        status: Literal["OK", "TIMEOUT", "ERROR"] = "OK"
+        if simulate_timeout:
+            status = "TIMEOUT"
+        elif self._case_id and get_settings().memory_persistent_enabled:
+            try:
+                with self._db.begin_nested():
+                    case = self._db.scalar(
+                        select(Case).where(
+                            Case.id == self._case_id, Case.session_id == self._session_id
+                        )
+                    )
+                    if case is not None:
+                        experiences = retrieve_memory(self._db, case=case)
+            except SQLAlchemyError:
+                status = "ERROR"
+                emit_memory_log(
+                    "FALLBACK",
+                    memory_source="VERIFIED_HISTORY",
+                    error_code="MEMORY_RETRIEVAL_FAILED",
+                )
         return ToolResult(
             tool_name="get_incident_experience",
-            status="OK",
+            status=status,
             source="EXPERIENCE_MEMORY",
-            source_ref=f"experience:{merchant_id}",
+            source_ref="experience:scoped",
             source_mode="COMMERCE_HTTP" if self._source_system == "COMMERCE_HTTP" else "MOCK",
             observed_at=now,
             data={
                 "advisory_only": True,
-                "merchant_id": merchant_id,
                 "experiences": experiences,
             },
         )

@@ -20,6 +20,7 @@ from typing import Any, Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.connectors.commerce import (
@@ -32,15 +33,20 @@ from app.connectors.commerce_write import (
     RecoveryExecutionResult,
     execute_and_verify_commerce_recovery,
 )
+from app.core.config import get_settings
 from app.core.errors import AppError, ErrorCode
+from app.knowledge.agent_memory import MemoryScope, emit_memory_log, memory_trace
 from app.knowledge.experience_memory import (
+    consolidate_commerce_memory,
+    persist_memory,
     record_verified_experience,
+    retrieve_memory,
     retrieve_similar_experiences,
 )
 from app.knowledge.policy_context import context_from_payment
 from app.knowledge.policy_lookup import PolicyLookupArgs, lookup_policy
 from app.knowledge.policy_registry import Operation
-from app.models.cases import Evidence
+from app.models.cases import Case, Evidence
 from app.models.enums import EvidenceKind
 from app.models.monitoring import AnomalyObservation, CommerceSourceBinding
 from app.monitoring.service import build_connector_for_binding
@@ -56,6 +62,40 @@ PROPOSABLE_RECOVERY_COMMANDS: frozenset[str] = frozenset(
         "COLLECT_MORE_EVIDENCE",
     }
 )
+
+
+def _save_verified_commerce_memory(
+    db: Session, obs: AnomalyObservation, result: RecoveryExecutionResult
+) -> None:
+    if not obs.linked_case_id or not result.command_id:
+        return
+    scope = MemoryScope(
+        obs.session_id,
+        obs.linked_case_id,
+        result.command_id,
+        obs.world_epoch,
+        "SEQUENTIAL",
+        "VERIFIER",
+    )
+    with memory_trace(scope):
+        try:
+            with db.begin_nested():
+                entry = consolidate_commerce_memory(db, obs, result.command_id, POLICY_VERSION)
+                if entry is None:
+                    emit_memory_log("MEMORY_REJECTED", error_code="UNVERIFIED_OUTCOME")
+                    return
+                saved = persist_memory(db, entry).id
+            db.commit()
+            emit_memory_log(
+                "MEMORY_PERSISTED",
+                memory_source="VERIFIED_HISTORY",
+                evidence_refs=[saved],
+                verification_status="PASSED",
+            )
+        except SQLAlchemyError:
+            emit_memory_log(
+                "FALLBACK", memory_source="VERIFIED_HISTORY", error_code="MEMORY_PERSISTENCE_FAILED"
+            )
 
 
 class StructuredAgentRecoveryProposal(BaseModel):
@@ -154,13 +194,25 @@ def build_evidence_driven_recovery_plan(
     )
     policy_trace = scoped_policies.model_dump(mode="json")
     policies = policy_trace["hits"]
-    experiences = retrieve_similar_experiences(
-        db,
-        session_id=obs.session_id,
-        merchant_id=obs.merchant_id,
-        symptom_query=query,
-        limit=3,
-    )
+    experiences: list[dict[str, Any]] = []
+    if get_settings().memory_persistent_enabled:
+        try:
+            with db.begin_nested():
+                case = db.get(Case, obs.linked_case_id) if obs.linked_case_id else None
+                if case is not None and case.session_id == obs.session_id:
+                    experiences = retrieve_memory(db, case=case)
+        except SQLAlchemyError:
+            emit_memory_log(
+                "FALLBACK", memory_source="VERIFIED_HISTORY", error_code="MEMORY_RETRIEVAL_FAILED"
+            )
+    else:
+        experiences = retrieve_similar_experiences(
+            db,
+            session_id=obs.session_id,
+            merchant_id=obs.merchant_id,
+            symptom_query=query,
+            limit=3,
+        )
 
     hypotheses: list[dict[str, Any]] = []
     proposed_cmd = "REQUEST_MANUAL_REVIEW"
@@ -348,7 +400,9 @@ def execute_autonomous_recovery_plan(
     )
 
     # Record verified outcome into merchant-scoped Incident Experience Memory
-    if exec_res.verified_recovery:
+    if exec_res.verified_recovery and get_settings().memory_persistent_enabled:
+        _save_verified_commerce_memory(db, obs, exec_res)
+    elif exec_res.verified_recovery:
         root_cause = plan.hypotheses[0]["cause"] if plan.hypotheses else obs.anomaly_type
         record_verified_experience(
             db,
@@ -682,7 +736,9 @@ def validate_and_execute_agent_proposal(
         read_connector=reader,
     )
 
-    if exec_res.verified_recovery:
+    if exec_res.verified_recovery and get_settings().memory_persistent_enabled:
+        _save_verified_commerce_memory(db, obs, exec_res)
+    elif exec_res.verified_recovery:
         cause = f"[EVIDENCE_SUPPORTED:{','.join(sorted(valid_obs_ids)[:3])}] " + (
             proposal.candidate_causes[0] if proposal.candidate_causes else obs.anomaly_type
         )

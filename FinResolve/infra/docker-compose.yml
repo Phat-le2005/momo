@@ -37,7 +37,25 @@ services:
       MODEL_NAME: ${MODEL_NAME:-}
       MODEL_FALLBACK_NAME: ${MODEL_FALLBACK_NAME:-}
       MODEL_API_KEY: ${MODEL_API_KEY:-}
+      GEMINI_GATEWAY_ADMIN_TOKEN: ${GEMINI_GATEWAY_ADMIN_TOKEN:-}
+      GEMINI_API_KEY_1: ${GEMINI_API_KEY_1:-}
+      GEMINI_API_KEY_2: ${GEMINI_API_KEY_2:-}
+      GEMINI_API_KEY_3: ${GEMINI_API_KEY_3:-}
+      GEMINI_GATEWAY_ENV_RPM: ${GEMINI_GATEWAY_ENV_RPM:-5}
+      GEMINI_GATEWAY_ENV_TPM: ${GEMINI_GATEWAY_ENV_TPM:-20000}
+      GEMINI_GATEWAY_ENV_RPD: ${GEMINI_GATEWAY_ENV_RPD:-30}
+      GEMINI_GATEWAY_ENABLED: ${GEMINI_GATEWAY_ENABLED:-false}
+      GEMINI_GATEWAY_ENV_POOL: ${GEMINI_GATEWAY_ENV_POOL:-false}
+      GEMINI_GATEWAY_ENCRYPTION_KEY: ${GEMINI_GATEWAY_ENCRYPTION_KEY:-}
+      GEMINI_GATEWAY_QUEUE_SECONDS: ${GEMINI_GATEWAY_QUEUE_SECONDS:-4}
+      GEMINI_GATEWAY_QUEUE_SIZE: ${GEMINI_GATEWAY_QUEUE_SIZE:-64}
+      GEMINI_GATEWAY_COUNT_RPM: ${GEMINI_GATEWAY_COUNT_RPM:-60}
+      GEMINI_GATEWAY_HEALTH_TTL_SECONDS: ${GEMINI_GATEWAY_HEALTH_TTL_SECONDS:-86400}
+      GEMINI_GATEWAY_QUOTA_TTL_SECONDS: ${GEMINI_GATEWAY_QUOTA_TTL_SECONDS:-604800}
       MODEL_TIMEOUT_SECONDS: ${MODEL_TIMEOUT_SECONDS:-20}
+      MEMORY_SHARED_ENABLED: ${MEMORY_SHARED_ENABLED:-true}
+      MEMORY_PERSISTENT_ENABLED: ${MEMORY_PERSISTENT_ENABLED:-true}
+      MEMORY_EXECUTION_MODE: ${MEMORY_EXECUTION_MODE:-SEQUENTIAL}
       MODEL_MAX_RETRIES: ${MODEL_MAX_RETRIES:-2}
       MODEL_BUDGET_TOKENS: ${MODEL_BUDGET_TOKENS:-20000}
       AGENT_PARALLEL_TOOLS_ENABLED: ${AGENT_PARALLEL_TOOLS_ENABLED:-false}
@@ -92,7 +110,18 @@ services:
       MODEL_NAME: ${MODEL_NAME:-}
       MODEL_FALLBACK_NAME: ${MODEL_FALLBACK_NAME:-}
       MODEL_API_KEY: ${MODEL_API_KEY:-}
+      GEMINI_GATEWAY_ENABLED: ${GEMINI_GATEWAY_ENABLED:-false}
+      GEMINI_GATEWAY_ENV_POOL: ${GEMINI_GATEWAY_ENV_POOL:-false}
+      GEMINI_GATEWAY_ENCRYPTION_KEY: ${GEMINI_GATEWAY_ENCRYPTION_KEY:-}
+      GEMINI_GATEWAY_QUEUE_SECONDS: ${GEMINI_GATEWAY_QUEUE_SECONDS:-4}
+      GEMINI_GATEWAY_QUEUE_SIZE: ${GEMINI_GATEWAY_QUEUE_SIZE:-64}
+      GEMINI_GATEWAY_COUNT_RPM: ${GEMINI_GATEWAY_COUNT_RPM:-60}
+      GEMINI_GATEWAY_HEALTH_TTL_SECONDS: ${GEMINI_GATEWAY_HEALTH_TTL_SECONDS:-86400}
+      GEMINI_GATEWAY_QUOTA_TTL_SECONDS: ${GEMINI_GATEWAY_QUOTA_TTL_SECONDS:-604800}
       MODEL_TIMEOUT_SECONDS: ${MODEL_TIMEOUT_SECONDS:-20}
+      MEMORY_SHARED_ENABLED: ${MEMORY_SHARED_ENABLED:-true}
+      MEMORY_PERSISTENT_ENABLED: ${MEMORY_PERSISTENT_ENABLED:-true}
+      MEMORY_EXECUTION_MODE: ${MEMORY_EXECUTION_MODE:-SEQUENTIAL}
       MODEL_MAX_RETRIES: ${MODEL_MAX_RETRIES:-2}
       MODEL_BUDGET_TOKENS: ${MODEL_BUDGET_TOKENS:-20000}
       AGENT_PARALLEL_TOOLS_ENABLED: ${AGENT_PARALLEL_TOOLS_ENABLED:-false}
@@ -164,6 +193,19 @@ services:
         condition: service_healthy
       commerce-api:
         condition: service_healthy
+
+    # This process does not serve HTTP. Check its entrypoint and DB connection;
+    # functional scan/recovery progress is verified separately by runtime acceptance.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from pathlib import Path; from sqlalchemy import text; from app.db.session import get_engine; assert 'app.monitoring.worker' in Path('/proc/1/cmdline').read_text(); c = get_engine().connect(); c.execute(text('SELECT 1')); c.close()"
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 6
 
   web:
     build:
@@ -274,6 +316,18 @@ services:
     depends_on:
       commerce-api:
         condition: service_healthy
+    # The business/outbox worker has no HTTP listener; the API image's inherited
+    # healthcheck is not a worker probe. Exercise process and database liveness.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from pathlib import Path; from sqlalchemy import text; from app.db.session import get_engine; assert 'app.worker' in Path('/proc/1/cmdline').read_text(); c = get_engine().connect(); c.execute(text('SELECT 1')); c.close()"
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 6
 
   commerce-web:
     build:

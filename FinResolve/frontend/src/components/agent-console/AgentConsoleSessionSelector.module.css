@@ -1,0 +1,7 @@
+.panel{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px;padding:12px 15px;background:#111c2b;border:1px solid #2a3a4e;border-radius:10px;color:#adbed3;font-size:12px}
+.panel label{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-weight:600}
+.panel select{max-width:100%;min-height:36px;padding:7px 12px;background:#172434;border:1px solid #3b526d;border-radius:6px;color:#e1ecf8;font:inherit}
+.panel p{margin:0;line-height:1.8;max-width:620px}
+.panel a{color:#77dfc8;text-decoration:underline;text-underline-offset:3px}
+.panel a:focus-visible,.panel select:focus-visible{outline:2px solid #77dfc8;outline-offset:3px}
+@media(max-width:640px){.panel label,.panel select{width:100%}.panel select{min-height:42px}}

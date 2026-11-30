@@ -5,7 +5,7 @@ import { MockBadge } from "./MockBadge";
 const NAV = [
   { href: "/policies", label: "Chính sách & tri thức" },
   { href: "/experience", label: "Command Center" },
-  { href: "/agent-console", label: "Agent Console" },
+  { href: "/agent-console?source=mission-control", label: "Agent Console" },
   { href: "/demo", label: "Mission Control" },
   { href: "/cases", label: "Hồ sơ (Cases)" },
   { href: "/risks", label: "Rủi ro (Risks)" },

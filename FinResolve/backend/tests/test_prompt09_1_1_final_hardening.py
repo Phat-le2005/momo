@@ -305,8 +305,10 @@ def test_fencing_blocks_stale_worker_at_executor_taskforce_and_correlator(
         reset_execution_context(tok2)
 
 
+@pytest.mark.parametrize("with_descriptor", [False, True])
 def test_atomic_llm_budget_reservation_and_unknown_usage_charge(
     active_session: dict[str, str],
+    with_descriptor: bool,
 ) -> None:
     """Concurrent calls cannot bypass `llm_budget_calls`, and unknown token usage still charges."""
     maker = get_sessionmaker()
@@ -339,30 +341,42 @@ def test_atomic_llm_budget_reservation_and_unknown_usage_charge(
         case_id=None,
     )
 
-    def _try_reserve() -> str:
+    from app.ai_core.telemetry import LlmRequestDescriptor
+
+    descriptor = (
+        LlmRequestDescriptor("test", "test-m", "", "", output_token_limit=1)
+        if with_descriptor
+        else None
+    )
+
+    def _try_reserve() -> tuple[str, str | None]:
         try:
-            ctx.before_llm_call()
-            return "RESERVED"
+            return "RESERVED", ctx.before_llm_call(descriptor)
         except BudgetExhaustedError:
-            return "EXHAUSTED"
+            return "EXHAUSTED", None
 
     with ThreadPoolExecutor(max_workers=5) as pool:
         outcomes = list(pool.map(lambda _: _try_reserve(), range(5)))
 
-    assert outcomes.count("RESERVED") == 2
-    assert outcomes.count("EXHAUSTED") == 3
+    reservations = [reservation_id for status, reservation_id in outcomes if status == "RESERVED"]
+    assert len(reservations) == 2
+    assert sum(status == "EXHAUSTED" for status, _ in outcomes) == 3
+    if with_descriptor:
+        assert all(reservations) and len(set(reservations)) == 2
 
     # Reconcile both calls with tokens_unknown=True -> must charge conservative fallback tokens
-    for _ in range(2):
-        ctx.record_llm_outcome(
-            LlmInvocationRecord(
-                provider="test",
-                model_name="test-m",
-                succeeded=True,
-                tokens_unknown=True,
-                total_tokens=None,
-            )
+    for reservation_id in reservations:
+        outcome = LlmInvocationRecord(
+            provider="test",
+            model_name="test-m",
+            succeeded=True,
+            tokens_unknown=True,
+            total_tokens=None,
+            reservation_id=reservation_id,
         )
+        ctx.record_llm_outcome(outcome)
+        if with_descriptor:
+            ctx.record_llm_outcome(outcome)
 
     with maker() as db:
         st = db.get(SupervisorState, active_session["id"])

@@ -21,6 +21,7 @@ Hard Domain Invariants:
 
 from __future__ import annotations
 
+import json
 import re
 import time
 import uuid
@@ -29,9 +30,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.ai_core.case_parallel import ParallelCaseReview
 from app.ai_core.context import ContextBuilder
 from app.ai_core.model_adapter import ModelAdapter, get_model_adapter
 from app.ai_core.schemas import (
@@ -72,6 +74,19 @@ from app.cases.state_machine import can_transition, transition_case
 from app.connectors.read_tools import ReadToolRegistry, ToolResult
 from app.core.config import get_settings
 from app.core.errors import AppError, ErrorCode
+from app.knowledge.agent_memory import (
+    MemoryConflictError,
+    MemoryScope,
+    RoleCheckpoint,
+    checkpoint_memory,
+    current_memory_scope,
+    emit_memory_log,
+    finish_memory,
+    initialize_memory,
+    memory_trace,
+    read_memory,
+)
+from app.knowledge.experience_memory import retrieve_memory
 from app.knowledge.policy_context import context_from_payment, operation_for_case
 from app.models.actions import ActionProposal
 from app.models.cases import Case, CaseEvent, Evidence
@@ -299,6 +314,7 @@ class BoundedAgentRuntime:
         scheduler_session_factory: Callable[[], Session] | None = None,
         scheduler_tool_executor_factory: Callable[[], Callable[[str, dict[str, Any]], ToolResult]]
         | None = None,
+        parallel_review: ParallelCaseReview | None = None,
     ) -> None:
         settings = get_settings()
         self._db = db
@@ -353,6 +369,113 @@ class BoundedAgentRuntime:
         self._scheduler_governor = scheduler_governor
         self._scheduler_session_factory = scheduler_session_factory
         self._scheduler_tool_executor_factory = scheduler_tool_executor_factory
+        self._parallel_review = parallel_review
+
+    def _read_no_action_postcondition(
+        self, case: Case, observations: list[ToolObservationRecord]
+    ) -> dict[str, Any]:
+        """A STOP is not proof. Re-read paid order + authenticated bound payment."""
+        if (
+            case.source_system != "SIMULATOR"
+            or case.type == "REFUND_REQUEST"
+            or analyze_vietnamese_complaint(case.goal).intent
+            in {
+                IntentCategory.REFUND_DISPUTE,
+                IntentCategory.INVENTORY_OR_FULFILLMENT,
+            }
+        ):
+            return {}
+        reads = {o.tool_name: o for o in observations if o.status == "OK"}
+        if "get_order" not in reads or "find_payment_candidates" not in reads:
+            return {}
+        order_id = reads["get_order"].args.get("order_id")
+        order = self._db.scalar(
+            select(SimOrder)
+            .where(SimOrder.id == order_id, SimOrder.session_id == case.session_id)
+            .with_for_update()
+        )
+        if order is None or order.status != "PAID" or order.payment_status != "PAID":
+            return {}
+        payments = list(
+            self._db.scalars(
+                select(SimPayment)
+                .where(
+                    SimPayment.order_id == order.id,
+                    SimPayment.session_id == case.session_id,
+                    SimPayment.status == "SUCCESS",
+                    SimPayment.verified_at.is_not(None),
+                    SimPayment.result_code == 0,
+                    SimPayment.amount == order.amount,
+                    SimPayment.currency == order.currency,
+                )
+                .with_for_update()
+            )
+        )
+        if len(payments) != 1 or not payments[0].merchant_id:
+            return {}
+        if self._db.scalar(select(ActionProposal.id).where(ActionProposal.case_id == case.id)):
+            return {}
+        return {
+            "order_id": order.id,
+            "order_version": order.version,
+            "payment_id": payments[0].id,
+            "case_version": case.version + 1,
+            "read_back_verified": True,
+            "evidence_refs": [reads[k].evidence_id for k in reads],
+            "reason_vi": "Đã đọc lại đơn PAID và payment SUCCESS đã xác thực; không cần ghi.",
+        }
+
+    def _persist_tool_observation(
+        self,
+        case: Case,
+        step: int,
+        tool_args: dict[str, Any],
+        result: ToolResult,
+        *,
+        tool_name: str | None = None,
+    ) -> tuple[ToolObservationRecord, str]:
+        tool_name = tool_name or result.tool_name
+        kind = (
+            EvidenceKind.UNKNOWN.value
+            if result.status in ("TIMEOUT", "ERROR")
+            else EvidenceKind.HYPOTHESIS.value
+            if tool_name in {"get_policy", "get_incident_experience"}
+            else EvidenceKind.OBSERVED_FACT.value
+        )
+        evidence_id = f"EVD-{uuid.uuid4().hex[:10].upper()}"
+        self._db.add(
+            Evidence(
+                id=evidence_id,
+                case_id=case.id,
+                session_id=case.session_id,
+                kind=kind,
+                source=result.source,
+                source_ref=result.source_ref,
+                payload_json={
+                    "tool_name": tool_name,
+                    "status": result.status,
+                    "source_mode": result.source_mode,
+                    "freshness_ms": result.freshness_ms,
+                    "data": result.data,
+                },
+                confidence=1.0 if kind == EvidenceKind.OBSERVED_FACT.value else None,
+                observed_at=result.observed_at,
+            )
+        )
+        self._db.flush()
+        return ToolObservationRecord(
+            step=step,
+            tool_name=tool_name,
+            args={} if tool_name == "get_policy" else tool_args,
+            status=result.status,
+            evidence_id=evidence_id,
+            source=result.source,
+            source_ref=result.source_ref,
+            source_mode=result.source_mode,
+            freshness_ms=result.freshness_ms,
+            observed_at=result.observed_at,
+            data=result.data,
+        ), kind
 
     def _maybe_commit(self) -> None:
         """Commit the current short transaction unless an outer caller owns transaction scope."""
@@ -422,6 +545,62 @@ class BoundedAgentRuntime:
         return fresh
 
     def investigate_case(
+        self,
+        *,
+        case_id: str,
+        session_id: str,
+        simulate_timeout: bool = False,
+        run_id: str | None = None,
+    ) -> InvestigationRunResult:
+        settings = get_settings()
+        if not (settings.memory_persistent_enabled or settings.memory_shared_enabled):
+            return self._investigate_case(
+                case_id=case_id,
+                session_id=session_id,
+                simulate_timeout=simulate_timeout,
+                run_id=run_id,
+            )
+        run_id = run_id or f"RUN-{uuid.uuid4().hex[:10].upper()}"
+        exec_ctx = get_execution_context()
+        epoch = (
+            exec_ctx.world_epoch
+            if exec_ctx
+            else self._db.scalar(
+                select(SupervisorState.world_epoch).where(SupervisorState.session_id == session_id)
+            )
+        )
+        scope = MemoryScope(
+            session_id,
+            case_id,
+            run_id,
+            epoch or 1,
+            "SEQUENTIAL",
+            "PLANNER",
+        )
+        with memory_trace(scope):
+            start = time.perf_counter()
+            emit_memory_log("CASE_STARTED", execution_status="RUNNING")
+            try:
+                result = self._investigate_case(
+                    case_id=case_id,
+                    session_id=session_id,
+                    simulate_timeout=simulate_timeout,
+                    run_id=run_id,
+                )
+            except Exception as exc:
+                emit_memory_log(
+                    "CASE_FAILED", execution_status="FAILED", error_code=type(exc).__name__
+                )
+                raise
+            emit_memory_log(
+                "CASE_COMPLETED",
+                execution_status=result.final_state,
+                duration_ms=round((time.perf_counter() - start) * 1000, 2),
+                total_tokens=result.total_tokens_used,
+            )
+            return result
+
+    def _investigate_case(
         self,
         *,
         case_id: str,
@@ -645,6 +824,7 @@ class BoundedAgentRuntime:
             session_id,
             source_system=case.source_system,
             source_binding_id=case.source_binding_id,
+            case_id=case.id,
         )
 
         binding = (
@@ -687,6 +867,94 @@ class BoundedAgentRuntime:
         last_unknowns: list[str] = []
         last_hypotheses: list[Hypothesis] = []
         stop_reason = "STEP_LIMIT_REACHED"
+        memory_loaded = False
+        history: list[dict[str, Any]] = []
+        memory_scope = current_memory_scope.get()
+        checkpoint_version: int | None = None
+        shared_entries: list[dict[str, Any]] = []
+        if memory_scope and get_settings().memory_shared_enabled:
+            try:
+                with self._db.begin_nested():
+                    memory_row = initialize_memory(self._db, memory_scope, str(case.version))
+                    checkpoint_version = memory_row.version
+                    shared_entries = list(memory_row.entries.values())
+                self._maybe_commit()
+            except (SQLAlchemyError, MemoryConflictError) as exc:
+                emit_memory_log("FALLBACK", memory_source="SHARED", error_code=type(exc).__name__)
+
+        if (
+            self._parallel_review is not None
+            and self._manage_transactions
+            and case.source_system == "SIMULATOR"
+            and case.type in {"PAYMENT_DISPUTE", "REFUND_REQUEST"}
+            and len(understanding.extracted_order_ids) == 1
+        ):
+            self._db.rollback()
+            review = self._parallel_review.run(
+                session_id=session_id,
+                case_id=case_id,
+                order_id=understanding.extracted_order_ids[0],
+                payment_ref=next(iter(understanding.extracted_payment_refs), None),
+                simulate_timeout=simulate_timeout,
+            )
+            case = self._reacquire_investigating_case(
+                case_id=case_id,
+                session_id=session_id,
+                expected_version=expected_case_version,
+                run_id=effective_run_id,
+            )
+            branches = []
+            for branch in review.branches:
+                observation, kind = self._persist_tool_observation(
+                    case, 0, branch.args, branch.tool
+                )
+                tool_observations.append(observation)
+                self._record_event(
+                    case=case,
+                    event_type="TOOL_READ_COMPLETED",
+                    payload={
+                        "run_id": effective_run_id,
+                        "step": 0,
+                        "role": branch.role,
+                        "tool_name": observation.tool_name,
+                        "args": observation.args,
+                        "status": observation.status,
+                        "evidence_id": observation.evidence_id,
+                        "evidence_kind": kind,
+                        "source": observation.source,
+                        "source_ref": observation.source_ref,
+                        "source_mode": observation.source_mode,
+                    },
+                )
+                executed_tool_signatures.add(
+                    f"{branch.tool.tool_name}:"
+                    f"{json.dumps(branch.args, sort_keys=True, default=str)}"
+                )
+                branches.append(
+                    {
+                        "role": branch.role,
+                        "tool": branch.tool.tool_name,
+                        "status": observation.status,
+                        "evidence_id": observation.evidence_id,
+                        "started_ms": branch.started_ms,
+                        "read_finished_ms": branch.read_finished_ms,
+                        "finished_ms": branch.finished_ms,
+                        "review": branch.review,
+                    }
+                )
+            self._record_event(
+                case=case,
+                event_type="CASE_PARALLEL_REVIEW",
+                payload={
+                    "run_id": effective_run_id,
+                    "arm": self._parallel_review.arm,
+                    "requested_reviews": review.requested_reviews,
+                    "reviews": list(review.reviews),
+                    "route_reason": review.route_reason,
+                    "branches": branches,
+                },
+            )
+            self._maybe_commit()
 
         while steps_executed < self._max_steps:
             # 1. Check wall-clock time and token budgets (QA T17)
@@ -776,6 +1044,20 @@ class BoundedAgentRuntime:
                 max_batch_tasks=self._max_batch_tasks,
                 max_graph_depth=self._max_graph_depth,
             )
+            context.shared_memory = shared_entries
+            if get_settings().memory_persistent_enabled:
+                if not memory_loaded:
+                    try:
+                        with self._db.begin_nested():
+                            history = retrieve_memory(self._db, case=case_snapshot)
+                    except SQLAlchemyError:
+                        emit_memory_log(
+                            "FALLBACK",
+                            memory_source="VERIFIED_HISTORY",
+                            error_code="MEMORY_RETRIEVAL_FAILED",
+                        )
+                    memory_loaded = True
+                context.historical_memory = history
             # Release any read transaction BEFORE calling external LLM so zero DB locks/txns
             # are held across network I/O.
             if self._manage_transactions:
@@ -784,6 +1066,14 @@ class BoundedAgentRuntime:
             # 2. Request structured Plan from ModelAdapter & verify plan.case_id (QA T16 & Req 3)
             plan_error: str | None = None
             invocation = None
+            plan_start = time.perf_counter()
+            if self._adapter.mode.value == "LLM_API":
+                emit_memory_log(
+                    "LLM_REQUEST",
+                    model_name=get_settings().model_name,
+                    execution_status="RUNNING",
+                    retry_count=replans_used,
+                )
             try:
                 with investigation_deadline_scope(investigation_deadline):
                     invocation = self._adapter.generate_plan(context)
@@ -810,10 +1100,23 @@ class BoundedAgentRuntime:
                         )
                     )
                 validation_feedback = None
+                if invocation.model_mode.value == "LLM_API":
+                    emit_memory_log(
+                        "LLM_RESPONSE",
+                        execution_status="COMPLETED",
+                        model_name=invocation.model_name,
+                        input_tokens=invocation.prompt_tokens,
+                        output_tokens=invocation.completion_tokens,
+                        total_tokens=invocation.total_tokens,
+                        duration_ms=round((time.perf_counter() - plan_start) * 1000, 2),
+                    )
             except (JobCancelledError, JobSupersededError, BudgetExhaustedError):
                 raise
             except Exception as exc:  # noqa: BLE001
                 plan_error = str(exc)[:300]
+                emit_memory_log(
+                    "LLM_ERROR", error_code=type(exc).__name__, execution_status="FAILED"
+                )
 
             if exec_ctx is not None:
                 exec_ctx.check_guard(f"after_plan_step_{current_step_num}")
@@ -828,6 +1131,8 @@ class BoundedAgentRuntime:
 
             if plan_error is not None or invocation is None:
                 replans_used += 1
+                if replans_used <= self._max_replans:
+                    emit_memory_log("RETRY", retry_count=replans_used, error_code="PLAN_REJECTED")
                 err_msg = plan_error or "Unknown planner validation error"
                 validation_feedback = f"Previous plan output was rejected: {err_msg}"
                 self._record_event(
@@ -997,6 +1302,8 @@ class BoundedAgentRuntime:
                     self._set_policy_context(
                         tool_registry, case, tool_observations, intent=understanding.intent
                     )
+                tool_start = time.perf_counter()
+                emit_memory_log("TOOL_CALL", decision=tool_name, execution_status="RUNNING")
                 try:
                     with bounded_read_permit(
                         self._scheduler_governor or get_global_read_governor(),
@@ -1027,6 +1334,16 @@ class BoundedAgentRuntime:
                         case, CaseState.ESCALATED, reason="Investigation deadline expired."
                     )
                     break
+                emit_memory_log(
+                    "TIMEOUT"
+                    if tool_result.status == "TIMEOUT"
+                    else "TOOL_ERROR"
+                    if tool_result.status == "ERROR"
+                    else "TOOL_RESULT",
+                    decision=tool_name,
+                    execution_status=tool_result.status,
+                    duration_ms=round((time.perf_counter() - tool_start) * 1000, 2),
+                )
                 if exec_ctx is not None:
                     exec_ctx.check_guard(f"after_tool_{tool_name}")
                     exec_ctx.emit_activity(
@@ -1040,47 +1357,44 @@ class BoundedAgentRuntime:
                         },
                     )
 
-                ev_kind = (
-                    EvidenceKind.UNKNOWN.value
-                    if tool_result.status in ("TIMEOUT", "ERROR")
-                    else EvidenceKind.HYPOTHESIS.value
-                    if tool_name == "get_policy"
-                    else EvidenceKind.OBSERVED_FACT.value
-                )
-                new_ev = Evidence(
-                    id=f"EVD-{uuid.uuid4().hex[:10].upper()}",
-                    case_id=case.id,
-                    session_id=session_id,
-                    kind=ev_kind,
-                    source=tool_result.source,
-                    source_ref=tool_result.source_ref,
-                    payload_json={
-                        "tool_name": tool_name,
-                        "status": tool_result.status,
-                        "source_mode": tool_result.source_mode,
-                        "freshness_ms": tool_result.freshness_ms,
-                        "data": tool_result.data,
-                    },
-                    confidence=1.0 if ev_kind == EvidenceKind.OBSERVED_FACT.value else None,
-                    observed_at=tool_result.observed_at,
-                )
-                self._db.add(new_ev)
-                self._db.flush()
-
-                obs_record = ToolObservationRecord(
-                    step=steps_executed,
+                obs_record, ev_kind = self._persist_tool_observation(
+                    case,
+                    steps_executed,
+                    tool_args,
+                    tool_result,
                     tool_name=tool_name,
-                    args={} if tool_name == "get_policy" else tool_args,
-                    status=tool_result.status,
-                    evidence_id=new_ev.id,
-                    source=tool_result.source,
-                    source_ref=tool_result.source_ref,
-                    source_mode=tool_result.source_mode,
-                    freshness_ms=tool_result.freshness_ms,
-                    observed_at=tool_result.observed_at,
-                    data=tool_result.data,
                 )
                 tool_observations.append(obs_record)
+                if memory_scope and checkpoint_version is not None:
+                    try:
+                        with self._db.begin_nested():
+                            checkpoint_version = checkpoint_memory(
+                                self._db,
+                                memory_scope,
+                                checkpoint_version,
+                                RoleCheckpoint(
+                                    role="PLANNER",
+                                    step_number=steps_executed,
+                                    status="FAILED"
+                                    if tool_result.status in ("ERROR", "TIMEOUT")
+                                    else "COMPLETED",
+                                    evidence_refs=[obs_record.evidence_id],
+                                    case_ids=[case.id],
+                                    read_checks={tool_result.status: 1},
+                                    decision="COLLECT_EVIDENCE",
+                                    explanation_code="SCOPED_READS_ONLY",
+                                    duration_ms=round((time.perf_counter() - tool_start) * 1000, 2),
+                                ),
+                            )
+                            row = read_memory(self._db, memory_scope)
+                            shared_entries = list(row.entries.values()) if row else []
+                    except (SQLAlchemyError, MemoryConflictError) as exc:
+                        checkpoint_version = None
+                        emit_memory_log(
+                            "FALLBACK",
+                            memory_source="SHARED",
+                            error_code=type(exc).__name__,
+                        )
                 step_traces.append(
                     InvestigationStepTrace(
                         step_number=steps_executed,
@@ -1101,7 +1415,7 @@ class BoundedAgentRuntime:
                         "tool_name": tool_name,
                         "args": {} if tool_name == "get_policy" else tool_args,
                         "status": tool_result.status,
-                        "evidence_id": new_ev.id,
+                        "evidence_id": obs_record.evidence_id,
                         "evidence_kind": ev_kind,
                         "source": tool_result.source,
                         "source_ref": tool_result.source_ref,
@@ -1619,11 +1933,21 @@ class BoundedAgentRuntime:
             if step_kind == PlanStepKind.STOP:
                 stop_reason = "PLANNER_STOPPED"
                 if case.state == CaseState.INVESTIGATING.value:
+                    no_action = self._read_no_action_postcondition(case, tool_observations)
                     target = (
                         CaseState.UNKNOWN_OUTCOME
                         if plan.next_step.args.get("reason") == "PROVIDER_TIMEOUT"
+                        else CaseState.NO_ACTION
+                        if no_action
                         else CaseState.WAITING_EVIDENCE
                     )
+                    if target == CaseState.NO_ACTION:
+                        stop_reason = "NO_ACTION_CONFIRMED"
+                        self._record_event(
+                            case=case,
+                            event_type="NO_ACTION_CONFIRMED",
+                            payload={"run_id": effective_run_id, **no_action},
+                        )
                     case = self._safe_transition(
                         case,
                         target,
@@ -1654,6 +1978,12 @@ class BoundedAgentRuntime:
             )
 
         # Finalize investigation run event
+        if memory_scope and checkpoint_version is not None:
+            try:
+                with self._db.begin_nested():
+                    finish_memory(self._db, memory_scope, checkpoint_version)
+            except (SQLAlchemyError, MemoryConflictError) as exc:
+                emit_memory_log("FALLBACK", memory_source="SHARED", error_code=type(exc).__name__)
         all_evidence_ids = list(
             self._db.scalars(
                 select(Evidence.id)
@@ -1767,7 +2097,11 @@ class BoundedAgentRuntime:
         evidence_ids: list[str] = []
 
         for obs in tool_observations:
-            if obs.status != "OK" or obs.tool_name == "get_policy":
+            if (
+                obs.status != "OK"
+                or obs.tool_name in {"get_policy", "get_incident_experience"}
+                or obs.source == "EXPERIENCE_MEMORY"
+            ):
                 continue
             evidence_ids.append(obs.evidence_id)
             refs = normalize_tool_output(
