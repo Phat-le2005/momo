@@ -33,7 +33,11 @@ export function orderStatusLabelVi(status: string): string {
   return map[status] ?? status;
 }
 
-export function paymentStatusLabelVi(status: string, provider?: string): string {
+export function paymentStatusLabelVi(status: string, provider?: string, scope?: string | null): string {
+  if (scope === "SHARED_SANDBOX") {
+    if (status === "SUCCEEDED") return "Đã xác nhận bằng Query (demo)";
+    if (status === "PENDING" || status === "UNKNOWN") return "Chờ đối soát (demo)";
+  }
   if (status === "SUCCEEDED" && (provider === "STRIPE_SANDBOX" || provider === "ZALOPAY_SANDBOX")) {
     return "Đã thanh toán Sandbox";
   }

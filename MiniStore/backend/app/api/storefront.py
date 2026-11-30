@@ -55,8 +55,14 @@ from app.models.enums import (
     RefundRequestStatus,
 )
 from app.payments.adapter import MockPaymentAdapter
-from app.payments.hosted import HostedSandboxAdapter, hosted_verified_sources
-from app.payments.hosted_protocol import STRIPE, ZALOPAY, ProtocolError
+from app.payments.hosted import HostedSandboxAdapter, hosted_evidence
+from app.payments.hosted_protocol import (
+    SHARED_SCOPE,
+    STRIPE,
+    ZALOPAY,
+    ProtocolError,
+    shared_checkout_url,
+)
 from app.payments.registry import list_payment_methods
 from app.payments.vnpay.adapter import VNPaySandboxAdapter
 from app.payments.vnpay.signing import verify_vnpay_params_signature
@@ -106,7 +112,18 @@ from app.services.sync import sync_confirmed_payments_to_orders
 router = APIRouter(tags=["storefront"])
 
 
-def _to_payment_response(p: Payment) -> PaymentResponse:
+def _to_payment_response(p: Payment, *, include_checkout_url: bool = False) -> PaymentResponse:
+    hosted = p.provider in {STRIPE, ZALOPAY}
+    redirect = p.redirect_url
+    if hosted and (p.status != "PENDING" or p.reconciliation_required):
+        redirect = None
+    if p.credential_scope == SHARED_SCOPE and redirect:
+        if not (
+            include_checkout_url
+            and shared_checkout_url(redirect)
+            and HostedSandboxAdapter(p.provider).shared_checkout_is_active(p)
+        ):
+            redirect = None
     return PaymentResponse(
         id=p.id,
         order_id=p.order_id,
@@ -120,20 +137,16 @@ def _to_payment_response(p: Payment) -> PaymentResponse:
         provider_transaction_status=p.provider_transaction_status,
         observation_source=p.observation_source,
         signature_verified=p.signature_verified,
-        verification_method=p.verification_method,
-        verified_sources=hosted_verified_sources(p),
+        **(hosted_evidence(p) if hosted else {}),
         hosted_create_state=(p.hosted_create or {}).get("state"),
         last_observed_at=p.last_observed_at,
-        redirect_url=(
-            p.redirect_url
-            if not p.provider_binding_id
-            or (p.status == "PENDING" and not p.reconciliation_required)
-            else None
-        ),
+        redirect_url=redirect,
         correlation_id=p.correlation_id,
         amount_vnd=p.amount_vnd,
         refunded_amount_vnd=p.refunded_amount_vnd,
-        refundable_remaining_vnd=max(0, p.amount_vnd - p.refunded_amount_vnd),
+        refundable_remaining_vnd=0
+        if p.credential_scope == SHARED_SCOPE
+        else max(0, p.amount_vnd - p.refunded_amount_vnd),
         status=p.status,
         is_synced_to_order=p.is_synced_to_order,
         reconciliation_required=p.reconciliation_required,
@@ -329,7 +342,7 @@ def store_bootstrap(db: Session = Depends(get_db)) -> dict[str, Any]:
     )
     return {
         "brand": "FinShop LIVE",
-        "source_mode": "MOCK",
+        "source_mode": SHARED_SCOPE if get_settings().zalopay_shared_demo_enabled else "MOCK",
         "merchant": {
             "id": merchant.id if merchant else DEFAULT_MERCHANT_ID,
             "name": merchant.name if merchant else "FinShop Official Store (Test)",
@@ -924,7 +937,7 @@ def checkout_order(
     assert loaded is not None  # noqa: S101
     return CheckoutResponse(
         order=_to_order_response(loaded),
-        payment=_to_payment_response(payment),
+        payment=_to_payment_response(payment, include_checkout_url=True),
         idempotent_replay=replay,
     )
 
@@ -960,7 +973,10 @@ def hosted_payment_status(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     order, payment = _owned_hosted_payment(db, order_id, principal)
-    return {"order_status": order.status, "payment": _to_payment_response(payment)}
+    return {
+        "order_status": order.status,
+        "payment": _to_payment_response(payment, include_checkout_url=True),
+    }
 
 
 @router.post("/store/orders/{order_id}/hosted-payment/resume")
@@ -972,10 +988,16 @@ def hosted_payment_resume(
 ) -> dict[str, Any]:
     order, payment = _owned_hosted_payment(db, order_id, principal)
     payment = HostedSandboxAdapter(payment.provider).dispatch_create(db, payment_id=payment.id)
-    return {"order_status": order.status, "payment": _to_payment_response(payment)}
+    return {
+        "order_status": order.status,
+        "payment": _to_payment_response(payment, include_checkout_url=True),
+    }
 
 
 async def _hosted_callback(provider: str, request: Request, db: Session) -> None:
+    adapter = HostedSandboxAdapter(provider)
+    if not adapter.capabilities.supports_ipn_signature_verification:
+        raise ProtocolError("HOSTED_CALLBACK_DISABLED")
     signatures = request.headers.getlist("stripe-signature")
     if provider == STRIPE and (len(signatures) != 1 or len(signatures[0]) > 2048):
         raise ProtocolError("INVALID_SIGNATURE_HEADER")
@@ -985,7 +1007,7 @@ async def _hosted_callback(provider: str, request: Request, db: Session) -> None
             raise ProtocolError("CALLBACK_BODY_LIMIT")
         raw.extend(chunk)
     await run_in_threadpool(
-        HostedSandboxAdapter(provider).handle_callback,
+        adapter.handle_callback,
         db,
         raw=bytes(raw),
         header=signatures[0] if provider == STRIPE else "",
@@ -1502,6 +1524,10 @@ def submit_refund_request(
             ErrorCode.CONFLICT, "Đơn hàng chưa có giao dịch thanh toán", status_code=409
         )
     pay = order.payments[0]
+    if pay.credential_scope == SHARED_SCOPE:
+        raise CommerceError(
+            ErrorCode.FORBIDDEN, "Shared demo refunds are disabled", status_code=403
+        )
     if pay.status not in (PaymentStatus.SUCCEEDED.value, PaymentStatus.PARTIALLY_REFUNDED.value):
         raise CommerceError(
             ErrorCode.CONFLICT,

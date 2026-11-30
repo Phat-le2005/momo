@@ -43,9 +43,11 @@ from app.models.enums import (
 from app.payments.adapter import build_payment_observation
 from app.payments.hosted import (
     HostedSandboxAdapter,
-    hosted_payment_verified,
+    hosted_evidence,
     hosted_verified_sources,
+    shared_query_verified,
 )
+from app.payments.hosted_protocol import SHARED_QUERY_SOURCE, SHARED_SCOPE
 
 router = APIRouter(prefix="/service", tags=["service-read-connectors"])
 
@@ -120,6 +122,10 @@ def service_payment_capabilities(
         ).all()
         hosted[name] = {
             "configured": binding is not None,
+            "credential_scope": binding.credential_scope if binding else None,
+            "demo_observation_sources": [SHARED_QUERY_SOURCE]
+            if any(shared_query_verified(row) for row in recent)
+            else [],
             "checkout_enabled": bool(binding and binding.checkout),
             "query_enabled": bool(binding and binding.query),
             "callback_enabled": bool(binding and binding.callback),
@@ -358,12 +364,12 @@ def service_get_payment_observation(
 def _hosted_evidence(payment: Payment) -> dict[str, Any]:
     if payment.provider not in HOSTED_SANDBOX_PROVIDERS:
         return {}
-    return {
-        "verification_method": payment.verification_method,
-        "verified_sources": hosted_verified_sources(payment),
-        "authority_verified": hosted_payment_verified(payment),
-        "credential_scope": "OWNED_SANDBOX",
-    }
+    evidence = hosted_evidence(payment)
+    due = evidence["query_next_attempt_at"]
+    evidence["query_next_attempt_at"] = due.isoformat() if due else None
+    if payment.credential_scope == SHARED_SCOPE:
+        evidence["authoritative_success"] = False
+    return evidence
 
 
 @router.get("/payments/{payment_id}/queries")
@@ -400,6 +406,8 @@ def service_get_payment_query_history(
             "signature_verified": r.signature_verified,
             "mapped_payment_status": r.mapped_payment_status,
             "observation_provenance": r.observation_provenance,
+            "actor": (r.response_json or {}).get("actor"),
+            "credential_scope": (r.response_json or {}).get("credential_scope"),
             "error_message": r.error_message,
             "created_at": r.created_at.isoformat(),
         }
@@ -782,6 +790,7 @@ def service_get_operational_metrics(
                 Payment.merchant_id == mid,
                 Payment.commerce_session_id == sid,
                 Payment.status == PaymentStatus.SUCCEEDED.value,
+                Payment.credential_scope.is_distinct_from(SHARED_SCOPE),
             )
         )
         or 0
@@ -792,6 +801,7 @@ def service_get_operational_metrics(
                 Payment.merchant_id == mid,
                 Payment.commerce_session_id == sid,
                 Payment.status == PaymentStatus.SUCCEEDED.value,
+                Payment.credential_scope.is_distinct_from(SHARED_SCOPE),
                 Payment.is_synced_to_order.is_(False),
             )
         )

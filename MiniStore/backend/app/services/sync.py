@@ -31,7 +31,8 @@ from app.models.enums import (
     ReconciliationStatus,
     ReservationStatus,
 )
-from app.payments.hosted import hosted_payment_verified
+from app.payments.hosted import hosted_payment_verified, shared_query_verified
+from app.payments.hosted_protocol import SHARED_SCOPE, SHARED_SESSION_ID, configured_binding
 from app.services.checkout import release_order_reservations_and_voucher
 from app.services.events import record_commerce_event
 
@@ -278,8 +279,22 @@ def sync_confirmed_payments_to_orders(db: Session, *, limit: int = 25) -> int:
         is_hosted = pay.provider in HOSTED_SANDBOX_PROVIDERS
         if is_hosted:
             world = db.get(CommerceSession, order.commerce_session_id)
+            shared = pay.credential_scope == SHARED_SCOPE
+            verified = hosted_payment_verified(pay)
+            if shared:
+                binding = configured_binding(get_settings(), pay.provider)
+                verified = (
+                    shared_query_verified(pay)
+                    and binding is not None
+                    and binding.credential_scope == SHARED_SCOPE
+                    and binding.identity == pay.provider_binding_id
+                    and binding.merchant_id == pay.merchant_id
+                    and pay.commerce_session_id == SHARED_SESSION_ID
+                )
+                if not verified:
+                    continue
             if (
-                not hosted_payment_verified(pay)
+                not verified
                 or world is None
                 or world.world_epoch != order.world_epoch
                 or pay.merchant_id != order.merchant_id
@@ -287,7 +302,8 @@ def sync_confirmed_payments_to_orders(db: Session, *, limit: int = 25) -> int:
                 or pay.amount_vnd != order.total_vnd
                 or order.payment_method != pay.provider
             ):
-                pay.is_synced_to_order = True
+                if not shared:
+                    pay.is_synced_to_order = True
                 pay.reconciliation_required = True
                 pay.reconciliation_note = (
                     "Hosted payment cannot be synchronized in this order scope"

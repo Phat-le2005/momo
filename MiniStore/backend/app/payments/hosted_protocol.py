@@ -9,7 +9,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -17,10 +17,27 @@ import httpx
 from app.core.config import CommerceSettings
 from app.models.enums import PaymentProvider
 
+if TYPE_CHECKING:
+    from app.models.entities import Payment
+
 STRIPE = PaymentProvider.STRIPE_SANDBOX.value
 ZALOPAY = PaymentProvider.ZALOPAY_SANDBOX.value
 QUERY_METHOD = "AUTHENTICATED_PROVIDER_API"
 CALLBACK_METHOD = "SIGNED_CALLBACK"
+OWNED_SCOPE = "OWNED_SANDBOX"
+SHARED_SCOPE = "SHARED_SANDBOX"
+SHARED_METHOD = "SHARED_PROVIDER_API"
+SHARED_QUERY_SOURCE = "ZALOPAY_SHARED_QUERY"
+SHARED_APP_ID = 2554
+SHARED_SESSION_ID = "CSESS_FINSHOP_DEFAULT_01"
+# Fingerprints of the published trial keys (v2 Start, A.VI).
+SHARED_KEY1_SHA256 = "ba3a99a11b045643dfbda90bb5fd8e5ed71e508b3f4b81229175201dc9bb7b94"
+PUBLIC_ZALOPAY_KEY_DIGESTS = frozenset(
+    {
+        SHARED_KEY1_SHA256,
+        "5055cb27326dea2d6e18cff5afdfcceee489b8dd27a472d4bcd54ee04b19acc2",
+    }
+)
 SOURCES = {
     STRIPE: ("STRIPE_QUERY", "STRIPE_WEBHOOK", "STRIPE_CLI_WEBHOOK"),
     ZALOPAY: ("ZALOPAY_QUERY", "ZALOPAY_CALLBACK"),
@@ -53,11 +70,48 @@ class HostedBinding:
     callback: bool
     callback_url: str = ""
     callback_transport: str = "SANDBOX_HTTPS"
+    credential_scope: str = OWNED_SCOPE
 
     @property
     def identity(self) -> str:
-        scope = json.dumps((self.provider, self.account, self.merchant_id), separators=(",", ":"))
-        return hashlib.sha256(scope.encode()).hexdigest()
+        parts = (self.provider, self.account, self.merchant_id)
+        if self.credential_scope == SHARED_SCOPE:
+            parts = (SHARED_SCOPE, *parts)
+        return _binding_digest(parts)
+
+
+def _binding_digest(parts: tuple[str, ...]) -> str:
+    return hashlib.sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()
+
+
+def hosted_credential_scope(payment: Payment) -> str | None:
+    if payment.credential_scope is not None:
+        return payment.credential_scope
+    # Pre-scope rows could only be created by the old owned adapter. Require its
+    # original durable intent and binding evidence rather than a terminal status.
+    if not re.fullmatch(r"[a-f0-9]{64}", payment.provider_binding_id or ""):
+        return None
+    parameters = (payment.hosted_create or {}).get("parameters")
+    if not isinstance(parameters, dict):
+        return None
+    if (
+        payment.provider == STRIPE
+        and parameters.get("mode") == "payment"
+        and parameters.get("client_reference_id") == payment.provider_ref
+        and parameters.get("metadata[attempt_ref]") == payment.provider_ref
+    ):
+        return OWNED_SCOPE
+    app = parameters.get("app_id")
+    if (
+        payment.provider == ZALOPAY
+        and type(app) is int
+        and app > 0
+        and app not in PUBLIC_ZALOPAY_APPS
+        and parameters.get("app_trans_id") == payment.provider_ref
+        and payment.provider_binding_id == _binding_digest((ZALOPAY, str(app), payment.merchant_id))
+    ):
+        return OWNED_SCOPE
+    return None
 
 
 @dataclass(frozen=True)
@@ -70,6 +124,7 @@ class RemoteCheckout:
 class RemoteObservation:
     transaction: str | None
     code: str
+    query_evidence: dict[str, Any] = field(default_factory=dict)
 
 
 def mac(key: str, text: str | bytes) -> str:
@@ -106,6 +161,27 @@ def configured_binding(settings: CommerceSettings, provider: str) -> HostedBindi
         return None
     if urlsplit(origin).path or urlsplit(origin).query:
         return None
+    if settings.zalopay_shared_demo_enabled:
+        key = settings.zalopay_key1.get_secret_value()
+        if (
+            provider != ZALOPAY
+            or settings.zalopay_credential_scope != SHARED_SCOPE
+            or settings.zalopay_app_id != SHARED_APP_ID
+            or hashlib.sha256(key.encode()).hexdigest() != SHARED_KEY1_SHA256
+        ):
+            return None
+        return HostedBinding(
+            provider,
+            merchant,
+            str(SHARED_APP_ID),
+            key,
+            "",
+            origin,
+            settings.zalopay_checkout_enabled and settings.zalopay_query_enabled,
+            settings.zalopay_query_enabled,
+            False,
+            credential_scope=SHARED_SCOPE,
+        )
     if provider == STRIPE:
         key = settings.stripe_secret_key.get_secret_value()
         callback = settings.stripe_webhook_secret.get_secret_value()
@@ -133,12 +209,16 @@ def configured_binding(settings: CommerceSettings, provider: str) -> HostedBindi
         app_id, callback_url = settings.zalopay_app_id, settings.zalopay_callback_url
         callback_host = settings.hosted_callback_gateway_host.strip().lower()
         if (
-            settings.zalopay_credential_scope != "OWNED_SANDBOX"
+            settings.zalopay_credential_scope != OWNED_SCOPE
             or app_id <= 0
             or app_id in PUBLIC_ZALOPAY_APPS
             or not k1
             or not k2
             or k1 == k2
+            or any(
+                hashlib.sha256(key.encode()).hexdigest() in PUBLIC_ZALOPAY_KEY_DIGESTS
+                for key in (k1, k2)
+            )
         ):
             return None
         return HostedBinding(
@@ -202,6 +282,7 @@ def create_parameters(
             "line_items[0][quantity]": 1,
             "expires_at": int(now.timestamp()) + HOSTED_TTL_SECONDS[STRIPE],
         }
+    shared = binding.credential_scope == SHARED_SCOPE
     return {
         "app_id": int(binding.account),
         "app_trans_id": ref,
@@ -209,14 +290,17 @@ def create_parameters(
         "app_time": int(now.timestamp() * 1000),
         "expire_duration_seconds": HOSTED_TTL_SECONDS[ZALOPAY],
         "amount": amount,
-        "description": "FinShop Sandbox",
+        "description": "FinShop Shared Sandbox Test" if shared else "FinShop Sandbox",
         "bank_code": "",
         "item": "[]",
         "embed_data": json.dumps(
-            {"redirecturl": url, "preferred_payment_method": ["zalopay_wallet"]},
+            {
+                "redirecturl": url,
+                "preferred_payment_method": ["international_card" if shared else "zalopay_wallet"],
+            },
             separators=(",", ":"),
         ),
-        **({"callback_url": binding.callback_url} if binding.callback else {}),
+        **({"callback_url": binding.callback_url} if binding.callback and not shared else {}),
     }
 
 
@@ -280,6 +364,19 @@ def zalo_transaction(value: Any) -> str:
     if type(value) is not int or not 0 < value < 2**63:
         raise ProtocolError("INVALID_TRANSACTION")
     return str(value)
+
+
+def shared_checkout_url(url: str) -> bool:
+    if not _url(url, hosts={"sbgateway.zalopay.vn", "qcgateway.zalopay.vn"}):
+        return False
+    parsed = urlsplit(url)
+    return (
+        parsed.scheme == "https"
+        and parsed.path == "/openinapp"
+        and bool(parsed.query)
+        and not parsed.fragment
+        and not any(ord(c) < 32 or ord(c) == 127 for c in url)
+    )
 
 
 class HostedClient:
@@ -355,6 +452,16 @@ class HostedClient:
                 raise ProtocolError("ZALOPAY_CREATE_NOT_CONFIRMED")
             remote, url = ref, result.get("order_url")
             hosts = {"sbgateway.zalopay.vn"}
+            if self.binding.credential_scope == SHARED_SCOPE:
+                if (
+                    type(result.get("sub_return_code")) is not int
+                    or result["sub_return_code"] != 1
+                    or not isinstance(url, str)
+                    or len(url) > 2048
+                    or not shared_checkout_url(url)
+                ):
+                    raise ProtocolError("INVALID_SHARED_CHECKOUT")
+                return RemoteCheckout(remote, url)
         if not isinstance(url, str) or len(url) > 2048 or not _url(url, hosts=hosts):
             raise ProtocolError("INVALID_HOSTED_URL")
         return RemoteCheckout(remote, url)
@@ -396,14 +503,32 @@ class HostedClient:
             },
         )
         code = result.get("return_code")
+        sub = result.get("sub_return_code")
+        shared = self.binding.credential_scope == SHARED_SCOPE
+        evidence = {}
+        if shared:
+            evidence = {
+                key: result[key]
+                for key in ("return_code", "sub_return_code", "amount", "discount_amount")
+                if type(result.get(key)) is int and -(2**63) < result[key] < 2**63
+            } | {
+                "is_processing": result.get("is_processing")
+                if type(result.get("is_processing")) is bool
+                else None,
+                "app_id_echo_present": "app_id" in result,
+                "app_trans_id_echo_present": "app_trans_id" in result,
+                "transaction_positive_int64": type(result.get("zp_trans_id")) is int
+                and 0 < result["zp_trans_id"] < 2**63,
+            }
         if type(code) is not int or code != 1:
             sub = result.get("sub_return_code")
             label = str(sub) if type(sub) is int and abs(sub) < 10000 else "UNKNOWN"
-            return RemoteObservation(None, label)
+            return RemoteObservation(None, label, evidence)
         if (
             result.get("is_processing") is not False
             or not _matches_amount(result.get("amount"), amount)
-            or not _matches_amount(result.get("discount_amount", 0), 0)
+            or not _matches_amount(result.get("discount_amount", None if shared else 0), 0)
+            or (shared and (type(sub) is not int or sub != 1))
             or ("app_trans_id" in result and result["app_trans_id"] != ref)
             or (
                 "app_id" in result
@@ -411,7 +536,7 @@ class HostedClient:
             )
         ):
             raise ProtocolError("ZALOPAY_QUERY_MISMATCH")
-        return RemoteObservation(zalo_transaction(result.get("zp_trans_id")), "1")
+        return RemoteObservation(zalo_transaction(result.get("zp_trans_id")), "1", evidence)
 
 
 def transaction_reference(provider: str, random_hex: str, now: datetime | None = None) -> str:

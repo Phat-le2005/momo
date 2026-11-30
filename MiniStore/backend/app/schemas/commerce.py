@@ -165,6 +165,11 @@ class PaymentResponse(BaseModel):
     signature_verified: bool = False
     verification_method: str | None = None
     verified_sources: list[str] = Field(default_factory=list)
+    credential_scope: str | None = None
+    authority_verified: bool = False
+    demo_query_verified: bool = False
+    demo_observation_sources: list[str] = Field(default_factory=list)
+    query_next_attempt_at: datetime | None = None
     hosted_create_state: str | None = None
     last_observed_at: datetime | None = None
     redirect_url: str | None = None
@@ -193,6 +198,8 @@ class PaymentQueryAttemptResponse(BaseModel):
     signature_verified: bool
     mapped_payment_status: str | None = None
     observation_provenance: str
+    actor: str | None = None
+    credential_scope: str | None = None
     error_message: str | None = None
     created_at: datetime
 

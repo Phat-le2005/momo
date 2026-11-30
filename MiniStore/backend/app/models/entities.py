@@ -559,6 +559,7 @@ class Payment(Base):
     )
     provider_ref: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
     provider_binding_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    credential_scope: Mapped[str | None] = mapped_column(String(20), nullable=True)
     remote_checkout_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
     hosted_create: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     verification_method: Mapped[str | None] = mapped_column(String(40), nullable=True)

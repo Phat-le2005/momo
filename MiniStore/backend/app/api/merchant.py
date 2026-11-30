@@ -51,6 +51,7 @@ from app.models.enums import (
     ReservationStatus,
     can_transition_order,
 )
+from app.payments.hosted_protocol import SHARED_SCOPE
 from app.payments.registry import get_payment_adapter
 from app.schemas.commerce import (
     CommerceEventItemResponse,
@@ -189,6 +190,7 @@ def get_merchant_overview(
                 func.coalesce(func.sum(Payment.amount_vnd - Payment.refunded_amount_vnd), 0)
             ).where(
                 Payment.merchant_id == mid,
+                Payment.credential_scope.is_distinct_from(SHARED_SCOPE),
                 Payment.status.in_(
                     [
                         PaymentStatus.SUCCEEDED.value,
@@ -667,6 +669,12 @@ def merchant_resolve_reconciliation(
         raise CommerceError(ErrorCode.NOT_FOUND, "Order not found", status_code=404)
 
     pay = order.payments[0] if order.payments else None
+    if pay is not None and pay.credential_scope == SHARED_SCOPE:
+        raise CommerceError(
+            ErrorCode.FORBIDDEN,
+            "Shared demo reconciliation cannot authorize financial action",
+            status_code=403,
+        )
     active_res_count = int(
         db.scalar(
             select(func.count(InventoryReservation.id)).where(
@@ -831,6 +839,10 @@ def merchant_update_order_status(
         )
 
     if target in (OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.DELIVERED):
+        if any(p.credential_scope == SHARED_SCOPE for p in order.payments):
+            raise CommerceError(
+                ErrorCode.FORBIDDEN, "Shared demo cannot fulfill orders", status_code=403
+            )
         if order.reconciliation_status == ReconciliationStatus.RECONCILIATION_REQUIRED.value or any(
             p.reconciliation_required for p in order.payments
         ):
@@ -904,7 +916,7 @@ def merchant_observe_hosted_payment(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     from app.models.enums import HOSTED_SANDBOX_PROVIDERS
-    from app.payments.hosted import HostedSandboxAdapter, hosted_payment_verified
+    from app.payments.hosted import HostedSandboxAdapter, hosted_evidence
 
     payment = db.scalar(
         select(Payment)
@@ -926,8 +938,7 @@ def merchant_observe_hosted_payment(
         "payment_id": obs.payment_id,
         "status": obs.status,
         "observation_source": obs.observation_source,
-        "verification_method": payment.verification_method,
-        "authority_verified": hosted_payment_verified(payment),
+        **hosted_evidence(payment),
     }
 
 
@@ -975,9 +986,13 @@ def merchant_payment_query_history(
     rows = list(
         db.scalars(
             select(PaymentQueryAttempt)
+            .join(Order, PaymentQueryAttempt.order_id == Order.id)
             .where(
                 PaymentQueryAttempt.payment_id == payment_id,
                 PaymentQueryAttempt.merchant_id == principal.merchant_id,
+                Order.merchant_id == principal.merchant_id,
+                Order.commerce_session_id == principal.commerce_session_id,
+                Order.world_epoch == principal.world_epoch,
             )
             .order_by(PaymentQueryAttempt.created_at.desc())
             .limit(50)
@@ -997,6 +1012,8 @@ def merchant_payment_query_history(
             signature_verified=r.signature_verified,
             mapped_payment_status=r.mapped_payment_status,
             observation_provenance=r.observation_provenance,
+            actor=(r.response_json or {}).get("actor"),
+            credential_scope=(r.response_json or {}).get("credential_scope"),
             error_message=r.error_message,
             created_at=r.created_at,
         )

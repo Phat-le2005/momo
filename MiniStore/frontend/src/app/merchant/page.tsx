@@ -63,6 +63,10 @@ export default function MerchantCenterPage() {
   const [orders, setOrders] = useState<OrderDTO[]>([]);
   const [orderSearch, setOrderSearch] = useState("");
   const [payments, setPayments] = useState<PaymentDTO[]>([]);
+  const [sharedHistory, setSharedHistory] = useState<{
+    id: string;
+    rows: { id: string; actor?: string | null; provider_response_code: string | null }[];
+  } | null>(null);
   const [providerFilter, setProviderFilter] = useState<string>("ALL");
   const [refunds, setRefunds] = useState<RefundRequestDTO[]>([]);
   const [complaints, setComplaints] = useState<ComplaintDTO[]>([]);
@@ -489,7 +493,7 @@ export default function MerchantCenterPage() {
                       </p>
                       <p className="mt-1">
                         Đơn: <strong>{orderStatusLabelVi(o.status)}</strong> · Thanh toán:{" "}
-                        <strong>{paymentStatusLabelVi(o.payment_status, o.payment?.provider)}</strong>
+                        <strong>{paymentStatusLabelVi(o.payment_status, o.payment?.provider, o.payment?.credential_scope)}</strong>
                       </p>
                       {o.reconciliation_reason && (
                         <p className="mt-1 text-[11px] font-medium text-amber-900">
@@ -709,13 +713,19 @@ export default function MerchantCenterPage() {
                             )}
                           </td>
                           <td className="p-3">
-                            <p className="font-semibold">{paymentStatusLabelVi(p.status, p.provider)}</p>
+                            <p className="font-semibold">{paymentStatusLabelVi(p.status, p.provider, p.credential_scope)}</p>
                             <p className="text-[10px] text-slate-500">
                               {p.observation_source} ·{" "}
                               {p.verification_method === "AUTHENTICATED_PROVIDER_API"
                                 ? "Đã xác minh qua API"
                                 : p.signature_verified ? "Chữ ký hợp lệ" : "Chưa xác thực chữ ký"}
                             </p>
+                            {p.credential_scope === "SHARED_SANDBOX" && (
+                              <p className="text-[11px] text-amber-900">
+                                ZaloPay Shared Sandbox · đơn test · không có thẩm quyền tài chính.
+                                Callback và hoàn tiền đã tắt.
+                              </p>
+                            )}
                             {!!p.verified_sources?.length && (
                               <p className="text-[10px] text-slate-500">
                                 Nguồn đã xác minh · {p.verified_sources.join(", ")}
@@ -751,6 +761,30 @@ export default function MerchantCenterPage() {
                               >
                                 Truy vấn QueryDr
                               </button>
+                            )}
+                            {p.credential_scope === "SHARED_SANDBOX" && (
+                              <>
+                                {p.query_next_attempt_at && (
+                                  <p>Truy vấn từ {new Date(p.query_next_attempt_at).toLocaleString("vi-VN")}</p>
+                                )}
+                                <button type="button" className="text-blue-800 underline"
+                                  onClick={() => void runAction(async () => {
+                                    const rows = await commerceFetch<NonNullable<typeof sharedHistory>["rows"]>(
+                                      `/api/v1/merchant/payments/${p.id}/query-history`, { merchantToken },
+                                    );
+                                    setSharedHistory({ id: p.id, rows });
+                                  }, "Đã tải lịch sử Query (demo)")}>
+                                  Lịch sử Query
+                                </button>
+                                {sharedHistory?.id === p.id && (
+                                  <ul>
+                                    {sharedHistory.rows.map(row => (
+                                      <li key={row.id}>{row.actor ?? "Chưa rõ"} · {row.provider_response_code ?? "Chưa có mã"}</li>
+                                    ))}
+                                    {!sharedHistory.rows.length && <li>Chưa có lượt truy vấn</li>}
+                                  </ul>
+                                )}
+                              </>
                             )}
                             {["STRIPE_SANDBOX", "ZALOPAY_SANDBOX"].includes(p.provider) &&
                               ["INITIATED", "UNKNOWN", "PENDING"].includes(p.status) && (

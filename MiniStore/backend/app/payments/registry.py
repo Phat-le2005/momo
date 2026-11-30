@@ -13,7 +13,7 @@ from app.core.errors import CommerceError, ErrorCode
 from app.models.enums import HOSTED_SANDBOX_PROVIDERS, PaymentProvider
 from app.payments.adapter import PaymentAdapter
 from app.payments.hosted import HostedSandboxAdapter
-from app.payments.hosted_protocol import STRIPE, ZALOPAY, configured_binding
+from app.payments.hosted_protocol import SHARED_SCOPE, STRIPE, ZALOPAY, configured_binding
 from app.payments.mock import MockPaymentAdapter
 from app.payments.vnpay.adapter import VNPaySandboxAdapter
 from app.payments.vnpay.client import VNPayHttpClient
@@ -47,7 +47,8 @@ def list_payment_methods(merchant_id: str | None = None) -> list[dict[str, Any]]
         {
             "id": PaymentProvider.LOCAL_MOCK.value,
             "label_vi": "Thanh toán thử nghiệm nội bộ (LOCAL_MOCK — mô phỏng)",
-            "available": not settings.vnpay_only_checkout,
+            "available": not settings.vnpay_only_checkout
+            and not settings.zalopay_shared_demo_enabled,
             "is_mock": True,
             "supports_redirect": False,
         },
@@ -68,6 +69,8 @@ def list_payment_methods(merchant_id: str | None = None) -> list[dict[str, Any]]
         for provider, label in ((STRIPE, "Stripe Sandbox"), (ZALOPAY, "ZaloPay Sandbox")):
             binding = configured_binding(settings, provider)
             available = bool(binding and binding.checkout and binding.merchant_id == merchant_id)
+            if binding and binding.credential_scope == SHARED_SCOPE:
+                label = "ZaloPay Shared Sandbox (test)"
             methods.append(
                 {
                     "id": provider,
