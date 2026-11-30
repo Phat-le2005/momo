@@ -593,14 +593,18 @@ class ActionExecutor:
             )
 
         now = datetime.now(UTC)
+        expiry = (
+            approval.expiry.replace(tzinfo=UTC)
+            if approval.expiry.tzinfo is None
+            else approval.expiry
+        )
         # QA T12: Reject expired approvals
-        if now >= approval.expiry:
+        if now >= expiry:
             raise AppError(
                 ErrorCode.CONFLICT,
-                f"APPROVAL_EXPIRED: Approval '{approval.id}' expired at "
-                f"{approval.expiry.isoformat()}",
+                f"APPROVAL_EXPIRED: Approval '{approval.id}' expired at {expiry.isoformat()}",
                 status_code=409,
-                details={"approval_id": approval.id, "expiry": approval.expiry.isoformat()},
+                details={"approval_id": approval.id, "expiry": expiry.isoformat()},
             )
 
         contract = get_action_contract(proposal.action_type)

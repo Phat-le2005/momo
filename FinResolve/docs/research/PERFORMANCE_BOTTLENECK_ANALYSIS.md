@@ -1,15 +1,30 @@
-# Performance & Capability Bottleneck Analysis (Prompt 17.0)
+# PERFORMANCE BOTTLENECK ANALYSIS — PROMPT 17.0.1
 
-Ranked by measured impact on `BASELINE_CURRENT` (`bc40d7e`) and code audit evidence:
+## 1. Measured Latency Distribution (`time.perf_counter_ns()`)
 
-## 1. Ranked Bottlenecks
+| Mode | Scope | Mean (ms) | P50 (ms) | P95 (ms) | Max (ms) | Tool Calls | LLM Calls |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `deterministic` | 72 runs (24×3) | 31.71 | 28.28 | 57.13 | 77.96 | 219 | 288 |
+| `existing_taskforce` | 72 runs (24×3) | 9.59 | 9.33 | 10.86 | 16.27 | 360 | 0 |
+| `single_agent_llm` (`gemini-3.6-flash`) | 10 dev runs | `null` (10/10 timeout @ 30s) | `null` | `null` | `null` | 3 | 27 |
+| Track B E2E (MiniStore HTTP mock) | 1 E2E loop | MTTD: 2.098 / MTTR: 35.339 | — | — | — | — | 0 |
 
-| Rank | Bottleneck | Measured / Audited Evidence | Impact | Target Prompt |
-|---:|---|---|---|---|
-| **1** | **Taskforce roles are deterministic, non-autonomous workers** | `existing_taskforce` scored `0.5833` diagnosis accuracy and `0.0000` verified recovery (`can_propose_actions=False`), using `360` hardcoded tool calls (`5.0/run`) vs `222` (`3.08/run`) in single-agent deterministic. | Cannot investigate novel/open-world cases or propose recovery actions. | **17.1 – 17.6** |
-| **2** | **Sequential 1-tool-per-step LLM planning** | `BoundedAgentRuntime` on `main` executes 1 `READ_TOOL` per `generate_plan` round (4–8 LLM round-trips/case). Parallel Tool Calling (`70bef38` / `78be43c`) is still pending integration. | High end-to-end LLM latency and redundant planner round-trips. | **B1.1 integration** |
-| **3** | **Context bloat on every planner step** | `ContextBuilder.build_llm_messages()` sends all 9 `read_tool_input_schemas()` JSON schemas + duplicated tool step summaries on **every** LLM call. | Inflates input token usage on multi-step investigations. | **17.13** |
-| **4** | **Commerce HTTP tool contract mismatches** | `get_payment_record` ignores `provider_ref`, `get_refund_history` ignores `order_id`, `get_inventory` rejects `variant_id`, and `get_order` ignores `customer_phone` in `COMMERCE_HTTP` mode. | Degrades live Commerce investigation accuracy and causes unnecessary fallbacks. | **B1.1 / 17.9** |
-| **5** | **Capability gaps & dead-end actions** | `deterministic` recognized only `20%` (`3/15`) of capability-gap runs; `HOLD_ORDER` is proposable/approvable but disabled at execution (`409`); 5 MiniStore read endpoints are unregistered. | Agent proposes unusable `HOLD_ORDER` or stops with `NO_ACTION` instead of structured gap escalation. | **17.9 – 17.12** |
-| **6** | **Vietnamese recall & cross-session memory limits** | `policy_rag.py` and `experience_memory.py` use ASCII-only `[a-z0-9_]+` tokenization and scan only the last 100 session-local rows. | Drops Vietnamese diacritics in policy/experience lookup. | **17.7, 17.15** |
-| **7** | **SQLite vs PostgreSQL datetime & locking divergence** | `ActionExecutor` fails with `TypeError` on SQLite due to naive vs aware datetimes; `monitoring/worker.py` lacks mid-scan lease renewal. | Prevents local SQLite end-to-end recovery execution; requires PostgreSQL 17 for full acceptance. | **17.17** |
+## 2. Primary Bottlenecks Identified
+
+1. **Sequential LLM Round-Trips Dominate Wall Time (Critical):**
+   - Local DB + read tools + PolicyEngine + ActionExecutor execute in **< 60 ms P95** total.
+   - In contrast, a single live `gemini-3.6-flash` call consumes **~15,000–22,500 ms** (measured in preflight and confirmed by 17/27 `ReadTimeout` failures during the 10-run live dev benchmark).
+   - Because `BoundedAgentRuntime` calls the LLM sequentially between every read tool (`get_order` -> LLM -> `get_payment_record` -> LLM -> `get_refund_history` -> LLM -> `propose_action`), 3–5 sequential calls cannot fit inside `max_wall_time_seconds=30.0`.
+2. **Repeated Prompt Token Overhead (~2,151 prompt tokens/step):**
+   - Each sequential planning step re-sends the full system prompt, tool schemas, and accumulated observations (~2,143–2,165 prompt tokens on step 1 alone, growing with every step).
+3. **Provider Rate-Limit & Transport Fragility:**
+   - Unthrottled retries triggered `HTTP 429 Too Many Requests` (2/27 calls) and transient TLS `ConnectError` (5/27 calls) without adaptive backoff.
+4. **Empty Taskforce Handoff (`existing_taskforce`):**
+   - Although fast (`9.59 ms` mean), `existing_taskforce` executed 360 tool calls across 72 runs yet achieved `0.00%` Oracle v2 success because it stops at `TASKFORCE_ASSIGNED` without synthesizing verified conclusions or executing policy-gated recovery.
+
+## 3. Priority Engineering Recommendations for Prompt 17.1+
+
+1. **Integrate Dependency-Aware Parallel Read-Tool Execution (B1):** Collapse independent read steps into a single planning turn to cut LLM round-trips and repeated prompt tokens by 50–70%.
+2. **Adaptive Per-Call Timeout & Backoff:** Align per-call HTTP timeout + jittered exponential backoff for `429`/transient transport errors with realistic wall-time budgets for reasoning models.
+3. **Prompt Compaction & Caching:** Deduplicate static tool schemas and policy text across steps.
+4. **Upgrade Taskforce Synthesis:** Require grounded evidence synthesis and verified recovery/escalation conclusions before closing a taskforce handoff.

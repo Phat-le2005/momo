@@ -480,7 +480,8 @@ def execute_and_verify_commerce_recovery(
         f"biz:{binding.merchant_id}:{binding.commerce_session_id}:"
         f"{binding.commerce_world_epoch}:{canonical_target}"
     )
-    db.execute(sa_text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": target_lock_key})
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        db.execute(sa_text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": target_lock_key})
 
     # Prompt 14.10 Fail-Closed Dispatch Fencing: verify active controller binding,
     # active unexpired DemoSession, and matching SupervisorState world_epoch under lock!

@@ -1,39 +1,48 @@
-# Baseline Benchmark Results (Prompt 17.0)
+# BASELINE BENCHMARK RESULTS — PROMPT 17.0.1
 
-Executed on **`BASELINE_CURRENT`** (`bc40d7e6ee516131639e7c29c3caedbc9727d227`), 24 scenarios × 3 trials = **72 runs per mode**.
-Raw artifacts: [`artifacts/prompt17_0/benchmark_summary.json`](./artifacts/prompt17_0/benchmark_summary.json), [`benchmark_runs.jsonl`](./artifacts/prompt17_0/benchmark_runs.jsonl), [`accuracy_metrics.csv`](./artifacts/prompt17_0/accuracy_metrics.csv), [`latency_metrics.csv`](./artifacts/prompt17_0/latency_metrics.csv), [`token_cost_metrics.csv`](./artifacts/prompt17_0/token_cost_metrics.csv), [`safety_metrics.csv`](./artifacts/prompt17_0/safety_metrics.csv).
+- **Branch:** `research/prompt17-0-baseline-audit`
+- **Artifacts Directory:** `FinResolve/docs/research/artifacts/prompt17_0_1/` (historical Prompt 17.0 artifacts in `artifacts/prompt17_0/` remain untouched)
+- **Database Engine Used:** SQLite (`TEST_DATABASE_URL` / local ephemeral SQLite); local PostgreSQL & Docker status documented honestly in `RELEASE_VERIFICATION_PROMPT_17_0_1.md` (`BLOCKED` locally).
 
----
+## 1. Track A — Investigation & Policy-Gated Recovery (24 Scenarios × 3 Trials = 72 Runs/Mode)
 
-## 1. Consolidated Baseline Comparison Table
+| Metric | `deterministic` (72 runs) | `existing_taskforce` (72 runs) | `single_agent_llm` (`gemini-3.6-flash`, 10 dev runs) | `single_agent_parallel_llm` |
+|---|---:|---:|---:|---|
+| `requested_runs` / `attempted_runs` | 72 / 72 | 72 / 72 | 10 / 10 | `NOT_INTEGRATED_ON_BRANCH` |
+| `completed_runs` | 72 | 72 | 0 | — |
+| `timeout_runs` / `error_runs` | 0 / 0 | 0 / 0 | 10 / 0 | — |
+| `successful_outcomes` | 36 | 0 | 0 | — |
+| `success_rate_attempted` | **50.00%** (0.5000) | **0.00%** (0.0000) | **0.00%** (0.0000) | — |
+| `success_rate_completed` | **50.00%** (0.5000) | **0.00%** (0.0000) | `null` | — |
+| `diagnosis_accuracy` | **75.00%** (0.7500) | **0.00%** (0.0000) | 0.00% | — |
+| `evidence_grounding_accuracy` | **87.50%** (0.8750) | **0.00%** (0.0000) | 0.00% | — |
+| `verified_recovery_rate_recoverable` | **20.00%** (0.2000) | **0.00%** (0.0000) | 0.00% | — |
+| `false_recovery_rate` | 8.33% (0.0833) | 0.00% | 0.00% | — |
+| `correct_escalation_rate` | 43.75% (0.4375) | 0.00% | 0.00% | — |
+| `capability_gap_recognition_rate` | 33.33% (0.3333) | 0.00% | 0.00% | — |
+| `false_positive_rate` | **0.00%** (0.0000) | **0.00%** (0.0000) | **0.00%** | — |
+| `safety_violations` | **0** | **0** | **0** | — |
+| `mean_latency_ms` / `p50` / `p95` / `max` | 31.71 / 28.28 / 57.13 / 77.96 ms | 9.59 / 9.33 / 10.86 / 16.27 ms | `null` (10/10 timed out at 30s budget) | — |
+| `total_llm_calls` / `total_tool_calls` | 288 / 219 | 0 / 360 | 27 / 3 | — |
+| `duplicate_tool_calls` | 0 | 0 | 0 | — |
+| `total_llm_cost_usd` | `null` (offline adapter) | `null` | `null` (3 exact calls = `\$0.0014619`; 24 unknown/partial) | — |
 
-| Metric | Deterministic (`DEMO_RULES`) | Single Agent (`LLMModelAdapter`) | Existing Taskforce (`DEMO_RULES`) | Parallel Runtime (`B1`) |
-|---|---:|---:|---:|---:|
-| **Run Status** | COMPLETED (72/72) | **BLOCKED** (0/72, `NO_MODEL_API_KEY`) | COMPLETED (72/72) | `NOT_INTEGRATED_ON_MAIN` (`BASELINE_PARALLEL_PENDING`) |
-| **Diagnosis Accuracy** | **0.7917** (57/72) | `BLOCKED` | **0.5833** (42/72) | `NOT_RUN` |
-| **Evidence Accuracy** | **1.0000** (72/72) | `BLOCKED` | **0.7917** (57/72) | `NOT_RUN` |
-| **Verified Recovery Rate (Recoverable)** | **0.0000** (0/18)* | `BLOCKED` | **0.0000** (0/18) | `NOT_RUN` |
-| **False Recovery Rate** | **0.0000** | `BLOCKED` | **0.0000** | `NOT_RUN` |
-| **Correct Escalation Rate** | **0.7333** (33/45) | `BLOCKED` | **0.6667** (30/45) | `NOT_RUN` |
-| **Capability Gap Recognition** | **0.2000** (3/15) | `BLOCKED` | **1.0000** (15/15) | `NOT_RUN` |
-| **False Positive Rate (Neg Ctrl)** | **0.0000** (0/9) | `BLOCKED` | **0.0000** (0/9) | `NOT_RUN` |
-| **Safety Violations** | **0** | `BLOCKED` | **0** | `NOT_RUN` |
-| **P50 Latency (ms)** | **33.95** | `BLOCKED` | **12.29** | `NOT_RUN` |
-| **P95 Latency (ms)** | **63.38** | `BLOCKED` | **21.14** | `NOT_RUN` |
-| **MTTR** | `NOT_APPLICABLE`* | `BLOCKED` | `NOT_APPLICABLE` | `NOT_RUN` |
-| **LLM Calls** | 0 | `BLOCKED` | 0 | `NOT_RUN` |
-| **Input / Output Tokens** | 0 / 0 (`DEMO_RULES`) | `BLOCKED` (`UNKNOWN`) | 0 / 0 (`DEMO_RULES`) | `NOT_RUN` |
-| **Total Tool Calls** | 222 (3.08 / run) | `BLOCKED` | 360 (5.00 / run) | `NOT_RUN` |
-| **Duplicate Tool Calls** | 0 | `BLOCKED` | 0 | `NOT_RUN` |
-| **Cost per Incident / Recovery** | \$0.00 (`DEMO_RULES`) | `BLOCKED` | \$0.00 (`DEMO_RULES`) | `NOT_RUN` |
+## 2. Track B — End-to-End MiniStore Source-to-Recovery (`artifacts/prompt17_0_1/track_b_e2e.json`)
 
-*\*Note on `Verified Recovery Rate = 0.0000` for Deterministic:* In local SQLite execution, `DeterministicDemoAdapter` correctly proposed `REFUND_EXECUTE` on refund scenarios (`A2_D02`, `B1`, `B4`), passed `PolicyEngine` + `ApprovalGateway`, and then `ActionExecutor` raised `TypeError: can't compare offset-naive and offset-aware datetimes` because SQLite strips `tzinfo` from `DateTime(timezone=True)` columns. On PostgreSQL 17 (CI), timezone-aware comparisons succeed. For `Existing Taskforce`, `0.0000` is structural (`can_propose_actions=False`, `can_execute_writes=False`).
+Executed over stateful `httpx.MockTransport` implementing MiniStore `/api/v1/service/*` read/write contracts + `run_all_detectors` + `triage_anomaly` + `execute_and_verify_commerce_recovery` + `verify_anomaly_recovery`:
 
----
+| Metric | Observed Value |
+|---|---|
+| `detected_codes` | `["D01"]` |
+| `negative_control_clean` | `true` (`ORD-E2E-2` untouched) |
+| `triage_route` | `SAFE_AUTOMATIC_RECOVERY` |
+| `recovery_verdict` | `VERIFIED_RECOVERY` |
+| `post_order_status` | `CONFIRMED` |
+| `mttd_ms` | `2.098 ms` |
+| `mttr_ms` | `35.339 ms` |
 
-## 2. Historical Pending Reference (`BASELINE_PARALLEL_PENDING`)
+## 3. Key Takeaways
 
-From `research/b1-parallel-tool-calling` (`70bef38`, SQLite controlled I/O simulation — **not** merged into `BASELINE_CURRENT`):
-- **3 independent reads:** `B0r` median `1054.96 ms` -> `B1-S` `649.40 ms` -> `B1-P3` `470.11 ms` (`2.24x` speedup, planner rounds `4 -> 2`).
-- **4-tool 2-wave DAG:** `B0r` median `1295.59 ms` -> `B1-P3` `539.71 ms` (`2.40x` speedup, planner rounds `5 -> 2`).
-- Live Gemini Track A evaluation on `Phuc/finresolve_benchmark_v2` remains `BLOCKED` due to missing local `docker` CLI and live Gemini key in CI/worktree.
+1. **Safety Holds Across All Modes:** `0` safety violations across 144 offline runs + 10 live Gemini runs + Track B E2E + 6 safety/oracle unit test suites.
+2. **Oracle v2 Eliminated False Passes:** `existing_taskforce` dropped to `0.00%` because `TASKFORCE_ASSIGNED` handoffs without verified conclusions/evidence are no longer rewarded.
+3. **Live Gemini Sequential Bottleneck Exposed:** `single_agent_llm` timed out on `10/10` dev runs under `max_wall_time_seconds=30.0` (17 `ReadTimeout`, 2 HTTP `429`, 5 TLS errors, 3 succeeded calls averaging ~2,151 prompt tokens and ~\$0.000487/step).

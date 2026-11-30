@@ -1,0 +1,2 @@
+mode,requested_runs,attempted_runs,completed_runs,error_runs,success_rate_attempted,success_rate_completed,diagnosis_accuracy,evidence_grounding_accuracy,verified_recovery_rate_recoverable,correct_escalation_rate,capability_gap_recognition_rate,false_positive_rate
+single_agent_llm,10,10,0,0,0.0,,0.0,0.0,0.0,0.0,0.0,0.0
