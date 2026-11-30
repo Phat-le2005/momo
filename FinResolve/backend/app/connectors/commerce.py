@@ -367,7 +367,7 @@ class CommerceReadConnector:
         raw, observed_at = self._request_json(f"/api/v1/service/payments/{payment_id}")
         if not isinstance(raw, dict) or not (raw.get("id") or raw.get("payment_id")):
             raise CommerceConnectorError("Malformed payment source record", retryable=False)
-        if payment_id not in (raw.get("id"), raw.get("payment_id"), raw.get("order_code")):
+        if payment_id not in (raw.get("id"), raw.get("payment_id")):
             raise CommerceConnectorError("Source payment identity mismatch", retryable=False)
         for key, expected in (
             ("merchant_id", self.merchant_id),

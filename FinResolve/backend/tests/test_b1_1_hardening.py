@@ -554,3 +554,21 @@ def test_empty_refund_list_cannot_verify_an_echoed_order() -> None:
         assert observed.status == "NOT_FOUND"
         assert normalize_tool_output("get_refund_history", observed).order_id is None
         assert calls == ["/api/v1/service/orders/MISSING"]
+
+
+def test_payment_lookup_cannot_match_an_order_code_instead_of_payment_identity() -> None:
+    connector = CommerceReadConnector(
+        base_url="http://127.0.0.1:8100",
+        service_key="mock-only",
+        merchant_id="M",
+        commerce_session_id="S",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json={"id": "PAY-OTHER", "order_code": "PAY-1"})
+        ),
+    )
+    with Session() as db:
+        observed = ReadToolRegistry(
+            db, "S", source_system="COMMERCE_HTTP", commerce_connector=connector
+        ).execute("get_payment_record", {"payment_id": "PAY-1"})
+        assert observed.status == "ERROR"
+        assert normalize_tool_output("get_payment_record", observed).payment_id is None
