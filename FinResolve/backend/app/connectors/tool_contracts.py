@@ -68,6 +68,14 @@ READ_TOOL_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
     "get_incident_experience": _schema(("merchant_id", "query", "symptom"), integers=("limit",)),
 }
 
+# Compatibility alias for seeded demonstration references only; real sources use exact values.
+for _tool in ("get_payment_record", "find_payment_candidates"):
+    READ_TOOL_INPUT_SCHEMAS[_tool]["properties"]["provider_ref"]["description"] = (
+        "Exact source provider_ref, or MOMO_TXN_NNN alias of an observed MOCK_MOMO "
+        "MOMO_TXN_<12 uppercase hex>_NNN record; multiple matches remain ambiguous."
+    )
+
+
 COMMERCE_HTTP_READ_TOOL_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
     "get_order": _schema(
         ("order_id", "customer_phone"),

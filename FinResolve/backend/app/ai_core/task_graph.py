@@ -226,7 +226,11 @@ def normalize_tool_output(
     data = result.data if isinstance(result.data, dict) else {}
     if result.tool_name != source_tool:
         return NormalizedEntityRefs(**base_kwargs, scope_mismatch="Tool identity mismatch.")
-    if source_tool in ("get_order", "get_payment_record") and data.get("found") is False:
+    if (
+        source_tool in ("get_order", "get_payment_record")
+        and data.get("found") is False
+        and data.get("is_ambiguous") is not True
+    ):
         return NormalizedEntityRefs(**base_kwargs)
     truncated = bool(data.get("truncated") is True)
     top_ambiguous = bool(data.get("is_ambiguous") is True)
