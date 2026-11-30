@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 
 import httpx
@@ -63,7 +63,9 @@ from app.ai_core.telemetry import (
     JobSupersededError,
     LlmInvocationRecord,
     LlmRequestDescriptor,
+    ModelTaskBudget,
     RuntimeExecutionContext,
+    get_execution_context,
     reset_execution_context,
     set_execution_context,
 )
@@ -234,7 +236,11 @@ class ModelAgentPlannerAdapter:
                 uncertain_in_flight=record.timed_out,
             )
 
-        def _check_guard(_stage: str) -> None:
+        parent = get_execution_context()
+
+        def _check_guard(stage: str) -> None:
+            if parent is not None:
+                parent.check_guard(stage)
             state.assert_fencing()
             deadline.assert_can_continue()
 
@@ -249,6 +255,20 @@ class ModelAgentPlannerAdapter:
             emit_activity=lambda *_a: None,
             release_llm_reservation=_release_reservation,
         )
+        if parent is not None:
+            exec_ctx = replace(
+                parent,
+                check_guard=_check_guard,
+                budget_subject=state.incident_id or parent.budget_subject or state.case_id,
+                task_budget=ModelTaskBudget(
+                    state.agent_run_id,
+                    budget.limits.max_llm_requests,
+                    budget.limits.max_input_tokens,
+                    budget.limits.max_output_tokens,
+                    budget.limits.max_total_tokens,
+                    budget.limits.max_cost_usd,
+                ),
+            )
         ctx_token = set_execution_context(exec_ctx)
         try:
             supports_kwargs = isinstance(self._adapter, LLMModelAdapter) or (

@@ -491,7 +491,7 @@ def investigate_case(
     from app.supervisor.service import session_budget_context
 
     try:
-        with session_budget_context(current_session.id):
+        with session_budget_context(current_session.id, subject=case_id):
             runtime = BoundedAgentRuntime(db, max_steps=req.max_steps)
             res = runtime.investigate_case(
                 case_id=case_id,

@@ -16,6 +16,26 @@ class GeminiTask(StrEnum):
     STRUCTURED = "STRUCTURED"
 
 
+@dataclass(frozen=True)
+class TaskProfile:
+    name: str
+    max_input: int
+    max_output: int
+    max_seconds: float
+    max_attempts: int
+    thinking_level: str
+
+
+def task_profile(task: GeminiTask, difficulty: int) -> TaskProfile:
+    if difficulty == 3:
+        return TaskProfile("DEEP", 20_000, 3072, 40.0, 2, "MEDIUM")
+    if difficulty == 2 or (difficulty == 1 and task == GeminiTask.PLANNER):
+        return TaskProfile("BALANCED", 16_000, 1536, 25.0, 2, "LOW")
+    if difficulty == 1:
+        return TaskProfile("ECONOMY", 12_000, 1024, 15.0, 2, "LOW")
+    raise GatewayError("UNSUPPORTED_PROFILE")
+
+
 class GatewayError(RuntimeError):
     """Only typed, provider-independent messages may cross the gateway boundary."""
 

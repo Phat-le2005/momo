@@ -507,11 +507,16 @@ def gateway_status(
                 GeminiAttempt.model,
                 GeminiAttempt.kind,
                 func.count().label("requests"),
-                func.count().filter(GeminiAttempt.status == "FAILED").label("errors"),
+                func.count()
+                .filter(GeminiAttempt.status.in_(("FAILED", "UNKNOWN")))
+                .label("errors"),
                 func.count().filter(GeminiAttempt.provider_status == 429).label("http_429"),
                 func.count().filter(GeminiAttempt.provider_status == 503).label("http_503"),
                 func.count()
-                .filter(GeminiAttempt.status == "IN_FLIGHT", GeminiAttempt.deadline <= now)
+                .filter(
+                    GeminiAttempt.status.in_(("IN_FLIGHT", "DISPATCH_INTENT")),
+                    GeminiAttempt.deadline <= now,
+                )
                 .label("unknown_outcomes"),
                 func.count(GeminiAttempt.total_tokens).label("metered_requests"),
                 func.sum(GeminiAttempt.input_tokens).label("input_tokens"),

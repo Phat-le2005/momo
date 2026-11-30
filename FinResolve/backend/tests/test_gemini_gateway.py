@@ -399,6 +399,7 @@ def test_routing_can_choose_a_model_with_available_capacity(
     assert route.model == FAST
     attempt = store.enqueue(route, task, 1, 12)
     assert store.try_admit(attempt, route, task, 1)[0] is not None
+    store.dispatch(route, attempt, task, 1)
     store.finish(route, attempt)
     after = store.routes(task, 1)
     assert after[0].project == PROJECT and after[0].model == STRONG
@@ -417,11 +418,13 @@ def test_selected_account_probe_respects_quota(
 
     seen: list[str] = []
 
-    def count(_client: httpx.Client, key: str, *_args: Any) -> int:
+    def count(_client: httpx.Client, key: str, *_args: Any, **_kwargs: Any) -> int:
         seen.append(key)
         return 20
 
-    def generate(_client: httpx.Client, key: str, *_args: Any) -> provider.Generation:
+    def generate(
+        _client: httpx.Client, key: str, *_args: Any, **_kwargs: Any
+    ) -> provider.Generation:
         seen.append(key)
         return provider.Generation('{"ok":true}', Usage(input=20, output=4, total=24))
 

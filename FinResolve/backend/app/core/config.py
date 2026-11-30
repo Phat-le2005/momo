@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 INSECURE_DEFAULT_SECRETS: frozenset[str] = frozenset(
@@ -57,6 +58,15 @@ class ModelMode(StrEnum):
     LLM_API = "LLM_API"
 
 
+class GeminiProjectPolicy(BaseModel):
+    """Operator-approved workload scope for an exact provider project and model set."""
+
+    billing: Literal["FREE_ONLY", "PAID_APPROVED"]
+    data_class: Literal["SYNTHETIC", "REDACTED_TEXT"] = "SYNTHETIC"
+    models: frozenset[str]
+    evidence_ref: str = Field(min_length=1, max_length=120)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -97,6 +107,17 @@ class Settings(BaseSettings):
     gemini_gateway_encryption_key: SecretStr = SecretStr("")
     gemini_gateway_queue_seconds: float = Field(default=4, gt=0, le=20)
     gemini_gateway_queue_size: int = Field(default=64, ge=1, le=1000)
+    gemini_budget_global_generations: int = Field(default=1000, ge=0)
+    gemini_budget_global_count_requests: int = Field(default=1000, ge=0)
+    gemini_budget_subject_generations: int = Field(default=30, ge=0)
+    gemini_budget_global_input_tokens: int = Field(default=1_000_000, ge=0)
+    gemini_budget_global_output_tokens: int = Field(default=1_000_000, ge=0)
+    gemini_budget_global_usd: Decimal = Field(default=Decimal("10"), ge=0)
+    gemini_gateway_project_policies: dict[str, GeminiProjectPolicy] = Field(default_factory=dict)
+    gemini_gateway_data_class: Literal["UNCLASSIFIED", "SYNTHETIC", "REDACTED_TEXT"] = (
+        "UNCLASSIFIED"
+    )
+    gemini_gateway_count_strategy: Literal["PROVIDER_COUNT", "LOCAL_BOUND"] = "PROVIDER_COUNT"
     gemini_gateway_count_rpm: int = Field(default=60, ge=1, le=600)
     gemini_gateway_health_ttl_seconds: int = Field(default=86400, ge=60, le=604800)
     gemini_gateway_quota_ttl_seconds: int = Field(default=604800, ge=60, le=2592000)

@@ -11,12 +11,14 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 from pydantic import SecretStr, ValidationError
+from sqlalchemy import select
 
 from app.ai_core.agents.budget import BudgetLimits, BudgetNode, DeadlineController
 from app.ai_core.agents.registry import build_default_agent_registry
 from app.ai_core.agents.runtime import ModelAgentPlannerAdapter
 from app.ai_core.agents.schemas import ToolCallRequest
 from app.ai_core.agents.scoped_tools import InMemoryEvidenceCache, ScopedAgentToolExecutor
+from app.ai_core.gemini_types import GatewayError
 from app.ai_core.model_adapter import LLMModelAdapter
 from app.ai_core.telemetry import (
     BudgetExhaustedError,
@@ -31,6 +33,7 @@ from app.ai_core.telemetry import (
 from app.connectors.read_tools import ToolResult
 from app.core.config import Settings
 from app.db.session import get_sessionmaker
+from app.models.gemini import GeminiAttempt
 from app.models.supervisor import SupervisorJob, SupervisorState
 from app.supervisor.service import (
     _build_execution_context,
@@ -60,7 +63,7 @@ def adapter_for(client, *, retries=0, fallback=""):
     )
 
 
-def test_g0_nested_finance_shadows_real_parent_context(active_session):
+def test_nested_finance_preserves_job_fence_and_settles_cancelled_response(active_session):
     sid = active_session["id"]
     job_id = "G0-SYNTHETIC-JOB"
     claim = "g0-fixture-claim"
@@ -108,18 +111,18 @@ def test_g0_nested_finance_shadows_real_parent_context(active_session):
         calls.append(request.method)
         context = get_execution_context()
         assert context is not None
-        assert (context.job_id, context.claim_token, context.world_epoch) == ("", "", 1)
+        assert (context.job_id, context.claim_token, context.world_epoch) == (job_id, claim, 1)
         with maker() as db:
             db.get(SupervisorJob, job_id).cancel_requested_at = datetime.now(UTC)
             db.commit()
-        # Probe the existing fence with no domain mutation. Its empty-identity early return
-        # demonstrates the missing parent fence. No actual job write is attempted here.
-        with maker() as db:
-            assert_execution_fencing_in_txn(db, session_id=sid)
-        context.check_guard("during_nested_http")
-        context.emit_activity("G0_PROBE", "fixture", None, None)
         return gemini_fixture(
-            usage={"promptTokenCount": 30, "candidatesTokenCount": 7, "totalTokenCount": 37}
+            usage={
+                "promptTokenCount": 30,
+                "cachedContentTokenCount": 0,
+                "candidatesTokenCount": 7,
+                "thoughtsTokenCount": 0,
+                "totalTokenCount": 37,
+            }
         )
 
     registry = build_default_agent_registry()
@@ -133,8 +136,11 @@ def test_g0_nested_finance_shadows_real_parent_context(active_session):
     budget = BudgetNode(scope_name="g0", limits=BudgetLimits())
     token = set_execution_context(parent)
     try:
-        with httpx.Client(transport=httpx.MockTransport(handler)) as http:
-            result = ModelAgentPlannerAdapter(adapter_for(http)).decide_next_step(
+        with (
+            httpx.Client(transport=httpx.MockTransport(handler)) as http,
+            pytest.raises(JobCancelledError),
+        ):
+            ModelAgentPlannerAdapter(adapter_for(http)).decide_next_step(
                 system_prompt="fixture policy",
                 user_message="fixture question",
                 state=state,
@@ -142,7 +148,6 @@ def test_g0_nested_finance_shadows_real_parent_context(active_session):
                 budget=budget,
                 deadline=DeadlineController(max_wall_time_seconds=5),
             )
-        assert result.decision.action_kind.value == "STOP"
         assert get_execution_context() is parent
         with pytest.raises(JobCancelledError):
             parent.check_guard("g0_after")
@@ -151,13 +156,14 @@ def test_g0_nested_finance_shadows_real_parent_context(active_session):
     finally:
         reset_execution_context(token)
 
-    assert calls == ["POST"] and budget.consumption.llm_api_requests == 1
+    assert calls == ["POST"]
     assert parent_reservations == parent_settlements == []
     with maker() as db:
-        assert db.get(SupervisorState, sid).llm_attempts_count == 0
-    print(
-        "GAP-01 observed: inner=1 HTTP/1 local settlement, parent=0, parent cancels after restore"
-    )
+        accounting = db.get(SupervisorState, sid)
+        attempt = db.scalar(select(GeminiAttempt).where(GeminiAttempt.budget_session_id == sid))
+        assert accounting.llm_attempts_count == accounting.llm_dispatched_count == 1
+        assert accounting.llm_reserved_calls == 0 and accounting.llm_tokens_used == 37
+        assert attempt.job_id == job_id and attempt.total_tokens == 37
 
 
 def _run_budget_process(sid, use_pg, barrier, denied, results):
@@ -266,7 +272,7 @@ def test_gemini_usage_from_wire_to_accounting(case):
                 result = adapter.generate_structured_json("fixture", "fixture")
                 assert result.total_tokens == (180 if case == "full" else 0)
             else:
-                with pytest.raises((ValueError, httpx.ReadTimeout)):
+                with pytest.raises((ValueError, GatewayError)):
                     adapter.generate_structured_json("fixture", "fixture")
     finally:
         reset_execution_context(token)
@@ -435,7 +441,13 @@ def test_session_model_fallback_settles_each_physical_attempt(active_session):
         if len(seen) == 1:
             return httpx.Response(503, json={"error": "synthetic transient"})
         return gemini_fixture(
-            usage={"promptTokenCount": 40, "candidatesTokenCount": 10, "totalTokenCount": 50}
+            usage={
+                "promptTokenCount": 40,
+                "cachedContentTokenCount": 0,
+                "candidatesTokenCount": 10,
+                "thoughtsTokenCount": 0,
+                "totalTokenCount": 50,
+            }
         )
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as http, session_budget_context(sid):
@@ -451,5 +463,10 @@ def test_session_model_fallback_settles_each_physical_attempt(active_session):
         row = db.get(SupervisorState, sid)
         assert row.llm_dispatched_count == row.llm_attempts_count == 2
         assert row.llm_reserved_calls == row.llm_reserved_tokens == 0
-        assert row.llm_tokens_used == 50
+        attempts = db.scalars(
+            select(GeminiAttempt).where(GeminiAttempt.budget_session_id == sid)
+        ).all()
+        assert len(attempts) == 2 and len({row.logical_turn_id for row in attempts}) == 1
+        unknown = next(attempt for attempt in attempts if attempt.status == "UNKNOWN")
+        assert row.llm_tokens_used == 50 + unknown.accounted_input + unknown.accounted_output
         assert row.llm_fallback_count == 0  # No deterministic fallback.

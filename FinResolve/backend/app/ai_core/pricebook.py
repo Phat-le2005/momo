@@ -9,6 +9,7 @@ from app.ai_core.gemini_types import Usage
 SOURCE = "https://aistudio.google.com/docs/pricing#gemini-3.6-flash"
 # UTC is the application reference boundary. Provider/account promo eligibility can vary.
 PROMOTION_END = datetime(2027, 1, 1, tzinfo=UTC)
+FLASH_25_RETIREMENT = datetime(2026, 12, 1, tzinfo=UTC)
 REFERENCE_START = datetime(2026, 11, 30, tzinfo=UTC)
 
 
@@ -30,6 +31,13 @@ class TextRates:
 
 
 def standard_text_rates(model: str, at: datetime) -> TextRates | None:
+    if model == "gemini-2.5-flash" and REFERENCE_START <= at < FLASH_25_RETIREMENT:
+        return TextRates(
+            Decimal("0.30"),
+            Decimal("0.03"),
+            Decimal("2.50"),
+            "gemini-2.5-flash-standard-2026-11-30",
+        )
     if model != "gemini-3.6-flash" or at < REFERENCE_START:
         return None
     if at < PROMOTION_END:

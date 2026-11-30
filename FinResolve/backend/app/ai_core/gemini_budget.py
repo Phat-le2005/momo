@@ -1,0 +1,260 @@
+"""Budget participation in GeminiStore's short PostgreSQL transactions."""
+
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.ai_core.gemini_types import GatewayError, Route, Usage
+from app.ai_core.pricebook import PROMOTION_END, TextRates, standard_text_rates
+from app.ai_core.telemetry import (
+    BudgetExhaustedError,
+    JobSupersededError,
+    assert_execution_fencing_in_txn,
+    get_execution_context,
+)
+from app.core.config import Settings
+from app.models.enums import LlmExecutionState
+from app.models.gemini import GeminiAttempt
+from app.models.session import DemoSession
+from app.models.supervisor import SupervisorState
+
+RESOURCE_LOCK = "__resource_budget__"
+
+
+def scoped_state(db: Session, row: GeminiAttempt, *, fence: bool) -> SupervisorState | None:
+    if row.budget_session_id is None:
+        return None
+    state = db.get(SupervisorState, row.budget_session_id, with_for_update=True)
+    if not fence:
+        return state if state and state.world_epoch == row.budget_epoch else None
+    session = db.get(DemoSession, row.budget_session_id)
+    if (
+        state is None
+        or state.world_epoch != row.budget_epoch
+        or session is None
+        or not session.is_active
+    ):
+        raise JobSupersededError("Gemini attempt scope is stale")
+    ctx = get_execution_context()
+    if (
+        ctx is None
+        or not ctx.durable_scope
+        or ctx.session_id != row.budget_session_id
+        or ctx.world_epoch != row.budget_epoch
+        or (ctx.job_id or None) != row.job_id
+    ):
+        raise JobSupersededError("Gemini reservation owner changed")
+    assert_execution_fencing_in_txn(db, session_id=row.budget_session_id)
+    return state
+
+
+def bind_scope(row: GeminiAttempt, logical_turn_id: str | None) -> None:
+    row.logical_turn_id = logical_turn_id or row.id
+    ctx = get_execution_context()
+    if ctx is not None and ctx.durable_scope:
+        row.budget_session_id = ctx.session_id
+        row.budget_subject = ctx.budget_subject or ctx.session_id
+        row.budget_epoch = ctx.world_epoch
+        row.job_id = ctx.job_id or None
+        row.budget_task_id = ctx.task_budget.task_id if ctx.task_budget is not None else None
+
+
+def reserve(
+    db: Session,
+    row: GeminiAttempt,
+    route: Route,
+    settings: Settings,
+    now: float,
+    output_bound: int,
+) -> None:
+    state = scoped_state(db, row, fence=True)
+    live = (
+        GeminiAttempt.accounted_input.is_not(None),
+        GeminiAttempt.status.not_in(("RELEASED_UNSENT", "SKIPPED", "EXPIRED")),
+    )
+    counts = db.execute(
+        select(
+            func.count().filter(GeminiAttempt.kind == "GENERATE"),
+            func.count().filter(GeminiAttempt.kind == "COUNT"),
+            func.coalesce(func.sum(GeminiAttempt.accounted_input), 0),
+            func.coalesce(func.sum(GeminiAttempt.accounted_output), 0),
+            func.coalesce(func.sum(GeminiAttempt.accounted_cost_usd), 0),
+            func.count().filter(
+                GeminiAttempt.kind == "GENERATE",
+                GeminiAttempt.budget_session_id == row.budget_session_id,
+                GeminiAttempt.budget_subject == row.budget_subject,
+            ),
+        ).where(*live)
+    ).one()
+    generations, count_calls, total_in, total_out, total_cost, subject_generations = counts
+    is_generate = row.kind == "GENERATE"
+    input_bound = row.reserved_input if is_generate else 0
+    result_bound = output_bound if is_generate else 0
+    price_bound = Decimal(0)
+    if is_generate:
+        rates = standard_text_rates(route.model, datetime.fromtimestamp(now, UTC))
+        if route.input_rate is not None and route.output_rate is not None:
+            rates = TextRates(
+                route.input_rate, route.cached_rate, route.output_rate, "operator-reference"
+            )
+        if rates is not None:
+            row.price_snapshot = {
+                "input": str(rates.input),
+                "cached": str(rates.cached_input) if rates.cached_input is not None else None,
+                "output": str(rates.output),
+                "version": rates.version,
+            }
+        # Charge the highest dated/approved price. Unpriced legacy routes use the conservative
+        # local exposure rate; this is never reported as a provider cost.
+        high = standard_text_rates(
+            route.model, max(datetime.fromtimestamp(now, UTC), PROMOTION_END)
+        )
+        price_bound = (
+            input_bound
+            * max((r.input for r in (rates, high) if r is not None), default=Decimal(10))
+            + result_bound
+            * max((r.output for r in (rates, high) if r is not None), default=Decimal(10))
+        ) / 1_000_000
+
+    if (
+        (is_generate and generations >= settings.gemini_budget_global_generations)
+        or (not is_generate and count_calls >= settings.gemini_budget_global_count_requests)
+        or (total_in or 0) + input_bound > settings.gemini_budget_global_input_tokens
+        or (total_out or 0) + result_bound > settings.gemini_budget_global_output_tokens
+        or (total_cost or 0) + price_bound > settings.gemini_budget_global_usd
+        or (
+            is_generate
+            and row.budget_subject is not None
+            and subject_generations >= settings.gemini_budget_subject_generations
+        )
+    ):
+        raise BudgetExhaustedError("Gemini durable resource cap reached")
+    ctx = get_execution_context()
+    task_budget = ctx.task_budget if ctx and row.budget_task_id else None
+    if task_budget is not None:
+        calls, spent_in, spent_out, spent_cost = db.execute(
+            select(
+                func.count(),
+                func.coalesce(func.sum(GeminiAttempt.accounted_input), 0),
+                func.coalesce(func.sum(GeminiAttempt.accounted_output), 0),
+                func.coalesce(func.sum(GeminiAttempt.accounted_cost_usd), 0),
+            ).where(
+                *live,
+                GeminiAttempt.kind == "GENERATE",
+                GeminiAttempt.budget_session_id == row.budget_session_id,
+                GeminiAttempt.budget_task_id == task_budget.task_id,
+            )
+        ).one()
+        needed_in = (spent_in or 0) + input_bound
+        needed_out = (spent_out or 0) + result_bound
+        if (
+            calls >= task_budget.max_calls
+            or needed_in > task_budget.max_input
+            or needed_out > task_budget.max_output
+            or needed_in + needed_out > task_budget.max_total
+            or (spent_cost or 0) + price_bound > Decimal(str(task_budget.max_cost))
+        ):
+            raise BudgetExhaustedError("Gemini task budget exhausted")
+
+    if state is not None:
+        if (
+            state.llm_attempts_count + state.llm_reserved_calls >= state.llm_budget_calls
+            or state.llm_tokens_used + state.llm_reserved_tokens + input_bound + result_bound
+            > state.llm_budget_tokens
+        ):
+            raise BudgetExhaustedError("Session LLM budget exhausted")
+        if is_generate:
+            state.llm_reserved_calls += 1
+            state.llm_reserved_tokens += input_bound + result_bound
+    elif not is_generate and settings.gemini_budget_global_generations <= generations:
+        raise BudgetExhaustedError("No generation allowance for Gemini count")
+
+    row.reserved_output = result_bound
+    row.accounted_input = input_bound
+    row.accounted_output = result_bound
+    row.accounted_cost_usd = price_bound
+    row.status = "RESERVED"
+    row.started_at = now  # includes quota held before intent
+    row.deadline = now + settings.model_timeout_seconds + 30
+
+
+def dispatched(db: Session, row: GeminiAttempt) -> None:
+    state = scoped_state(db, row, fence=True)
+    if state is not None and row.kind == "GENERATE":
+        state.llm_dispatched_count += 1
+        state.llm_execution_state = LlmExecutionState.LLM_CALL_STARTED.value
+    row.status = "DISPATCH_INTENT"
+
+
+def release(db: Session, row: GeminiAttempt) -> None:
+    state = scoped_state(db, row, fence=False)
+    if state is not None and row.kind == "GENERATE" and row.status == "RESERVED":
+        state.llm_reserved_calls = max(0, state.llm_reserved_calls - 1)
+        state.llm_reserved_tokens = max(
+            0, state.llm_reserved_tokens - row.reserved_input - (row.reserved_output or 0)
+        )
+    row.status = "RELEASED_UNSENT"
+    row.started_at = None
+    row.accounted_input = row.accounted_output = 0
+    row.accounted_cost_usd = Decimal(0)
+
+
+def settle(
+    db: Session,
+    row: GeminiAttempt,
+    usage: Usage,
+    error: GatewayError | None,
+    model_version: str | None,
+) -> None:
+    if row.kind != "GENERATE":
+        row.status = "FAILED" if error else "SUCCESS"
+        return
+    state = scoped_state(db, row, fence=False)
+    uncertain = usage.completeness != "COMPLETE"
+    if row.price_snapshot and (model_version is None or row.model == model_version):
+        snapshot = row.price_snapshot
+        cache = snapshot.get("cached")
+        rates = TextRates(
+            Decimal(snapshot["input"] or "0"),
+            Decimal(cache) if cache is not None else None,
+            Decimal(snapshot["output"] or "0"),
+            snapshot["version"] or "unknown",
+        )
+        row.paid_estimate_usd = rates.reference_cost(usage)
+
+    row.accounted_input = (
+        max(row.accounted_input or 0, usage.input or 0) if uncertain else usage.input
+    )
+    output = (usage.output or 0) + (usage.thinking or 0)
+    row.accounted_output = max(row.accounted_output or 0, output) if uncertain else output
+    if row.paid_estimate_usd is not None:
+        row.accounted_cost_usd = row.paid_estimate_usd
+    row.status = "UNKNOWN" if usage.completeness == "UNKNOWN" else "FAILED" if error else "SUCCESS"
+    if state is None:
+        return
+    state.llm_reserved_calls = max(0, state.llm_reserved_calls - 1)
+    state.llm_reserved_tokens = max(
+        0, state.llm_reserved_tokens - row.reserved_input - (row.reserved_output or 0)
+    )
+    state.llm_attempts_count += 1
+    state.llm_tokens_used += max(
+        usage.total or 0, (row.accounted_input or 0) + (row.accounted_output or 0)
+    )
+    if uncertain:
+        state.llm_tokens_unknown_count += 1
+    now = datetime.now(UTC)
+    if error is None:
+        state.llm_succeeded_count += 1
+        state.llm_calls_count += 1
+        state.last_llm_succeeded_at = now
+        state.llm_execution_state = LlmExecutionState.LLM_CALL_SUCCEEDED.value
+        state.last_llm_error = None
+    else:
+        state.llm_failed_count += 1
+        state.llm_timeout_count += int(error.code == "PROVIDER_TIMEOUT")
+        state.last_llm_failed_at = now
+        state.llm_execution_state = LlmExecutionState.LLM_CALL_FAILED.value
+        state.last_llm_error = error.code
+    state.updated_at = now

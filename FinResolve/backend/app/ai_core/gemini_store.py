@@ -12,6 +12,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
+from app.ai_core import gemini_budget as budget
 from app.ai_core.gemini_types import GatewayError, GeminiTask, Route, Usage
 from app.core.config import Settings
 from app.db.session import get_sessionmaker
@@ -19,6 +20,7 @@ from app.models.gemini import GeminiAccount, GeminiAttempt, GeminiLimit
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
 ENV_SHARED_PROJECT = "env-shared"
+LEGACY_PROJECT = "legacy-env"
 FAILOVER_ERRORS = frozenset(
     {"KEY_REJECTED", "MODEL_UNAVAILABLE", "PROVIDER_UNAVAILABLE", "PROVIDER_TIMEOUT"}
 )
@@ -224,8 +226,9 @@ class GeminiStore:
         now: float,
         kind: str,
         reserved_input: int = 0,
+        logical_turn_id: str | None = None,
     ) -> GeminiAttempt:
-        return GeminiAttempt(
+        row = GeminiAttempt(
             id=str(uuid.uuid4()),
             account_id=route.account_id,
             project=route.project,
@@ -237,10 +240,71 @@ class GeminiStore:
             deadline=now + self.settings.gemini_gateway_queue_seconds,
             reserved_input=reserved_input,
         )
+        budget.bind_scope(row, logical_turn_id)
+        return row
 
-    def count_lease(self, route: Route, task: GeminiTask, difficulty: int) -> tuple[str, str]:
+    def _lock_resources(self, db: Session, route: Route) -> float:
+        project_lock(db, budget.RESOURCE_LOCK)
+        return project_lock(db, route.project)
+
+    def reserve_legacy(
+        self, route: Route, reserved_input: int, reserved_output: int, logical_turn_id: str
+    ) -> str:
         with self.maker.begin() as db:
-            now = project_lock(db, route.project)
+            now = self._lock_resources(db, route)
+            row = self._new_attempt(
+                route, GeminiTask.STRUCTURED, now, "GENERATE", reserved_input, logical_turn_id
+            )
+            budget.reserve(db, row, route, self.settings, now, reserved_output)
+            db.add(row)
+            return row.id
+
+    def dispatch(
+        self,
+        route: Route,
+        attempt: str,
+        task: GeminiTask = GeminiTask.STRUCTURED,
+        difficulty: int = 1,
+    ) -> None:
+        with self.maker.begin() as db:
+            now = self._lock_resources(db, route)
+            row = db.get(GeminiAttempt, attempt)
+            if row is None or row.status != "RESERVED" or now >= row.deadline:
+                raise GatewayError("RESERVATION_EXPIRED")
+            if route.project != LEGACY_PROJECT:
+                self._eligible(db, route, now, task, difficulty)
+            budget.dispatched(db, row)
+
+    def recover_expired(self, route: Route) -> tuple[int, int]:
+        """Never replay a provider request. Unknown attempts retain their accounted exposure."""
+        with self.maker.begin() as db:
+            now = self._lock_resources(db, route)
+            rows = db.scalars(
+                select(GeminiAttempt)
+                .where(
+                    GeminiAttempt.project == route.project,
+                    GeminiAttempt.deadline < now,
+                    GeminiAttempt.status.in_(("RESERVED", "DISPATCH_INTENT")),
+                )
+                .limit(100)
+            ).all()
+            released = unknown = 0
+            for row in rows:
+                if row.status == "RESERVED":
+                    budget.release(db, row)
+                    row.error = "RESERVATION_EXPIRED"
+                    released += 1
+                else:
+                    budget.settle(db, row, Usage(), GatewayError("DISPATCH_UNKNOWN"), None)
+                    row.status, row.error = "UNKNOWN", "DISPATCH_UNKNOWN"
+                    unknown += 1
+            return released, unknown
+
+    def count_lease(
+        self, route: Route, task: GeminiTask, difficulty: int, *, logical_turn_id: str | None = None
+    ) -> tuple[str, str]:
+        with self.maker.begin() as db:
+            now = self._lock_resources(db, route)
             account, _ = self._eligible(db, route, now, task, difficulty)
             count = (
                 db.scalar(
@@ -254,14 +318,21 @@ class GeminiStore:
             )
             if count >= self.settings.gemini_gateway_count_rpm:
                 raise GatewayError("COUNT_LIMIT", retry_after=60)
-            row = self._new_attempt(route, task, now, "COUNT")
-            row.started_at, row.status = now, "IN_FLIGHT"
-            row.deadline = now + self.settings.model_timeout_seconds + 30
+            row = self._new_attempt(route, task, now, "COUNT", logical_turn_id=logical_turn_id)
             key = self._read_key(account)
+            budget.reserve(db, row, route, self.settings, now, 0)
             db.add(row)
             return row.id, key
 
-    def enqueue(self, route: Route, task: GeminiTask, difficulty: int, reserved_input: int) -> str:
+    def enqueue(
+        self,
+        route: Route,
+        task: GeminiTask,
+        difficulty: int,
+        reserved_input: int,
+        *,
+        logical_turn_id: str | None = None,
+    ) -> str:
         with self.maker.begin() as db:
             now = project_lock(db, route.project)
             self._eligible(db, route, now, task, difficulty)
@@ -285,15 +356,21 @@ class GeminiStore:
             )
             if pending >= self.settings.gemini_gateway_queue_size:
                 raise GatewayError("QUEUE_FULL")
-            row = self._new_attempt(route, task, now, "GENERATE", reserved_input)
+            row = self._new_attempt(route, task, now, "GENERATE", reserved_input, logical_turn_id)
             db.add(row)
             return row.id
 
     def try_admit(
-        self, attempt: str, route: Route, task: GeminiTask, difficulty: int
+        self,
+        attempt: str,
+        route: Route,
+        task: GeminiTask,
+        difficulty: int,
+        *,
+        output_bound: int = 1536,
     ) -> tuple[str | None, float]:
         with self.maker.begin() as db:
-            now = project_lock(db, route.project)
+            now = self._lock_resources(db, route)
             row = db.get(GeminiAttempt, attempt)
             if row is None or row.status != "QUEUED" or now >= row.deadline:
                 raise GatewayError("QUEUE_TIMEOUT")
@@ -344,8 +421,7 @@ class GeminiStore:
                 return None, max(0.05, 60 + (oldest or now) - now)
 
             key = self._read_key(account)
-            row.started_at, row.status = now, "IN_FLIGHT"
-            row.deadline = now + self.settings.model_timeout_seconds + 30
+            budget.reserve(db, row, route, self.settings, now, output_bound)
             return key, 0.0
 
     def finish(
@@ -357,17 +433,33 @@ class GeminiStore:
         error: GatewayError | None = None,
         latency_ms: int | None = None,
         unsent: bool = False,
+        model_version: str | None = None,
+        finish_reason: str | None = None,
+        structured_result: str | None = None,
     ) -> None:
         with self.maker.begin() as db:
-            now = project_lock(db, route.project)
+            now = self._lock_resources(db, route)
             row = db.get(GeminiAttempt, attempt)
-            if row is None or row.status not in ("QUEUED", "IN_FLIGHT"):
+            if row is None:
                 return
-            row.status = "SKIPPED" if unsent else "FAILED" if error else "SUCCESS"
-            row.error = error.code if error else None
             if unsent:
-                row.started_at = None
+                if row.status in ("QUEUED", "RESERVED"):
+                    budget.release(db, row)
+                    row.error = error.code if error else "NOT_DISPATCHED"
                 return
+            if row.status != "DISPATCH_INTENT":
+                return
+            budget.settle(db, row, usage, error, model_version)
+            row.error = error.code if error else None
+            row.outcome_metadata = {
+                "coverage": usage.completeness if row.kind == "GENERATE" else "COUNT_ONLY",
+                "field_presence": list(usage.field_presence),
+                "numeric_metadata": dict(usage.raw_counts),
+                "reasons": list(usage.reasons),
+                "model_version": model_version,
+                "finish_reason": finish_reason,
+                "structured_result": structured_result,
+            }
             row.latency_ms = latency_ms
             row.provider_status = error.status if error else 200
             if row.kind == "COUNT":
@@ -379,7 +471,6 @@ class GeminiStore:
                 # Keep the original conservative reservation on missing usage and preserve any
                 # additional metered input when the provider accounts for more than countTokens.
                 row.reserved_input = max(row.reserved_input, usage.input or 0)
-                row.paid_estimate_usd = usage.estimate(route)
 
             if error is None:
                 return

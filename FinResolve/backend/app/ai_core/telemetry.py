@@ -68,6 +68,16 @@ class LlmInvocationRecord:
     structured_result: str | None = None
 
 
+@dataclass(frozen=True)
+class ModelTaskBudget:
+    task_id: str
+    max_calls: int
+    max_input: int
+    max_output: int
+    max_total: int
+    max_cost: float
+
+
 @dataclass
 class RuntimeExecutionContext:
     """Context-local hooks injected by the Autonomous Supervisor worker during job execution."""
@@ -81,6 +91,9 @@ class RuntimeExecutionContext:
     record_llm_outcome: Callable[[LlmInvocationRecord], None]
     emit_activity: Callable[[str, str, str | None, dict[str, Any] | None], None]
     release_llm_reservation: Callable[..., None] | None = None
+    durable_scope: bool = False
+    budget_subject: str | None = None
+    task_budget: ModelTaskBudget | None = None
 
 
 _CURRENT_EXECUTION_CONTEXT: ContextVar[RuntimeExecutionContext | None] = ContextVar(

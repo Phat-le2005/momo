@@ -142,6 +142,10 @@ class AgentRegistry:
         """Instantiate an agent-specific `ModelAdapter` honoring `AgentDefinition` overrides."""
         defn = self.resolve(agent_id)
         cfg = settings or get_settings()
+        if cfg.gemini_gateway_enabled:
+            from app.ai_core.gemini_gateway import ManagedGeminiAdapter
+
+            return ManagedGeminiAdapter(cfg, http_client)
         provider = (defn.model_provider or cfg.model_provider or "").strip()
         model_name = (defn.model_name or cfg.model_name or "").strip()
         api_key = cfg.model_api_key.get_secret_value().strip()

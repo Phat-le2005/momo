@@ -1482,11 +1482,13 @@ def _build_execution_context(
         record_llm_outcome=_record_llm_outcome,
         emit_activity=_emit_activity,
         release_llm_reservation=_release_llm_reservation,
+        durable_scope=True,
+        budget_subject=case_id,
     )
 
 
 @contextmanager
-def session_budget_context(session_id: str) -> Iterator[None]:
+def session_budget_context(session_id: str, *, subject: str | None = None) -> Iterator[None]:
     """Attach a lightweight session-level LLM budget context for legacy/manual API routes
     when no Supervisor worker execution context is already active."""
     from app.ai_core.telemetry import get_execution_context
@@ -1632,16 +1634,25 @@ def session_budget_context(session_id: str) -> Iterator[None]:
     ) -> None:
         return None
 
+    with maker() as scope_db:
+        scope_state = scope_db.get(SupervisorState, session_id)
+        if scope_state is None:
+            scope_state = ensure_supervisor_state(scope_db, session_id)
+            scope_db.commit()
+        active_epoch = scope_state.world_epoch
+
     ctx = RuntimeExecutionContext(
         job_id="",
         session_id=session_id,
         claim_token="",
-        world_epoch=1,
+        world_epoch=active_epoch,
         check_guard=_noop_guard,
         before_llm_call=_before_llm_call,
         record_llm_outcome=_record_llm_outcome,
         emit_activity=_noop_emit,
         release_llm_reservation=_release_llm_reservation,
+        durable_scope=True,
+        budget_subject=subject,
     )
     tok = set_execution_context(ctx)
     try:

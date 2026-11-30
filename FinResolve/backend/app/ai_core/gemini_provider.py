@@ -14,7 +14,7 @@ import google.auth
 import httpx
 from google.auth.transport.requests import Request as GoogleRequest
 
-from app.ai_core.gemini_types import GatewayError, Generation, Usage
+from app.ai_core.gemini_types import GatewayError, Generation, TaskProfile, Usage
 
 API = "https://generativelanguage.googleapis.com/v1beta/models"
 MODEL_PATTERN = r"^gemini-[a-z0-9][a-z0-9.-]{0,91}$"
@@ -147,15 +147,17 @@ def check_models(client: httpx.Client, key: str, models: list[str]) -> None:
             raise GatewayError("MODEL_UNAVAILABLE")
 
 
-def generation_payload(model: str, system: str, message: str) -> dict[str, Any]:
+def generation_payload(
+    model: str, system: str, message: str, profile: TaskProfile | None = None
+) -> dict[str, Any]:
     config: dict[str, Any] = {
         "temperature": 0.1,
-        "maxOutputTokens": OUTPUT_LIMIT,
+        "maxOutputTokens": profile.max_output if profile else OUTPUT_LIMIT,
         "responseMimeType": "application/json",
     }
-    if model.startswith("gemini-3"):
-        config["thinkingConfig"] = {"thinkingLevel": "LOW"}
-    elif model.startswith("gemini-2.5"):
+    if model == "gemini-3.6-flash":
+        config["thinkingConfig"] = {"thinkingLevel": profile.thinking_level if profile else "LOW"}
+    elif model in {"gemini-2.5-flash", "gemini-2.5-pro"}:
         config["thinkingConfig"] = {"thinkingBudget": 256}
     return {
         "systemInstruction": {"parts": [{"text": system}]},
@@ -164,13 +166,21 @@ def generation_payload(model: str, system: str, message: str) -> dict[str, Any]:
     }
 
 
-def count_input(client: httpx.Client, key: str, model: str, payload: dict[str, Any]) -> int:
+def count_input(
+    client: httpx.Client,
+    key: str,
+    model: str,
+    payload: dict[str, Any],
+    *,
+    timeout_seconds: float | None = None,
+) -> int:
     body = _request(
         client,
         "POST",
         f"{API}/{model}:countTokens",
         key,
         {"generateContentRequest": {"model": f"models/{model}", **payload}},
+        timeout_seconds=timeout_seconds,
     )
     count = body.get("totalTokens")
     if type(count) is not int or not 0 < count <= 2_147_483_647:
@@ -220,3 +230,8 @@ def parse_generation(body: dict[str, Any]) -> Generation:
     except (KeyError, IndexError, TypeError, AttributeError):
         pass
     return Generation("", usage, "EMPTY_OUTPUT", version, reason)
+
+
+def local_input_bound(payload: dict[str, Any]) -> int:
+    """Conservative plain-text exposure bound over wire bytes and fixed framing allowance."""
+    return len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) + 256

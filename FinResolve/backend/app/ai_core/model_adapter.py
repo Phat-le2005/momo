@@ -16,14 +16,14 @@ from __future__ import annotations
 import json
 import random
 import time
+import uuid
 from typing import Any, Protocol
 
 import httpx
 from pydantic import BaseModel
 
 from app.ai_core.context import ContextBuilder, InvestigationContext
-from app.ai_core.gemini_provider import parse_generation
-from app.ai_core.gemini_types import Generation
+from app.ai_core.gemini_types import GatewayError, Generation
 from app.ai_core.schemas import (
     Hypothesis,
     IntentCategory,
@@ -175,6 +175,8 @@ class LLMModelAdapter:
     @staticmethod
     def _is_retryable_status(exc: Exception) -> tuple[bool, float | None]:
         """Return (is_retryable, retry_after_seconds) for transient HTTP 429/500/503 or timeouts."""
+        if isinstance(exc, GatewayError):
+            return exc.status in (500, 502, 503, 504), exc.retry_after or None
         if isinstance(exc, httpx.HTTPStatusError):
             code = exc.response.status_code
             if code in (429, 500, 502, 503, 504):
@@ -219,7 +221,9 @@ class LLMModelAdapter:
         is_gemini = self._provider in ("gemini", "google", "google_gemini")
         output_limit = 1536 if is_gemini else 1024
 
-        client = self._http_client or httpx.Client(timeout=eff_timeout)
+        self._logical_turn_id = str(uuid.uuid4())
+        durable_context = bool(is_gemini and exec_ctx and exec_ctx.durable_scope)
+        client = self._http_client or httpx.Client(timeout=eff_timeout, trust_env=not is_gemini)
         close_client = self._http_client is None
         try:
             models_to_try = [self._model_name]
@@ -268,7 +272,9 @@ class LLMModelAdapter:
                     )
                     # Per-attempt atomic budget check & reservation BEFORE sending HTTP request
                     reservation_id = (
-                        exec_ctx.before_llm_call(descriptor) if exec_ctx is not None else None
+                        exec_ctx.before_llm_call(descriptor)
+                        if exec_ctx is not None and not durable_context
+                        else None
                     )
 
                     try:
@@ -278,7 +284,11 @@ class LLMModelAdapter:
                         )
                         guard_cm.__enter__()
                     except Exception:
-                        if exec_ctx is not None and exec_ctx.release_llm_reservation is not None:
+                        if (
+                            exec_ctx is not None
+                            and not durable_context
+                            and exec_ctx.release_llm_reservation is not None
+                        ):
                             exec_ctx.release_llm_reservation(reservation_id)
                         raise
 
@@ -300,6 +310,10 @@ class LLMModelAdapter:
                             )
                         self._last_used_model = active_model
                         if exec_ctx is not None:
+                            exec_ctx.check_guard(
+                                "legacy_gemini_response" if is_gemini else "provider_response"
+                            )
+                        if exec_ctx is not None and not durable_context:
                             usage = generation.usage if generation is not None else None
                             tokens_unknown = (
                                 usage.total is None
@@ -342,8 +356,10 @@ class LLMModelAdapter:
                     except Exception as exc:
                         last_exc = exc
                         self._last_used_model = active_model
-                        if exec_ctx is not None:
-                            is_timeout = isinstance(exc, (httpx.TimeoutException, TimeoutError))
+                        if exec_ctx is not None and not durable_context:
+                            is_timeout = isinstance(
+                                exc, (httpx.TimeoutException, TimeoutError)
+                            ) or (isinstance(exc, GatewayError) and exc.code == "PROVIDER_TIMEOUT")
                             is_trunc = isinstance(exc, _OutputTruncatedError)
                             if isinstance(exc, _OutputTruncatedError):
                                 fcat = "OUTPUT_TRUNCATED"
@@ -593,33 +609,18 @@ class LLMModelAdapter:
         timeout_seconds: float | None = None,
     ) -> tuple[str, int, int, int]:
         eff_model = model_name or self._model_name
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{eff_model}:generateContent"
-        headers = {
-            "Content-Type": "application/json",
-            "x-goog-api-key": self._api_key,
-        }
-        gen_cfg: dict[str, Any] = {
-            "temperature": 0.1,
-            "maxOutputTokens": 1536,
-            "responseMimeType": "application/json",
-        }
-        thinking_cfg = self._build_gemini_thinking_config(eff_model)
-        if thinking_cfg is not None:
-            gen_cfg["thinkingConfig"] = thinking_cfg
-        payload: dict[str, Any] = {
-            "systemInstruction": {"parts": [{"text": system_prompt}]},
-            "contents": [{"role": "user", "parts": [{"text": user_message}]}],
-            "generationConfig": gen_cfg,
-        }
-        response = (
-            client.post(url, headers=headers, json=payload, timeout=timeout_seconds)
-            if timeout_seconds is not None
-            else client.post(url, headers=headers, json=payload)
-        )
-        response.raise_for_status()
-        body = response.json()
+        from app.ai_core.gemini_gateway import GeminiGateway
+        from app.ai_core.gemini_provider import generation_payload
 
-        generation = parse_generation(body)
+        payload = generation_payload(eff_model, system_prompt, user_message)
+        generation = GeminiGateway(self._settings).run_legacy_once(
+            client,
+            self._api_key,
+            eff_model,
+            payload,
+            deadline=time.monotonic() + (timeout_seconds or self._timeout),
+            logical_turn_id=self._logical_turn_id,
+        )
         self._last_generation = generation
         usage = generation.usage
         if generation.error == "OUTPUT_TRUNCATED":
