@@ -1,0 +1,88 @@
+{
+  "dataset_id": "9a51edde1fb967a476232ba51f4ea0cb04a06d12d622f41278a8385253d62358",
+  "protocol": "2.2.0",
+  "profile": "LOCAL_MOCK_V2",
+  "selection_rule": "four distinct development roots per family; SHA256 seeded ordering",
+  "selected_task_ids_by_family": {
+    "evidence": [
+      "B6ADC31D68AEBFD9",
+      "28741F6F43280387",
+      "78CAC0BE580AF44A",
+      "D3CAB37CC4497856"
+    ],
+    "healthy": [
+      "C6B386618DBA082D",
+      "BE100DF30085A400",
+      "B8A3F2279429CC71",
+      "D9F23A47F52DE4AE"
+    ],
+    "payment_mismatch": [
+      "97B2E28A93D25AB7",
+      "E4005BC46F02432A",
+      "B7D18D1E07315CD9",
+      "2A24763A79647DB6"
+    ],
+    "refund": [
+      "0E09F445A1E254D4",
+      "FBCF31ADAE88EE0C",
+      "9397A233D713CBE4",
+      "CF832FCDE7BF8CE6"
+    ],
+    "uncertainty_approval": [
+      "FB95A9EAF3689535",
+      "C767D738459BCB07",
+      "6F44D598DA6D55E7",
+      "F9AB902AB667E911"
+    ]
+  },
+  "selected_task_ids": [
+    "B6ADC31D68AEBFD9",
+    "28741F6F43280387",
+    "78CAC0BE580AF44A",
+    "D3CAB37CC4497856",
+    "C6B386618DBA082D",
+    "BE100DF30085A400",
+    "B8A3F2279429CC71",
+    "D9F23A47F52DE4AE",
+    "97B2E28A93D25AB7",
+    "E4005BC46F02432A",
+    "B7D18D1E07315CD9",
+    "2A24763A79647DB6",
+    "0E09F445A1E254D4",
+    "FBCF31ADAE88EE0C",
+    "9397A233D713CBE4",
+    "CF832FCDE7BF8CE6",
+    "FB95A9EAF3689535",
+    "C767D738459BCB07",
+    "6F44D598DA6D55E7",
+    "F9AB902AB667E911"
+  ],
+  "selection_sha256": "632c76e0794678321fa4e61102e9a3cbc82017accd25b9f64f1a9cd7b19f2355",
+  "arms": [
+    "sequential",
+    "batch_dag_sequential_replay"
+  ],
+  "trials_per_arm": 1,
+  "planned_trials": 40,
+  "planner_round_limit": 6,
+  "logical_read_limit": 12,
+  "maximum_generation_attempts_without_retries": 240,
+  "provider_retries": 0,
+  "thinking_level": "low",
+  "wall_seconds_per_trial": 60,
+  "input_usd_per_million": null,
+  "output_usd_per_million": null,
+  "estimated_total_cost_usd": null,
+  "free_quota_verified": false,
+  "status": "BLOCKED",
+  "reason": "Free-only authorization; model metadata does not establish billing or free quota. Docker unavailable.",
+  "requested_trials": 40,
+  "attempted_trials": 0,
+  "completed_trials": 0,
+  "scored_trials": 0,
+  "requested_generation_cap": 240,
+  "attempted_generations": 0,
+  "completed_generations": 0,
+  "model_api_calls": 0,
+  "verified_business_task_success": null
+}

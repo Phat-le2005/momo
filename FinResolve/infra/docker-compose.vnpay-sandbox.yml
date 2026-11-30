@@ -20,12 +20,14 @@ services:
     ports: !reset []
   api:
     environment:
+      AGENT_PARALLEL_TOOLS_ENABLED: "false"
       MODEL_PROVIDER: ""
       MODEL_API_KEY: ""
       COMMERCE_PUBLIC_STOREFRONT_URL: https://${VNPAY_SANDBOX_SHOP_HOST:?sandbox storefront hostname required}
     ports: !override ["127.0.0.1:8001:8000"]
   worker:
     environment:
+      AGENT_PARALLEL_TOOLS_ENABLED: "false"
       MODEL_PROVIDER: ""
       MODEL_API_KEY: ""
       AUTONOMOUS_RECOVERY_ENABLED: "false"
