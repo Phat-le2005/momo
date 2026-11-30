@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import multiprocessing
 import os
 import threading
@@ -51,6 +52,20 @@ def gateway_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[Settings]:
     monkeypatch.setenv("GEMINI_GATEWAY_ADMIN_TOKEN", AUTH["X-Gemini-Admin-Token"])
     monkeypatch.setenv("GEMINI_GATEWAY_ENCRYPTION_KEY", Fernet.generate_key().decode())
     monkeypatch.setenv("GEMINI_GATEWAY_QUEUE_SECONDS", "0.7")
+    monkeypatch.setenv(
+        "GEMINI_GATEWAY_PROJECT_POLICIES",
+        json.dumps(
+            {
+                project: {
+                    "billing": "PAID_APPROVED",
+                    "models": [FAST, STRONG],
+                    "evidence_ref": "offline-test-transport",
+                    "max_output_exposure_tokens": 4096,
+                }
+                for project in (PROJECT, BACKUP)
+            }
+        ),
+    )
 
     def lookup(key: str) -> tuple[str, str]:
         project = {KEY_A: PROJECT, KEY_B: PROJECT, KEY_C: BACKUP}.get(key)
@@ -482,29 +497,193 @@ def test_env_pool_requires_no_adc_and_reports_shared_local_limits(
     ]
 
 
-@pytest.mark.parametrize("status", [401, 429])
-def test_env_pool_switches_keys_only_for_eligible_failures(
-    gateway_env: Settings,
-    status: int,
-) -> None:
+def test_env_pool_cannot_authorize_inference_without_verified_entitlement(gateway_env: Settings):
     local = gateway_env.model_copy(update={"gemini_gateway_env_pool": True, "model_name": FAST})
     assert enroll_env_pool(local, [(1, KEY_A), (2, KEY_B), (3, KEY_C)])["ready"]
-    sends = []
+    calls = []
 
     def dispatch(request: httpx.Request) -> httpx.Response:
-        credential = request.headers["x-goog-api-key"]
-        if request.url.path.endswith(":countTokens"):
-            return httpx.Response(200, json={"totalTokens": 20})
-        sends.append(credential != KEY_A)
-        return httpx.Response(status) if credential == KEY_A else success()
+        calls.append(request.method)
+        return success()
 
     with httpx.Client(transport=httpx.MockTransport(dispatch)) as remote:
-        gateway = GeminiGateway(local, remote)
-        if status == 429:
-            for _ in range(2):
-                with pytest.raises(GatewayError, match="QUOTA_PROJECT"):
-                    gateway.run(GeminiTask.STRUCTURED, 1, "System", "Message")
-            assert sends == [False]
-        else:
-            assert gateway.run(GeminiTask.STRUCTURED, 1, "System", "Message").attempts == 2
-            assert sends == [False, True]
+        with pytest.raises(GatewayError, match="PROJECT_ENTITLEMENT_UNKNOWN"):
+            GeminiGateway(local, remote).run(GeminiTask.STRUCTURED, 1, "System", "Message")
+    assert calls == []
+
+
+@pytest.mark.parametrize("count_strategy", ["LOCAL_BOUND", "PROVIDER_COUNT"])
+def test_profile_bound_and_count_use_identical_payload(
+    client: TestClient, gateway_env: Settings, count_strategy: str
+) -> None:
+    account = add(client, PROJECT, KEY_A, [FAST])
+    assert quota(client, PROJECT, FAST).is_success
+    assert enable(client, account).is_success
+    cfg = gateway_env.model_copy(update={"gemini_gateway_count_strategy": count_strategy})
+    wire: dict[str, Any] = {}
+
+    def call(request):
+        wire[request.url.path.rsplit(":", 1)[1]] = json.loads(request.content)
+        if request.url.path.endswith(":countTokens"):
+            return httpx.Response(200, json={"totalTokens": 43})
+        return success()
+
+    with httpx.Client(transport=httpx.MockTransport(call)) as remote:
+        GeminiGateway(cfg, remote).run(GeminiTask.STRUCTURED, 1, "Synthetic", "Question")
+    sent = wire["generateContent"]
+    assert sent["generationConfig"]["maxOutputTokens"] == 1024
+    count = wire.get("countTokens")
+    if count_strategy == "PROVIDER_COUNT":
+        assert count == {"generateContentRequest": {"model": f"models/{FAST}", **sent}}
+    else:
+        assert count is None
+    with get_sessionmaker()() as db:
+        attempts = db.scalars(
+            select(GeminiAttempt).where(GeminiAttempt.kind.in_(("COUNT", "GENERATE")))
+        ).all()
+        assert len(attempts) == (2 if count else 1)
+        assert len({row.logical_turn_id for row in attempts}) == 1
+        generation = next(row for row in attempts if row.kind == "GENERATE")
+        assert generation.reserved_output == 4096
+        if count:
+            metering = next(row for row in attempts if row.kind == "COUNT")
+            assert metering.input_tokens == 43 and metering.accounted_input == 0
+
+
+def test_denial_precedes_count_and_generation(client: TestClient, gateway_env: Settings) -> None:
+    from app.ai_core.telemetry import BudgetExhaustedError
+
+    account = add(client, PROJECT, KEY_A, [FAST])
+    assert quota(client, PROJECT, FAST).is_success
+    assert enable(client, account).is_success
+
+    def forbidden(_request):
+        pytest.fail("Denied request reached provider transport")
+
+    with httpx.Client(transport=httpx.MockTransport(forbidden)) as remote:
+        base = GeminiGateway(gateway_env, remote)
+        with pytest.raises(GatewayError, match="PAYLOAD_CLASS_NOT_APPROVED"):
+            base.run(GeminiTask.PLANNER, 1, "system", "authorization: fixture-secret")
+        with pytest.raises(GatewayError, match="UNSUPPORTED_PROFILE"):
+            base.run(GeminiTask.PLANNER, 4, "system", "ordinary")
+        cfg = gateway_env.model_copy(update={"gemini_budget_global_generations": 0})
+        with pytest.raises(BudgetExhaustedError):
+            GeminiGateway(cfg, remote).run(GeminiTask.PLANNER, 1, "system", "ordinary")
+        cfg = gateway_env.model_copy(update={"gemini_gateway_project_policies": {}})
+        with pytest.raises(GatewayError, match="PROJECT_ENTITLEMENT_UNKNOWN"):
+            GeminiGateway(cfg, remote).run(GeminiTask.PLANNER, 1, "system", "ordinary")
+
+
+def test_queue_reserves_interactive_slot_and_ages_older_work(
+    client: TestClient, gateway_env: Settings
+) -> None:
+    account = add(client, PROJECT, KEY_A, [FAST])
+    assert quota(client, PROJECT, FAST).is_success
+    assert enable(client, account).is_success
+    store = GeminiStore(gateway_env.model_copy(update={"gemini_gateway_queue_size": 2}))
+    route = store.routes(GeminiTask.CORRELATION, 1)[0]
+    lower = store.enqueue(route, GeminiTask.CORRELATION, 1, 100)
+    with pytest.raises(GatewayError, match="QUEUE_FULL"):
+        store.enqueue(route, GeminiTask.CORRELATION, 1, 100)
+    planner = store.enqueue(route, GeminiTask.PLANNER, 1, 100)
+    assert store.try_admit(lower, route, GeminiTask.CORRELATION, 1)[0] is None
+    with get_sessionmaker().begin() as db:
+        db.get(GeminiAttempt, lower).queued_at -= 60
+    assert store.try_admit(planner, route, GeminiTask.PLANNER, 1)[0] is None
+    assert store.try_admit(lower, route, GeminiTask.CORRELATION, 1)[0] is not None
+
+
+def test_late_reply_is_settled_without_returning_decision(
+    client: TestClient, gateway_env: Settings
+) -> None:
+    import time
+
+    account = add(client, PROJECT, KEY_A, [FAST])
+    assert quota(client, PROJECT, FAST).is_success and enable(client, account).is_success
+    cfg = gateway_env.model_copy(update={"gemini_gateway_count_strategy": "LOCAL_BOUND"})
+    seen = []
+
+    def slow(request):
+        seen.append(request.method)
+        time.sleep(0.8)
+        return success()
+
+    with httpx.Client(transport=httpx.MockTransport(slow)) as remote:
+        with pytest.raises(GatewayError, match="GATEWAY_DEADLINE"):
+            GeminiGateway(cfg, remote).run(
+                GeminiTask.PLANNER, 1, "Synthetic", "Question", timeout_seconds=0.7
+            )
+    assert seen == ["POST"]
+    with get_sessionmaker()() as db:
+        row = db.scalar(select(GeminiAttempt).where(GeminiAttempt.kind == "GENERATE"))
+        assert row.total_tokens == 32 and row.paid_estimate_usd is not None
+
+
+def test_deep_profile_requires_matching_quota_and_model(
+    client: TestClient, gateway_env: Settings
+) -> None:
+    account = add(client, PROJECT, KEY_A, [FAST, STRONG])
+    assert quota(client, PROJECT, FAST).is_success
+    assert quota(client, PROJECT, STRONG, max_difficulty=3).is_success
+    assert enable(client, account).is_success
+    cfg = gateway_env.model_copy(update={"gemini_gateway_count_strategy": "LOCAL_BOUND"})
+    requests = []
+
+    def synthetic(request):
+        requests.append((request.url.path, json.loads(request.content)))
+        return success()
+
+    with httpx.Client(transport=httpx.MockTransport(synthetic)) as remote:
+        result = GeminiGateway(cfg, remote).run(GeminiTask.CORRELATION, 3, "Synthetic", "Question")
+    assert result.route.model == STRONG and len(requests) == 1
+    assert requests[0][1]["generationConfig"]["maxOutputTokens"] == 3072
+
+
+def test_managed_registry_honors_parent_deadline(client: TestClient, gateway_env: Settings) -> None:
+    import time
+
+    from app.ai_core.agents.registry import build_default_agent_registry
+    from app.ai_core.telemetry import investigation_deadline_scope
+
+    account = add(client, PROJECT, KEY_A, [FAST])
+    assert quota(client, PROJECT, FAST).is_success
+    assert enable(client, account).is_success
+
+    def forbidden(_request):
+        pytest.fail("Expired parent reached Gemini transport")
+
+    with httpx.Client(transport=httpx.MockTransport(forbidden)) as remote:
+        adapter = build_default_agent_registry().resolve_model_adapter(
+            "finance_agent", settings=gateway_env, http_client=remote
+        )
+        assert isinstance(adapter, ManagedGeminiAdapter)
+        with investigation_deadline_scope(time.monotonic() - 1):
+            with pytest.raises(GatewayError, match="GATEWAY_DEADLINE"):
+                adapter.generate_structured_json("Synthetic", "Question", timeout_seconds=20)
+
+
+def test_legacy_quota_rejection_does_not_rotate(active_session) -> None:
+    from app.ai_core.model_adapter import LLMModelAdapter
+    from app.supervisor.service import session_budget_context
+
+    calls = []
+
+    def rejected(request):
+        calls.append(request.url.path)
+        return httpx.Response(429, headers={"Retry-After": "3"})
+
+    from pydantic import SecretStr
+
+    settings = get_settings().model_copy(
+        update={
+            "model_provider": "gemini",
+            "model_name": "gemini-3.6-flash",
+            "model_fallback_name": "gemini-fixture-fallback",
+            "model_api_key": SecretStr("synthetic-fixture"),
+        }
+    )
+    with httpx.Client(transport=httpx.MockTransport(rejected)) as remote:
+        with session_budget_context(active_session["id"]):
+            with pytest.raises(GatewayError, match="QUOTA_PROJECT"):
+                LLMModelAdapter(settings, remote).generate_structured_json("Synthetic", "Question")
+    assert len(calls) == 1 and "gemini-3.6-flash" in calls[0]

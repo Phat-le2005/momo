@@ -65,6 +65,7 @@ class GeminiProjectPolicy(BaseModel):
     data_class: Literal["SYNTHETIC", "REDACTED_TEXT"] = "SYNTHETIC"
     models: frozenset[str]
     evidence_ref: str = Field(min_length=1, max_length=120)
+    max_output_exposure_tokens: int | None = Field(default=None, gt=0, le=100_000)
 
 
 class Settings(BaseSettings):
@@ -109,6 +110,7 @@ class Settings(BaseSettings):
     gemini_gateway_queue_size: int = Field(default=64, ge=1, le=1000)
     gemini_budget_global_generations: int = Field(default=1000, ge=0)
     gemini_budget_global_count_requests: int = Field(default=1000, ge=0)
+    gemini_budget_global_catalog_requests: int = Field(default=120, ge=0)
     gemini_budget_subject_generations: int = Field(default=30, ge=0)
     gemini_budget_global_input_tokens: int = Field(default=1_000_000, ge=0)
     gemini_budget_global_output_tokens: int = Field(default=1_000_000, ge=0)

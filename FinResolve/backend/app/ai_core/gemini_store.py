@@ -9,14 +9,17 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from cryptography.fernet import Fernet, InvalidToken
-from sqlalchemy import func, select, text, update
+from sqlalchemy import case, func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.ai_core import gemini_budget as budget
 from app.ai_core.gemini_types import GatewayError, GeminiTask, Route, Usage
+from app.ai_core.telemetry import get_execution_context
 from app.core.config import Settings
 from app.db.session import get_sessionmaker
+from app.models.enums import LlmExecutionState
 from app.models.gemini import GeminiAccount, GeminiAttempt, GeminiLimit
+from app.models.supervisor import SupervisorState
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
 ENV_SHARED_PROJECT = "env-shared"
@@ -247,6 +250,17 @@ class GeminiStore:
         project_lock(db, budget.RESOURCE_LOCK)
         return project_lock(db, route.project)
 
+    def note_budget_denial(self) -> None:
+        ctx = get_execution_context()
+        if ctx is None or not ctx.durable_scope:
+            return
+        with self.maker.begin() as db:
+            state = db.get(SupervisorState, ctx.session_id, with_for_update=True)
+            if state is None or state.world_epoch != ctx.world_epoch:
+                return
+            state.llm_execution_state = LlmExecutionState.BUDGET_EXHAUSTED.value
+            state.last_llm_error = "Gemini resource budget exhausted"
+
     def reserve_legacy(
         self, route: Route, reserved_input: int, reserved_output: int, logical_turn_id: str
     ) -> str:
@@ -259,19 +273,31 @@ class GeminiStore:
             db.add(row)
             return row.id
 
+    def reserve_catalog(self, route: Route, kind: str = "CATALOG") -> str:
+        with self.maker.begin() as db:
+            now = self._lock_resources(db, route)
+            row = self._new_attempt(route, GeminiTask.STRUCTURED, now, kind)
+            budget.reserve(db, row, route, self.settings, now, 0)
+            db.add(row)
+            return row.id
+
     def dispatch(
         self,
         route: Route,
         attempt: str,
         task: GeminiTask = GeminiTask.STRUCTURED,
         difficulty: int = 1,
+        *,
+        deadline_monotonic: float | None = None,
     ) -> None:
         with self.maker.begin() as db:
             now = self._lock_resources(db, route)
+            if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+                raise GatewayError("GATEWAY_DEADLINE")
             row = db.get(GeminiAttempt, attempt)
             if row is None or row.status != "RESERVED" or now >= row.deadline:
                 raise GatewayError("RESERVATION_EXPIRED")
-            if route.project != LEGACY_PROJECT:
+            if route.project != LEGACY_PROJECT and row.kind in ("COUNT", "GENERATE"):
                 self._eligible(db, route, now, task, difficulty)
             budget.dispatched(db, row)
 
@@ -354,7 +380,10 @@ class GeminiStore:
                 )
                 or 0
             )
-            if pending >= self.settings.gemini_gateway_queue_size:
+            queue_size = self.settings.gemini_gateway_queue_size
+            if task != GeminiTask.PLANNER and queue_size > 1:
+                queue_size -= 1  # Preserve one queue position for interactive case work.
+            if pending >= queue_size:
                 raise GatewayError("QUEUE_FULL")
             row = self._new_attempt(route, task, now, "GENERATE", reserved_input, logical_turn_id)
             db.add(row)
@@ -404,7 +433,19 @@ class GeminiStore:
             first = db.scalar(
                 select(GeminiAttempt.id)
                 .where(*filters, GeminiAttempt.status == "QUEUED", GeminiAttempt.deadline > now)
-                .order_by(GeminiAttempt.queued_at, GeminiAttempt.id)
+                .order_by(
+                    case(
+                        (
+                            GeminiAttempt.queued_at
+                            <= now - self.settings.gemini_gateway_queue_seconds / 2,
+                            0,
+                        ),
+                        (GeminiAttempt.task == GeminiTask.PLANNER.value, 1),
+                        else_=2,
+                    ),
+                    GeminiAttempt.queued_at,
+                    GeminiAttempt.id,
+                )
                 .limit(1)
             )
             if first != attempt:
@@ -452,7 +493,9 @@ class GeminiStore:
             budget.settle(db, row, usage, error, model_version)
             row.error = error.code if error else None
             row.outcome_metadata = {
-                "coverage": usage.completeness if row.kind == "GENERATE" else "COUNT_ONLY",
+                "coverage": usage.completeness
+                if row.kind == "GENERATE"
+                else ("COUNT_ONLY" if row.kind == "COUNT" else "NON_GENERATION"),
                 "field_presence": list(usage.field_presence),
                 "numeric_metadata": dict(usage.raw_counts),
                 "reasons": list(usage.reasons),
@@ -464,6 +507,8 @@ class GeminiStore:
             row.provider_status = error.status if error else 200
             if row.kind == "COUNT":
                 row.input_tokens = usage.input
+            if row.kind in ("CATALOG", "KEY_LOOKUP"):
+                return
             if row.kind == "GENERATE":
                 row.input_tokens, row.output_tokens = usage.input, usage.output
                 row.thinking_tokens, row.cached_tokens = usage.thinking, usage.cached

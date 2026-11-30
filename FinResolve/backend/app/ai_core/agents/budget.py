@@ -170,6 +170,7 @@ class BudgetNode:
             self._lock = shared_lock or threading.Lock()
         self.consumption = BudgetConsumption()
         self._seq = 0
+        self._durable_attempts: set[str] = set()
 
     def _lineage(self) -> list[BudgetNode]:
         nodes: list[BudgetNode] = []
@@ -317,25 +318,31 @@ class BudgetNode:
         usage_completeness: Literal["EXACT", "PARTIAL", "UNKNOWN"] = "EXACT",
         failed: bool = False,
         uncertain_in_flight: bool = False,
+        durable_projection: bool = False,
     ) -> None:
-        """Idempotently settle a reservation with actual usage or conservative reserve."""
+        """Settle a local reservation or project an already-settled durable attempt."""
         with self._lock:
             if reservation.settled or reservation.released:
                 return
+            if durable_projection:
+                if reservation.reservation_id in self._durable_attempts:
+                    return
+                self._durable_attempts.add(reservation.reservation_id)
             reservation.settled = True
             for node in self._lineage():
                 c = node.consumption
-                c.in_flight_requests = max(0, c.in_flight_requests - 1)
-                c.in_flight_input_tokens = max(
-                    0, c.in_flight_input_tokens - reservation.estimated_input_tokens
-                )
-                c.in_flight_output_tokens = max(
-                    0, c.in_flight_output_tokens - reservation.estimated_output_tokens
-                )
-                c.in_flight_tokens = max(0, c.in_flight_tokens - reservation.estimated_tokens)
-                c.in_flight_cost_usd = max(
-                    0.0, c.in_flight_cost_usd - reservation.estimated_cost_usd
-                )
+                if not durable_projection:
+                    c.in_flight_requests = max(0, c.in_flight_requests - 1)
+                    c.in_flight_input_tokens = max(
+                        0, c.in_flight_input_tokens - reservation.estimated_input_tokens
+                    )
+                    c.in_flight_output_tokens = max(
+                        0, c.in_flight_output_tokens - reservation.estimated_output_tokens
+                    )
+                    c.in_flight_tokens = max(0, c.in_flight_tokens - reservation.estimated_tokens)
+                    c.in_flight_cost_usd = max(
+                        0.0, c.in_flight_cost_usd - reservation.estimated_cost_usd
+                    )
                 c.llm_api_requests += 1
                 if reservation.is_retry:
                     c.retry_requests += 1

@@ -318,7 +318,9 @@ def test_09_1_session_llm_budget_exhaustion_blocks_unauthorized_model_calls(
         provider_invoked = True
         return ("{}", 1, 1, 2)
 
-    monkeypatch.setattr(LLMModelAdapter, "_call_gemini", _never_called)
+    from app.ai_core import gemini_provider
+
+    monkeypatch.setattr(gemini_provider, "generate", _never_called)
 
     ch = client.post(
         "/api/v1/challenges",

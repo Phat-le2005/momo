@@ -245,15 +245,15 @@ def test_payload_aware_per_attempt_llm_budget_accounting_with_mock_transport() -
         st = db.get(SupervisorState, sid)
         assert st is not None
         st.llm_budget_calls = 1
-        st.llm_budget_tokens = 3000
+        st.llm_budget_tokens = 5000  # Isolate the call cap from the output-exposure bound.
         db.commit()
 
-    # 1. Retry on 429 MUST be blocked when llm_budget_calls == 1 (only 1 HTTP attempt sent!)
+    # 1. Retry on 503 MUST be blocked when llm_budget_calls == 1 (only 1 HTTP attempt sent!)
     http_calls = {"count": 0}
 
-    def handler_429(request: httpx.Request) -> httpx.Response:
+    def handler_503(request: httpx.Request) -> httpx.Response:
         http_calls["count"] += 1
-        return httpx.Response(429, json={"error": {"message": "rate limited"}})
+        return httpx.Response(503, json={"error": {"message": "unavailable"}})
 
     settings = Settings(
         model_provider="gemini",
@@ -263,8 +263,8 @@ def test_payload_aware_per_attempt_llm_budget_accounting_with_mock_transport() -
         model_max_retries=2,
         model_timeout_seconds=5,
     )
-    client_429 = httpx.Client(transport=httpx.MockTransport(handler_429))
-    adapter = LLMModelAdapter(settings=settings, http_client=client_429)
+    client_503 = httpx.Client(transport=httpx.MockTransport(handler_503))
+    adapter = LLMModelAdapter(settings=settings, http_client=client_503)
 
     with session_budget_context(sid):
         with pytest.raises(BudgetExhaustedError):
@@ -297,6 +297,7 @@ def test_payload_aware_per_attempt_llm_budget_accounting_with_mock_transport() -
                 ],
                 "usageMetadata": {
                     "promptTokenCount": 400,
+                    "cachedContentTokenCount": 0,
                     "candidatesTokenCount": 1024,
                     "thoughtsTokenCount": 210,
                     "totalTokenCount": 1634,

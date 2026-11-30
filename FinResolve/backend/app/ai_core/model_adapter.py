@@ -17,6 +17,7 @@ import json
 import random
 import time
 import uuid
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 import httpx
@@ -112,6 +113,15 @@ class _OutputTruncatedError(ValueError):
         self.total_tokens = total_tokens
 
 
+@dataclass
+class _ProviderRun:
+    logical_turn_id: str
+    model_name: str
+    generation: Generation | None = None
+    retry_count: int = 0
+    fallback_reason: str | None = None
+
+
 class LLMModelAdapter:
     """Real external LLM API adapter supporting OpenAI, Gemini, and Anthropic endpoints."""
 
@@ -128,10 +138,6 @@ class LLMModelAdapter:
         self._timeout = self._settings.model_timeout_seconds
         self._max_retries = self._settings.model_max_retries
         self._http_client = http_client
-        self._last_generation: Generation | None = None
-        self._last_used_model: str = self._model_name
-        self._last_retry_count: int = 0
-        self._last_fallback_reason: str | None = None
 
         if not self._provider or not self._model_name or not self._api_key:
             raise ValueError(
@@ -152,25 +158,29 @@ class LLMModelAdapter:
         system_prompt: str,
         user_message: str,
         model_name: str,
+        run: _ProviderRun,
         *,
         timeout_seconds: float | None = None,
     ) -> tuple[str, int, int, int]:
-        orig_model = self._model_name
-        self._model_name = model_name
-        try:
-            if self._provider in ("gemini", "google", "google_gemini"):
-                return self._call_gemini(
-                    client, system_prompt, user_message, timeout_seconds=timeout_seconds
-                )
-            if self._provider == "anthropic":
-                return self._call_anthropic(
-                    client, system_prompt, user_message, timeout_seconds=timeout_seconds
-                )
-            return self._call_openai_compatible(
-                client, system_prompt, user_message, timeout_seconds=timeout_seconds
+        if self._provider in ("gemini", "google", "google_gemini"):
+            return self._call_gemini(
+                client,
+                system_prompt,
+                user_message,
+                model_name=model_name,
+                timeout_seconds=timeout_seconds,
+                run=run,
             )
-        finally:
-            self._model_name = orig_model
+        call = (
+            self._call_anthropic if self._provider == "anthropic" else self._call_openai_compatible
+        )
+        return call(
+            client,
+            system_prompt,
+            user_message,
+            model_name=model_name,
+            timeout_seconds=timeout_seconds,
+        )
 
     @staticmethod
     def _is_retryable_status(exc: Exception) -> tuple[bool, float | None]:
@@ -201,14 +211,12 @@ class LLMModelAdapter:
         deadline_monotonic: float | None = None,
         max_retries_override: int | None = None,
         allow_fallback: bool = True,
-    ) -> tuple[str, int, int, int]:
+    ) -> tuple[str, int, int, int, _ProviderRun]:
         """Single shared external LLM provider boundary with per-attempt payload-aware
         reservation, bounded transient retry/backoff (429/500/503), optional fallback model,
         strict deadline clamping, and exact per-attempt usage accounting."""
         exec_ctx = get_execution_context()
-        self._last_used_model = self._model_name
-        self._last_retry_count = 0
-        self._last_fallback_reason = None
+        run = _ProviderRun(str(uuid.uuid4()), self._model_name)
         eff_timeout = (
             min(self._timeout, max(0.05, timeout_seconds))
             if timeout_seconds is not None
@@ -221,7 +229,6 @@ class LLMModelAdapter:
         is_gemini = self._provider in ("gemini", "google", "google_gemini")
         output_limit = 1536 if is_gemini else 1024
 
-        self._logical_turn_id = str(uuid.uuid4())
         durable_context = bool(is_gemini and exec_ctx and exec_ctx.durable_scope)
         client = self._http_client or httpx.Client(timeout=eff_timeout, trust_env=not is_gemini)
         close_client = self._http_client is None
@@ -247,7 +254,7 @@ class LLMModelAdapter:
 
             for idx, active_model in enumerate(models_to_try):
                 if idx > 0 and last_exc is not None:
-                    self._last_fallback_reason = sanitize_provider_error(last_exc)
+                    run.fallback_reason = sanitize_provider_error(last_exc)
                 retry_budget = configured_retries if idx == 0 else min(1, configured_retries)
                 max_attempts = 1 + retry_budget
                 for attempt in range(max_attempts):
@@ -292,23 +299,24 @@ class LLMModelAdapter:
                             exec_ctx.release_llm_reservation(reservation_id)
                         raise
 
-                    self._last_generation = None
+                    run.generation = None
                     try:
                         content, p_tok, c_tok, t_tok = self._dispatch_provider_once(
                             client,
                             system_prompt,
                             user_message,
                             active_model,
+                            run,
                             timeout_seconds=attempt_timeout,
                         )
-                        generation = self._last_generation
+                        generation = run.generation
                         if generation is not None:
                             self._extract_json_dict(content)
                         if time.monotonic() >= deadline:
                             raise TimeoutError(
                                 "DEADLINE_EXCEEDED: provider response arrived after deadline"
                             )
-                        self._last_used_model = active_model
+                        run.model_name = active_model
                         if exec_ctx is not None:
                             exec_ctx.check_guard(
                                 "legacy_gemini_response" if is_gemini else "provider_response"
@@ -355,7 +363,7 @@ class LLMModelAdapter:
                         break
                     except Exception as exc:
                         last_exc = exc
-                        self._last_used_model = active_model
+                        run.model_name = active_model
                         if exec_ctx is not None and not durable_context:
                             is_timeout = isinstance(
                                 exc, (httpx.TimeoutException, TimeoutError)
@@ -383,7 +391,7 @@ class LLMModelAdapter:
                             else:
                                 fcat = "PROVIDER_ERROR"
                                 rec_p = rec_c = rec_th = rec_t = None
-                            generation = self._last_generation
+                            generation = run.generation
                             usage = generation.usage if generation is not None else None
                             if generation is not None and not generation.error and not is_timeout:
                                 fcat = "INVALID_STRUCTURED_OUTPUT"
@@ -430,7 +438,7 @@ class LLMModelAdapter:
                             )
                             if retry_after is not None and retry_after > remaining - 0.1:
                                 break
-                            self._last_retry_count += 1
+                            run.retry_count += 1
                             jitter = random.uniform(0.02, 0.10)  # noqa: S311
                             sleep_s = min(base_delay + jitter, max(0.05, remaining - 0.1))
                             if sleep_s > 0 and deadline - time.monotonic() > sleep_s + 0.05:
@@ -454,12 +462,12 @@ class LLMModelAdapter:
             if close_client:
                 client.close()
 
-        return content, p_tok, c_tok, t_tok
+        return content, p_tok, c_tok, t_tok, run
 
     def generate_plan(self, context: InvestigationContext) -> ModelInvocationResult:
         start_ns = time.perf_counter_ns()
         system_prompt, user_message = ContextBuilder.build_llm_messages(context)
-        raw_json_str, p_tok, c_tok, t_tok = self._invoke_provider(system_prompt, user_message)
+        raw_json_str, p_tok, c_tok, t_tok, run = self._invoke_provider(system_prompt, user_message)
 
         parsed_obj = self._extract_json_dict(raw_json_str)
         validated_plan = Plan.model_validate(parsed_obj)
@@ -476,16 +484,16 @@ class LLMModelAdapter:
         return ModelInvocationResult(
             plan=validated_plan,
             model_mode=ModelMode.LLM_API,
-            adapter_name=f"LLMModelAdapter({self._provider}:{self._last_used_model})",
+            adapter_name=f"LLMModelAdapter({self._provider}:{run.model_name})",
             provider=self._provider,
-            model_name=self._last_used_model,
+            model_name=run.model_name,
             is_fallback=False,
             prompt_tokens=p_tok,
             completion_tokens=c_tok,
             total_tokens=t_tok,
             latency_ms=latency_ms,
-            retry_count=self._last_retry_count,
-            fallback_reason=self._last_fallback_reason,
+            retry_count=run.retry_count,
+            fallback_reason=run.fallback_reason,
         )
 
     def generate_structured_json(
@@ -500,7 +508,7 @@ class LLMModelAdapter:
     ) -> StructuredJsonInvocationResult:
         """Invoke the configured external LLM and return a parsed JSON object with usage."""
         start_ns = time.perf_counter_ns()
-        raw_json_str, p_tok, c_tok, t_tok = self._invoke_provider(
+        raw_json_str, p_tok, c_tok, t_tok, run = self._invoke_provider(
             system_prompt,
             user_message,
             timeout_seconds=timeout_seconds,
@@ -514,16 +522,16 @@ class LLMModelAdapter:
         return StructuredJsonInvocationResult(
             data=parsed_obj,
             model_mode=ModelMode.LLM_API,
-            adapter_name=f"LLMModelAdapter({self._provider}:{self._last_used_model})",
+            adapter_name=f"LLMModelAdapter({self._provider}:{run.model_name})",
             provider=self._provider,
-            model_name=self._last_used_model,
+            model_name=run.model_name,
             is_fallback=False,
             prompt_tokens=p_tok,
             completion_tokens=c_tok,
             total_tokens=t_tok,
             latency_ms=latency_ms,
-            retry_count=self._last_retry_count,
-            fallback_reason=self._last_fallback_reason,
+            retry_count=run.retry_count,
+            fallback_reason=run.fallback_reason,
         )
 
     def _resolve_openai_url(self) -> str:
@@ -586,18 +594,9 @@ class LLMModelAdapter:
 
     @staticmethod
     def _build_gemini_thinking_config(model_name: str) -> dict[str, Any] | None:
-        """Select version-accurate Gemini thinkingConfig per official Gemini API docs.
+        from app.ai_core.gemini_provider import thinking_configuration
 
-        - Gemini 3.x: `thinkingLevel: "LOW"` (`thinkingBudget` is deprecated -> HTTP 400).
-        - Gemini 2.5: `thinkingBudget: 256`.
-        - Older models: omitted (unsupported).
-        """
-        lower = (model_name or "").strip().lower()
-        if "gemini-3" in lower:
-            return {"thinkingLevel": "LOW"}
-        if "gemini-2.5" in lower:
-            return {"thinkingBudget": 256}
-        return None
+        return thinking_configuration(model_name)
 
     def _call_gemini(
         self,
@@ -607,6 +606,7 @@ class LLMModelAdapter:
         *,
         model_name: str | None = None,
         timeout_seconds: float | None = None,
+        run: _ProviderRun | None = None,
     ) -> tuple[str, int, int, int]:
         eff_model = model_name or self._model_name
         from app.ai_core.gemini_gateway import GeminiGateway
@@ -619,9 +619,10 @@ class LLMModelAdapter:
             eff_model,
             payload,
             deadline=time.monotonic() + (timeout_seconds or self._timeout),
-            logical_turn_id=self._logical_turn_id,
+            logical_turn_id=run.logical_turn_id if run else str(uuid.uuid4()),
         )
-        self._last_generation = generation
+        if run is not None:
+            run.generation = generation
         usage = generation.usage
         if generation.error == "OUTPUT_TRUNCATED":
             raise _OutputTruncatedError(

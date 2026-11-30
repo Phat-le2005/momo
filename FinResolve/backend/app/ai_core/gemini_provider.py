@@ -147,6 +147,19 @@ def check_models(client: httpx.Client, key: str, models: list[str]) -> None:
             raise GatewayError("MODEL_UNAVAILABLE")
 
 
+def thinking_configuration(model: str, level: str = "LOW") -> dict[str, Any] | None:
+    if model in {
+        "gemini-3.6-flash",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+    }:
+        return {"thinkingLevel": level}
+    if model in {"gemini-2.5-flash", "gemini-2.5-pro"}:
+        return {"thinkingBudget": 256}
+    return None
+
+
 def generation_payload(
     model: str, system: str, message: str, profile: TaskProfile | None = None
 ) -> dict[str, Any]:
@@ -155,10 +168,9 @@ def generation_payload(
         "maxOutputTokens": profile.max_output if profile else OUTPUT_LIMIT,
         "responseMimeType": "application/json",
     }
-    if model == "gemini-3.6-flash":
-        config["thinkingConfig"] = {"thinkingLevel": profile.thinking_level if profile else "LOW"}
-    elif model in {"gemini-2.5-flash", "gemini-2.5-pro"}:
-        config["thinkingConfig"] = {"thinkingBudget": 256}
+    thinking = thinking_configuration(model, profile.thinking_level if profile else "LOW")
+    if thinking is not None:
+        config["thinkingConfig"] = thinking
     return {
         "systemInstruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": [{"text": message}]}],

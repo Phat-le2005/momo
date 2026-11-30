@@ -21,6 +21,7 @@ from typing import Literal, Protocol
 
 import httpx
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from app.ai_core.agents.budget import (
     BudgetLimits,
@@ -69,6 +70,8 @@ from app.ai_core.telemetry import (
     reset_execution_context,
     set_execution_context,
 )
+from app.db.session import get_sessionmaker
+from app.models.gemini import GeminiAttempt
 
 
 @dataclass(frozen=True)
@@ -326,6 +329,8 @@ class ModelAgentPlannerAdapter:
             while active_res:
                 budget.release_reservation(active_res.pop())
             reset_execution_context(ctx_token)
+            if exec_ctx.durable_scope:
+                self._project_durable_usage(state, budget)
 
         # Reject late-arriving responses or stale workers AFTER provider returns!
         state.assert_fencing()
@@ -357,6 +362,46 @@ class ModelAgentPlannerAdapter:
             usage_completeness=calc_final.completeness,
             is_fallback=bool(last_record and last_record[-1].is_fallback),
         )
+
+    @staticmethod
+    def _project_durable_usage(state: AgentRunState, budget: BudgetNode) -> None:
+        with get_sessionmaker()() as db:
+            rows = db.scalars(
+                select(GeminiAttempt).where(
+                    GeminiAttempt.kind == "GENERATE",
+                    GeminiAttempt.budget_session_id == state.session_id,
+                    GeminiAttempt.budget_task_id == state.agent_run_id,
+                    GeminiAttempt.status.in_(("SUCCESS", "FAILED", "UNKNOWN")),
+                )
+            ).all()
+            for attempt in rows:
+                in_tokens = attempt.accounted_input or 0
+                out_tokens = attempt.accounted_output or 0
+                known_cost = attempt.paid_estimate_usd
+                budget.settle_provider_invocation(
+                    BudgetReservation(
+                        attempt.id,
+                        in_tokens,
+                        out_tokens,
+                        in_tokens + out_tokens,
+                        float(attempt.accounted_cost_usd or 0),
+                    ),
+                    prompt_tokens=attempt.input_tokens,
+                    completion_tokens=attempt.output_tokens,
+                    thinking_tokens=attempt.thinking_tokens,
+                    total_tokens=attempt.total_tokens,
+                    estimated_cost_usd=float(known_cost) if known_cost is not None else None,
+                    usage_completeness=(
+                        "EXACT"
+                        if known_cost is not None
+                        else "UNKNOWN"
+                        if attempt.status == "UNKNOWN"
+                        else "PARTIAL"
+                    ),
+                    failed=attempt.error is not None,
+                    uncertain_in_flight=attempt.status == "UNKNOWN",
+                    durable_projection=True,
+                )
 
 
 class IndependentAgentRuntime:

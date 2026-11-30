@@ -166,7 +166,7 @@ def test_nested_finance_preserves_job_fence_and_settles_cancelled_response(activ
         assert attempt.job_id == job_id and attempt.total_tokens == 37
 
 
-def _run_budget_process(sid, use_pg, barrier, denied, results):
+def _run_budget_process(sid, use_pg, barrier, denied, results, job_id=None):
     node = BudgetNode(scope_name="same-logical-incident", limits=BudgetLimits(max_llm_requests=1))
     calls = []
 
@@ -183,8 +183,25 @@ def _run_budget_process(sid, use_pg, barrier, denied, results):
         barrier.wait(15)
         if use_pg:
             try:
-                with session_budget_context(sid):
-                    adapter.generate_structured_json("fixture", "fixture")
+                if job_id is None:
+                    with session_budget_context(sid, subject="synthetic-case"):
+                        adapter.generate_structured_json("fixture", "fixture")
+                else:
+                    context = _build_execution_context(
+                        job_id=job_id,
+                        session_id=sid,
+                        claim_token="synthetic-claim",
+                        world_epoch=1,
+                        worker_id="offline-test",
+                        worker_mode="LOCAL",
+                        challenge_id=None,
+                        case_id="synthetic-case",
+                    )
+                    token = set_execution_context(context)
+                    try:
+                        adapter.generate_structured_json("fixture", "fixture")
+                    finally:
+                        reset_execution_context(token)
             except BudgetExhaustedError:
                 denied.set()
                 results.put(("denied", len(calls)))
@@ -206,12 +223,27 @@ def test_g0_cross_process_last_cap(active_session, use_pg):
             pytest.skip("needs isolated PostgreSQL")
         row = ensure_supervisor_state(db, sid)
         row.llm_budget_calls = 1
+        job_id = "G1-FIXTURE-RACE"
+        db.add(
+            SupervisorJob(
+                id=job_id,
+                session_id=sid,
+                world_epoch=1,
+                job_type="CASE_INVESTIGATION",
+                dedupe_key="g1-worker-direct-race",
+                status="RUNNING",
+                claim_token="synthetic-claim",
+            )
+        )
         db.commit()
     mp = multiprocessing.get_context("spawn")
     barrier, denied, results = mp.Barrier(2), mp.Event(), mp.Queue()
     children = [
-        mp.Process(target=_run_budget_process, args=(sid, use_pg, barrier, denied, results))
-        for _ in range(2)
+        mp.Process(
+            target=_run_budget_process,
+            args=(sid, use_pg, barrier, denied, results, job_id if worker and use_pg else None),
+        )
+        for worker in (False, True)
     ]
     for child in children:
         child.start()
@@ -230,7 +262,10 @@ def test_g0_cross_process_last_cap(active_session, use_pg):
     with get_sessionmaker()() as db:
         row = db.get(SupervisorState, sid)
         assert row.llm_attempts_count == int(use_pg) and row.llm_reserved_calls == 0
-    print(f"GAP-02 observed: pg={use_pg}, isolated process counter results={observed}")
+        if use_pg:
+            attempt = db.scalar(select(GeminiAttempt).where(GeminiAttempt.budget_session_id == sid))
+            assert attempt.budget_subject == "synthetic-case"
+    print(f"PG authority={use_pg}, separate direct and worker process results={observed}")
 
 
 @pytest.mark.parametrize("case", ["full", "missing", "truncated", "invalid", "timeout"])
@@ -451,12 +486,12 @@ def test_session_model_fallback_settles_each_physical_attempt(active_session):
         )
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as http, session_budget_context(sid):
-        result = adapter_for(http, fallback="gemini-2.5-flash").generate_structured_json(
+        result = adapter_for(http, fallback="gemini-fixture-fallback").generate_structured_json(
             "fixture", "fixture"
         )
     assert [path.rsplit("/", 1)[-1] for path in seen] == [
         "gemini-3.6-flash:generateContent",
-        "gemini-2.5-flash:generateContent",
+        "gemini-fixture-fallback:generateContent",
     ]
     assert result.total_tokens == 50
     with get_sessionmaker()() as db:

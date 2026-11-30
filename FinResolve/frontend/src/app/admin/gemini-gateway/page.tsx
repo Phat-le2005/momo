@@ -209,7 +209,7 @@ export default function GeminiGatewayPage() {
               {["rpm", "tpm", "rpd"].map(metric => <label key={metric}>
                 Trần {metric.toUpperCase()} dùng ở FinResolve<input name={metric} type="number" min={1} required />
               </label>)}
-              <label>Độ khó tối đa<select name="max_difficulty" defaultValue="2"><option value="1">Thường</option><option value="2">Phức tạp</option></select></label>
+              <label>Độ khó tối đa<select name="max_difficulty" defaultValue="2"><option value="1">Thường</option><option value="2">Phức tạp</option><option value="3">Chuyên sâu</option></select></label>
               <fieldset><legend>Loại tác vụ</legend>{taskTypes.map(task => <label className={styles.inline} key={task}>
                 <input name="tasks" value={task} defaultChecked type="checkbox" />{task}
               </label>)}</fieldset>

@@ -12,10 +12,17 @@ from app.ai_core.gemini_gateway import GeminiGateway
 from app.ai_core.gemini_provider import generation_payload
 from app.ai_core.gemini_store import LEGACY_PROJECT, GeminiStore
 from app.ai_core.gemini_types import GatewayError, Route, Usage
-from app.ai_core.telemetry import BudgetExhaustedError
+from app.ai_core.telemetry import (
+    BudgetExhaustedError,
+    ModelTaskBudget,
+    get_execution_context,
+    reset_execution_context,
+    set_execution_context,
+)
 from app.core.config import get_settings
 from app.db.session import get_sessionmaker
 from app.models.gemini import GeminiAttempt
+from app.supervisor.service import session_budget_context
 
 
 @pytest.fixture
@@ -115,3 +122,29 @@ def test_timeout_keeps_exposure_and_durable_cap_blocks_next_transport(store):
         assert row.status == "UNKNOWN"
         assert row.accounted_input > 0 and row.accounted_output > 0
         assert row.accounted_cost_usd > 0 and row.paid_estimate_usd is None
+
+
+@pytest.mark.parametrize(
+    ("max_input", "max_output", "max_cost"),
+    [(99, 300, 2.0), (1000, 199, 2.0), (1000, 300, 0.0)],
+)
+def test_task_cap_denial_rolls_back_exact_dimension(
+    store, active_session, max_input, max_output, max_cost
+):
+    with session_budget_context(active_session["id"], subject="synthetic-case"):
+        current = get_execution_context()
+        token = set_execution_context(
+            replace(
+                current,
+                task_budget=ModelTaskBudget(
+                    "synthetic-task", 5, max_input, max_output, 10_000, max_cost
+                ),
+            )
+        )
+        try:
+            with pytest.raises(BudgetExhaustedError, match="task budget"):
+                store.reserve_legacy(_route(), 100, 200, "synthetic-turn")
+        finally:
+            reset_execution_context(token)
+    with get_sessionmaker()() as db:
+        assert db.scalar(select(GeminiAttempt)) is None

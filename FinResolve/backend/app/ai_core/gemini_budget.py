@@ -78,6 +78,7 @@ def reserve(
         select(
             func.count().filter(GeminiAttempt.kind == "GENERATE"),
             func.count().filter(GeminiAttempt.kind == "COUNT"),
+            func.count().filter(GeminiAttempt.kind.in_(("CATALOG", "KEY_LOOKUP"))),
             func.coalesce(func.sum(GeminiAttempt.accounted_input), 0),
             func.coalesce(func.sum(GeminiAttempt.accounted_output), 0),
             func.coalesce(func.sum(GeminiAttempt.accounted_cost_usd), 0),
@@ -88,7 +89,14 @@ def reserve(
             ),
         ).where(*live)
     ).one()
-    generations, count_calls, total_in, total_out, total_cost, subject_generations = counts
+    generations, count_calls, probes, total_in, total_out, total_cost, subject_generations = counts
+    if row.kind in ("CATALOG", "KEY_LOOKUP"):
+        if probes >= settings.gemini_budget_global_catalog_requests:
+            raise BudgetExhaustedError("Gemini administrative request cap reached")
+        row.reserved_output = row.accounted_input = row.accounted_output = 0
+        row.accounted_cost_usd = Decimal(0)
+        row.status, row.started_at, row.deadline = "RESERVED", now, now + 60
+        return
     is_generate = row.kind == "GENERATE"
     input_bound = row.reserved_input if is_generate else 0
     result_bound = output_bound if is_generate else 0
@@ -119,8 +127,16 @@ def reserve(
         ) / 1_000_000
 
     if (
-        (is_generate and generations >= settings.gemini_budget_global_generations)
+        (generations >= settings.gemini_budget_global_generations)
         or (not is_generate and count_calls >= settings.gemini_budget_global_count_requests)
+        or (
+            not is_generate
+            and (
+                (total_in or 0) >= settings.gemini_budget_global_input_tokens
+                or (total_out or 0) >= settings.gemini_budget_global_output_tokens
+                or (total_cost or 0) >= settings.gemini_budget_global_usd
+            )
+        )
         or (total_in or 0) + input_bound > settings.gemini_budget_global_input_tokens
         or (total_out or 0) + result_bound > settings.gemini_budget_global_output_tokens
         or (total_cost or 0) + price_bound > settings.gemini_budget_global_usd
@@ -168,8 +184,6 @@ def reserve(
         if is_generate:
             state.llm_reserved_calls += 1
             state.llm_reserved_tokens += input_bound + result_bound
-    elif not is_generate and settings.gemini_budget_global_generations <= generations:
-        raise BudgetExhaustedError("No generation allowance for Gemini count")
 
     row.reserved_output = result_bound
     row.accounted_input = input_bound
@@ -180,11 +194,41 @@ def reserve(
     row.deadline = now + settings.model_timeout_seconds + 30
 
 
+def _activity(
+    db: Session,
+    row: GeminiAttempt,
+    kind: LlmExecutionState,
+    title: str,
+    *,
+    total: int | None = None,
+    reason: str | None = None,
+) -> None:
+    if row.job_id is None or row.budget_session_id is None or row.budget_epoch is None:
+        return
+    from app.supervisor.service import record_activity
+
+    record_activity(
+        db,
+        session_id=row.budget_session_id,
+        world_epoch=row.budget_epoch,
+        job_id=row.job_id,
+        kind=kind.value,
+        title_vi=title,
+        metadata_json={
+            "attempt_id": row.id,
+            "model_name": row.model,
+            "total_tokens": total,
+            "failure_category": reason,
+        },
+    )
+
+
 def dispatched(db: Session, row: GeminiAttempt) -> None:
     state = scoped_state(db, row, fence=True)
     if state is not None and row.kind == "GENERATE":
         state.llm_dispatched_count += 1
         state.llm_execution_state = LlmExecutionState.LLM_CALL_STARTED.value
+        _activity(db, row, LlmExecutionState.LLM_CALL_STARTED, "Đang gọi mô hình Gemini")
     row.status = "DISPATCH_INTENT"
 
 
@@ -258,3 +302,13 @@ def settle(
         state.llm_execution_state = LlmExecutionState.LLM_CALL_FAILED.value
         state.last_llm_error = error.code
     state.updated_at = now
+    _activity(
+        db,
+        row,
+        LlmExecutionState.LLM_CALL_SUCCEEDED
+        if error is None
+        else LlmExecutionState.LLM_CALL_FAILED,
+        "Đã ghi nhận phản hồi Gemini" if error is None else "Đã ghi nhận lỗi từ Gemini",
+        total=usage.total,
+        reason=error.code if error else None,
+    )
