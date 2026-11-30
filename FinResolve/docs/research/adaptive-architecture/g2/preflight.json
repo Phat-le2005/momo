@@ -1,0 +1,16 @@
+{
+  "accepted_g1_sha": "635bc348f1bbb4af0aa69e3841cafef948dba51b",
+  "base_main_sha": "d321538daafaa8dd6a8142df8d90d6b2d5abea17",
+  "g0_sha": "e8de7cd309458e0b6f8dd65508640f0a5aba57c8",
+  "accepted_main_ancestry": true,
+  "baseline_ahead_of_main": 39,
+  "baseline_behind_main": 0,
+  "open_pull_requests": 0,
+  "g1_ci_run": 46493680190,
+  "g1_runtime_run": 46493689988,
+  "manifest_members": {
+    "master": 20,
+    "g2_task": 11
+  },
+  "branch": "research/adaptive-agent-g2-shared-evidence-b1"
+}

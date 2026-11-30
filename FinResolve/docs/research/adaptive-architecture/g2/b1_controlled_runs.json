@@ -1,0 +1,414 @@
+{
+  "task_specs": [
+    {
+      "task_id": "order",
+      "tool_name": "get_order",
+      "args": {
+        "order_id": "ORD-G2"
+      },
+      "depends_on": [],
+      "arg_refs": {},
+      "fresh_read_reason": null
+    },
+    {
+      "task_id": "refund",
+      "tool_name": "get_refund_history",
+      "args": {
+        "order_id": "ORD-G2"
+      },
+      "depends_on": [],
+      "arg_refs": {},
+      "fresh_read_reason": null
+    }
+  ],
+  "arms": [
+    {
+      "mode": "B0r",
+      "runs": [
+        {
+          "sample": 0,
+          "warmup": true,
+          "wall_ms": 100.458,
+          "observed_source_duration_ms": [
+            40.305,
+            60.131
+          ],
+          "source_dag_critical_path_ms": 60.131,
+          "queue_ms": 0,
+          "peak_active": 1,
+          "scripted_planner_rounds": 2,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 1,
+          "warmup": false,
+          "wall_ms": 100.47,
+          "observed_source_duration_ms": [
+            40.128,
+            60.313
+          ],
+          "source_dag_critical_path_ms": 60.313,
+          "queue_ms": 0,
+          "peak_active": 1,
+          "scripted_planner_rounds": 2,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 2,
+          "warmup": false,
+          "wall_ms": 100.353,
+          "observed_source_duration_ms": [
+            40.166,
+            60.15
+          ],
+          "source_dag_critical_path_ms": 60.15,
+          "queue_ms": 0,
+          "peak_active": 1,
+          "scripted_planner_rounds": 2,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 3,
+          "warmup": false,
+          "wall_ms": 101.067,
+          "observed_source_duration_ms": [
+            40.28,
+            60.673
+          ],
+          "source_dag_critical_path_ms": 60.673,
+          "queue_ms": 0,
+          "peak_active": 1,
+          "scripted_planner_rounds": 2,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 4,
+          "warmup": false,
+          "wall_ms": 100.534,
+          "observed_source_duration_ms": [
+            40.183,
+            60.313
+          ],
+          "source_dag_critical_path_ms": 60.313,
+          "queue_ms": 0,
+          "peak_active": 1,
+          "scripted_planner_rounds": 2,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 5,
+          "warmup": false,
+          "wall_ms": 100.715,
+          "observed_source_duration_ms": [
+            40.342,
+            60.329
+          ],
+          "source_dag_critical_path_ms": 60.329,
+          "queue_ms": 0,
+          "peak_active": 1,
+          "scripted_planner_rounds": 2,
+          "logical": 2,
+          "physical": 2
+        }
+      ],
+      "median_wall_ms": 100.534,
+      "nearest_rank_p95_wall_ms": 101.067
+    },
+    {
+      "mode": "B1-S",
+      "runs": [
+        {
+          "sample": 0,
+          "warmup": true,
+          "wall_ms": 162.784,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 1,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 1,
+          "warmup": false,
+          "wall_ms": 101.12,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 1,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 2,
+          "warmup": false,
+          "wall_ms": 101.085,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 1,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 3,
+          "warmup": false,
+          "wall_ms": 101.199,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 1,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 4,
+          "warmup": false,
+          "wall_ms": 101.314,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 1,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 5,
+          "warmup": false,
+          "wall_ms": 101.29,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 1,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        }
+      ],
+      "median_wall_ms": 101.199,
+      "nearest_rank_p95_wall_ms": 101.314
+    },
+    {
+      "mode": "B1-P2",
+      "runs": [
+        {
+          "sample": 0,
+          "warmup": true,
+          "wall_ms": 63.174,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 2,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 1,
+          "warmup": false,
+          "wall_ms": 62.372,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 2,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 2,
+          "warmup": false,
+          "wall_ms": 61.081,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 2,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 3,
+          "warmup": false,
+          "wall_ms": 61.248,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 2,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 4,
+          "warmup": false,
+          "wall_ms": 61.17,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 2,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 5,
+          "warmup": false,
+          "wall_ms": 61.0,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 2,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        }
+      ],
+      "median_wall_ms": 61.17,
+      "nearest_rank_p95_wall_ms": 62.372
+    },
+    {
+      "mode": "B1-P3",
+      "runs": [
+        {
+          "sample": 0,
+          "warmup": true,
+          "wall_ms": 60.882,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 2,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 1,
+          "warmup": false,
+          "wall_ms": 61.007,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 2,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 2,
+          "warmup": false,
+          "wall_ms": 61.076,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 2,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 3,
+          "warmup": false,
+          "wall_ms": 61.054,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 2,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 4,
+          "warmup": false,
+          "wall_ms": 60.976,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 2,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        },
+        {
+          "sample": 5,
+          "warmup": false,
+          "wall_ms": 60.91,
+          "observed_source_duration_ms": [
+            40,
+            60
+          ],
+          "source_dag_critical_path_ms": 60,
+          "queue_ms": 0,
+          "peak_active": 2,
+          "scripted_planner_rounds": 1,
+          "logical": 2,
+          "physical": 2
+        }
+      ],
+      "median_wall_ms": 61.007,
+      "nearest_rank_p95_wall_ms": 61.076
+    }
+  ]
+}
