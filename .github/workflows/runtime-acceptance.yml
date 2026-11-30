@@ -2,7 +2,7 @@ name: Runtime Acceptance (Docker Compose)
 
 on:
   push:
-    branches: [main, "feat/**"]
+    branches: [main, "feat/**", "research/b1-parallel-tool-calling", "research/b1-main-integration"]
   pull_request:
     branches: [main]
   workflow_dispatch:
