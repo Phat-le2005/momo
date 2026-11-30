@@ -1,0 +1,1106 @@
+[
+  {
+    "capability_id": "CAP-READ-01",
+    "tool_name": "find_payment_candidates",
+    "description": "Search payments linked to an order without cross-order mixing",
+    "source_file": "FinResolve/backend/app/connectors/read_tools.py",
+    "handler": "ReadToolRegistry._find_payment_candidates",
+    "api_endpoint": "GET /api/v1/service/payments",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "order_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "provider_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "customer_phone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "amount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000000000
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "order_id"
+          ]
+        },
+        {
+          "required": [
+            "provider_ref"
+          ]
+        },
+        {
+          "required": [
+            "amount"
+          ]
+        },
+        {
+          "required": [
+            "customer_phone"
+          ]
+        }
+      ]
+    },
+    "output_schema": {
+      "envelope": "ToolResult(status, source, source_ref, observed_at, data)"
+    },
+    "mutating": false,
+    "agent_allowed": true,
+    "taskforce_roles_allowed": [
+      "FINANCE"
+    ],
+    "preconditions": [
+      "Valid DemoSession / CommerceSourceBinding scope"
+    ],
+    "postconditions": [
+      "Returns ToolResult with provenance; no DB mutation"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "READ_ONLY",
+    "approval_required": false,
+    "verification_mechanism": "Provenance timestamp & source_ref",
+    "status": "AVAILABLE_TO_AGENT",
+    "limitations": "COMMERCE_HTTP mode ignores customer_phone/provider_ref/amount/limit filters on baseline main; Taskforce roles do not include telemetry/experience tools."
+  },
+  {
+    "capability_id": "CAP-READ-02",
+    "tool_name": "get_incident_experience",
+    "description": "Retrieve merchant-scoped verified past incident resolutions (advisory only)",
+    "source_file": "FinResolve/backend/app/connectors/read_tools.py",
+    "handler": "ReadToolRegistry._get_incident_experience",
+    "api_endpoint": "Local DB (IncidentExperience)",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "merchant_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "symptom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        }
+      },
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "envelope": "ToolResult(status, source, source_ref, observed_at, data)"
+    },
+    "mutating": false,
+    "agent_allowed": true,
+    "taskforce_roles_allowed": [],
+    "preconditions": [
+      "Valid DemoSession / CommerceSourceBinding scope"
+    ],
+    "postconditions": [
+      "Returns ToolResult with provenance; no DB mutation"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "READ_ONLY",
+    "approval_required": false,
+    "verification_mechanism": "Provenance timestamp & source_ref",
+    "status": "AVAILABLE_TO_AGENT",
+    "limitations": "COMMERCE_HTTP mode ignores customer_phone/provider_ref/amount/limit filters on baseline main; Taskforce roles do not include telemetry/experience tools."
+  },
+  {
+    "capability_id": "CAP-READ-03",
+    "tool_name": "get_inventory",
+    "description": "Inspect inventory on-hand, reserved, and available quantities",
+    "source_file": "FinResolve/backend/app/connectors/read_tools.py",
+    "handler": "ReadToolRegistry._get_inventory",
+    "api_endpoint": "GET /api/v1/service/inventory",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "order_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "product_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "sku": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "warehouse_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "order_id"
+          ]
+        },
+        {
+          "required": [
+            "product_id"
+          ]
+        },
+        {
+          "required": [
+            "sku"
+          ]
+        }
+      ]
+    },
+    "output_schema": {
+      "envelope": "ToolResult(status, source, source_ref, observed_at, data)"
+    },
+    "mutating": false,
+    "agent_allowed": true,
+    "taskforce_roles_allowed": [
+      "OPERATIONS"
+    ],
+    "preconditions": [
+      "Valid DemoSession / CommerceSourceBinding scope"
+    ],
+    "postconditions": [
+      "Returns ToolResult with provenance; no DB mutation"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "READ_ONLY",
+    "approval_required": false,
+    "verification_mechanism": "Provenance timestamp & source_ref",
+    "status": "AVAILABLE_TO_AGENT",
+    "limitations": "COMMERCE_HTTP mode ignores customer_phone/provider_ref/amount/limit filters on baseline main; Taskforce roles do not include telemetry/experience tools."
+  },
+  {
+    "capability_id": "CAP-READ-04",
+    "tool_name": "get_operational_telemetry",
+    "description": "Inspect rolling-window HTTP throughput, latency, error rates, and outbox lag",
+    "source_file": "FinResolve/backend/app/connectors/read_tools.py",
+    "handler": "ReadToolRegistry._get_operational_telemetry_sim",
+    "api_endpoint": "GET /api/v1/service/telemetry",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "window_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        }
+      },
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "envelope": "ToolResult(status, source, source_ref, observed_at, data)"
+    },
+    "mutating": false,
+    "agent_allowed": true,
+    "taskforce_roles_allowed": [],
+    "preconditions": [
+      "Valid DemoSession / CommerceSourceBinding scope"
+    ],
+    "postconditions": [
+      "Returns ToolResult with provenance; no DB mutation"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "READ_ONLY",
+    "approval_required": false,
+    "verification_mechanism": "Provenance timestamp & source_ref",
+    "status": "AVAILABLE_TO_AGENT",
+    "limitations": "COMMERCE_HTTP mode ignores customer_phone/provider_ref/amount/limit filters on baseline main; Taskforce roles do not include telemetry/experience tools."
+  },
+  {
+    "capability_id": "CAP-READ-05",
+    "tool_name": "get_order",
+    "description": "Inspect authoritative order state, totals, items, and reconciliation flags",
+    "source_file": "FinResolve/backend/app/connectors/read_tools.py",
+    "handler": "ReadToolRegistry._get_order",
+    "api_endpoint": "GET /api/v1/service/orders/{order_id} | /api/v1/service/orders",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "order_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "customer_phone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "amount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000000000
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "order_id"
+          ]
+        },
+        {
+          "required": [
+            "customer_phone"
+          ]
+        },
+        {
+          "required": [
+            "amount"
+          ]
+        }
+      ]
+    },
+    "output_schema": {
+      "envelope": "ToolResult(status, source, source_ref, observed_at, data)"
+    },
+    "mutating": false,
+    "agent_allowed": true,
+    "taskforce_roles_allowed": [
+      "OPERATIONS",
+      "SUPPORT"
+    ],
+    "preconditions": [
+      "Valid DemoSession / CommerceSourceBinding scope"
+    ],
+    "postconditions": [
+      "Returns ToolResult with provenance; no DB mutation"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "READ_ONLY",
+    "approval_required": false,
+    "verification_mechanism": "Provenance timestamp & source_ref",
+    "status": "AVAILABLE_TO_AGENT",
+    "limitations": "COMMERCE_HTTP mode ignores customer_phone/provider_ref/amount/limit filters on baseline main; Taskforce roles do not include telemetry/experience tools."
+  },
+  {
+    "capability_id": "CAP-READ-06",
+    "tool_name": "get_order_events",
+    "description": "Inspect chronological order event timeline, reservations, and proposals",
+    "source_file": "FinResolve/backend/app/connectors/read_tools.py",
+    "handler": "ReadToolRegistry._get_order_events",
+    "api_endpoint": "GET /api/v1/service/orders/{order_id}/timeline",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "order_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "customer_phone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "order_id"
+          ]
+        },
+        {
+          "required": [
+            "customer_phone"
+          ]
+        }
+      ]
+    },
+    "output_schema": {
+      "envelope": "ToolResult(status, source, source_ref, observed_at, data)"
+    },
+    "mutating": false,
+    "agent_allowed": true,
+    "taskforce_roles_allowed": [
+      "OPERATIONS"
+    ],
+    "preconditions": [
+      "Valid DemoSession / CommerceSourceBinding scope"
+    ],
+    "postconditions": [
+      "Returns ToolResult with provenance; no DB mutation"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "READ_ONLY",
+    "approval_required": false,
+    "verification_mechanism": "Provenance timestamp & source_ref",
+    "status": "AVAILABLE_TO_AGENT",
+    "limitations": "COMMERCE_HTTP mode ignores customer_phone/provider_ref/amount/limit filters on baseline main; Taskforce roles do not include telemetry/experience tools."
+  },
+  {
+    "capability_id": "CAP-READ-07",
+    "tool_name": "get_payment_record",
+    "description": "Inspect payment status, provider provenance, and sync flag",
+    "source_file": "FinResolve/backend/app/connectors/read_tools.py",
+    "handler": "ReadToolRegistry._get_payment_record",
+    "api_endpoint": "GET /api/v1/service/payments/{payment_id}",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "payment_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "provider_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "payment_id"
+          ]
+        },
+        {
+          "required": [
+            "provider_ref"
+          ]
+        }
+      ]
+    },
+    "output_schema": {
+      "envelope": "ToolResult(status, source, source_ref, observed_at, data)"
+    },
+    "mutating": false,
+    "agent_allowed": true,
+    "taskforce_roles_allowed": [
+      "FINANCE",
+      "RISK"
+    ],
+    "preconditions": [
+      "Valid DemoSession / CommerceSourceBinding scope"
+    ],
+    "postconditions": [
+      "Returns ToolResult with provenance; no DB mutation"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "READ_ONLY",
+    "approval_required": false,
+    "verification_mechanism": "Provenance timestamp & source_ref",
+    "status": "AVAILABLE_TO_AGENT",
+    "limitations": "COMMERCE_HTTP mode ignores customer_phone/provider_ref/amount/limit filters on baseline main; Taskforce roles do not include telemetry/experience tools."
+  },
+  {
+    "capability_id": "CAP-READ-08",
+    "tool_name": "get_policy",
+    "description": "Retrieve versioned advisory policy rules for the current operation/provider",
+    "source_file": "FinResolve/backend/app/connectors/read_tools.py",
+    "handler": "ReadToolRegistry._get_policy",
+    "api_endpoint": "GET /api/v1/service/payment-capabilities (VNPAY)",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "default": "",
+          "maxLength": 320,
+          "title": "Query",
+          "type": "string"
+        },
+        "topic": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "pattern": "^[A-Z_]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Topic"
+        },
+        "top_k": {
+          "default": 3,
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Top K",
+          "type": "integer"
+        },
+        "category": {
+          "default": "",
+          "maxLength": 40,
+          "title": "Category",
+          "type": "string"
+        }
+      },
+      "title": "PolicyLookupArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "envelope": "ToolResult(status, source, source_ref, observed_at, data)"
+    },
+    "mutating": false,
+    "agent_allowed": true,
+    "taskforce_roles_allowed": [
+      "RISK",
+      "SUPPORT"
+    ],
+    "preconditions": [
+      "Valid DemoSession / CommerceSourceBinding scope"
+    ],
+    "postconditions": [
+      "Returns ToolResult with provenance; no DB mutation"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "READ_ONLY",
+    "approval_required": false,
+    "verification_mechanism": "Provenance timestamp & source_ref",
+    "status": "AVAILABLE_TO_AGENT",
+    "limitations": "COMMERCE_HTTP mode ignores customer_phone/provider_ref/amount/limit filters on baseline main; Taskforce roles do not include telemetry/experience tools."
+  },
+  {
+    "capability_id": "CAP-READ-09",
+    "tool_name": "get_refund_history",
+    "description": "Inspect cumulative refund transactions (COMPLETED/PENDING/UNKNOWN)",
+    "source_file": "FinResolve/backend/app/connectors/read_tools.py",
+    "handler": "ReadToolRegistry._get_refund_history",
+    "api_endpoint": "GET /api/v1/service/payments/{payment_id}/refunds | /api/v1/service/refunds",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "order_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "payment_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "order_id"
+          ]
+        },
+        {
+          "required": [
+            "payment_id"
+          ]
+        }
+      ]
+    },
+    "output_schema": {
+      "envelope": "ToolResult(status, source, source_ref, observed_at, data)"
+    },
+    "mutating": false,
+    "agent_allowed": true,
+    "taskforce_roles_allowed": [
+      "FINANCE",
+      "RISK"
+    ],
+    "preconditions": [
+      "Valid DemoSession / CommerceSourceBinding scope"
+    ],
+    "postconditions": [
+      "Returns ToolResult with provenance; no DB mutation"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "READ_ONLY",
+    "approval_required": false,
+    "verification_mechanism": "Provenance timestamp & source_ref",
+    "status": "AVAILABLE_TO_AGENT",
+    "limitations": "COMMERCE_HTTP mode ignores customer_phone/provider_ref/amount/limit filters on baseline main; Taskforce roles do not include telemetry/experience tools."
+  },
+  {
+    "capability_id": "CAP-ACT-01",
+    "tool_name": "HOLD_ORDER",
+    "description": "BusinessActionContract for HOLD_ORDER",
+    "source_file": "FinResolve/backend/app/policy/contracts.py",
+    "handler": "ActionExecutor (canonical=HOLD_ORDER)",
+    "api_endpoint": "POST /api/v1/actions/{proposal_id}/execute",
+    "input_schema": {
+      "additionalProperties": false,
+      "description": "Strict parameter contract for HOLD_ORDER.",
+      "properties": {
+        "order_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "title": "Order Id",
+          "type": "string"
+        },
+        "reason": {
+          "default": "T\u1ea1m gi\u1eef \u0111\u01a1n h\u00e0ng \u0111\u1ec3 ki\u1ec3m tra r\u1ee7i ro",
+          "maxLength": 512,
+          "minLength": 3,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "order_id"
+      ],
+      "title": "HoldOrderActionParams",
+      "type": "object"
+    },
+    "output_schema": {
+      "execution": "ActionExecution + VerificationRecord"
+    },
+    "mutating": true,
+    "agent_allowed": true,
+    "preconditions": [
+      "session_ownership_verified",
+      "source_mode_is_mock",
+      "order_exists_in_session"
+    ],
+    "postconditions": [
+      "action_execution_state_is_executed"
+    ],
+    "risk_level": "MEDIUM",
+    "side_effects": "DISABLED",
+    "idempotency": "idempotency_key + request_id fencing",
+    "approval_required": true,
+    "verification_mechanism": "PostActionVerifier",
+    "status": "BLOCKED_BY_POLICY",
+    "limitations": "HOLD_ORDER execution hard-disabled in PolicyEngine/ActionExecutor"
+  },
+  {
+    "capability_id": "CAP-ACT-02",
+    "tool_name": "ORDER_SYNC",
+    "description": "BusinessActionContract for ORDER_SYNC",
+    "source_file": "FinResolve/backend/app/policy/contracts.py",
+    "handler": "ActionExecutor (canonical=ORDER_SYNC)",
+    "api_endpoint": "POST /api/v1/actions/{proposal_id}/execute",
+    "input_schema": {
+      "additionalProperties": false,
+      "description": "Strict parameter contract for ORDER_SYNC / SYNC_PAID_ORDER.",
+      "properties": {
+        "order_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "title": "Order Id",
+          "type": "string"
+        },
+        "payment_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "title": "Payment Id",
+          "type": "string"
+        },
+        "amount": {
+          "exclusiveMinimum": 0,
+          "maximum": 100000000000,
+          "title": "Amount",
+          "type": "integer"
+        },
+        "currency": {
+          "default": "VND",
+          "pattern": "^(VND|USD)$",
+          "title": "Currency",
+          "type": "string"
+        },
+        "expected_order_version": {
+          "default": 1,
+          "maximum": 1000000,
+          "minimum": 1,
+          "title": "Expected Order Version",
+          "type": "integer"
+        },
+        "merchant_id": {
+          "default": "MERCHANT_MOCK_01",
+          "maxLength": 64,
+          "minLength": 3,
+          "title": "Merchant Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "order_id",
+        "payment_id",
+        "amount"
+      ],
+      "title": "OrderSyncActionParams",
+      "type": "object"
+    },
+    "output_schema": {
+      "execution": "ActionExecution + VerificationRecord"
+    },
+    "mutating": true,
+    "agent_allowed": true,
+    "preconditions": [
+      "session_ownership_verified",
+      "source_mode_is_mock",
+      "authoritative_observed_fact_evidence_present",
+      "payment_status_is_verified_success",
+      "payment_bound_to_exact_order_id",
+      "payment_merchant_and_amount_match_order",
+      "order_status_is_pending_and_unpaid",
+      "order_version_matches_expected_order_version",
+      "no_active_hold_action_risk_signal"
+    ],
+    "postconditions": [
+      "action_execution_state_is_executed",
+      "sim_order_status_is_paid",
+      "sim_order_payment_status_is_paid",
+      "sim_order_version_incremented_by_one",
+      "sim_payment_ remains_verified_success_and_matches_order"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "update_sim_order_status_to_paid; update_sim_order_payment_status_to_paid; increment_sim_order_version; record_action_execution_and_case_event",
+    "idempotency": "idempotency_key + request_id fencing",
+    "approval_required": true,
+    "verification_mechanism": "PostActionVerifier",
+    "status": "MOCK_ONLY",
+    "limitations": "Blocked on COMMERCE_HTTP cases (403 FORBIDDEN_SIMULATOR_EXECUTION)"
+  },
+  {
+    "capability_id": "CAP-ACT-03",
+    "tool_name": "REFUND_EXECUTE",
+    "description": "BusinessActionContract for REFUND_EXECUTE",
+    "source_file": "FinResolve/backend/app/policy/contracts.py",
+    "handler": "ActionExecutor (canonical=REFUND_EXECUTE)",
+    "api_endpoint": "POST /api/v1/actions/{proposal_id}/execute",
+    "input_schema": {
+      "additionalProperties": false,
+      "description": "Strict parameter contract for REFUND_EXECUTE / REFUND_PROPOSAL.",
+      "properties": {
+        "payment_id": {
+          "maxLength": 64,
+          "minLength": 3,
+          "title": "Payment Id",
+          "type": "string"
+        },
+        "order_id": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Order Id"
+        },
+        "amount": {
+          "exclusiveMinimum": 0,
+          "maximum": 100000000000,
+          "title": "Amount",
+          "type": "integer"
+        },
+        "currency": {
+          "default": "VND",
+          "pattern": "^(VND|USD)$",
+          "title": "Currency",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 512,
+          "minLength": 3,
+          "title": "Reason",
+          "type": "string"
+        },
+        "merchant_id": {
+          "default": "MERCHANT_MOCK_01",
+          "maxLength": 64,
+          "minLength": 3,
+          "title": "Merchant Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "payment_id",
+        "amount",
+        "reason"
+      ],
+      "title": "RefundActionParams",
+      "type": "object"
+    },
+    "output_schema": {
+      "execution": "ActionExecution + VerificationRecord"
+    },
+    "mutating": true,
+    "agent_allowed": true,
+    "preconditions": [
+      "session_ownership_verified",
+      "source_mode_is_mock",
+      "payment_status_is_verified_success",
+      "refund_amount_within_remaining_eligible_balance_across_completed_pending_unknown",
+      "no_active_hold_action_risk_signal"
+    ],
+    "postconditions": [
+      "action_execution_state_is_executed",
+      "sim_refund_status_is_completed_and_amount_matches",
+      "total_completed_refunds_do_not_exceed_payment_amount"
+    ],
+    "risk_level": "HIGH",
+    "side_effects": "insert_sim_refund_completed_record; update_sim_order_payment_status_to_refunded_or_partially_refunded; record_action_execution_and_case_event",
+    "idempotency": "idempotency_key + request_id fencing",
+    "approval_required": true,
+    "verification_mechanism": "PostActionVerifier",
+    "status": "MOCK_ONLY",
+    "limitations": "Blocked on COMMERCE_HTTP cases (403 FORBIDDEN_SIMULATOR_EXECUTION)"
+  },
+  {
+    "capability_id": "CAP-COM-01",
+    "tool_name": "COLLECT_MORE_EVIDENCE",
+    "description": "Commerce recovery command COLLECT_MORE_EVIDENCE",
+    "source_file": "FinResolve/backend/app/monitoring/recovery_planner.py",
+    "handler": "Non-mutating escalation/wait recommendation",
+    "api_endpoint": "NONE",
+    "input_schema": {
+      "command_type": "COLLECT_MORE_EVIDENCE",
+      "target_id": "str",
+      "idempotency_key": "str"
+    },
+    "output_schema": {
+      "verdict": "VERIFIED_RECOVERY | STILL_INCONSISTENT | UNKNOWN_OUTCOME"
+    },
+    "mutating": false,
+    "agent_allowed": false,
+    "preconditions": [
+      "World-epoch & lease fencing",
+      "PolicyEngine.evaluate_commerce_recovery"
+    ],
+    "postconditions": [
+      "Independent HTTP postcondition verification (evaluate_recovery_postconditions)"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "idempotency_key on service_write",
+    "approval_required": false,
+    "verification_mechanism": "CommerceReadConnector postcondition re-query",
+    "status": "AVAILABLE_IN_BACKEND_ONLY",
+    "limitations": "Agent runtime cannot directly invoke these commands; mapped via supervisor/recovery_planner."
+  },
+  {
+    "capability_id": "CAP-COM-02",
+    "tool_name": "REQUEST_EVENT_REDELIVERY",
+    "description": "Commerce recovery command REQUEST_EVENT_REDELIVERY",
+    "source_file": "FinResolve/backend/app/monitoring/recovery_planner.py",
+    "handler": "execute_and_verify_commerce_recovery",
+    "api_endpoint": "POST /api/v1/service/recovery/execute",
+    "input_schema": {
+      "command_type": "REQUEST_EVENT_REDELIVERY",
+      "target_id": "str",
+      "idempotency_key": "str"
+    },
+    "output_schema": {
+      "verdict": "VERIFIED_RECOVERY | STILL_INCONSISTENT | UNKNOWN_OUTCOME"
+    },
+    "mutating": true,
+    "agent_allowed": false,
+    "preconditions": [
+      "World-epoch & lease fencing",
+      "PolicyEngine.evaluate_commerce_recovery"
+    ],
+    "postconditions": [
+      "Independent HTTP postcondition verification (evaluate_recovery_postconditions)"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "Remote MiniStore order sync / event redelivery / reconciliation flag",
+    "idempotency": "idempotency_key on service_write",
+    "approval_required": false,
+    "verification_mechanism": "CommerceReadConnector postcondition re-query",
+    "status": "AVAILABLE_IN_BACKEND_ONLY",
+    "limitations": "Agent runtime cannot directly invoke these commands; mapped via supervisor/recovery_planner."
+  },
+  {
+    "capability_id": "CAP-COM-03",
+    "tool_name": "REQUEST_MANUAL_REVIEW",
+    "description": "Commerce recovery command REQUEST_MANUAL_REVIEW",
+    "source_file": "FinResolve/backend/app/monitoring/recovery_planner.py",
+    "handler": "execute_and_verify_commerce_recovery",
+    "api_endpoint": "POST /api/v1/service/recovery/execute",
+    "input_schema": {
+      "command_type": "REQUEST_MANUAL_REVIEW",
+      "target_id": "str",
+      "idempotency_key": "str"
+    },
+    "output_schema": {
+      "verdict": "VERIFIED_RECOVERY | STILL_INCONSISTENT | UNKNOWN_OUTCOME"
+    },
+    "mutating": false,
+    "agent_allowed": false,
+    "preconditions": [
+      "World-epoch & lease fencing",
+      "PolicyEngine.evaluate_commerce_recovery"
+    ],
+    "postconditions": [
+      "Independent HTTP postcondition verification (evaluate_recovery_postconditions)"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "Remote MiniStore order sync / event redelivery / reconciliation flag",
+    "idempotency": "idempotency_key on service_write",
+    "approval_required": false,
+    "verification_mechanism": "CommerceReadConnector postcondition re-query",
+    "status": "AVAILABLE_IN_BACKEND_ONLY",
+    "limitations": "Agent runtime cannot directly invoke these commands; mapped via supervisor/recovery_planner."
+  },
+  {
+    "capability_id": "CAP-COM-04",
+    "tool_name": "REQUEST_ORDER_SYNC",
+    "description": "Commerce recovery command REQUEST_ORDER_SYNC",
+    "source_file": "FinResolve/backend/app/monitoring/recovery_planner.py",
+    "handler": "execute_and_verify_commerce_recovery",
+    "api_endpoint": "POST /api/v1/service/recovery/execute",
+    "input_schema": {
+      "command_type": "REQUEST_ORDER_SYNC",
+      "target_id": "str",
+      "idempotency_key": "str"
+    },
+    "output_schema": {
+      "verdict": "VERIFIED_RECOVERY | STILL_INCONSISTENT | UNKNOWN_OUTCOME"
+    },
+    "mutating": true,
+    "agent_allowed": false,
+    "preconditions": [
+      "World-epoch & lease fencing",
+      "PolicyEngine.evaluate_commerce_recovery"
+    ],
+    "postconditions": [
+      "Independent HTTP postcondition verification (evaluate_recovery_postconditions)"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "Remote MiniStore order sync / event redelivery / reconciliation flag",
+    "idempotency": "idempotency_key on service_write",
+    "approval_required": false,
+    "verification_mechanism": "CommerceReadConnector postcondition re-query",
+    "status": "AVAILABLE_IN_BACKEND_ONLY",
+    "limitations": "Agent runtime cannot directly invoke these commands; mapped via supervisor/recovery_planner."
+  },
+  {
+    "capability_id": "CAP-COM-05",
+    "tool_name": "REQUEST_PAYMENT_RECONCILIATION",
+    "description": "Commerce recovery command REQUEST_PAYMENT_RECONCILIATION",
+    "source_file": "FinResolve/backend/app/monitoring/recovery_planner.py",
+    "handler": "execute_and_verify_commerce_recovery",
+    "api_endpoint": "POST /api/v1/service/recovery/execute",
+    "input_schema": {
+      "command_type": "REQUEST_PAYMENT_RECONCILIATION",
+      "target_id": "str",
+      "idempotency_key": "str"
+    },
+    "output_schema": {
+      "verdict": "VERIFIED_RECOVERY | STILL_INCONSISTENT | UNKNOWN_OUTCOME"
+    },
+    "mutating": true,
+    "agent_allowed": false,
+    "preconditions": [
+      "World-epoch & lease fencing",
+      "PolicyEngine.evaluate_commerce_recovery"
+    ],
+    "postconditions": [
+      "Independent HTTP postcondition verification (evaluate_recovery_postconditions)"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "Remote MiniStore order sync / event redelivery / reconciliation flag",
+    "idempotency": "idempotency_key on service_write",
+    "approval_required": false,
+    "verification_mechanism": "CommerceReadConnector postcondition re-query",
+    "status": "AVAILABLE_IN_BACKEND_ONLY",
+    "limitations": "Agent runtime cannot directly invoke these commands; mapped via supervisor/recovery_planner."
+  },
+  {
+    "capability_id": "CAP-COM-06",
+    "tool_name": "WAIT_FOR_OBSERVATION",
+    "description": "Commerce recovery command WAIT_FOR_OBSERVATION",
+    "source_file": "FinResolve/backend/app/monitoring/recovery_planner.py",
+    "handler": "Non-mutating escalation/wait recommendation",
+    "api_endpoint": "NONE",
+    "input_schema": {
+      "command_type": "WAIT_FOR_OBSERVATION",
+      "target_id": "str",
+      "idempotency_key": "str"
+    },
+    "output_schema": {
+      "verdict": "VERIFIED_RECOVERY | STILL_INCONSISTENT | UNKNOWN_OUTCOME"
+    },
+    "mutating": false,
+    "agent_allowed": false,
+    "preconditions": [
+      "World-epoch & lease fencing",
+      "PolicyEngine.evaluate_commerce_recovery"
+    ],
+    "postconditions": [
+      "Independent HTTP postcondition verification (evaluate_recovery_postconditions)"
+    ],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "idempotency_key on service_write",
+    "approval_required": false,
+    "verification_mechanism": "CommerceReadConnector postcondition re-query",
+    "status": "AVAILABLE_IN_BACKEND_ONLY",
+    "limitations": "Agent runtime cannot directly invoke these commands; mapped via supervisor/recovery_planner."
+  },
+  {
+    "capability_id": "CAP-GAP-01",
+    "tool_name": "get_payment_queries",
+    "description": "Inspect VNPAY querydr attempt history",
+    "source_file": "MiniStore/backend/app/api/service_read.py",
+    "handler": "CommerceReadConnector",
+    "api_endpoint": "GET /api/v1/service/payments/{payment_id}/queries",
+    "input_schema": {},
+    "output_schema": {},
+    "mutating": false,
+    "agent_allowed": false,
+    "preconditions": [],
+    "postconditions": [],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "READ_ONLY",
+    "approval_required": false,
+    "verification_mechanism": "N/A",
+    "status": "AVAILABLE_IN_BACKEND_ONLY",
+    "limitations": "Not registered in ALLOWED_READ_TOOLS / ReadToolRegistry."
+  },
+  {
+    "capability_id": "CAP-GAP-02",
+    "tool_name": "get_order_reservations",
+    "description": "Inspect order inventory reservations",
+    "source_file": "MiniStore/backend/app/api/service_read.py",
+    "handler": "CommerceReadConnector",
+    "api_endpoint": "GET /api/v1/service/orders/{order_id}/reservations",
+    "input_schema": {},
+    "output_schema": {},
+    "mutating": false,
+    "agent_allowed": false,
+    "preconditions": [],
+    "postconditions": [],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "READ_ONLY",
+    "approval_required": false,
+    "verification_mechanism": "N/A",
+    "status": "AVAILABLE_IN_BACKEND_ONLY",
+    "limitations": "Not registered in ALLOWED_READ_TOOLS / ReadToolRegistry."
+  },
+  {
+    "capability_id": "CAP-GAP-03",
+    "tool_name": "get_commerce_events",
+    "description": "Inspect paginated commerce event stream",
+    "source_file": "MiniStore/backend/app/api/service_read.py",
+    "handler": "CommerceReadConnector",
+    "api_endpoint": "GET /api/v1/service/events",
+    "input_schema": {},
+    "output_schema": {},
+    "mutating": false,
+    "agent_allowed": false,
+    "preconditions": [],
+    "postconditions": [],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "READ_ONLY",
+    "approval_required": false,
+    "verification_mechanism": "N/A",
+    "status": "AVAILABLE_IN_BACKEND_ONLY",
+    "limitations": "Not registered in ALLOWED_READ_TOOLS / ReadToolRegistry."
+  },
+  {
+    "capability_id": "CAP-GAP-04",
+    "tool_name": "get_voucher_redemptions",
+    "description": "Inspect voucher discount redemptions",
+    "source_file": "MiniStore/backend/app/api/service_read.py",
+    "handler": "CommerceReadConnector",
+    "api_endpoint": "GET /api/v1/service/vouchers/redemptions",
+    "input_schema": {},
+    "output_schema": {},
+    "mutating": false,
+    "agent_allowed": false,
+    "preconditions": [],
+    "postconditions": [],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "READ_ONLY",
+    "approval_required": false,
+    "verification_mechanism": "N/A",
+    "status": "AVAILABLE_IN_BACKEND_ONLY",
+    "limitations": "Not registered in ALLOWED_READ_TOOLS / ReadToolRegistry."
+  },
+  {
+    "capability_id": "CAP-GAP-05",
+    "tool_name": "get_live_sessions",
+    "description": "Inspect Mega Live stream sessions",
+    "source_file": "MiniStore/backend/app/api/service_read.py",
+    "handler": "CommerceReadConnector",
+    "api_endpoint": "GET /api/v1/service/live-sessions",
+    "input_schema": {},
+    "output_schema": {},
+    "mutating": false,
+    "agent_allowed": false,
+    "preconditions": [],
+    "postconditions": [],
+    "risk_level": "LOW",
+    "side_effects": "NONE",
+    "idempotency": "READ_ONLY",
+    "approval_required": false,
+    "verification_mechanism": "N/A",
+    "status": "AVAILABLE_IN_BACKEND_ONLY",
+    "limitations": "Not registered in ALLOWED_READ_TOOLS / ReadToolRegistry."
+  },
+  {
+    "capability_id": "CAP-GAP-06",
+    "tool_name": "shipping_carrier_reroute",
+    "description": "Reroute/update shipping carrier or address",
+    "source_file": "NONE",
+    "handler": "NONE",
+    "api_endpoint": "NOT_IMPLEMENTED",
+    "input_schema": {},
+    "output_schema": {},
+    "mutating": false,
+    "agent_allowed": false,
+    "preconditions": [],
+    "postconditions": [],
+    "risk_level": "MEDIUM",
+    "side_effects": "NONE",
+    "idempotency": "N/A",
+    "approval_required": false,
+    "verification_mechanism": "N/A",
+    "status": "CAPABILITY_GAP",
+    "limitations": "No backend or connector implementation exists."
+  }
+]

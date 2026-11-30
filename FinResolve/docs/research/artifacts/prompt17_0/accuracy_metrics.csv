@@ -1,0 +1,4 @@
+mode,completed_runs,overall_pass_rate,diagnosis_accuracy,evidence_accuracy,verified_recovery_rate_recoverable,false_recovery_rate,correct_escalation_rate,capability_gap_recognition_rate,false_positive_rate
+deterministic,72,0.5833,0.7917,1.0,0.0,0.0,0.7333,0.2,0.0
+existing_taskforce,72,0.5833,0.5833,0.7917,0.0,0.0,0.6667,1.0,0.0
+single_agent_llm,0,,,,,,,,

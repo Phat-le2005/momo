@@ -44,7 +44,12 @@ class DemoSession(Base):
 
     @property
     def is_expired(self) -> bool:
-        return datetime.now(UTC) >= self.expires_at
+        exp = (
+            self.expires_at
+            if self.expires_at.tzinfo is not None
+            else self.expires_at.replace(tzinfo=UTC)
+        )
+        return datetime.now(UTC) >= exp
 
     @property
     def is_active(self) -> bool:

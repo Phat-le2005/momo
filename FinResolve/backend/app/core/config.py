@@ -135,6 +135,7 @@ class Settings(BaseSettings):
     commerce_public_storefront_url: str = "http://localhost:3100"
     experience_operator_token: SecretStr = SecretStr("")
     sandbox_dedicated_mode: bool = False
+    enable_independent_agent_runtime: bool = False
     autonomous_recovery_enabled: bool = True
     commerce_write_key: SecretStr = SecretStr("")
     command_auth_signing_secret: SecretStr = SecretStr("")

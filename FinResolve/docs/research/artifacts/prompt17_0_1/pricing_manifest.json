@@ -1,0 +1,29 @@
+{
+  "pricing_version": "2026-11-gemini-ref-v1",
+  "currency": "USD",
+  "effective_date": "2026-11-01",
+  "source": "Google Gemini API official pricing reference (invoice unverified)",
+  "models": {
+    "gemini-3.6-flash": {
+      "provider": "gemini",
+      "input_usd_per_1m": 0.15,
+      "output_usd_per_1m": 0.6,
+      "thinking_included_in_output_or_total": true,
+      "cached_input_usd_per_1m": 0.0375
+    },
+    "gemini-3.5-flash-lite": {
+      "provider": "gemini",
+      "input_usd_per_1m": 0.1,
+      "output_usd_per_1m": 0.4,
+      "thinking_included_in_output_or_total": true,
+      "cached_input_usd_per_1m": 0.025
+    },
+    "gemini-2.5-flash": {
+      "provider": "gemini",
+      "input_usd_per_1m": 0.15,
+      "output_usd_per_1m": 0.6,
+      "thinking_included_in_output_or_total": true,
+      "cached_input_usd_per_1m": 0.0375
+    }
+  }
+}
