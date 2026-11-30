@@ -184,6 +184,7 @@ def get_merchant_overview(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     mid = principal.merchant_id
+    shared_demo = get_settings().zalopay_shared_demo_enabled
     confirmed_revenue_vnd = int(
         db.scalar(
             select(
@@ -217,6 +218,7 @@ def get_merchant_overview(
             select(func.count(Order.id)).where(
                 Order.merchant_id == mid,
                 Order.status.in_([OrderStatus.CONFIRMED.value, OrderStatus.PROCESSING.value]),
+                ~Order.payments.any(Payment.credential_scope == SHARED_SCOPE),
             )
         )
         or 0
@@ -292,9 +294,12 @@ def get_merchant_overview(
     return {
         "merchant_id": mid,
         "commerce_session_id": principal.commerce_session_id,
-        "source_mode": "MOCK",
+        "source_mode": SHARED_SCOPE if shared_demo else "MOCK",
         "metrics_note_vi": (
-            "Toàn bộ số liệu được truy vấn trực tiếp từ PostgreSQL (dữ liệu thử nghiệm MOCK)."
+            "Số liệu đơn và kho thử nghiệm. "
+            "Giao dịch Shared không tính vào doanh thu hoặc danh sách giao hàng."
+            if shared_demo
+            else "Toàn bộ số liệu được truy vấn trực tiếp từ PostgreSQL (dữ liệu thử nghiệm MOCK)."
         ),
         "confirmed_revenue_vnd": confirmed_revenue_vnd,
         "order_count": order_count,

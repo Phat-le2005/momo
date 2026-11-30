@@ -240,7 +240,7 @@ export default function MerchantCenterPage() {
           </form>
 
           <div className="mt-5 rounded-xl bg-slate-50 p-3 text-[11px] text-slate-600">
-            <p className="font-bold text-slate-800">Lưu ý môi trường thử nghiệm (MOCK):</p>
+            <p className="font-bold text-slate-800">Lưu ý môi trường thử nghiệm</p>
             <p className="mt-0.5">
               Tài khoản thử nghiệm mặc định được cấu hình qua biến môi trường{" "}
               <code className="font-mono">COMMERCE_TEST_MERCHANT_USERNAME</code> /{" "}
@@ -271,8 +271,10 @@ export default function MerchantCenterPage() {
                 FinShop LIVE — Kênh Người Bán (Merchant Center)
               </h1>
               <p className="text-[11px] text-slate-500">
-                Quản trị viên: <strong>{operatorId || "merchant_owner"}</strong> · Dữ liệu thử
-                nghiệm MOCK
+                Quản trị viên: <strong>{operatorId || "merchant_owner"}</strong> ·{" "}
+                {overview?.source_mode === "SHARED_SANDBOX"
+                  ? "ZaloPay Shared Sandbox · không tiền thật"
+                  : "Dữ liệu thử nghiệm"}
               </p>
             </div>
           </div>
