@@ -36,6 +36,29 @@ Verified provider/merchant ledger (authorized and scoped) > own business DB and 
 - Simulator: Order, Payment, Refund, Inventory, Voucher, BusinessEvent, session-scoped seed.
 
 ## Case states
+Additive update 30/11/2026: `INVESTIGATING -> NO_ACTION` is a terminal, read-only
+business outcome. It requires a fresh `NO_ACTION_CONFIRMED` backend read-back of
+an already PAID order and an authenticated, uniquely bound SUCCESS payment;
+model STOP alone cannot authorize it. It creates no action execution and is
+distinct from recovery `RESOLVED`. Existing state fields are VARCHAR/string,
+so no database migration is needed; consumers must accept the new state value.
+
+Verification version contract: `Verification.case_version` is the version read
+in VERIFYING. Completion increments the Case version once. A projection accepts
+that increment only if the existing `STATE_TRANSITION` from VERIFYING to RESOLVED
+binds the exact case/session, verification ID, execution ID and final version.
+Any further case version or changed source snapshot invalidates that proof;
+newer failed verification or UNKNOWN/FAILED execution takes precedence. No
+historical rows are rewritten. Old records without an exact completion link
+remain UNKNOWN when versions differ.
+
+`POST /api/v1/experience/case-workflow` creates one MOCK fixture in the caller's
+session/epoch (mandatory `X-Idempotency-Key`, seed and fixture version retained).
+`GET /api/v1/experience/case-workflow/{case_id}` returns the authorized whole-case
+projection and export under schema `finresolve.case-workflow/1.0`. Existing APIs
+remain available. `history_complete` describes currently stored history, while
+`trace_completeness=PARTIAL` still means no invented handoff/span evidence.
+
 `NEW -> INVESTIGATING -> WAITING_EVIDENCE / WAITING_APPROVAL / EXECUTING -> VERIFYING -> RESOLVED`; also `ESCALATED`, `FAILED`, `UNKNOWN_OUTCOME`. Never mark RESOLVED without verified postcondition. Order, Payment, Refund, Inventory have SEPARATE lifecycles.
 
 ## Bounded Planner JSON (Pydantic validated)
@@ -66,6 +89,8 @@ Reads: `get_order`, `find_payment_candidates`, `get_payment_record`, `get_refund
 - `GET /api/v1/cases/{case_id}/status` -> state/job progress
 - `GET /api/v1/risks` -> scoped risk list
 - `GET /api/v1/incidents` -> scoped incident list (P1)
+- `GET /api/v1/cases/{case_id}/memory` -> session-scoped checkpoints and verified history
+- `POST /api/v1/incidents/{incident_id}/taskforce` -> scoped read roles, mode and resume options
 - `POST /api/v1/actions/{proposal_id}/approve` -> authorized demo-manager approval, not public arbitrary bypass
 - `GET /api/v1/demo/runs/{run_id}/report` -> honest verified outcomes (P1)
 Use `X-Demo-Session` or secure demo-session cookie per request, not freely supplied tenant IDs; session ownership must be checked by server.

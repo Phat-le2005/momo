@@ -46,6 +46,17 @@ python Phuc/finresolve_benchmark_v2/bench.py audit-grader --dataset Phuc/finreso
 
 Image cung cấp dependency; mã `backend/app` hiện tại được mount read-only. Vì source mới có hash mới nên run mới không phải phép tái hiện lịch sử theo byte.
 
+## Ablation bộ nhớ trên runtime FinResolve
+
+Dùng runner PostgreSQL của backend để so sánh V1–V4 trên cùng kịch bản sáu bước và ca học riêng. CLI cũng nhận log JSON từ API và worker để tổng hợp số đo. [Cách tạo container QA](../../FinResolve/docs/AGENT_MEMORY.md#log-số-đo-và-benchmark) · [Báo cáo chạy local](../FINRESOLVE_MEMORY_CHECK_REPORT_20261130.md)
+
+```powershell
+python Phuc/finresolve_benchmark_v2/bench.py memory-ablation --container finresolve-memory-qa --output Phuc/finresolve_benchmark_v2/validation/local/my-memory-run
+python Phuc/finresolve_benchmark_v2/bench.py memory-metrics --log Phuc/finresolve_benchmark_v2/validation/local/my-memory-run/events.jsonl --output Phuc/finresolve_benchmark_v2/validation/local/my-memory-run/all-events-metrics.json
+```
+
+Kết quả này dùng DEMO_RULES trên bộ fixture sản phẩm. `run-eval` vẫn là runner của corpus `core_v4`.
+
 ## Gemini: opt-in và ngân sách rõ ràng
 
 Copy `.env.example` thành `.env.local` nếu file chưa có, nhập key local; không dán key vào commit, terminal history hoặc báo cáo. API/worker live không tự nhận cấu hình benchmark.

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .common import ROOT, write
 from .generate import generate
+from .memory_ablation import measure_events, read_events, run_memory_matrix
 from .report import report
 from .runner import run_eval
 from .mutation_audit import audit
@@ -56,6 +57,15 @@ def main():
     mutation.add_argument("--dataset", type=Path, required=True)
     mutation.add_argument("--run", type=Path, required=True)
     mutation.add_argument("--output", type=Path, required=True)
+    memory = sub.add_parser("memory-ablation", help="Run V1–V4 on dedicated PostgreSQL fixtures")
+    memory.add_argument("--container", default="finresolve-memory-qa")
+    memory.add_argument("--output", type=Path, required=True)
+    memory.add_argument("--repeats", type=int, choices=range(1, 6), default=2)
+    metrics = sub.add_parser("memory-metrics", help="Summarize correlated memory JSON events")
+    metrics.add_argument("--log", type=Path, required=True)
+    metrics.add_argument("--output", type=Path, required=True)
+    metrics.add_argument("--input-usd-per-million", type=float)
+    metrics.add_argument("--output-usd-per-million", type=float)
     args = parser.parse_args()
     if args.command == "generate":
         result = generate(args.output.resolve(), args.seed, args.orders, args.cases, args.config)
@@ -78,6 +88,20 @@ def main():
         if not result["pass"]:
             raise SystemExit(1)
         return
+    elif args.command == "memory-ablation":
+        result = run_memory_matrix(args.container, args.output.resolve(), args.repeats)
+    elif args.command == "memory-metrics":
+        rates = (args.input_usd_per_million, args.output_usd_per_million)
+        if (rates[0] is None) != (rates[1] is None):
+            parser.error("Provide both token rates or neither")
+        if any(rate is not None and not 0 < rate < float("inf") for rate in rates):
+            parser.error("Token rates must be finite and positive")
+        with args.log.open(encoding="utf-8-sig") as log:
+            events = list(read_events(log))
+        if not events:
+            parser.error("No FinResolve correlated JSON events in log")
+        result = measure_events(events, input_rate=rates[0], output_rate=rates[1])
+        write(args.output.resolve(), result)
     else:
         result = report(args.run.resolve())
     print(json.dumps(result, ensure_ascii=False, indent=2))
