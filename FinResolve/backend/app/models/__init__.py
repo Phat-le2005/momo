@@ -33,10 +33,12 @@ from app.models.enums import (
     TaskforceRole,
     VerificationVerdict,
 )
+from app.models.gemini import GeminiAccount, GeminiAttempt, GeminiBilling, GeminiLimit
 from app.models.incidents import AgentTask, Incident, IncidentCase
 from app.models.judge import BlindChallengeRun
 from app.models.monitoring import AnomalyObservation, CommerceSourceBinding
 from app.models.open_world import (
+    AgentMemoryRun,
     BehavioralBaseline,
     BusinessObservation,
     IncidentExperience,
@@ -68,6 +70,11 @@ from app.models.supervisor import (
 )
 
 __all__ = [
+    "GeminiAccount",
+    "GeminiAttempt",
+    "GeminiBilling",
+    "GeminiLimit",
+    "AgentMemoryRun",
     "AgentConsoleEventIndex",
     "ActionExecution",
     "ActionExecutionState",

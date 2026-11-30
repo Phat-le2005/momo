@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, ErrorCode
-from app.models.actions import Verification
+from app.models.actions import ActionExecution, ActionProposal, Verification
 from app.models.cases import Case, CaseEvent
 from app.models.enums import CaseState, VerificationVerdict
 
@@ -22,6 +22,7 @@ ALLOWED_TRANSITIONS: dict[CaseState, set[CaseState]] = {
         CaseState.FAILED,
     },
     CaseState.INVESTIGATING: {
+        CaseState.NO_ACTION,
         CaseState.WAITING_EVIDENCE,
         CaseState.WAITING_APPROVAL,
         CaseState.EXECUTING,
@@ -54,6 +55,7 @@ ALLOWED_TRANSITIONS: dict[CaseState, set[CaseState]] = {
         CaseState.UNKNOWN_OUTCOME,
     },
     CaseState.RESOLVED: set(),
+    CaseState.NO_ACTION: set(),
     CaseState.ESCALATED: {
         CaseState.INVESTIGATING,
         CaseState.FAILED,
@@ -140,6 +142,26 @@ def transition_case(
             },
         )
 
+    if target_state == CaseState.NO_ACTION:
+        proof = db.scalar(
+            select(CaseEvent)
+            .where(
+                CaseEvent.case_id == case.id,
+                CaseEvent.session_id == case.session_id,
+                CaseEvent.type == "NO_ACTION_CONFIRMED",
+            )
+            .order_by(CaseEvent.created_at.desc())
+            .limit(1)
+        )
+        if (
+            proof is None
+            or proof.payload_json.get("read_back_verified") is not True
+            or proof.payload_json.get("case_version") != case.version + 1
+        ):
+            raise AppError(
+                ErrorCode.CONFLICT, "NO_ACTION_REQUIRES_FRESH_READ_BACK", status_code=409
+            )
+
     if target_state == CaseState.RESOLVED:
         # Require fresh, relevant PASSED verification tied to this exact case version
         valid_passed_verification = False
@@ -179,11 +201,40 @@ def transition_case(
                 },
             )
 
+        # A newer failed check or uncertain execution can never be hidden by an
+        # explicitly supplied older PASSED record.
+        selected = verification if verification is not None else existing_fresh
+        latest = db.scalar(
+            select(Verification)
+            .where(Verification.case_id == case.id)
+            .order_by(Verification.checked_at.desc(), Verification.id.desc())
+            .limit(1)
+        )
+        if latest is not None and selected is not None and latest.id != selected.id:
+            raise AppError(ErrorCode.CONFLICT, "NEWER_VERIFICATION_EXISTS", status_code=409)
+        if selected is not None and selected.action_execution_id:
+            latest_exec = db.scalar(
+                select(ActionExecution)
+                .join(ActionProposal)
+                .where(
+                    ActionProposal.case_id == case.id,
+                    ActionProposal.session_id == case.session_id,
+                )
+                .order_by(ActionExecution.created_at.desc(), ActionExecution.id.desc())
+                .limit(1)
+            )
+            if (
+                latest_exec is None
+                or latest_exec.id != selected.action_execution_id
+                or latest_exec.state != "EXECUTED"
+            ):
+                raise AppError(ErrorCode.CONFLICT, "LATEST_EXECUTION_NOT_VERIFIED", status_code=409)
+
     old_state = case.state
     case.version += 1
     case.state = target_state.value
 
-    event_payload = {
+    event_payload: dict[str, Any] = {
         "from_state": old_state,
         "to_state": target_state.value,
         "reason": reason,
@@ -191,6 +242,14 @@ def transition_case(
     }
     if extra_payload:
         event_payload.update(extra_payload)
+    if target_state == CaseState.RESOLVED and selected is not None:
+        event_payload.update(
+            {
+                "verification_id": selected.id,
+                "execution_id": selected.action_execution_id,
+                "verified_case_version": selected.case_version,
+            }
+        )
 
     event = CaseEvent(
         id=f"EVT-{uuid.uuid4().hex[:12]}",

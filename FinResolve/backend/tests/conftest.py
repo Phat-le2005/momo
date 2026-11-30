@@ -58,7 +58,7 @@ def clean_database() -> Iterator[None]:
                         "normalized_events, llm_concurrency_leases, "
                         "commerce_source_bindings, anomaly_observations, "
                         "blind_challenge_runs, recovery_commands, business_observations, "
-                        "behavioral_baselines, incident_experiences CASCADE"
+                        "behavioral_baselines, incident_experiences, agent_memory_runs CASCADE"
                     )
                 )
         except Exception:

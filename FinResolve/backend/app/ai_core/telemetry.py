@@ -58,6 +58,7 @@ class LlmInvocationRecord:
     output_truncated: bool = False
     failure_category: str | None = None
     error_summary: str | None = None
+    reservation_id: str | None = None
 
 
 @dataclass
@@ -69,10 +70,10 @@ class RuntimeExecutionContext:
     claim_token: str
     world_epoch: int
     check_guard: Callable[[str], None]
-    before_llm_call: Callable[..., None]
+    before_llm_call: Callable[..., str | None]
     record_llm_outcome: Callable[[LlmInvocationRecord], None]
     emit_activity: Callable[[str, str, str | None, dict[str, Any] | None], None]
-    release_llm_reservation: Callable[[], None] | None = None
+    release_llm_reservation: Callable[..., None] | None = None
 
 
 _CURRENT_EXECUTION_CONTEXT: ContextVar[RuntimeExecutionContext | None] = ContextVar(

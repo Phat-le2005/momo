@@ -94,7 +94,20 @@ def overview(
             autopilot_enabled=bool(state and state.autopilot_enabled),
             total_runs_count=len(summaries),
             active_runs_count=counts("RUNNING", "QUEUED"),
-            verified_recoveries_count=counts("VERIFIED"),
+            verified_recoveries_count=len(
+                {
+                    e.id
+                    for r in runs.values()
+                    if summary_for(r).status == "VERIFIED"
+                    for e in r.executions
+                }
+                | {
+                    c.id
+                    for r in runs.values()
+                    if summary_for(r).status == "VERIFIED"
+                    for c in r.commands
+                }
+            ),
             waiting_approvals_count=counts("WAITING_APPROVAL"),
             blocked_actions_count=counts("BLOCKED"),
             failed_runs_count=counts("FAILED"),

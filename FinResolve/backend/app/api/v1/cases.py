@@ -6,9 +6,10 @@ import hashlib
 import logging
 import uuid
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Response, status
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, selectinload
@@ -26,10 +27,14 @@ from app.core.errors import AppError, ErrorCode
 from app.core.rate_limit import enforce_ai_investigation_rate_limit
 from app.core.session import get_current_session
 from app.db.session import get_db, get_sessionmaker
+from app.knowledge.agent_memory import RoleCheckpoint
+from app.knowledge.experience_memory import retrieve_memory
 from app.models.actions import ActionProposal
 from app.models.cases import Case, CaseEvent, Evidence
 from app.models.enums import ActionProposalStatus, CaseState, EvidenceKind
+from app.models.open_world import AgentMemoryRun
 from app.models.session import DemoSession
+from app.models.supervisor import SupervisorState
 from app.schemas.cases import (
     ActionProposalSummaryResponse,
     CaseEventResponse,
@@ -46,6 +51,75 @@ from app.schemas.cases import (
 logger = logging.getLogger("finresolve.cases")
 
 router = APIRouter(prefix="/cases", tags=["cases"])
+
+
+class CaseMemoryRunResponse(BaseModel):
+    run_id: str
+    execution_mode: str
+    version: int
+    status: str
+    updated_at: datetime
+    checkpoints: list[RoleCheckpoint]
+
+
+class CaseMemoryResponse(BaseModel):
+    case_id: str
+    shared_enabled: bool
+    persistent_enabled: bool
+    runs: list[CaseMemoryRunResponse]
+    verified_history_advisory: list[dict[str, Any]]
+
+
+@router.get("/{case_id}/memory", response_model=CaseMemoryResponse)
+def get_case_memory(
+    case_id: str,
+    run_id: Annotated[str | None, Query(max_length=64)] = None,
+    related_case_id: Annotated[str | None, Query(max_length=64)] = None,
+    incident_type: Annotated[str | None, Query(max_length=64)] = None,
+    policy_version: Annotated[str | None, Query(max_length=32)] = None,
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> CaseMemoryResponse:
+    case = db.scalar(select(Case).where(Case.id == case_id, Case.session_id == current_session.id))
+    if case is None:
+        raise AppError(ErrorCode.NOT_FOUND, "Hồ sơ không tồn tại trong phiên.", status_code=404)
+    settings = get_settings()
+    state = db.get(SupervisorState, current_session.id)
+    stmt = select(AgentMemoryRun).where(
+        AgentMemoryRun.session_id == current_session.id,
+        AgentMemoryRun.case_id == case_id,
+        AgentMemoryRun.world_epoch == (state.world_epoch if state else 1),
+    )
+    if run_id:
+        stmt = stmt.where(AgentMemoryRun.run_id == run_id)
+    rows = db.scalars(stmt.order_by(AgentMemoryRun.updated_at.desc()).limit(20)).all()
+    return CaseMemoryResponse(
+        case_id=case_id,
+        shared_enabled=settings.memory_shared_enabled,
+        persistent_enabled=settings.memory_persistent_enabled,
+        runs=[
+            CaseMemoryRunResponse(
+                run_id=row.run_id,
+                execution_mode=row.execution_mode,
+                version=row.version,
+                status=row.status,
+                updated_at=row.updated_at,
+                checkpoints=[
+                    RoleCheckpoint.model_validate(entry) for entry in row.entries.values()
+                ],
+            )
+            for row in rows
+        ],
+        verified_history_advisory=retrieve_memory(
+            db,
+            case=case,
+            case_id=related_case_id,
+            incident_type=incident_type,
+            policy_version=policy_version,
+        )
+        if settings.memory_persistent_enabled
+        else [],
+    )
 
 
 def _compute_payload_fingerprint(payload: CreateCaseRequest) -> str:

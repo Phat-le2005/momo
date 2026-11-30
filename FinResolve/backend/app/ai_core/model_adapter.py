@@ -227,8 +227,9 @@ class LLMModelAdapter:
                         is_fallback_model=idx > 0,
                     )
                     # Per-attempt atomic budget check & reservation BEFORE sending HTTP request
-                    if exec_ctx is not None:
-                        exec_ctx.before_llm_call(descriptor)
+                    reservation_id = (
+                        exec_ctx.before_llm_call(descriptor) if exec_ctx is not None else None
+                    )
 
                     try:
                         guard_cm = llm_concurrency_guard(
@@ -238,7 +239,7 @@ class LLMModelAdapter:
                         guard_cm.__enter__()
                     except Exception:
                         if exec_ctx is not None and exec_ctx.release_llm_reservation is not None:
-                            exec_ctx.release_llm_reservation()
+                            exec_ctx.release_llm_reservation(reservation_id)
                         raise
 
                     try:
@@ -256,6 +257,7 @@ class LLMModelAdapter:
                                     succeeded=True,
                                     timed_out=False,
                                     is_fallback=False,
+                                    reservation_id=reservation_id,
                                     prompt_tokens=p_tok if not tokens_unknown else None,
                                     completion_tokens=c_tok if not tokens_unknown else None,
                                     total_tokens=t_tok if not tokens_unknown else None,
@@ -298,6 +300,7 @@ class LLMModelAdapter:
                                     succeeded=False,
                                     timed_out=is_timeout,
                                     is_fallback=False,
+                                    reservation_id=reservation_id,
                                     prompt_tokens=rec_p,
                                     completion_tokens=rec_c,
                                     thinking_tokens=rec_th,
@@ -1315,6 +1318,10 @@ class DeterministicDemoAdapter:
 def get_model_adapter(settings: Settings | None = None) -> ModelAdapter:
     """Return LLMModelAdapter when API credentials exist, else DeterministicDemoAdapter."""
     cfg = settings or get_settings()
+    if cfg.gemini_gateway_enabled:
+        from app.ai_core.gemini_gateway import ManagedGeminiAdapter
+
+        return ManagedGeminiAdapter(cfg)
     if cfg.model_mode == ModelMode.LLM_API:
         return LLMModelAdapter(cfg)
     return DeterministicDemoAdapter()

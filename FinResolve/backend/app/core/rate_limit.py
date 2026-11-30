@@ -25,6 +25,8 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import Request
 from sqlalchemy import delete, func, select, text
+from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
 from app.core.errors import AppError, ErrorCode
@@ -96,10 +98,16 @@ def llm_concurrency_guard(
     provider: str = "external",
     worker_id: str | None = None,
     lease_ttl_seconds: int | None = None,
+    session_factory: sessionmaker[Session] | None = None,
 ) -> Iterator[None]:
     """Bound concurrent expensive LLM calls across processes using PostgreSQL leases."""
     settings = get_settings()
-    engine = get_engine()
+    engine: Engine | Connection
+    if session_factory is None:
+        engine = get_engine()
+    else:
+        with session_factory() as session:
+            engine = session.get_bind()
 
     if engine.dialect.name != "postgresql":
         sem = _get_llm_semaphore()
@@ -117,7 +125,7 @@ def llm_concurrency_guard(
             sem.release()
         return
 
-    maker = get_sessionmaker()
+    maker = session_factory or get_sessionmaker()
     lease_id = f"LCL-{uuid.uuid4().hex[:14].upper()}"
     eff_worker = worker_id or f"pid-{os.getpid()}"
     ttl = lease_ttl_seconds or max(30, int(settings.model_timeout_seconds) + 30)

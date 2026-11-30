@@ -107,6 +107,49 @@
         }
       }
     },
+    "/api/v1/demo/policy-reference/{scenario}": {
+      "get": {
+        "tags": [
+          "demo-scenarios"
+        ],
+        "summary": "Get Policy Reference",
+        "description": "Run a named synthetic reference without reading or writing commerce state.",
+        "operationId": "get_policy_reference_api_v1_demo_policy_reference__scenario__get",
+        "parameters": [
+          {
+            "name": "scenario",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Scenario"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyLookup"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/demo/scenarios": {
       "get": {
         "tags": [
@@ -289,6 +332,116 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SessionResetResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/cases/{case_id}/memory": {
+      "get": {
+        "tags": [
+          "cases"
+        ],
+        "summary": "Get Case Memory",
+        "operationId": "get_case_memory_api_v1_cases__case_id__memory_get",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Case Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "related_case_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Related Case Id"
+            }
+          },
+          {
+            "name": "incident_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Incident Type"
+            }
+          },
+          {
+            "name": "policy_version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Policy Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseMemoryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1201,6 +1354,89 @@
         }
       }
     },
+    "/api/v1/incidents/{incident_id}/taskforce": {
+      "post": {
+        "tags": [
+          "incidents"
+        ],
+        "summary": "Run Incident Taskforce",
+        "operationId": "run_incident_taskforce_api_v1_incidents__incident_id__taskforce_post",
+        "parameters": [
+          {
+            "name": "incident_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Incident Id"
+            }
+          },
+          {
+            "name": "execution_mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "SEQUENTIAL",
+                    "PARALLEL"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Execution Mode"
+            }
+          },
+          {
+            "name": "resume_run_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^RUN-TF-[0-9a-f]{20}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resume Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentTaskItemResponse"
+                  },
+                  "title": "Response Run Incident Taskforce Api V1 Incidents  Incident Id  Taskforce Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/incidents": {
       "get": {
         "tags": [
@@ -1352,6 +1588,28 @@
         ],
         "summary": "Run IncidentCorrelator and TaskforceManager over current session Cases",
         "operationId": "correlate_session_incidents_api_v1_incidents_correlate_post",
+        "parameters": [
+          {
+            "name": "execution_mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "SEQUENTIAL",
+                    "PARALLEL"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Execution Mode"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1359,6 +1617,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/IncidentListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1906,6 +2174,2935 @@
         }
       }
     },
+    "/api/v1/monitoring/status": {
+      "get": {
+        "tags": [
+          "continuous-monitor"
+        ],
+        "summary": "Get Monitoring Status",
+        "operationId": "get_monitoring_status_api_v1_monitoring_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/monitoring/anomalies": {
+      "get": {
+        "tags": [
+          "continuous-monitor"
+        ],
+        "summary": "List Monitoring Anomalies",
+        "operationId": "list_monitoring_anomalies_api_v1_monitoring_anomalies_get",
+        "parameters": [
+          {
+            "name": "lifecycle_state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lifecycle State"
+            }
+          },
+          {
+            "name": "detector_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 16
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Detector Code"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AnomalyObservationResponse"
+                  },
+                  "title": "Response List Monitoring Anomalies Api V1 Monitoring Anomalies Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/monitoring/bindings": {
+      "post": {
+        "tags": [
+          "continuous-monitor"
+        ],
+        "summary": "Upsert Monitoring Binding",
+        "description": "P0 Hardened: requires manager capability, registered connector_id, and authorized scope.",
+        "operationId": "upsert_monitoring_binding_api_v1_monitoring_bindings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitoringBindingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringBindingResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/monitoring/scan-now": {
+      "post": {
+        "tags": [
+          "continuous-monitor"
+        ],
+        "summary": "Trigger Manual Scan",
+        "description": "Authorized manual scan using the exact same PostgreSQL lease claiming & fencing as worker.",
+        "operationId": "trigger_manual_scan_api_v1_monitoring_scan_now_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Trigger Manual Scan Api V1 Monitoring Scan Now Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/monitoring/anomalies/{anomaly_id}/verify": {
+      "post": {
+        "tags": [
+          "continuous-monitor"
+        ],
+        "summary": "Verify Single Anomaly Recovery",
+        "operationId": "verify_single_anomaly_recovery_api_v1_monitoring_anomalies__anomaly_id__verify_post",
+        "parameters": [
+          {
+            "name": "anomaly_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Anomaly Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Verify Single Anomaly Recovery Api V1 Monitoring Anomalies  Anomaly Id  Verify Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/judge/blind-challenges": {
+      "post": {
+        "tags": [
+          "judge-blind-challenge-lab"
+        ],
+        "summary": "Create Blind Challenge",
+        "operationId": "create_blind_challenge_api_v1_judge_blind_challenges_post",
+        "parameters": [
+          {
+            "name": "x-judge-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Judge-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBlindChallengeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Create Blind Challenge Api V1 Judge Blind Challenges Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "judge-blind-challenge-lab"
+        ],
+        "summary": "List Blind Challenges",
+        "operationId": "list_blind_challenges_api_v1_judge_blind_challenges_get",
+        "parameters": [
+          {
+            "name": "x-judge-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Judge-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "title": "Response List Blind Challenges Api V1 Judge Blind Challenges Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/judge/blind-challenges/{run_id}/evaluate": {
+      "post": {
+        "tags": [
+          "judge-blind-challenge-lab"
+        ],
+        "summary": "Evaluate Challenge Run",
+        "operationId": "evaluate_challenge_run_api_v1_judge_blind_challenges__run_id__evaluate_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "x-judge-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Judge-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Evaluate Challenge Run Api V1 Judge Blind Challenges  Run Id  Evaluate Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/judge/blind-challenges/{run_id}/abort": {
+      "post": {
+        "tags": [
+          "judge-blind-challenge-lab"
+        ],
+        "summary": "Abort Challenge Run",
+        "operationId": "abort_challenge_run_api_v1_judge_blind_challenges__run_id__abort_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "x-judge-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Judge-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Abort Challenge Run Api V1 Judge Blind Challenges  Run Id  Abort Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/judge/evaluation-harness/run": {
+      "post": {
+        "tags": [
+          "judge-blind-challenge-lab"
+        ],
+        "summary": "Api Run Evaluation Harness",
+        "operationId": "api_run_evaluation_harness_api_v1_judge_evaluation_harness_run_post",
+        "parameters": [
+          {
+            "name": "seed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 42,
+              "title": "Seed"
+            }
+          },
+          {
+            "name": "x-judge-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Judge-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Run Evaluation Harness Api V1 Judge Evaluation Harness Run Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/bootstrap": {
+      "post": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Idempotent server-side Unified Experience session & sandbox bootstrap (zero secrets)",
+        "description": "Create or restore an isolated experience session and bind the server-registered sandbox.\n\nNever exposes manager tokens, signing secrets, chaos keys, or LLM keys to the browser.",
+        "operationId": "bootstrap_experience_api_v1_experience_bootstrap_post",
+        "parameters": [
+          {
+            "name": "X-Demo-Session",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Session"
+            }
+          },
+          {
+            "name": "X-Operator-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Operator-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ExperienceBootstrapRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceBootstrapResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/overview": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Read-only session-scoped Guardian Command Center overview (real telemetry & events)",
+        "description": "Aggregate real session-scoped KPIs, business health, anomalies, approvals & timeline.",
+        "operationId": "get_experience_overview_api_v1_experience_overview_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Experience Overview Api V1 Experience Overview Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/scan": {
+      "post": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Trigger a safe read-only monitor observation tick for the current experience session",
+        "description": "Run one bounded scan for the caller's own active controller binding.",
+        "operationId": "trigger_experience_scan_api_v1_experience_scan_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Trigger Experience Scan Api V1 Experience Scan Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/reset": {
+      "post": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Reset only the caller's experience session via world_epoch fencing",
+        "description": "Increment dashboard world_epoch atomically under row lock without touching other sessions.\n\nPrompt 14.8 + 14.10 Security Invariants:\n- Fail-closed: caller MUST already hold an active enabled controller binding (READ_ONLY_PREVIEW\n  guests can NEVER call /reset to self-elevate to CONTROLLER).\n- Acquires SELECT ... FOR UPDATE on SupervisorState so concurrent resets never lose increments.\n- Cancels old PROPOSED and APPROVED (not yet executed) ActionProposals from prior epochs.\n- Cancels stale QUEUED SupervisorJobs from prior epochs.\n- Preserves unresolved uncertain RecoveryCommand mutation guards intact!\n- Never mutates the external Commerce world epoch.",
+        "operationId": "reset_experience_session_api_v1_experience_reset_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Reset Experience Session Api V1 Experience Reset Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/release": {
+      "post": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Safely release shared sandbox control if no unresolved uncertain commands exist",
+        "description": "Release shared sandbox ownership ONLY for the active controller when zero guards exist.",
+        "operationId": "release_experience_ownership_api_v1_experience_release_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Release Experience Ownership Api V1 Experience Release Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/analytics/timeseries": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Read-only session-scoped business telemetry timeseries (full-window bucketing)",
+        "description": "Return real persisted telemetry datapoints across the full `[window_start, now]` span.\n\n- Uses time-bucketing across the entire window instead of truncating at 600 newest rows.\n- Respects metric semantics: AVG for rps/error_rate; MAX peak for p95_latency_ms & backlogs\n  (never averages p95 percentiles).\n- Emits explicit null gap markers when consecutive observations are separated by > 2 buckets\n  so charts break lines honestly instead of drawing misleading bridges.",
+        "operationId": "get_experience_analytics_timeseries_api_v1_experience_analytics_timeseries_get",
+        "parameters": [
+          {
+            "name": "window",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "15m",
+              "title": "Window"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Experience Analytics Timeseries Api V1 Experience Analytics Timeseries Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/analytics/guardian-impact": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Read-only deterministic Guardian Impact Report scoped to active session/epoch",
+        "description": "Deterministic Guardian impact metrics with explicit definitions and sample sizes.",
+        "operationId": "get_experience_guardian_impact_api_v1_experience_analytics_guardian_impact_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Experience Guardian Impact Api V1 Experience Analytics Guardian Impact Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/incidents/summary": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Executive business incident summary strictly scoped to active session/epoch",
+        "description": "Return concise executive summary sentence and real category/urgency counts.",
+        "operationId": "get_experience_incidents_summary_api_v1_experience_incidents_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Experience Incidents Summary Api V1 Experience Incidents Summary Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/incidents": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Server-side paginated, searchable, filterable & grouped Incident Management API",
+        "description": "Return structured Business Incidents with server-side filtering, grouping, and pagination.",
+        "operationId": "list_experience_incidents_api_v1_experience_incidents_get",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "name": "reason_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason Code"
+            }
+          },
+          {
+            "name": "status_filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status Filter"
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Severity"
+            }
+          },
+          {
+            "name": "grouped",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Grouped"
+            }
+          },
+          {
+            "name": "sort_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "priority",
+              "title": "Sort By"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Experience Incidents Api V1 Experience Incidents Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/incidents/{anomaly_id}": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Read-only scoped incident detail (decoupled from overview list lifecycle)",
+        "description": "Return full, session-scoped details for a single anomaly incident.\n\nDecoupled from `/experience/overview` pagination so opening a historical,\nrecovered, or escalated incident never fails with a blank or stale drawer.",
+        "operationId": "get_experience_incident_detail_api_v1_experience_incidents__anomaly_id__get",
+        "parameters": [
+          {
+            "name": "anomaly_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Anomaly Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Experience Incident Detail Api V1 Experience Incidents  Anomaly Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/incidents/{anomaly_id}/timeline": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Read-only scoped timeline for a single incident",
+        "operationId": "get_experience_incident_timeline_api_v1_experience_incidents__anomaly_id__timeline_get",
+        "parameters": [
+          {
+            "name": "anomaly_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Anomaly Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Experience Incident Timeline Api V1 Experience Incidents  Anomaly Id  Timeline Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/incidents/{anomaly_id}/evidence": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Read-only scoped evidence records for a single incident",
+        "operationId": "get_experience_incident_evidence_api_v1_experience_incidents__anomaly_id__evidence_get",
+        "parameters": [
+          {
+            "name": "anomaly_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Anomaly Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Experience Incident Evidence Api V1 Experience Incidents  Anomaly Id  Evidence Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/business/summary": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Real MiniStore business summary scoped to active session binding",
+        "description": "Return accurate, complete order, payment, refund, and inventory aggregates from MiniStore.",
+        "operationId": "get_experience_business_summary_api_v1_experience_business_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Experience Business Summary Api V1 Experience Business Summary Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/business/orders": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Deduplicated MiniStore orders with full pagination & authoritative payment status",
+        "description": "Return 1 unique row per order_id across ALL pages with authoritative payment status.",
+        "operationId": "list_experience_business_orders_api_v1_experience_business_orders_get",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "name": "status_filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status Filter"
+            }
+          },
+          {
+            "name": "only_issues",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Only Issues"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Experience Business Orders Api V1 Experience Business Orders Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/business/orders/{order_id}": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Full scoped order detail with items, payments, refunds, timeline & linked incidents",
+        "description": "Return authoritative order detail, items, payments, refunds, timeline & partial errors.",
+        "operationId": "get_experience_business_order_detail_api_v1_experience_business_orders__order_id__get",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Experience Business Order Detail Api V1 Experience Business Orders  Order Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/business/payments": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Deduplicated real MiniStore payments with full pagination, search, filter & incidents",
+        "description": "Return 1 unique row per payment_id across ALL pages enriched with active incidents.",
+        "operationId": "list_experience_business_payments_api_v1_experience_business_payments_get",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "name": "status_filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status Filter"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Experience Business Payments Api V1 Experience Business Payments Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/business/refunds": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Real MiniStore refund records with full pagination & refund-scoped incidents",
+        "description": "Return real refund records across ALL pages enriched with refund-scoped active incidents.",
+        "operationId": "list_experience_business_refunds_api_v1_experience_business_refunds_get",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Experience Business Refunds Api V1 Experience Business Refunds Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/business/inventory": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Real MiniStore inventory levels (merchant-scoped with discrepancy indicators)",
+        "description": "Return real inventory records from MiniStore; flags discrepancies only when broken.",
+        "operationId": "list_experience_business_inventory_api_v1_experience_business_inventory_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response List Experience Business Inventory Api V1 Experience Business Inventory Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/sandbox/capabilities": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Truthful Challenge Arena capabilities, limits & preflight status",
+        "operationId": "get_experience_sandbox_capabilities_api_v1_experience_sandbox_capabilities_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Experience Sandbox Capabilities Api V1 Experience Sandbox Capabilities Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/sandbox/runs": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "List sanitized Challenge Arena experiment runs for active session",
+        "operationId": "list_experience_sandbox_runs_api_v1_experience_sandbox_runs_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response List Experience Sandbox Runs Api V1 Experience Sandbox Runs Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Start a source-level Challenge Arena experiment (controller-authorized only)",
+        "operationId": "start_experience_sandbox_run_api_v1_experience_sandbox_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartSandboxExperimentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Start Experience Sandbox Run Api V1 Experience Sandbox Runs Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/sandbox/runs/{run_id}": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Get sanitized Challenge Arena run detail with live timeline & incidents",
+        "operationId": "get_experience_sandbox_run_detail_api_v1_experience_sandbox_runs__run_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Experience Sandbox Run Detail Api V1 Experience Sandbox Runs  Run Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/sandbox/runs/{run_id}/stop": {
+      "post": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Emergency stop for an active Challenge Arena experiment",
+        "operationId": "stop_experience_sandbox_run_api_v1_experience_sandbox_runs__run_id__stop_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Stop Experience Sandbox Run Api V1 Experience Sandbox Runs  Run Id  Stop Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/sandbox/runs/{run_id}/evaluate": {
+      "post": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Run Independent Oracle evaluation for a Challenge Arena experiment",
+        "operationId": "evaluate_experience_sandbox_run_api_v1_experience_sandbox_runs__run_id__evaluate_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Evaluate Experience Sandbox Run Api V1 Experience Sandbox Runs  Run Id  Evaluate Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/sandbox/runs/{run_id}/cleanup": {
+      "post": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Scoped cleanup of reversible sandbox outbox effects for a Challenge Arena run",
+        "operationId": "cleanup_experience_sandbox_run_api_v1_experience_sandbox_runs__run_id__cleanup_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Cleanup Experience Sandbox Run Api V1 Experience Sandbox Runs  Run Id  Cleanup Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/sandbox/targets": {
+      "get": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "List valid target entities (orders, payments, stuck events, variants) in scope",
+        "operationId": "get_experience_sandbox_targets_api_v1_experience_sandbox_targets_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Experience Sandbox Targets Api V1 Experience Sandbox Targets Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/sandbox/actions": {
+      "post": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Live Control Room: dispatch an atomic sandbox action while Guardian is active",
+        "operationId": "dispatch_experience_sandbox_action_api_v1_experience_sandbox_actions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispatchSandboxActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Dispatch Experience Sandbox Action Api V1 Experience Sandbox Actions Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/sandbox/workflows": {
+      "post": {
+        "tags": [
+          "unified-experience"
+        ],
+        "summary": "Scenario Builder & Multi-Action Blind Challenge server-side workflow execution",
+        "operationId": "execute_experience_sandbox_workflow_api_v1_experience_sandbox_workflows_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExecuteSandboxWorkflowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Execute Experience Sandbox Workflow Api V1 Experience Sandbox Workflows Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/case-workflow": {
+      "post": {
+        "tags": [
+          "case-workflow"
+        ],
+        "summary": "Create Fixture",
+        "operationId": "create_fixture_api_v1_experience_case_workflow_post",
+        "parameters": [
+          {
+            "name": "X-Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 100,
+              "title": "X-Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FixtureRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FixtureResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/experience/case-workflow/{case_id}": {
+      "get": {
+        "tags": [
+          "case-workflow"
+        ],
+        "summary": "Get Workflow",
+        "operationId": "get_workflow_api_v1_experience_case_workflow__case_id__get",
+        "parameters": [
+          {
+            "name": "case_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Case Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent-console/overview": {
+      "get": {
+        "tags": [
+          "agent-console"
+        ],
+        "summary": "Overview",
+        "operationId": "overview_api_v1_agent_console_overview_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentConsoleOverviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent-console/runs": {
+      "get": {
+        "tags": [
+          "agent-console"
+        ],
+        "summary": "List Runs",
+        "operationId": "list_runs_api_v1_agent_console_runs_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent-console/runs/{run_id}": {
+      "get": {
+        "tags": [
+          "agent-console"
+        ],
+        "summary": "Detail",
+        "operationId": "detail_api_v1_agent_console_runs__run_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent-console/runs/{run_id}/events": {
+      "get": {
+        "tags": [
+          "agent-console"
+        ],
+        "summary": "Events Page",
+        "operationId": "events_page_api_v1_agent_console_runs__run_id__events_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "after_seq",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "After Seq"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentConsoleEventsPageResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/policies/meta": {
+      "get": {
+        "tags": [
+          "public policy"
+        ],
+        "summary": "Meta",
+        "operationId": "meta_api_v1_public_policies_meta_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/policies": {
+      "get": {
+        "tags": [
+          "public policy"
+        ],
+        "summary": "Policies",
+        "operationId": "policies_api_v1_public_policies_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 160,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "pack",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Pack"
+            }
+          },
+          {
+            "name": "topic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 60,
+              "default": "",
+              "title": "Topic"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 60,
+              "default": "",
+              "title": "Status"
+            }
+          },
+          {
+            "name": "source_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "default": "",
+              "title": "Source Type"
+            }
+          },
+          {
+            "name": "snapshot",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "candidate"
+              ],
+              "type": "string",
+              "default": "active",
+              "title": "Snapshot"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 12,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/policies/{policy_id}/versions/{version}": {
+      "get": {
+        "tags": [
+          "public policy"
+        ],
+        "summary": "Detail",
+        "operationId": "detail_api_v1_public_policies__policy_id__versions__version__get",
+        "parameters": [
+          {
+            "name": "policy_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z0-9][A-Z0-9-]{1,79}$",
+              "title": "Policy Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9.-]{1,39}$",
+              "title": "Version"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
+          },
+          {
+            "name": "snapshot",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "candidate"
+              ],
+              "type": "string",
+              "default": "active",
+              "title": "Snapshot"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/policy-sources": {
+      "get": {
+        "tags": [
+          "public policy"
+        ],
+        "summary": "Sources",
+        "operationId": "sources_api_v1_public_policy_sources_get",
+        "parameters": [
+          {
+            "name": "snapshot",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "candidate"
+              ],
+              "type": "string",
+              "default": "active",
+              "title": "Snapshot"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/policy-sources/{source_id}": {
+      "get": {
+        "tags": [
+          "public policy"
+        ],
+        "summary": "Source Detail",
+        "operationId": "source_detail_api_v1_public_policy_sources__source_id__get",
+        "parameters": [
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z][0-9]{2}$",
+              "title": "Source Id"
+            }
+          },
+          {
+            "name": "snapshot",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "active",
+                "candidate"
+              ],
+              "type": "string",
+              "default": "active",
+              "title": "Snapshot"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/policy-playground/{scenario}": {
+      "get": {
+        "tags": [
+          "public policy"
+        ],
+        "summary": "Playground",
+        "operationId": "playground_api_v1_public_policy_playground__scenario__get",
+        "parameters": [
+          {
+            "name": "scenario",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "pattern": "^[a-z0-9-]+$",
+              "title": "Scenario"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/gemini-gateway/accounts": {
+      "post": {
+        "tags": [
+          "gemini-gateway-admin"
+        ],
+        "summary": "Add Account",
+        "operationId": "add_account_api_v1_admin_gemini_gateway_accounts_post",
+        "parameters": [
+          {
+            "name": "X-Gemini-Admin-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Gemini-Admin-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddAccount"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Add Account Api V1 Admin Gemini Gateway Accounts Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/gemini-gateway/accounts/{id}/health": {
+      "post": {
+        "tags": [
+          "gemini-gateway-admin"
+        ],
+        "summary": "Health Check",
+        "operationId": "health_check_api_v1_admin_gemini_gateway_accounts__id__health_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9-]{36}$",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "X-Gemini-Admin-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Gemini-Admin-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HealthCheck"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Health Check Api V1 Admin Gemini Gateway Accounts  Id  Health Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/gemini-gateway/accounts/{id}/probe/{model}": {
+      "post": {
+        "tags": [
+          "gemini-gateway-admin"
+        ],
+        "summary": "Generation Probe",
+        "description": "A fixed one-request probe through normal Project/model admission.",
+        "operationId": "generation_probe_api_v1_admin_gemini_gateway_accounts__id__probe__model__post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9-]{36}$",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^gemini-[a-z0-9][a-z0-9.-]{0,91}$",
+              "title": "Model"
+            }
+          },
+          {
+            "name": "X-Gemini-Admin-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Gemini-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Generation Probe Api V1 Admin Gemini Gateway Accounts  Id  Probe  Model  Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/gemini-gateway/accounts/{id}": {
+      "patch": {
+        "tags": [
+          "gemini-gateway-admin"
+        ],
+        "summary": "Update Account",
+        "operationId": "update_account_api_v1_admin_gemini_gateway_accounts__id__patch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9-]{36}$",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "X-Gemini-Admin-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Gemini-Admin-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Update Account Api V1 Admin Gemini Gateway Accounts  Id  Patch"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "gemini-gateway-admin"
+        ],
+        "summary": "Remove Account",
+        "operationId": "remove_account_api_v1_admin_gemini_gateway_accounts__id__delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9-]{36}$",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "X-Gemini-Admin-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Gemini-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/gemini-gateway/projects/{project}/models/{model}": {
+      "put": {
+        "tags": [
+          "gemini-gateway-admin"
+        ],
+        "summary": "Set Quota",
+        "operationId": "set_quota_api_v1_admin_gemini_gateway_projects__project__models__model__put",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,24}$",
+              "title": "Project"
+            }
+          },
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^gemini-[a-z0-9][a-z0-9.-]{0,91}$",
+              "title": "Model"
+            }
+          },
+          {
+            "name": "X-Gemini-Admin-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Gemini-Admin-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotaEvidence"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Set Quota Api V1 Admin Gemini Gateway Projects  Project  Models  Model  Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/gemini-gateway/projects/{project}/billing/{month}": {
+      "put": {
+        "tags": [
+          "gemini-gateway-admin"
+        ],
+        "summary": "Import Billing",
+        "operationId": "import_billing_api_v1_admin_gemini_gateway_projects__project__billing__month__put",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]{1,24}$",
+              "title": "Project"
+            }
+          },
+          {
+            "name": "month",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Month"
+            }
+          },
+          {
+            "name": "X-Gemini-Admin-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Gemini-Admin-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingEvidence"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Import Billing Api V1 Admin Gemini Gateway Projects  Project  Billing  Month  Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/gemini-gateway/status": {
+      "get": {
+        "tags": [
+          "gemini-gateway-admin"
+        ],
+        "summary": "Gateway Status",
+        "operationId": "gateway_status_api_v1_admin_gemini_gateway_status_get",
+        "parameters": [
+          {
+            "name": "hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 168,
+              "minimum": 1,
+              "default": 24,
+              "title": "Hours"
+            }
+          },
+          {
+            "name": "X-Gemini-Admin-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "X-Gemini-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Gateway Status Api V1 Admin Gemini Gateway Status Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1": {
       "get": {
         "tags": [
@@ -1930,6 +5127,47 @@
   },
   "components": {
     "schemas": {
+      "AccountPatch": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "failover": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failover"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          }
+        },
+        "type": "object",
+        "title": "AccountPatch"
+      },
       "ActionContractSummaryResponse": {
         "properties": {
           "action_type": {
@@ -2212,6 +5450,631 @@
         ],
         "title": "ActionProposalSummaryResponse"
       },
+      "AddAccount": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "api_key": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 16,
+            "format": "password",
+            "title": "Api Key",
+            "writeOnly": true
+          },
+          "project": {
+            "type": "string",
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Project"
+          },
+          "models": {
+            "items": {
+              "type": "string",
+              "pattern": "^gemini-[a-z0-9][a-z0-9.-]{0,91}$"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Models"
+          },
+          "failover": {
+            "type": "boolean",
+            "title": "Failover",
+            "default": false
+          },
+          "priority": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Priority",
+            "default": 100
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "api_key",
+          "project",
+          "models"
+        ],
+        "title": "AddAccount"
+      },
+      "AgentConsoleEventsPageResponse": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/TraceEventEnvelope"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "after_seq": {
+            "type": "integer",
+            "title": "After Seq"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          },
+          "total_matching": {
+            "type": "integer",
+            "title": "Total Matching"
+          }
+        },
+        "type": "object",
+        "required": [
+          "events",
+          "after_seq",
+          "has_more",
+          "total_matching"
+        ],
+        "title": "AgentConsoleEventsPageResponse",
+        "description": "Paginated cursor-based event list for full history traversal."
+      },
+      "AgentConsoleOverviewResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "world_epoch": {
+            "type": "integer",
+            "title": "World Epoch"
+          },
+          "workspace_role": {
+            "type": "string",
+            "title": "Workspace Role"
+          },
+          "connectivity_status": {
+            "type": "string",
+            "title": "Connectivity Status"
+          },
+          "configured_model_mode": {
+            "type": "string",
+            "title": "Configured Model Mode"
+          },
+          "configured_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configured Provider"
+          },
+          "configured_model_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configured Model Name"
+          },
+          "supervisor_status": {
+            "type": "string",
+            "title": "Supervisor Status"
+          },
+          "supervisor_status_label_vi": {
+            "type": "string",
+            "title": "Supervisor Status Label Vi"
+          },
+          "worker_healthy": {
+            "type": "boolean",
+            "title": "Worker Healthy"
+          },
+          "autopilot_enabled": {
+            "type": "boolean",
+            "title": "Autopilot Enabled"
+          },
+          "total_runs_count": {
+            "type": "integer",
+            "title": "Total Runs Count"
+          },
+          "active_runs_count": {
+            "type": "integer",
+            "title": "Active Runs Count"
+          },
+          "verified_recoveries_count": {
+            "type": "integer",
+            "title": "Verified Recoveries Count"
+          },
+          "waiting_approvals_count": {
+            "type": "integer",
+            "title": "Waiting Approvals Count"
+          },
+          "blocked_actions_count": {
+            "type": "integer",
+            "title": "Blocked Actions Count"
+          },
+          "failed_runs_count": {
+            "type": "integer",
+            "title": "Failed Runs Count"
+          },
+          "unverified_unknown_count": {
+            "type": "integer",
+            "title": "Unverified Unknown Count"
+          },
+          "d08_backlog_active": {
+            "type": "boolean",
+            "title": "D08 Backlog Active"
+          },
+          "d08_backlog_note_vi": {
+            "type": "string",
+            "title": "D08 Backlog Note Vi"
+          },
+          "recovery_breakdown": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Recovery Breakdown"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "world_epoch",
+          "workspace_role",
+          "connectivity_status",
+          "configured_model_mode",
+          "supervisor_status",
+          "supervisor_status_label_vi",
+          "worker_healthy",
+          "autopilot_enabled",
+          "total_runs_count",
+          "active_runs_count",
+          "verified_recoveries_count",
+          "waiting_approvals_count",
+          "blocked_actions_count",
+          "failed_runs_count",
+          "unverified_unknown_count",
+          "d08_backlog_active",
+          "d08_backlog_note_vi",
+          "updated_at"
+        ],
+        "title": "AgentConsoleOverviewResponse",
+        "description": "Session-scoped truthful KPIs, supervisor status, and recovery breakdown."
+      },
+      "AgentRunDetail": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AgentRunSummary"
+          },
+          "flow_steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepNode"
+            },
+            "type": "array",
+            "title": "Flow Steps"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/TraceEventEnvelope"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "total_events_in_run": {
+            "type": "integer",
+            "title": "Total Events In Run"
+          },
+          "evidence_items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Evidence Items"
+          },
+          "tool_calls": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Tool Calls"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal"
+          },
+          "approval": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval"
+          },
+          "command_execution": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Execution"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification"
+          },
+          "proposals": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Proposals"
+          },
+          "approvals": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Approvals"
+          },
+          "executions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Executions"
+          },
+          "verifications": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Verifications"
+          },
+          "d08_backlog_state": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "D08 Backlog State"
+          },
+          "redacted_technical_json": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Redacted Technical Json"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "summary",
+          "flow_steps",
+          "events",
+          "total_events_in_run"
+        ],
+        "title": "AgentRunDetail",
+        "description": "Full detail of a selected Agent Run including graph nodes, timeline, and inspectors."
+      },
+      "AgentRunListResponse": {
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/AgentRunSummary"
+            },
+            "type": "array",
+            "title": "Runs"
+          },
+          "total_count": {
+            "type": "integer",
+            "title": "Total Count"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          }
+        },
+        "type": "object",
+        "required": [
+          "runs",
+          "total_count",
+          "page",
+          "page_size",
+          "has_more"
+        ],
+        "title": "AgentRunListResponse",
+        "description": "Paginated response of canonical runs."
+      },
+      "AgentRunSummary": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "canonical_type": {
+            "type": "string",
+            "title": "Canonical Type"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Id"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "payment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Id"
+          },
+          "anomaly_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anomaly Id"
+          },
+          "challenge_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Challenge Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "status_label_vi": {
+            "type": "string",
+            "title": "Status Label Vi"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "trigger_summary_vi": {
+            "type": "string",
+            "title": "Trigger Summary Vi"
+          },
+          "decision_summary_vi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Summary Vi"
+          },
+          "model_mode": {
+            "type": "string",
+            "title": "Model Mode"
+          },
+          "is_fallback": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Fallback"
+          },
+          "tools_called_count": {
+            "type": "integer",
+            "title": "Tools Called Count",
+            "default": 0
+          },
+          "evidence_count": {
+            "type": "integer",
+            "title": "Evidence Count",
+            "default": 0
+          },
+          "verification_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Verdict"
+          },
+          "trace_completeness": {
+            "type": "string",
+            "title": "Trace Completeness",
+            "default": "PARTIAL"
+          },
+          "events_count": {
+            "type": "integer",
+            "title": "Events Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "canonical_type",
+          "status",
+          "status_label_vi",
+          "created_at",
+          "trigger_summary_vi",
+          "model_mode"
+        ],
+        "title": "AgentRunSummary",
+        "description": "Canonical Agent Run summary item for left-hand listing and quick filtering."
+      },
       "AgentTaskItemResponse": {
         "properties": {
           "id": {
@@ -2297,6 +6160,225 @@
           "updated_at"
         ],
         "title": "AgentTaskItemResponse"
+      },
+      "AnomalyObservationResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint"
+          },
+          "detector_code": {
+            "type": "string",
+            "title": "Detector Code"
+          },
+          "anomaly_type": {
+            "type": "string",
+            "title": "Anomaly Type"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
+          "lifecycle_state": {
+            "type": "string",
+            "title": "Lifecycle State"
+          },
+          "merchant_id": {
+            "type": "string",
+            "title": "Merchant Id"
+          },
+          "affected_order_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Affected Order Id"
+          },
+          "affected_payment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Affected Payment Id"
+          },
+          "rationale": {
+            "type": "string",
+            "title": "Rationale"
+          },
+          "observation_count": {
+            "type": "integer",
+            "title": "Observation Count"
+          },
+          "occurrence_count": {
+            "type": "integer",
+            "title": "Occurrence Count"
+          },
+          "first_observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Observed At"
+          },
+          "last_observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Observed At"
+          },
+          "linked_case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked Case Id"
+          },
+          "linked_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked Job Id"
+          },
+          "recovery_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Source"
+          },
+          "verification_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Verdict"
+          },
+          "verified_recovered_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified Recovered At"
+          },
+          "evidence_refs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Evidence Refs"
+          },
+          "verification": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Verification"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/AnomalyTimelineStage"
+            },
+            "type": "array",
+            "title": "Timeline"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "fingerprint",
+          "detector_code",
+          "anomaly_type",
+          "severity",
+          "lifecycle_state",
+          "merchant_id",
+          "affected_order_id",
+          "affected_payment_id",
+          "rationale",
+          "observation_count",
+          "occurrence_count",
+          "first_observed_at",
+          "last_observed_at",
+          "linked_case_id",
+          "linked_job_id",
+          "recovery_source",
+          "verification_verdict",
+          "verified_recovered_at",
+          "evidence_refs",
+          "verification",
+          "timeline"
+        ],
+        "title": "AnomalyObservationResponse"
+      },
+      "AnomalyTimelineStage": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "title": "Stage"
+          },
+          "completed": {
+            "type": "boolean",
+            "title": "Completed"
+          },
+          "timestamp": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timestamp"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage",
+          "completed"
+        ],
+        "title": "AnomalyTimelineStage"
       },
       "ApiMeta": {
         "properties": {
@@ -2587,6 +6669,38 @@
         "type": "object",
         "title": "ApproveActionRequest"
       },
+      "BillingEvidence": {
+        "properties": {
+          "net_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Net Cost"
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency"
+          },
+          "evidence_ref": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9._:/-]{1,120}$",
+            "title": "Evidence Ref"
+          }
+        },
+        "type": "object",
+        "required": [
+          "net_cost",
+          "currency",
+          "evidence_ref"
+        ],
+        "title": "BillingEvidence"
+      },
       "CaseEventResponse": {
         "properties": {
           "id": {
@@ -2621,6 +6735,88 @@
           "created_at"
         ],
         "title": "CaseEventResponse"
+      },
+      "CaseMemoryResponse": {
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "title": "Case Id"
+          },
+          "shared_enabled": {
+            "type": "boolean",
+            "title": "Shared Enabled"
+          },
+          "persistent_enabled": {
+            "type": "boolean",
+            "title": "Persistent Enabled"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/CaseMemoryRunResponse"
+            },
+            "type": "array",
+            "title": "Runs"
+          },
+          "verified_history_advisory": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Verified History Advisory"
+          }
+        },
+        "type": "object",
+        "required": [
+          "case_id",
+          "shared_enabled",
+          "persistent_enabled",
+          "runs",
+          "verified_history_advisory"
+        ],
+        "title": "CaseMemoryResponse"
+      },
+      "CaseMemoryRunResponse": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "execution_mode": {
+            "type": "string",
+            "title": "Execution Mode"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "checkpoints": {
+            "items": {
+              "$ref": "#/components/schemas/RoleCheckpoint"
+            },
+            "type": "array",
+            "title": "Checkpoints"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "execution_mode",
+          "version",
+          "status",
+          "updated_at",
+          "checkpoints"
+        ],
+        "title": "CaseMemoryRunResponse"
       },
       "CaseResponse": {
         "properties": {
@@ -3004,6 +7200,80 @@
         ],
         "title": "ChallengeRunResponse"
       },
+      "CreateBlindChallengeRequest": {
+        "properties": {
+          "challenge_family": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Challenge Family"
+          },
+          "random_selection": {
+            "type": "boolean",
+            "title": "Random Selection",
+            "default": false
+          },
+          "seed": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "default": 42
+          },
+          "merchant_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merchant Id"
+          },
+          "commerce_session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commerce Session Id"
+          },
+          "injection_config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Injection Config"
+          },
+          "affected_entities": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Affected Entities"
+          },
+          "ground_truth": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Ground Truth"
+          },
+          "expected_constraints": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Expected Constraints"
+          }
+        },
+        "type": "object",
+        "title": "CreateBlindChallengeRequest"
+      },
       "CreateCaseRequest": {
         "properties": {
           "text": {
@@ -3149,6 +7419,50 @@
         ],
         "title": "DemoSessionResponse",
         "description": "Public guest session response.\n\nInvariant: Never returns a manager authorization capability token."
+      },
+      "DispatchSandboxActionRequest": {
+        "properties": {
+          "action_type": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Action Type"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action_type"
+        ],
+        "title": "DispatchSandboxActionRequest"
       },
       "ErrorBody": {
         "properties": {
@@ -3466,6 +7780,111 @@
         ],
         "title": "ExecuteActionResponse"
       },
+      "ExecuteSandboxWorkflowRequest": {
+        "properties": {
+          "steps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "mode": {
+            "type": "string",
+            "pattern": "^(WORKFLOW|BLIND_LEVEL_1|BLIND_LEVEL_2|BLIND_JUDGE_BUILT)$",
+            "title": "Mode",
+            "default": "WORKFLOW"
+          },
+          "include_negative_control": {
+            "type": "boolean",
+            "title": "Include Negative Control",
+            "default": true
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          },
+          "async_mode": {
+            "type": "boolean",
+            "title": "Async Mode",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "ExecuteSandboxWorkflowRequest"
+      },
+      "ExperienceBootstrapRequest": {
+        "properties": {
+          "ttl_minutes": {
+            "type": "integer",
+            "maximum": 180.0,
+            "minimum": 5.0,
+            "title": "Ttl Minutes",
+            "default": 60
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ExperienceBootstrapRequest"
+      },
+      "ExperienceBootstrapResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "restored": {
+            "type": "boolean",
+            "title": "Restored"
+          },
+          "session": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Session"
+          },
+          "sandbox": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Sandbox"
+          },
+          "guardian": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Guardian"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "restored",
+          "session",
+          "sandbox",
+          "guardian"
+        ],
+        "title": "ExperienceBootstrapResponse"
+      },
       "ExtractReceiptRequest": {
         "properties": {
           "raw_content": {
@@ -3487,6 +7906,104 @@
         ],
         "title": "ExtractReceiptRequest"
       },
+      "FixtureRequest": {
+        "properties": {
+          "scenario": {
+            "type": "string",
+            "enum": [
+              "payment_sync",
+              "already_correct",
+              "missing_payment",
+              "duplicate_refund",
+              "provider_timeout"
+            ],
+            "title": "Scenario",
+            "default": "payment_sync"
+          },
+          "seed": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "default": 20261130
+          },
+          "world_epoch": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "World Epoch"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "world_epoch"
+        ],
+        "title": "FixtureRequest"
+      },
+      "FixtureResult": {
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "title": "Case Id"
+          },
+          "order_id": {
+            "type": "string",
+            "title": "Order Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "world_epoch": {
+            "type": "integer",
+            "title": "World Epoch"
+          },
+          "source_mode": {
+            "type": "string",
+            "title": "Source Mode",
+            "default": "MOCK"
+          },
+          "model_mode": {
+            "type": "string",
+            "title": "Model Mode",
+            "default": "DEMO_RULES"
+          },
+          "fixture_version": {
+            "type": "string",
+            "title": "Fixture Version",
+            "default": "one-order-mock/1"
+          },
+          "seed": {
+            "type": "integer",
+            "title": "Seed"
+          },
+          "idempotent_replay": {
+            "type": "boolean",
+            "title": "Idempotent Replay"
+          }
+        },
+        "type": "object",
+        "required": [
+          "case_id",
+          "order_id",
+          "run_id",
+          "world_epoch",
+          "seed",
+          "idempotent_replay"
+        ],
+        "title": "FixtureResult"
+      },
+      "GeminiTask": {
+        "type": "string",
+        "enum": [
+          "PLANNER",
+          "CORRELATION",
+          "ROLE_SELECTION",
+          "ROLE_SYNTHESIS",
+          "STRUCTURED"
+        ],
+        "title": "GeminiTask"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -3499,6 +8016,29 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HealthCheck": {
+        "properties": {
+          "models": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "pattern": "^gemini-[a-z0-9][a-z0-9.-]{0,91}$"
+                },
+                "type": "array",
+                "maxItems": 10,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Models"
+          }
+        },
+        "type": "object",
+        "title": "HealthCheck"
       },
       "HealthResponse": {
         "properties": {
@@ -4405,6 +8945,289 @@
         "title": "ModelMode",
         "description": "Effective reasoning mode reported to the UI.\n\nDEMO_RULES = deterministic fallback, must never be presented as generative AI.\nLLM_API = an external model provider is configured (adapter lands in Prompt 02)."
       },
+      "MonitoringBindingRequest": {
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Connector Id",
+            "default": "default_ministore"
+          },
+          "merchant_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merchant Id"
+          },
+          "commerce_session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commerce Session Id"
+          },
+          "commerce_world_epoch": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commerce World Epoch"
+          },
+          "is_enabled": {
+            "type": "boolean",
+            "title": "Is Enabled",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "MonitoringBindingRequest",
+        "description": "P0 Hardened binding request: rejects extra fields (including arbitrary `base_url`)."
+      },
+      "MonitoringBindingResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "world_epoch": {
+            "type": "integer",
+            "title": "World Epoch"
+          },
+          "connector_id": {
+            "type": "string",
+            "title": "Connector Id"
+          },
+          "merchant_id": {
+            "type": "string",
+            "title": "Merchant Id"
+          },
+          "commerce_session_id": {
+            "type": "string",
+            "title": "Commerce Session Id"
+          },
+          "commerce_world_epoch": {
+            "type": "integer",
+            "title": "Commerce World Epoch"
+          },
+          "is_enabled": {
+            "type": "boolean",
+            "title": "Is Enabled"
+          },
+          "world_reset_required": {
+            "type": "boolean",
+            "title": "World Reset Required"
+          },
+          "connectivity_status": {
+            "type": "string",
+            "title": "Connectivity Status"
+          },
+          "events_scan_complete": {
+            "type": "boolean",
+            "title": "Events Scan Complete"
+          },
+          "last_event_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Event Cursor"
+          },
+          "last_heartbeat_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Heartbeat At"
+          },
+          "last_successful_scan_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Successful Scan At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "events_observed_count": {
+            "type": "integer",
+            "title": "Events Observed Count"
+          },
+          "last_scan_coverage": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Last Scan Coverage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "session_id",
+          "world_epoch",
+          "connector_id",
+          "merchant_id",
+          "commerce_session_id",
+          "commerce_world_epoch",
+          "is_enabled",
+          "world_reset_required",
+          "connectivity_status",
+          "events_scan_complete",
+          "last_event_cursor",
+          "last_heartbeat_at",
+          "last_successful_scan_at",
+          "last_error",
+          "events_observed_count"
+        ],
+        "title": "MonitoringBindingResponse"
+      },
+      "MonitoringStatusResponse": {
+        "properties": {
+          "monitor_enabled_in_config": {
+            "type": "boolean",
+            "title": "Monitor Enabled In Config"
+          },
+          "monitor_state": {
+            "type": "string",
+            "title": "Monitor State"
+          },
+          "connectivity_status": {
+            "type": "string",
+            "title": "Connectivity Status"
+          },
+          "payment_provider_mode": {
+            "type": "string",
+            "title": "Payment Provider Mode"
+          },
+          "vnpay_status": {
+            "type": "string",
+            "title": "Vnpay Status"
+          },
+          "last_heartbeat_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Heartbeat At"
+          },
+          "last_successful_scan_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Successful Scan At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "events_observed_count": {
+            "type": "integer",
+            "title": "Events Observed Count"
+          },
+          "active_anomalies_count": {
+            "type": "integer",
+            "title": "Active Anomalies Count"
+          },
+          "open_investigations_count": {
+            "type": "integer",
+            "title": "Open Investigations Count"
+          },
+          "verified_recoveries_count": {
+            "type": "integer",
+            "title": "Verified Recoveries Count"
+          },
+          "pending_reconciliation_count": {
+            "type": "integer",
+            "title": "Pending Reconciliation Count"
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/MonitoringBindingResponse"
+            },
+            "type": "array",
+            "title": "Bindings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "monitor_enabled_in_config",
+          "monitor_state",
+          "connectivity_status",
+          "payment_provider_mode",
+          "vnpay_status",
+          "last_heartbeat_at",
+          "last_successful_scan_at",
+          "last_error",
+          "events_observed_count",
+          "active_anomalies_count",
+          "open_investigations_count",
+          "verified_recoveries_count",
+          "pending_reconciliation_count",
+          "bindings"
+        ],
+        "title": "MonitoringStatusResponse"
+      },
       "NextStep": {
         "properties": {
           "kind": {
@@ -4626,6 +9449,15 @@
             "maxLength": 1000,
             "minLength": 3,
             "title": "Decision Summary"
+          },
+          "policy_refs": {
+            "items": {
+              "type": "string",
+              "maxLength": 130
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Policy Refs"
           }
         },
         "additionalProperties": false,
@@ -4649,6 +9481,368 @@
           "STOP"
         ],
         "title": "PlanStepKind"
+      },
+      "PolicyHit": {
+        "properties": {
+          "ref": {
+            "type": "string",
+            "title": "Ref"
+          },
+          "policy_id": {
+            "type": "string",
+            "title": "Policy Id"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "lane": {
+            "type": "string",
+            "enum": [
+              "APPLICABLE",
+              "NEEDS_CONTEXT",
+              "CONFLICT",
+              "REFERENCE_ONLY",
+              "OBSERVATION_ONLY"
+            ],
+            "title": "Lane"
+          },
+          "pack": {
+            "type": "string",
+            "title": "Pack"
+          },
+          "validity": {
+            "type": "string",
+            "title": "Validity"
+          },
+          "observed_as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "Observed As Of"
+          },
+          "observed_version_labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Observed Version Labels"
+          },
+          "effective_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective From"
+          },
+          "effective_to_exclusive": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective To Exclusive"
+          },
+          "temporal_anchor": {
+            "type": "string",
+            "title": "Temporal Anchor"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "guidance": {
+            "type": "string",
+            "title": "Guidance"
+          },
+          "source_summary": {
+            "type": "string",
+            "title": "Source Summary"
+          },
+          "source_refs": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRef"
+            },
+            "type": "array",
+            "title": "Source Refs"
+          },
+          "missing_context": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Context"
+          },
+          "conflict_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Group"
+          },
+          "advisory_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Advisory Only",
+            "default": true
+          },
+          "public_detail": {
+            "type": "boolean",
+            "title": "Public Detail",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "ref",
+          "policy_id",
+          "version",
+          "lane",
+          "pack",
+          "validity",
+          "observed_as_of",
+          "observed_version_labels",
+          "effective_from",
+          "effective_to_exclusive",
+          "temporal_anchor",
+          "title",
+          "guidance",
+          "source_summary",
+          "source_refs",
+          "missing_context",
+          "conflict_group"
+        ],
+        "title": "PolicyHit"
+      },
+      "PolicyLookup": {
+        "properties": {
+          "revision": {
+            "type": "string",
+            "title": "Revision"
+          },
+          "activation_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activation Revision"
+          },
+          "scope": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Scope"
+          },
+          "applicability_status": {
+            "type": "string",
+            "title": "Applicability Status"
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyHit"
+            },
+            "type": "array",
+            "title": "Hits"
+          },
+          "missing_context": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Context"
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation"
+          },
+          "consulted_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Consulted Refs"
+          },
+          "advisory_only": {
+            "type": "boolean",
+            "const": true,
+            "title": "Advisory Only",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "scope",
+          "applicability_status",
+          "hits",
+          "missing_context"
+        ],
+        "title": "PolicyLookup"
+      },
+      "QuotaEvidence": {
+        "properties": {
+          "provider_rpm": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Provider Rpm"
+          },
+          "provider_tpm": {
+            "type": "integer",
+            "maximum": 10000000000.0,
+            "minimum": 1.0,
+            "title": "Provider Tpm"
+          },
+          "provider_rpd": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Rpd"
+          },
+          "rpm": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Rpm"
+          },
+          "tpm": {
+            "type": "integer",
+            "maximum": 10000000000.0,
+            "minimum": 1.0,
+            "title": "Tpm"
+          },
+          "rpd": {
+            "type": "integer",
+            "maximum": 1000000000.0,
+            "minimum": 1.0,
+            "title": "Rpd"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Observed At"
+          },
+          "evidence_ref": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9._:/-]{1,120}$",
+            "title": "Evidence Ref"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/GeminiTask"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Tasks"
+          },
+          "max_difficulty": {
+            "type": "integer",
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Max Difficulty",
+            "default": 2
+          },
+          "input_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Rate"
+          },
+          "cached_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Rate"
+          },
+          "output_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Rate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider_rpm",
+          "provider_tpm",
+          "provider_rpd",
+          "rpm",
+          "tpm",
+          "rpd",
+          "observed_at",
+          "evidence_ref",
+          "tasks"
+        ],
+        "title": "QuotaEvidence"
       },
       "RecentVerificationItemResponse": {
         "properties": {
@@ -5127,6 +10321,105 @@
           "allowed_read_tools"
         ],
         "title": "RoleCapabilityResponse"
+      },
+      "RoleCheckpoint": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "FINANCE",
+              "OPERATIONS",
+              "RISK",
+              "SUPPORT",
+              "PLANNER"
+            ],
+            "title": "Role"
+          },
+          "step_number": {
+            "type": "integer",
+            "maximum": 300.0,
+            "minimum": 0.0,
+            "title": "Step Number",
+            "default": 0
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "COMPLETED",
+              "FAILED"
+            ],
+            "title": "Status"
+          },
+          "case_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Case Ids"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Evidence Refs"
+          },
+          "read_checks": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "maxProperties": 10,
+            "title": "Read Checks"
+          },
+          "risk_assessment": {
+            "type": "string",
+            "enum": [
+              "REVIEW",
+              "HOLD",
+              "OBSERVE",
+              "UNKNOWN"
+            ],
+            "title": "Risk Assessment",
+            "default": "UNKNOWN"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "REVIEW_PER_CASE",
+              "COLLECT_EVIDENCE",
+              "NO_ACTION"
+            ],
+            "title": "Decision",
+            "default": "REVIEW_PER_CASE"
+          },
+          "explanation_code": {
+            "type": "string",
+            "enum": [
+              "SCOPED_READS_ONLY",
+              "ROLE_FAILED",
+              "PLANNER_STOPPED"
+            ],
+            "title": "Explanation Code"
+          },
+          "duration_ms": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Duration Ms",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "status",
+          "explanation_code"
+        ],
+        "title": "RoleCheckpoint",
+        "description": "Facts for handoff. Free-form LLM outputs never become shared evidence."
       },
       "RunScenarioRequest": {
         "properties": {
@@ -5688,6 +10981,246 @@
         "title": "SourceMode",
         "description": "Where business/payment data comes from. Only MOCK is implemented in the MVP."
       },
+      "SourceRef": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "issuer": {
+            "type": "string",
+            "title": "Issuer"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "locator": {
+            "type": "string",
+            "title": "Locator"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "source_type": {
+            "type": "string",
+            "title": "Source Type"
+          },
+          "verification": {
+            "type": "string",
+            "title": "Verification"
+          },
+          "supported_claim": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supported Claim"
+          },
+          "limitations": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limitations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_id",
+          "issuer",
+          "title",
+          "locator",
+          "url",
+          "source_type",
+          "verification"
+        ],
+        "title": "SourceRef"
+      },
+      "StartSandboxExperimentRequest": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "pattern": "^(CUSTOM|BLIND)$",
+            "title": "Mode",
+            "default": "CUSTOM"
+          },
+          "challenge_family": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Challenge Family"
+          },
+          "business_group_filter": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Group Filter"
+          },
+          "include_negative_control": {
+            "type": "boolean",
+            "title": "Include Negative Control",
+            "default": true
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "background_orders": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Background Orders",
+            "default": 1
+          },
+          "burst_count": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 10.0,
+            "title": "Burst Count",
+            "default": 12
+          },
+          "traffic_request_count": {
+            "type": "integer",
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Traffic Request Count",
+            "default": 40
+          },
+          "traffic_concurrency": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Traffic Concurrency",
+            "default": 5
+          },
+          "traffic_endpoint": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Traffic Endpoint",
+            "default": "/api/v1/store/products"
+          },
+          "traffic_max_duration_seconds": {
+            "type": "number",
+            "maximum": 30.0,
+            "minimum": 0.5,
+            "title": "Traffic Max Duration Seconds",
+            "default": 10.0
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          }
+        },
+        "type": "object",
+        "title": "StartSandboxExperimentRequest"
+      },
+      "StepNode": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "step_index": {
+            "type": "integer",
+            "title": "Step Index"
+          },
+          "title_vi": {
+            "type": "string",
+            "title": "Title Vi"
+          },
+          "description_vi": {
+            "type": "string",
+            "title": "Description Vi"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "status_label_vi": {
+            "type": "string",
+            "title": "Status Label Vi"
+          },
+          "is_current_halt": {
+            "type": "boolean",
+            "title": "Is Current Halt",
+            "default": false
+          },
+          "event_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Event Ids"
+          },
+          "summary_vi": {
+            "type": "string",
+            "title": "Summary Vi",
+            "default": ""
+          },
+          "details_json": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details Json"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "step_index",
+          "title_vi",
+          "description_vi",
+          "status",
+          "status_label_vi"
+        ],
+        "title": "StepNode",
+        "description": "Directed execution flow graph step node."
+      },
       "SupervisorActivityItemResponse": {
         "properties": {
           "id": {
@@ -6200,6 +11733,443 @@
         "title": "ToolObservationRecord",
         "description": "Summary of an executed read tool step recorded in context and audit logs."
       },
+      "TraceEventEnvelope": {
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "title": "Event Id"
+          },
+          "schema_version": {
+            "type": "string",
+            "title": "Schema Version",
+            "default": "1.0"
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "world_epoch": {
+            "type": "integer",
+            "title": "World Epoch"
+          },
+          "merchant_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merchant Scope"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Id"
+          },
+          "incident_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incident Id"
+          },
+          "span_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Span Id"
+          },
+          "parent_span_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Span Id"
+          },
+          "seq": {
+            "type": "integer",
+            "title": "Seq"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Timestamp"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "actor_role": {
+            "type": "string",
+            "title": "Actor Role"
+          },
+          "component": {
+            "type": "string",
+            "title": "Component"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "title_vi": {
+            "type": "string",
+            "title": "Title Vi"
+          },
+          "decision_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Summary"
+          },
+          "input_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Summary"
+          },
+          "output_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Summary"
+          },
+          "tool_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Name"
+          },
+          "sanitized_arguments": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sanitized Arguments"
+          },
+          "sanitized_result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sanitized Result"
+          },
+          "evidence_refs": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Evidence Refs"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "verification_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Id"
+          },
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Summary"
+          },
+          "model_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Mode"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "model_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Name"
+          },
+          "token_usage": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Usage"
+          },
+          "recovery_origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Origin"
+          },
+          "payload_redacted": {
+            "type": "boolean",
+            "title": "Payload Redacted",
+            "default": true
+          },
+          "trace_completeness": {
+            "type": "string",
+            "title": "Trace Completeness",
+            "default": "PARTIAL"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id",
+          "session_id",
+          "world_epoch",
+          "seq",
+          "timestamp",
+          "recorded_at",
+          "actor_role",
+          "component",
+          "kind",
+          "status",
+          "title_vi"
+        ],
+        "title": "TraceEventEnvelope",
+        "description": "Unified standardized trace event envelope representing a single granular action."
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -6433,6 +12403,201 @@
         ],
         "title": "VietnameseCaseUnderstanding",
         "description": "Structured extraction from untrusted Vietnamese customer complaint text.\n\nInvariant: Everything extracted here comes from a CLAIM and carries zero payment authority."
+      },
+      "WorkflowReport": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "title": "Schema Version",
+            "default": "finresolve.case-workflow/1.0"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope",
+            "default": "WHOLE_CASE"
+          },
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "world_epoch": {
+            "type": "integer",
+            "title": "World Epoch"
+          },
+          "case_id": {
+            "type": "string",
+            "title": "Case Id"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "source_mode": {
+            "type": "string",
+            "title": "Source Mode"
+          },
+          "model_mode": {
+            "type": "string",
+            "title": "Model Mode"
+          },
+          "case_state": {
+            "type": "string",
+            "title": "Case State"
+          },
+          "case_version": {
+            "type": "integer",
+            "title": "Case Version"
+          },
+          "outcome": {
+            "type": "string",
+            "title": "Outcome"
+          },
+          "summary_vi": {
+            "type": "string",
+            "title": "Summary Vi"
+          },
+          "initial": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Initial"
+          },
+          "current": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Current"
+          },
+          "unknowns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unknowns"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "runs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Runs"
+          },
+          "evidence": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Evidence"
+          },
+          "proposals": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Proposals"
+          },
+          "approvals": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Approvals"
+          },
+          "executions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Executions"
+          },
+          "verifications": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Verifications"
+          },
+          "events": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "total_events": {
+            "type": "integer",
+            "title": "Total Events"
+          },
+          "history_complete": {
+            "type": "boolean",
+            "title": "History Complete"
+          },
+          "metrics": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "world_epoch",
+          "case_id",
+          "order_id",
+          "amount",
+          "source_mode",
+          "model_mode",
+          "case_state",
+          "case_version",
+          "outcome",
+          "summary_vi",
+          "initial",
+          "current",
+          "unknowns",
+          "steps",
+          "runs",
+          "evidence",
+          "proposals",
+          "approvals",
+          "executions",
+          "verifications",
+          "events",
+          "total_events",
+          "history_complete",
+          "metrics"
+        ],
+        "title": "WorkflowReport"
       }
     }
   }

@@ -161,6 +161,15 @@ class IncidentExperience(Base):
     """Verified incident experience memory scoped strictly per merchant."""
 
     __tablename__ = "incident_experiences"
+    __table_args__ = (
+        Index(
+            "ix_verified_experience_scope",
+            "session_id",
+            "merchant_id",
+            "source_mode",
+            "incident_type",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     session_id: Mapped[str] = mapped_column(
@@ -179,5 +188,33 @@ class IncidentExperience(Base):
     policy_version: Mapped[str] = mapped_column(String(32), nullable=False, default="1.0")
     is_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
+    )
+    proof_ref: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    proof_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    incident_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_mode: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    invalidated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AgentMemoryRun(Base):
+    """Durable, versioned checkpoints for one scoped agent run."""
+
+    __tablename__ = "agent_memory_runs"
+
+    session_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("demo_sessions.id", ondelete="CASCADE"), primary_key=True
+    )
+    case_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("cases.id", ondelete="CASCADE"), primary_key=True
+    )
+    run_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    world_epoch: Mapped[int] = mapped_column(Integer, nullable=False)
+    input_revision: Mapped[str] = mapped_column(String(64), nullable=False)
+    execution_mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="ACTIVE", nullable=False)
+    entries: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
     )

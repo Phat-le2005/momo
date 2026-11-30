@@ -362,8 +362,18 @@ def ensure_supervisor_state(db: Session, session_id: str) -> SupervisorState:
         created_at=now,
         updated_at=now,
     )
-    db.add(state)
-    db.flush()
+    # Two independent first calls may both observe that the state row is absent.
+    # A savepoint lets the losing insert lock the winner without losing its outer work.
+    savepoint = db.begin_nested()
+    try:
+        with savepoint:
+            db.add(state)
+            db.flush()
+    except IntegrityError:
+        winner = db.get(SupervisorState, session_id, with_for_update=True)
+        if winner is None:
+            raise
+        return winner
     record_activity(
         db,
         session_id=session_id,
@@ -1177,7 +1187,8 @@ def _build_execution_context(
 ) -> RuntimeExecutionContext:
     """Create the context-local guard, atomic budget enforcer, and live telemetry recorder."""
     maker = get_sessionmaker()
-    pending_reservations: list[int] = []
+    pending_reservations: dict[str, int] = {}
+    unlabelled_reservations: list[int] = []
     res_lock = threading.Lock()
 
     def _check_guard(stage: str) -> None:
@@ -1201,7 +1212,8 @@ def _build_execution_context(
             if job.status == SupervisorJobStatus.SUPERSEDED.value:
                 raise JobSupersededError("Job was superseded")
 
-    def _before_llm_call(descriptor: Any | None = None) -> None:
+    def _before_llm_call(descriptor: Any | None = None) -> str | None:
+        reservation_id = uuid.uuid4().hex if descriptor is not None else None
         _check_guard("before_llm_call")
         now = datetime.now(UTC)
         with maker() as bdb:
@@ -1267,8 +1279,6 @@ def _build_execution_context(
             state.llm_dispatched_count += 1
             state.llm_execution_state = LlmExecutionState.LLM_CALL_STARTED.value
             state.updated_at = now
-            with res_lock:
-                pending_reservations.append(reserve_tok)
             record_activity(
                 bdb,
                 session_id=session_id,
@@ -1295,10 +1305,21 @@ def _build_execution_context(
                 },
             )
             bdb.commit()
-
-    def _release_llm_reservation() -> None:
         with res_lock:
-            reserve_tok = pending_reservations.pop() if pending_reservations else 0
+            if reservation_id is None:
+                unlabelled_reservations.append(reserve_tok)
+            else:
+                pending_reservations[reservation_id] = reserve_tok
+        return reservation_id
+
+    def _take_reservation(reservation_id: str | None) -> int:
+        with res_lock:
+            if reservation_id is not None:
+                return pending_reservations.pop(reservation_id, 0)
+            return unlabelled_reservations.pop() if unlabelled_reservations else 0
+
+    def _release_llm_reservation(reservation_id: str | None = None) -> None:
+        reserve_tok = _take_reservation(reservation_id)
         if reserve_tok <= 0:
             return
         with maker() as rdb:
@@ -1318,8 +1339,9 @@ def _build_execution_context(
         now = datetime.now(UTC)
         reserve_tok = 0
         if not rec.is_fallback:
-            with res_lock:
-                reserve_tok = pending_reservations.pop() if pending_reservations else 0
+            reserve_tok = _take_reservation(rec.reservation_id)
+            if rec.reservation_id is not None and reserve_tok == 0:
+                return
         with maker() as rdb:
             state = rdb.scalar(
                 select(SupervisorState)
@@ -1474,10 +1496,12 @@ def session_budget_context(session_id: str) -> Iterator[None]:
         return
 
     maker = get_sessionmaker()
-    pending_reservations: list[int] = []
+    pending_reservations: dict[str, int] = {}
+    unlabelled_reservations: list[int] = []
     res_lock = threading.Lock()
 
-    def _before_llm_call(descriptor: Any | None = None) -> None:
+    def _before_llm_call(descriptor: Any | None = None) -> str | None:
+        reservation_id = uuid.uuid4().hex if descriptor is not None else None
         now = datetime.now(UTC)
         with maker() as bdb:
             state = bdb.scalar(
@@ -1513,13 +1537,22 @@ def session_budget_context(session_id: str) -> Iterator[None]:
             state.llm_dispatched_count += 1
             state.llm_execution_state = LlmExecutionState.LLM_CALL_STARTED.value
             state.updated_at = now
-            with res_lock:
-                pending_reservations.append(reserve_tok)
             bdb.commit()
-
-    def _release_llm_reservation() -> None:
         with res_lock:
-            reserve_tok = pending_reservations.pop() if pending_reservations else 0
+            if reservation_id is None:
+                unlabelled_reservations.append(reserve_tok)
+            else:
+                pending_reservations[reservation_id] = reserve_tok
+        return reservation_id
+
+    def _take_reservation(reservation_id: str | None) -> int:
+        with res_lock:
+            if reservation_id is not None:
+                return pending_reservations.pop(reservation_id, 0)
+            return unlabelled_reservations.pop() if unlabelled_reservations else 0
+
+    def _release_llm_reservation(reservation_id: str | None = None) -> None:
+        reserve_tok = _take_reservation(reservation_id)
         if reserve_tok <= 0:
             return
         with maker() as rdb:
@@ -1539,8 +1572,9 @@ def session_budget_context(session_id: str) -> Iterator[None]:
         now = datetime.now(UTC)
         reserve_tok = 0
         if not rec.is_fallback:
-            with res_lock:
-                reserve_tok = pending_reservations.pop() if pending_reservations else 0
+            reserve_tok = _take_reservation(rec.reservation_id)
+            if rec.reservation_id is not None and reserve_tok == 0:
+                return
         with maker() as rdb:
             state = rdb.scalar(
                 select(SupervisorState)

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, Response, status
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Body, Depends, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -33,6 +35,41 @@ from app.schemas.incidents import (
 )
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
+
+
+@router.post("/{incident_id}/taskforce", response_model=list[AgentTaskItemResponse])
+def run_incident_taskforce(
+    incident_id: str,
+    execution_mode: Literal["SEQUENTIAL", "PARALLEL"] | None = None,
+    resume_run_id: Annotated[str | None, Query(pattern=r"^RUN-TF-[0-9a-f]{20}$")] = None,
+    _rate_limit: None = Depends(enforce_ai_investigation_rate_limit),
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> list[AgentTaskItemResponse]:
+    from app.ai_core.telemetry import BudgetExhaustedError
+    from app.supervisor.service import session_budget_context
+
+    incident = db.scalar(
+        select(Incident).where(
+            Incident.id == incident_id,
+            Incident.session_id == current_session.id,
+        )
+    )
+    if incident is None:
+        raise AppError(ErrorCode.NOT_FOUND, "Incident không tồn tại trong phiên.", status_code=404)
+    try:
+        with session_budget_context(current_session.id):
+            manager = TaskforceManager(db, current_session.id, execution_mode=execution_mode)
+            tasks = manager.assign_and_run_taskforce(
+                incident,
+                force_rerun=True,
+                resume_run_id=resume_run_id,
+            )
+    except BudgetExhaustedError as exc:
+        raise AppError(
+            ErrorCode.RATE_LIMITED, "Đã hết ngân sách AI của phiên.", status_code=429
+        ) from exc
+    return [_to_task_response(task) for task in tasks]
 
 
 def _build_capabilities_catalog() -> list[RoleCapabilityResponse]:
@@ -269,6 +306,7 @@ def list_incident_tasks(
     summary="Run IncidentCorrelator and TaskforceManager over current session Cases",
 )
 def correlate_session_incidents(
+    execution_mode: Literal["SEQUENTIAL", "PARALLEL"] | None = None,
     _rate_limit: None = Depends(enforce_ai_investigation_rate_limit),
     current_session: DemoSession = Depends(get_current_session),
     db: Session = Depends(get_db),
@@ -284,7 +322,9 @@ def correlate_session_incidents(
             db.commit()
 
             # Phase 2: Run 3-phase zero-lock Taskforce per Incident (each commits its own short txn)
-            tf_manager = TaskforceManager(db, current_session.id, manage_transactions=True)
+            tf_manager = TaskforceManager(
+                db, current_session.id, manage_transactions=True, execution_mode=execution_mode
+            )
             for inc in outcome.incidents:
                 tf_manager.assign_and_run_taskforce(inc, force_rerun=True)
     except BudgetExhaustedError as exc:

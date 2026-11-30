@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -87,6 +88,18 @@ class Settings(BaseSettings):
     model_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
     model_max_retries: int = Field(default=2, ge=0, le=5)
     model_budget_tokens: int = Field(default=20000, ge=0)
+    gemini_gateway_enabled: bool = False
+    gemini_gateway_env_pool: bool = False
+    gemini_gateway_env_rpm: int = Field(default=5, ge=1, le=100)
+    gemini_gateway_env_tpm: int = Field(default=20000, ge=1, le=1_000_000)
+    gemini_gateway_env_rpd: int = Field(default=30, ge=1, le=10_000)
+    gemini_gateway_admin_token: SecretStr = SecretStr("")
+    gemini_gateway_encryption_key: SecretStr = SecretStr("")
+    gemini_gateway_queue_seconds: float = Field(default=4, gt=0, le=20)
+    gemini_gateway_queue_size: int = Field(default=64, ge=1, le=1000)
+    gemini_gateway_count_rpm: int = Field(default=60, ge=1, le=600)
+    gemini_gateway_health_ttl_seconds: int = Field(default=86400, ge=60, le=604800)
+    gemini_gateway_quota_ttl_seconds: int = Field(default=604800, ge=60, le=2592000)
 
     demo_max_scenario_runs_per_session: int = Field(default=10, ge=1, le=200)
     demo_stale_run_timeout_seconds: int = Field(default=120, ge=1, le=3600)
@@ -96,6 +109,9 @@ class Settings(BaseSettings):
     rate_limit_sessions_per_minute: int = Field(default=60, ge=1, le=10_000)
     rate_limit_ai_calls_per_minute: int = Field(default=60, ge=1, le=10_000)
     max_concurrent_llm_calls: int = Field(default=4, ge=1, le=100)
+    memory_shared_enabled: bool = False
+    memory_persistent_enabled: bool = False
+    memory_execution_mode: Literal["SEQUENTIAL", "PARALLEL"] = "SEQUENTIAL"
     enable_embedded_supervisor_worker: bool = False
     worker_heartbeat_ttl_seconds: int = Field(default=15, ge=3, le=300)
     supervisor_job_lease_seconds: int = Field(default=30, ge=3, le=600)
@@ -261,6 +277,8 @@ class Settings(BaseSettings):
 
     @property
     def model_mode(self) -> ModelMode:
+        if self.gemini_gateway_enabled:
+            return ModelMode.LLM_API
         has_key = bool(self.model_api_key.get_secret_value().strip())
         if self.model_provider.strip() and self.model_name.strip() and has_key:
             return ModelMode.LLM_API

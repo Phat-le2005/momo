@@ -11,6 +11,7 @@ Hard Domain Invariants:
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -166,7 +167,25 @@ class ScopedRoleToolExecutor:
     def execute_read_tool(self, tool_name: str, args: dict[str, Any]) -> ToolResult:
         """Validate role scope before delegating to ReadToolRegistry."""
         CapabilityRegistry.assert_tool_allowed(self._spec.role, tool_name)
-        result = self._tool_registry.execute(tool_name, args)
+        from app.knowledge.agent_memory import emit_memory_log
+
+        began = time.perf_counter()
+        emit_memory_log("TOOL_CALL", decision=tool_name, execution_status="RUNNING")
+        try:
+            result = self._tool_registry.execute(tool_name, args)
+        except Exception as exc:
+            emit_memory_log("TOOL_ERROR", decision=tool_name, error_code=type(exc).__name__)
+            raise
+        emit_memory_log(
+            "TIMEOUT"
+            if result.status == "TIMEOUT"
+            else "TOOL_ERROR"
+            if result.status == "ERROR"
+            else "TOOL_RESULT",
+            decision=tool_name,
+            execution_status=result.status,
+            duration_ms=round((time.perf_counter() - began) * 1000, 2),
+        )
         self._invocations.append(
             {
                 "role": self._spec.role,
