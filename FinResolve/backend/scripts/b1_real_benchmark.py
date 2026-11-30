@@ -14,6 +14,7 @@ import os
 import platform
 import statistics
 import subprocess
+import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -21,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import event
 from sqlalchemy.engine import make_url
 
 from app.ai_core.context import InvestigationContext
@@ -29,7 +31,7 @@ from app.ai_core.runtime import BoundedAgentRuntime
 from app.ai_core.schemas import NextStep, Plan, ReadTaskSpec, TaskOutputRef
 from app.ai_core.task_scheduler import GlobalReadGovernor
 from app.core.config import ModelMode, get_settings
-from app.db.session import get_sessionmaker
+from app.db.session import get_engine, get_sessionmaker
 from app.models.cases import Case
 from app.models.monitoring import CommerceSourceBinding
 from app.models.session import DemoSession
@@ -210,6 +212,39 @@ def main() -> None:
     if args.trials < 1 or args.investigations < 1 or args.warmup < 0:
         parser.error("Invalid trial, warmup or investigation count")
     args.output.mkdir(parents=True, exist_ok=False)
+    source_paths = sorted((REPO / "FinResolve/backend/app").rglob("*.py"))
+    initial_hashes = {
+        str(p.relative_to(REPO)): hashlib.sha256(p.read_bytes()).hexdigest() for p in source_paths
+    }
+    cpu_start = time.process_time()
+    connection_lock = threading.Lock()
+    connections = 0
+    peak_connections = 0
+
+    def checkout(*_: Any) -> None:
+        nonlocal connections, peak_connections
+        with connection_lock:
+            connections += 1
+            peak_connections = max(peak_connections, connections)
+
+    def checkin(*_: Any) -> None:
+        nonlocal connections
+        with connection_lock:
+            connections -= 1
+
+    event.listen(get_engine(), "checkout", checkout)
+    event.listen(get_engine(), "checkin", checkin)
+    (args.output / "run_started.json").write_text(
+        json.dumps(
+            {
+                "source_hashes": initial_hashes,
+                "trials_per_configuration": args.trials,
+                "measurement_kind": "CONTROLLED_PLANNER_REAL_POSTGRES_COMMERCE_HTTP",
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
     rows: list[dict[str, Any]] = []
     governor = GlobalReadGovernor(max_global_reads=6, max_per_source_reads=4)
     summaries: list[dict[str, Any]] = []
@@ -233,6 +268,9 @@ def main() -> None:
                         for row in group:
                             row["trial"] = index - args.warmup
                             row["group_wall_ms"] = wall
+                        with (args.output / "raw.jsonl").open("a", encoding="utf-8") as raw:
+                            for row in group:
+                                raw.write(json.dumps(row) + "\n")
                         rows.extend(group)
                         measurements.extend(group)
                 times = sorted(row["duration_ms"] for row in measurements)
@@ -250,11 +288,21 @@ def main() -> None:
                     ),
                     "max_overlap": max(row["max_overlap"] for row in measurements),
                     "mean_queue_ms": statistics.mean(row["queue_wait_ms"] for row in measurements),
+                    "throughput_per_second": len(measurements)
+                    / (
+                        sum(
+                            measurements[i]["group_wall_ms"]
+                            for i in range(0, len(measurements), args.investigations)
+                        )
+                        / 1000
+                    ),
                 }
                 summaries.append(summary)
                 print(json.dumps(summary), flush=True)
     finally:
         governor.shutdown(wait=True)
+        event.remove(get_engine(), "checkout", checkout)
+        event.remove(get_engine(), "checkin", checkin)
     source_paths = sorted((REPO / "FinResolve/backend/app").rglob("*.py"))
     sha = subprocess.check_output(  # noqa: S603 (fixed git command, no user arguments)
         ["git", "-c", f"safe.directory={REPO.as_posix()}", "rev-parse", "HEAD"],  # noqa: S607
@@ -269,6 +317,15 @@ def main() -> None:
         "python": platform.python_version(),
         "platform": platform.platform(),
         "cpu_count": os.cpu_count(),
+        "process_cpu_seconds": time.process_time() - cpu_start,
+        "finresolve_peak_checked_out_connections": peak_connections,
+        "finresolve_connections_checked_out_at_end": connections,
+        "source_service_connection_usage": None,
+        "source_changed_during_run": initial_hashes
+        != {
+            str(p.relative_to(REPO)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in source_paths
+        },
         "warmup": args.warmup,
         "investigations": args.investigations,
         "planner_delay_ms": args.planner_delay_ms,

@@ -189,22 +189,14 @@ def _check_scope_mismatch(
 ) -> str | None:
     if scope is None:
         return None
-    if scope.merchant_id and merchant_id and merchant_id != scope.merchant_id:
+    if scope.merchant_id and merchant_id != scope.merchant_id:
         return f"Merchant scope mismatch: expected '{scope.merchant_id}', observed '{merchant_id}'."
-    if (
-        scope.commerce_session_id
-        and commerce_session_id
-        and commerce_session_id != scope.commerce_session_id
-    ):
+    if scope.commerce_session_id and commerce_session_id != scope.commerce_session_id:
         return (
             f"Commerce session scope mismatch: expected '{scope.commerce_session_id}', "
             f"observed '{commerce_session_id}'."
         )
-    if (
-        scope.world_epoch is not None
-        and world_epoch is not None
-        and world_epoch != scope.world_epoch
-    ):
+    if scope.world_epoch is not None and world_epoch != scope.world_epoch:
         return f"World epoch mismatch: expected {scope.world_epoch}, observed {world_epoch}."
     return None
 
@@ -232,6 +224,10 @@ def normalize_tool_output(
         return NormalizedEntityRefs(**base_kwargs)
 
     data = result.data if isinstance(result.data, dict) else {}
+    if result.tool_name != source_tool:
+        return NormalizedEntityRefs(**base_kwargs, scope_mismatch="Tool identity mismatch.")
+    if source_tool in ("get_order", "get_payment_record") and data.get("found") is False:
+        return NormalizedEntityRefs(**base_kwargs)
     truncated = bool(data.get("truncated") is True)
     top_ambiguous = bool(data.get("is_ambiguous") is True)
     top_requires_id = bool(data.get("requires_identifier") is True)

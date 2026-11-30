@@ -115,6 +115,9 @@ def argument_errors(
         return [f"Unknown read tool: {tool_name}"]
     errors: list[str] = []
     supplied = {key: value for key, value in args.items() if value is not None}
+    for key in args:
+        if key not in schema["properties"] and args[key] is None:
+            errors.append(f"Unsupported argument '{key}' even when null")
     for key, value in supplied.items():
         # Existing MOCK test hook stays accepted for SIMULATOR but is never advertised to models.
         if (
