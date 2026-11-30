@@ -1,35 +1,118 @@
 """Role-Specific Context Builder for Independent Agent Runtime.
 
-Hard Domain Invariants (Prompt 17.1 Section 10):
-1. Includes ONLY the tool schemas authorized in `AgentDefinition.allowed_read_tools` (never leaks
-   out-of-scope tools into the agent's prompt or payload).
-2. Preserves critical financial/operational fields (`order_id`, `payment_id`, `amount`, `currency`,
-   `version`, `payment_status`, `policy_refs`, `evidence_id`, `source`, `source_ref`).
-3. Strictly separates authoritative tool observations from `<UNTRUSTED_CUSTOMER_DATA>`, working
-   hypotheses, and missing information so untrusted claims cannot override system instructions.
-4. Injects only bounded, task-relevant state and remaining budget/deadline snapshot.
+Hard Domain Invariants (Prompt 17.2 Sections 10, 12, 25):
+1. Includes ONLY the tool schemas authorized in `AgentDefinition.allowed_read_tools`.
+2. Never blindly truncates critical financial/operational keys (`order_id`, `payment_id`,
+   `refund_id`, `provider_ref`, `amount`, `amount_vnd`, `currency`, `status`, `payment_status`,
+   `version`, `observed_at`, `source`, `source_ref`, `evidence_id`).
+3. Provides a compact `AgentStepDecision` contract so LLMs know exact allowed fields and
+   `action_kind` values.
+4. Strictly separates authoritative facts from `<UNTRUSTED_CUSTOMER_DATA>` and `tool_errors`.
 """
 
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Protocol
 
 from app.ai_core.agents.budget import BudgetNode, DeadlineController
 from app.ai_core.agents.definitions import AgentDefinition, LoadedSystemPrompt
+from app.ai_core.agents.schemas import AgentStepActionKind
 from app.ai_core.agents.state import AgentRunState
 from app.connectors.tool_contracts import read_tool_input_schemas
 
+PRESERVED_FINANCIAL_KEYS: frozenset[str] = frozenset(
+    {
+        "id",
+        "order_id",
+        "payment_id",
+        "refund_id",
+        "provider_ref",
+        "merchant_id",
+        "amount",
+        "amount_vnd",
+        "grand_total",
+        "total_vnd",
+        "currency",
+        "status",
+        "payment_status",
+        "version",
+        "verified_at",
+        "created_at",
+        "observed_at",
+        "source",
+        "source_ref",
+        "evidence_id",
+        "is_synced_to_order",
+        "reconciliation_status",
+    }
+)
 
-def _compact_payload(val: Any, depth: int = 0) -> Any:
+COMPACT_STEP_DECISION_CONTRACT: dict[str, Any] = {
+    "action_kind": [k.value for k in AgentStepActionKind],
+    "tool_calls": [{"tool_name": "string", "args": {}, "reason": "string", "force_refresh": False}],
+    "hypotheses": [
+        {
+            "hypothesis_id": "H1",
+            "statement": "string",
+            "status": "OPEN|SUPPORTED|REFUTED|INCONCLUSIVE",
+            "supporting_evidence_refs": ["EVD-..."],
+            "contradicting_evidence_refs": ["EVD-..."],
+        }
+    ],
+    "findings": [
+        {
+            "finding_id": "F1",
+            "conclusion": "string",
+            "affected_entities": {"order_id": "...", "payment_id": "..."},
+            "evidence_refs": ["EVD-..."],
+            "verification_status": "SUPPORTED|CONTRADICTED|INSUFFICIENT_EVIDENCE|UNKNOWN",
+        }
+    ],
+    "missing_information": ["string"],
+    "missing_capabilities": ["string"],
+    "recommended_next_steps": ["string"],
+    "requested_handoffs": [],
+    "rationale": "concise reasoning",
+}
+
+
+class ContextBuilderProtocol(Protocol):
+    @property
+    def scoped_tool_schemas(self) -> dict[str, Any]: ...
+
+    def build_messages(
+        self,
+        *,
+        state: AgentRunState,
+        budget: BudgetNode,
+        deadline: DeadlineController,
+    ) -> tuple[str, str]: ...
+
+
+def compact_payload_preserving_financials(val: Any, depth: int = 0) -> Any:
+    """Compact payload while NEVER dropping critical financial/identity fields."""
     if depth > 4:
         return "[TRUNCATED]"
     if isinstance(val, str):
         return val if len(val) <= 320 else val[:320] + "...[TRUNCATED]"
     if isinstance(val, list):
-        return [_compact_payload(item, depth + 1) for item in val[:10]]
+        return [compact_payload_preserving_financials(item, depth + 1) for item in val[:12]]
     if isinstance(val, dict):
-        return {str(k): _compact_payload(v, depth + 1) for k, v in list(val.items())[:24]}
+        result: dict[str, Any] = {}
+        # Always preserve critical financial/identity keys first!
+        for k, v in val.items():
+            sk = str(k)
+            if sk in PRESERVED_FINANCIAL_KEYS:
+                result[sk] = compact_payload_preserving_financials(v, depth + 1)
+        for k, v in val.items():
+            sk = str(k)
+            if sk in result:
+                continue
+            if len(result) >= 28:
+                break
+            result[sk] = compact_payload_preserving_financials(v, depth + 1)
+        return result
     return val
 
 
@@ -45,7 +128,6 @@ class RoleContextBuilder:
         self._definition = definition
         self._loaded_prompt = loaded_prompt
         all_schemas = read_tool_input_schemas()
-        # Filter strictly to this agent's authorized read tools ONLY!
         self._scoped_tool_schemas: dict[str, Any] = {
             tool_name: all_schemas[tool_name]
             for tool_name in sorted(definition.allowed_read_tools)
@@ -81,14 +163,27 @@ class RoleContextBuilder:
         authoritative_facts = [
             {
                 "evidence_id": obs.evidence_id,
+                "evidence_kind": obs.evidence_kind.value,
                 "tool_name": obs.tool_name,
                 "source": obs.source,
                 "source_ref": obs.source_ref,
                 "status": obs.status,
                 "observed_at": obs.observed_at_iso,
-                "payload": _compact_payload(obs.payload),
+                "data_version": obs.data_version,
+                "payload": compact_payload_preserving_financials(obs.payload_copy()),
             }
             for obs in state.authoritative_observations[-12:]
+        ]
+
+        tool_error_notes = [
+            {
+                "tool_name": err.tool_name,
+                "evidence_kind": err.evidence_kind.value,
+                "status": err.status,
+                "source": err.source,
+                "observed_at": err.observed_at_iso,
+            }
+            for err in state.tool_errors[-6:]
         ]
 
         executed_steps = [
@@ -129,6 +224,7 @@ class RoleContextBuilder:
             },
             "known_evidence_refs": state.known_evidence_refs[-20:],
             "authoritative_facts": authoritative_facts,
+            "tool_errors": tool_error_notes,
             "current_hypotheses": [
                 h.model_dump(mode="json") for h in state.current_hypotheses[-8:]
             ],
@@ -136,6 +232,7 @@ class RoleContextBuilder:
             "executed_tool_calls": executed_steps,
             "validation_feedback": state.validation_feedback,
             "allowed_tool_schemas": self._scoped_tool_schemas,
+            "output_contract": COMPACT_STEP_DECISION_CONTRACT,
         }
 
         untrusted_block = json.dumps(

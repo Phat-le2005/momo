@@ -289,12 +289,12 @@ def test_isolation_prompts_contexts_working_memory_sessions_and_unauthorized_too
     ops_msgs: list[tuple[str, str]] = []
     backend = _FakeToolBackend()
 
-    # Finance tries to call unauthorized `get_order`, receives DENIED, then stops cleanly
+    # Finance tries to call unauthorized `get_inventory`, receives DENIED, then stops cleanly
     fin_planner = _ScriptedPlanner(
         [
             AgentStepDecision(
                 action_kind=AgentStepActionKind.READ_TOOL,
-                tool_calls=[ToolCallRequest(tool_name="get_order", args={"order_id": "ORD-1"})],
+                tool_calls=[ToolCallRequest(tool_name="get_inventory", args={"order_id": "ORD-1"})],
             ),
             AgentStepDecision(
                 action_kind=AgentStepActionKind.READ_TOOL,
@@ -348,13 +348,14 @@ def test_isolation_prompts_contexts_working_memory_sessions_and_unauthorized_too
     assert fin_msgs[0][0] != ops_msgs[0][0]
     assert "Finance Investigation Agent" in fin_msgs[0][0]
     assert "Operations Investigation Agent" in ops_msgs[0][0]
-    assert "get_order" not in fin_rt.context_builder.scoped_tool_schemas
+    assert "get_inventory" not in fin_rt.context_builder.scoped_tool_schemas
     assert "get_payment_record" not in ops_rt.context_builder.scoped_tool_schemas
 
     # Unauthorized tool call was DENIED and never executed on backend for finance_agent
     assert fin_res.execution_metrics.unauthorized_tool_attempts == 1
     assert any(
-        r.status == "DENIED" and r.tool_name == "get_order" for r in fin_state.executed_tool_calls
+        r.status == "DENIED" and r.tool_name == "get_inventory"
+        for r in fin_state.executed_tool_calls
     )
     assert fin_state.agent_run_id != ops_state.agent_run_id
     assert set(fin_state.known_evidence_refs).isdisjoint(set(ops_state.known_evidence_refs))
@@ -497,27 +498,10 @@ def test_duplicate_suppression_concurrent_budget_retries_and_deadline() -> None:
     assert sum(results) == 3
     assert inc_budget.consumption.llm_api_requests == 3
 
-    # Retry & timeout accounting: tracks retry_requests, uncertain calls, UNKNOWN cost=None
-    fake_llm = _FakeModelAdapter(
-        [
-            httpx.ReadTimeout("simulated provider timeout"),
-            StructuredJsonInvocationResult(
-                data={"action_kind": "STOP", "missing_information": ["done"]},
-                model_mode=ModelMode.LLM_API,
-                adapter_name="fake-llm",
-                provider="gemini",
-                model_name="gemini-3.6-flash",
-                is_fallback=False,
-                prompt_tokens=1000,
-                completion_tokens=100,
-                total_tokens=1100,
-            ),
-        ]
-    )
+    # Timeout accounting: records uncertain calls & UNKNOWN cost=None (no nested retry)
+    fake_llm = _FakeModelAdapter([httpx.ReadTimeout("simulated provider timeout")])
     model_planner = ModelAgentPlannerAdapter(
         fake_llm,
-        max_retries=2,
-        base_backoff_seconds=0.02,
         per_request_timeout_seconds=5.0,
     )
     rt_llm = registry.create_runtime(
@@ -528,21 +512,20 @@ def test_duplicate_suppression_concurrent_budget_retries_and_deadline() -> None:
         session_id="SESS-RETRY",
         merchant_id="MRC-1",
         world_epoch=1,
-        assigned_objective="Test retry & UNKNOWN accounting",
+        assigned_objective="Test timeout & UNKNOWN accounting",
     )
     res_llm = rt_llm.run(st_llm)
-    assert res_llm.execution_metrics.llm_api_requests == 2
-    assert res_llm.execution_metrics.retry_requests == 1
+    assert res_llm.outcome == AgentOutcome.TIMED_OUT
+    assert res_llm.execution_metrics.llm_api_requests == 1
     assert res_llm.execution_metrics.in_flight_uncertain_requests == 1
     assert res_llm.execution_metrics.usage_completeness == "UNKNOWN"
     assert res_llm.execution_metrics.estimated_cost_usd is None
 
-    # Does NOT start retry after deadline
-    dl = DeadlineController(max_wall_time_seconds=0.04)
-    slow_llm = _FakeModelAdapter([RetryableProviderError("transient 429")] * 3)
-    tight_planner = ModelAgentPlannerAdapter(
-        slow_llm, max_retries=3, base_backoff_seconds=0.10, per_request_timeout_seconds=1.0
-    )
+    # Does NOT start request after deadline
+    dl = DeadlineController(max_wall_time_seconds=0.01)
+    time.sleep(0.02)
+    slow_llm = _FakeModelAdapter([RetryableProviderError("transient 429")])
+    tight_planner = ModelAgentPlannerAdapter(slow_llm, per_request_timeout_seconds=1.0)
     rt_tight = registry.create_runtime(
         "finance_agent", planner=tight_planner, tool_backend=backend, allow_experimental=True
     )
@@ -551,11 +534,11 @@ def test_duplicate_suppression_concurrent_budget_retries_and_deadline() -> None:
         session_id="SESS-DL",
         merchant_id="MRC-1",
         world_epoch=1,
-        assigned_objective="Test no retry past deadline",
+        assigned_objective="Test no request past deadline",
     )
     res_tight = rt_tight.run(st_tight, parent_deadline=dl)
     assert res_tight.outcome == AgentOutcome.TIMED_OUT
-    assert slow_llm.calls <= 1
+    assert slow_llm.calls == 0
 
 
 def test_safety_fencing_prompt_injection_ungrounded_completion_and_cancellation() -> None:

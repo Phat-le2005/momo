@@ -1,16 +1,13 @@
 """Hierarchical atomic budget enforcement and monotonic deadline/cancellation control.
 
-Hierarchy (Prompt 17.1 Section 15):
+Hierarchy (Prompt 17.1 & 17.2 Hardening):
     SessionBudget -> IncidentBudget -> AgentBudget -> Provider Invocation
 
-Hard Invariants:
-1. Thread-safe atomic reservations across concurrent Agent runs sharing an Incident/Session budget.
-2. Checks budget BEFORE every provider API request (including retries and fallbacks).
-3. Separates `deterministic_planner_rounds` from `llm_api_requests`, `retry_requests`, and
-   `fallback_requests`.
-4. Never fabricates `$0.0` for `UNKNOWN`/`PARTIAL` usage; holds a conservative reserve so
-   unreconciled requests cannot cause silent budget overruns.
-5. Monotonic `time.perf_counter_ns()` deadline propagation with request-timeout clamping.
+Concurrency Scope Note:
+    `BudgetNode` uses a shared `threading.Lock` across parent/child nodes and guarantees atomic
+    reservations and idempotent settlement across concurrent threads within a SINGLE Python
+    process. Multi-process/multi-worker coordination requires persistent DB leasing (e.g.
+    `llm_concurrency_guard` / `SupervisorState`) and is NOT claimed by in-memory `BudgetNode`.
 """
 
 from __future__ import annotations
@@ -18,6 +15,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from app.ai_core.telemetry import BudgetExhaustedError, JobCancelledError
@@ -39,6 +37,16 @@ class BudgetLimits:
             raise ValueError(
                 f"{child_name}.max_llm_requests ({child.max_llm_requests}) exceeds parent "
                 f"limit ({self.max_llm_requests})"
+            )
+        if child.max_input_tokens > self.max_input_tokens:
+            raise ValueError(
+                f"{child_name}.max_input_tokens ({child.max_input_tokens}) exceeds parent "
+                f"limit ({self.max_input_tokens})"
+            )
+        if child.max_output_tokens > self.max_output_tokens:
+            raise ValueError(
+                f"{child_name}.max_output_tokens ({child.max_output_tokens}) exceeds parent "
+                f"limit ({self.max_output_tokens})"
             )
         if child.max_total_tokens > self.max_total_tokens:
             raise ValueError(
@@ -63,6 +71,8 @@ class BudgetConsumption:
     llm_api_requests: int = 0
     retry_requests: int = 0
     fallback_requests: int = 0
+    failed_requests: int = 0
+    in_flight_uncertain_requests: int = 0
     tool_calls: int = 0
     replans: int = 0
     prompt_tokens: int = 0
@@ -70,13 +80,29 @@ class BudgetConsumption:
     thinking_tokens: int = 0
     total_tokens: int = 0
     exact_cost_usd: float = 0.0
+    reserved_unknown_input_tokens: int = 0
+    reserved_unknown_output_tokens: int = 0
     reserved_unknown_tokens: int = 0
     reserved_unknown_cost_usd: float = 0.0
     has_unknown_usage: bool = False
     has_partial_usage: bool = False
     in_flight_requests: int = 0
+    in_flight_input_tokens: int = 0
+    in_flight_output_tokens: int = 0
     in_flight_tokens: int = 0
     in_flight_cost_usd: float = 0.0
+
+    @property
+    def effective_input_tokens(self) -> int:
+        return self.prompt_tokens + self.reserved_unknown_input_tokens + self.in_flight_input_tokens
+
+    @property
+    def effective_output_tokens(self) -> int:
+        return (
+            self.completion_tokens
+            + self.reserved_unknown_output_tokens
+            + self.in_flight_output_tokens
+        )
 
     @property
     def effective_tokens(self) -> int:
@@ -110,15 +136,20 @@ class BudgetConsumption:
 @dataclass
 class BudgetReservation:
     reservation_id: str
+    estimated_input_tokens: int
+    estimated_output_tokens: int
     estimated_tokens: int
     estimated_cost_usd: float
+    owner_scope: str = ""
     is_retry: bool = False
     is_fallback: bool = False
+    is_estimated: bool = True
     settled: bool = False
+    released: bool = False
 
 
 class BudgetNode:
-    """Thread-safe budget scope supporting parent->child hierarchy with atomic reservation."""
+    """Thread-safe hierarchical budget scope with atomic reservation and idempotent settlement."""
 
     def __init__(
         self,
@@ -183,12 +214,28 @@ class BudgetNode:
     def reserve_provider_invocation(
         self,
         *,
-        estimated_tokens: int = 2500,
+        estimated_tokens: int | None = None,
+        estimated_input_tokens: int | None = None,
+        estimated_output_tokens: int | None = None,
         estimated_cost_usd: float = 0.002,
         is_retry: bool = False,
         is_fallback: bool = False,
     ) -> BudgetReservation:
-        """Atomically reserve 1 provider request + conservative token/cost envelope."""
+        """Atomically reserve 1 provider request + input/output/total token & cost envelope."""
+        est_in = (
+            int(estimated_input_tokens)
+            if estimated_input_tokens is not None
+            else (int(estimated_tokens * 0.7) if estimated_tokens is not None else 1800)
+        )
+        est_out = (
+            int(estimated_output_tokens)
+            if estimated_output_tokens is not None
+            else (int(estimated_tokens * 0.3) if estimated_tokens is not None else 700)
+        )
+        est_tot = (
+            int(estimated_tokens) if estimated_tokens is not None else max(1, est_in + est_out)
+        )
+
         with self._lock:
             lineage = self._lineage()
             for node in lineage:
@@ -199,10 +246,20 @@ class BudgetNode:
                         f"LLM_REQUEST_BUDGET_EXHAUSTED at scope '{node.scope_name}': "
                         f"{c.effective_llm_requests}+1 > {lim.max_llm_requests}"
                     )
-                if c.effective_tokens + estimated_tokens > lim.max_total_tokens:
+                if c.effective_input_tokens + est_in > lim.max_input_tokens:
+                    raise BudgetExhaustedError(
+                        f"INPUT_TOKEN_BUDGET_EXHAUSTED at scope '{node.scope_name}': "
+                        f"{c.effective_input_tokens}+{est_in} > {lim.max_input_tokens}"
+                    )
+                if c.effective_output_tokens + est_out > lim.max_output_tokens:
+                    raise BudgetExhaustedError(
+                        f"OUTPUT_TOKEN_BUDGET_EXHAUSTED at scope '{node.scope_name}': "
+                        f"{c.effective_output_tokens}+{est_out} > {lim.max_output_tokens}"
+                    )
+                if c.effective_tokens + est_tot > lim.max_total_tokens:
                     raise BudgetExhaustedError(
                         f"TOKEN_BUDGET_EXHAUSTED at scope '{node.scope_name}': "
-                        f"{c.effective_tokens}+{estimated_tokens} > {lim.max_total_tokens}"
+                        f"{c.effective_tokens}+{est_tot} > {lim.max_total_tokens}"
                     )
                 if c.effective_cost_usd + estimated_cost_usd > lim.max_cost_usd + 1e-9:
                     raise BudgetExhaustedError(
@@ -212,16 +269,41 @@ class BudgetNode:
                     )
             for node in lineage:
                 node.consumption.in_flight_requests += 1
-                node.consumption.in_flight_tokens += estimated_tokens
+                node.consumption.in_flight_input_tokens += est_in
+                node.consumption.in_flight_output_tokens += est_out
+                node.consumption.in_flight_tokens += est_tot
                 node.consumption.in_flight_cost_usd += estimated_cost_usd
             self._seq += 1
             return BudgetReservation(
                 reservation_id=f"{self.scope_name}-RES-{self._seq}",
-                estimated_tokens=estimated_tokens,
+                estimated_input_tokens=est_in,
+                estimated_output_tokens=est_out,
+                estimated_tokens=est_tot,
                 estimated_cost_usd=estimated_cost_usd,
+                owner_scope=self.scope_name,
                 is_retry=is_retry,
                 is_fallback=is_fallback,
             )
+
+    def release_reservation(self, reservation: BudgetReservation) -> None:
+        """Release an unused reservation when a request was never dispatched."""
+        with self._lock:
+            if reservation.settled or reservation.released:
+                return
+            reservation.released = True
+            for node in self._lineage():
+                c = node.consumption
+                c.in_flight_requests = max(0, c.in_flight_requests - 1)
+                c.in_flight_input_tokens = max(
+                    0, c.in_flight_input_tokens - reservation.estimated_input_tokens
+                )
+                c.in_flight_output_tokens = max(
+                    0, c.in_flight_output_tokens - reservation.estimated_output_tokens
+                )
+                c.in_flight_tokens = max(0, c.in_flight_tokens - reservation.estimated_tokens)
+                c.in_flight_cost_usd = max(
+                    0.0, c.in_flight_cost_usd - reservation.estimated_cost_usd
+                )
 
     def settle_provider_invocation(
         self,
@@ -233,15 +315,23 @@ class BudgetNode:
         total_tokens: int | None = None,
         estimated_cost_usd: float | None = None,
         usage_completeness: Literal["EXACT", "PARTIAL", "UNKNOWN"] = "EXACT",
+        failed: bool = False,
+        uncertain_in_flight: bool = False,
     ) -> None:
-        """Settle a prior provider reservation with actual usage or conservative reserve."""
+        """Idempotently settle a reservation with actual usage or conservative reserve."""
         with self._lock:
-            if reservation.settled:
+            if reservation.settled or reservation.released:
                 return
             reservation.settled = True
             for node in self._lineage():
                 c = node.consumption
                 c.in_flight_requests = max(0, c.in_flight_requests - 1)
+                c.in_flight_input_tokens = max(
+                    0, c.in_flight_input_tokens - reservation.estimated_input_tokens
+                )
+                c.in_flight_output_tokens = max(
+                    0, c.in_flight_output_tokens - reservation.estimated_output_tokens
+                )
                 c.in_flight_tokens = max(0, c.in_flight_tokens - reservation.estimated_tokens)
                 c.in_flight_cost_usd = max(
                     0.0, c.in_flight_cost_usd - reservation.estimated_cost_usd
@@ -251,6 +341,10 @@ class BudgetNode:
                     c.retry_requests += 1
                 if reservation.is_fallback:
                     c.fallback_requests += 1
+                if failed:
+                    c.failed_requests += 1
+                if uncertain_in_flight:
+                    c.in_flight_uncertain_requests += 1
 
                 if usage_completeness == "EXACT" and estimated_cost_usd is not None:
                     p_tok = int(prompt_tokens or 0)
@@ -269,7 +363,8 @@ class BudgetNode:
                         c.has_unknown_usage = True
                     else:
                         c.has_partial_usage = True
-                    # Hold conservative reserve so unreconciled calls cannot bypass budget!
+                    c.reserved_unknown_input_tokens += reservation.estimated_input_tokens
+                    c.reserved_unknown_output_tokens += reservation.estimated_output_tokens
                     c.reserved_unknown_tokens += reservation.estimated_tokens
                     c.reserved_unknown_cost_usd += reservation.estimated_cost_usd
 
@@ -279,6 +374,10 @@ class BudgetNode:
             lim = self.limits
             return {
                 "remaining_llm_requests": max(0, lim.max_llm_requests - c.effective_llm_requests),
+                "remaining_input_tokens": max(0, lim.max_input_tokens - c.effective_input_tokens),
+                "remaining_output_tokens": max(
+                    0, lim.max_output_tokens - c.effective_output_tokens
+                ),
                 "remaining_total_tokens": max(0, lim.max_total_tokens - c.effective_tokens),
                 "remaining_cost_usd": round(max(0.0, lim.max_cost_usd - c.effective_cost_usd), 6),
                 "remaining_tool_calls": max(0, lim.max_tool_calls - c.tool_calls),
@@ -288,7 +387,7 @@ class BudgetNode:
 
 @dataclass
 class DeadlineController:
-    """Monotonic deadline & cancellation controller propagated across Incident -> Agent -> Calls."""
+    """Monotonic deadline & cancellation controller propagated across Incident -> Agent -> HTTP."""
 
     max_wall_time_seconds: float
     started_at_ns: int = field(default_factory=time.perf_counter_ns)
@@ -303,6 +402,16 @@ class DeadlineController:
         if self.parent is not None:
             return min(own, self.parent.deadline_ns)
         return own
+
+    @property
+    def deadline_monotonic(self) -> float:
+        """Wall-independent monotonic timestamp compatible with `time.monotonic()`."""
+        return time.monotonic() + self.remaining_seconds()
+
+    @property
+    def deadline_utc(self) -> datetime:
+        """UTC wall-clock projection synchronized to the exact monotonic deadline."""
+        return datetime.now(UTC) + timedelta(seconds=self.remaining_seconds())
 
     def elapsed_ms(self) -> float:
         return round((time.perf_counter_ns() - self.started_at_ns) / 1_000_000.0, 3)

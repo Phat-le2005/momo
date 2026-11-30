@@ -1,32 +1,43 @@
-"""Independent Agent Runtime: shared bounded loop with isolated state, budget, and fencing.
+"""Independent Agent Runtime: hardened deadline, unified retry, pricing, fencing & validators.
 
-Hard Domain Invariants (Prompt 17.1 Sections 8, 12, 13, 14, 15, 16, 19):
-1. Shared runtime library — never duplicates 7 near-identical runtime loops.
-2. Each run gets an isolated `AgentRunState`, `BudgetNode`, `DeadlineController`,
-   `RoleContextBuilder`, and `ScopedAgentToolExecutor`.
-3. Backend enforces permissions, schema validation, duplicate suppression, stop conditions,
-   hierarchical budgets, monotonic deadlines, cancellation, and worker fencing.
-4. Planner calls clamp timeout to remaining deadline, enforce bounded retryable-only backoff,
-   reserve budget BEFORE every attempt (including retries/fallbacks), and never disable TLS.
-5. Never accepts LLM self-reported confidence or ungrounded completion when required evidence is
-   missing.
+Hard Domain Invariants (Prompt 17.2 Phase A):
+1. Single unified retry & fallback layer: `ModelAgentPlannerAdapter` bridges `LLMModelAdapter` via
+   `RuntimeExecutionContext` so EVERY HTTP attempt (primary, retry, fallback) checks fencing +
+   deadline + atomic budget reservation BEFORE dispatch and settles via `PricingRegistry`.
+2. Real deadline propagation: `timeout_seconds` and `deadline_monotonic` are passed into
+   `LLMModelAdapter.generate_structured_json(...)` -> HTTP `client.post(..., timeout=...)`.
+3. Fencing checked BEFORE & AFTER provider calls, BEFORE & AFTER tool execution, and BEFORE
+   result finalization.
+4. Pluggable `DomainEvidenceValidator` and `ResultBuilder` support specialized domain schemas
+   (e.g. `FinanceInvestigationResult`) without duplicating the runtime loop.
 """
 
 from __future__ import annotations
 
-import time
+import inspect
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
 import httpx
 from pydantic import ValidationError
 
-from app.ai_core.agents.budget import BudgetLimits, BudgetNode, DeadlineController
-from app.ai_core.agents.context import RoleContextBuilder
+from app.ai_core.agents.budget import (
+    BudgetLimits,
+    BudgetNode,
+    BudgetReservation,
+    DeadlineController,
+)
+from app.ai_core.agents.context import ContextBuilderProtocol, RoleContextBuilder
 from app.ai_core.agents.definitions import (
     AgentActivationState,
     AgentDefinition,
     SystemPromptLoader,
+)
+from app.ai_core.agents.pricing import (
+    DEFAULT_PRICING_REGISTRY,
+    PricingRegistry,
+    estimate_text_tokens,
 )
 from app.ai_core.agents.schemas import (
     AgentExecutionMetrics,
@@ -44,9 +55,18 @@ from app.ai_core.agents.scoped_tools import (
     ReadToolBackend,
     ScopedAgentToolExecutor,
 )
-from app.ai_core.agents.state import AgentRunState
-from app.ai_core.model_adapter import ModelAdapter
-from app.ai_core.telemetry import BudgetExhaustedError, JobCancelledError, JobSupersededError
+from app.ai_core.agents.state import AgentEvidenceKind, AgentRunState
+from app.ai_core.model_adapter import LLMModelAdapter, ModelAdapter
+from app.ai_core.telemetry import (
+    BudgetExhaustedError,
+    JobCancelledError,
+    JobSupersededError,
+    LlmInvocationRecord,
+    LlmRequestDescriptor,
+    RuntimeExecutionContext,
+    reset_execution_context,
+    set_execution_context,
+)
 
 
 @dataclass(frozen=True)
@@ -81,30 +101,55 @@ class AgentPlannerAdapter(Protocol):
     ) -> PlannerTurnResult: ...
 
 
+class DomainEvidenceValidator(Protocol):
+    """Domain-specific completion & evidence validator hook (Finance/Ops/Risk/Support)."""
+
+    def validate_completion(
+        self,
+        *,
+        decision: AgentStepDecision,
+        state: AgentRunState,
+        definition: AgentDefinition,
+    ) -> tuple[bool, str | None]: ...
+
+
+ResultBuilder = Callable[
+    [AgentInvestigationResult, AgentRunState, AgentDefinition],
+    AgentInvestigationResult,
+]
+
+
 class RetryableProviderError(RuntimeError):
     """Raised by provider adapters when a failure is safe to retry within budget & deadline."""
 
 
 class ModelAgentPlannerAdapter:
-    """Bridges existing `ModelAdapter.generate_structured_json` with budget, deadline, & retry."""
+    """Bridges `ModelAdapter.generate_structured_json` with unified budget, pricing, & deadline.
+
+    Eliminates nested retries: when wrapping `LLMModelAdapter`, delegates retry/fallback to
+    `LLMModelAdapter._invoke_provider` while wiring every single HTTP attempt into
+    `RuntimeExecutionContext` for pre-call fencing, deadline, atomic budget reservation, and
+    `PricingRegistry` settlement.
+    """
 
     def __init__(
         self,
         model_adapter: ModelAdapter,
         *,
-        max_retries: int = 2,
-        base_backoff_seconds: float = 0.25,
+        pricing_registry: PricingRegistry = DEFAULT_PRICING_REGISTRY,
         per_request_timeout_seconds: float = 20.0,
-        estimated_tokens_per_call: int = 2500,
-        estimated_cost_per_call_usd: float = 0.002,
+        output_token_limit: int = 1536,
+        thinking_budget_tokens: int = 256,
+        max_retries_override: int | None = None,
+        allow_fallback: bool = True,
     ) -> None:
         self._adapter = model_adapter
-        self._max_retries = max(0, max_retries)
-        self._base_backoff_seconds = max(0.01, base_backoff_seconds)
-        self._per_request_timeout_seconds = max(0.5, per_request_timeout_seconds)
-        self._estimated_tokens = estimated_tokens_per_call
-        self._estimated_cost = estimated_cost_per_call_usd
-        self.in_flight_uncertain_requests = 0
+        self._pricing = pricing_registry
+        self._per_request_timeout_seconds = max(0.1, per_request_timeout_seconds)
+        self._output_token_limit = max(128, output_token_limit)
+        self._thinking_budget_tokens = max(0, thinking_budget_tokens)
+        self._max_retries_override = max_retries_override
+        self._allow_fallback = allow_fallback
 
     def decide_next_step(
         self,
@@ -116,81 +161,181 @@ class ModelAgentPlannerAdapter:
         budget: BudgetNode,
         deadline: DeadlineController,
     ) -> PlannerTurnResult:
-        last_err: Exception | None = None
-        for attempt in range(self._max_retries + 1):
+        state.assert_fencing()
+        deadline.assert_can_continue()
+        eff_timeout = deadline.effective_request_timeout(self._per_request_timeout_seconds)
+        if eff_timeout <= 0.0:
+            raise TimeoutError("DEADLINE_EXCEEDED: insufficient time left before provider call")
+
+        # Per-attempt reservation stack managed via RuntimeExecutionContext (no nested retries!)
+        active_res: list[BudgetReservation] = []
+        hook_invoked = {"count": 0}
+        last_record: list[LlmInvocationRecord] = []
+
+        def _before_llm_call(descriptor: LlmRequestDescriptor | None = None) -> None:
+            hook_invoked["count"] += 1
+            state.assert_fencing()
             deadline.assert_can_continue()
-            eff_timeout = deadline.effective_request_timeout(self._per_request_timeout_seconds)
-            if eff_timeout <= 0.0:
-                raise TimeoutError("DEADLINE_EXCEEDED: insufficient time left before provider call")
-
-            reservation = budget.reserve_provider_invocation(
-                estimated_tokens=self._estimated_tokens,
-                estimated_cost_usd=self._estimated_cost,
-                is_retry=attempt > 0,
-                is_fallback=False,
+            prov = descriptor.provider if descriptor else (definition.model_provider or "gemini")
+            mdl = descriptor.model if descriptor else (definition.model_name or "gemini-3.6-flash")
+            est_in = estimate_text_tokens(system_prompt) + estimate_text_tokens(user_message)
+            est_out = descriptor.output_token_limit if descriptor else self._output_token_limit
+            est_th = (
+                int(descriptor.thinking_token_allowance or 0)
+                if descriptor
+                else self._thinking_budget_tokens
             )
-            try:
-                raw_res = self._adapter.generate_structured_json(system_prompt, user_message)
-                if raw_res is None:
-                    budget.settle_provider_invocation(reservation, usage_completeness="PARTIAL")
-                    raise RetryableProviderError("Provider returned empty structured JSON")
+            est_cost, _ = self._pricing.estimate_reservation_cost(
+                provider=prov,
+                model_name=mdl,
+                estimated_input_tokens=est_in,
+                output_token_limit=est_out,
+                thinking_budget_tokens=est_th,
+            )
+            res = budget.reserve_provider_invocation(
+                estimated_input_tokens=est_in,
+                estimated_output_tokens=est_out,
+                estimated_tokens=est_in + est_out + est_th,
+                estimated_cost_usd=est_cost,
+                is_retry=(descriptor.attempt_number > 1 and not descriptor.is_fallback_model)
+                if descriptor
+                else False,
+                is_fallback=descriptor.is_fallback_model if descriptor else False,
+            )
+            active_res.append(res)
 
-                decision = AgentStepDecision.model_validate(raw_res.data)
-                completeness: Literal["EXACT", "PARTIAL", "UNKNOWN"] = (
-                    "EXACT" if raw_res.total_tokens > 0 else "PARTIAL"
+        def _release_reservation() -> None:
+            if active_res:
+                budget.release_reservation(active_res.pop())
+
+        def _record_llm_outcome(record: LlmInvocationRecord) -> None:
+            last_record.append(record)
+            res = active_res.pop() if active_res else None
+            if res is None:
+                return
+            calc = self._pricing.calculate_cost(
+                provider=record.provider,
+                model_name=record.model_name,
+                prompt_tokens=record.prompt_tokens,
+                completion_tokens=record.completion_tokens,
+                thinking_tokens=record.thinking_tokens,
+                tokens_unknown=record.tokens_unknown,
+            )
+            budget.settle_provider_invocation(
+                res,
+                prompt_tokens=record.prompt_tokens,
+                completion_tokens=record.completion_tokens,
+                thinking_tokens=record.thinking_tokens,
+                total_tokens=record.total_tokens,
+                estimated_cost_usd=calc.calculated_cost_usd,
+                usage_completeness=calc.completeness,
+                failed=not record.succeeded,
+                uncertain_in_flight=record.timed_out,
+            )
+
+        def _check_guard(_stage: str) -> None:
+            state.assert_fencing()
+            deadline.assert_can_continue()
+
+        exec_ctx = RuntimeExecutionContext(
+            job_id="",
+            session_id=state.session_id,
+            claim_token="",
+            world_epoch=state.world_epoch,
+            check_guard=_check_guard,
+            before_llm_call=_before_llm_call,
+            record_llm_outcome=_record_llm_outcome,
+            emit_activity=lambda *_a: None,
+            release_llm_reservation=_release_reservation,
+        )
+        ctx_token = set_execution_context(exec_ctx)
+        try:
+            supports_kwargs = isinstance(self._adapter, LLMModelAdapter) or (
+                "timeout_seconds"
+                in inspect.signature(self._adapter.generate_structured_json).parameters
+            )
+            if supports_kwargs:
+                raw_res = self._adapter.generate_structured_json(  # type: ignore[call-arg]
+                    system_prompt,
+                    user_message,
+                    timeout_seconds=eff_timeout,
+                    deadline_monotonic=deadline.deadline_monotonic,
+                    max_retries_override=self._max_retries_override,
+                    allow_fallback=self._allow_fallback,
                 )
-                est_cost: float | None = None
-                if completeness == "EXACT":
-                    est_cost = round(
-                        (raw_res.prompt_tokens / 1_000_000.0) * 0.15
-                        + (raw_res.completion_tokens / 1_000_000.0) * 0.60,
-                        8,
-                    )
-                budget.settle_provider_invocation(
-                    reservation,
-                    prompt_tokens=raw_res.prompt_tokens,
-                    completion_tokens=raw_res.completion_tokens,
-                    total_tokens=raw_res.total_tokens,
-                    estimated_cost_usd=est_cost,
-                    usage_completeness=completeness,
-                )
-                return PlannerTurnResult(
-                    decision=decision,
-                    is_deterministic=False,
-                    provider=raw_res.provider,
-                    model_name=raw_res.model_name,
-                    prompt_tokens=raw_res.prompt_tokens,
-                    completion_tokens=raw_res.completion_tokens,
-                    total_tokens=raw_res.total_tokens,
-                    estimated_cost_usd=est_cost,
-                    usage_completeness=completeness,
-                    is_fallback=raw_res.is_fallback,
-                )
-            except (httpx.TimeoutException, TimeoutError) as exc:
-                # Provider does not support in-flight cancellation: record uncertain request!
-                self.in_flight_uncertain_requests += 1
-                budget.settle_provider_invocation(reservation, usage_completeness="UNKNOWN")
-                last_err = exc
-            except (RetryableProviderError, httpx.HTTPStatusError, httpx.TransportError) as exc:
-                is_retryable = isinstance(exc, (RetryableProviderError, httpx.TransportError)) or (
-                    isinstance(exc, httpx.HTTPStatusError)
-                    and exc.response.status_code in (429, 500, 502, 503, 504)
-                )
-                budget.settle_provider_invocation(reservation, usage_completeness="PARTIAL")
-                last_err = exc
-                if not is_retryable:
+            else:
+                # Fallback path for simple/fake ModelAdapters that do not invoke hooks
+                _before_llm_call(None)
+                try:
+                    raw_res = self._adapter.generate_structured_json(system_prompt, user_message)
+                except (httpx.TimeoutException, TimeoutError):
+                    if active_res:
+                        budget.settle_provider_invocation(
+                            active_res.pop(),
+                            usage_completeness="UNKNOWN",
+                            failed=True,
+                            uncertain_in_flight=True,
+                        )
                     raise
-            except ValidationError as exc:
-                budget.settle_provider_invocation(reservation, usage_completeness="PARTIAL")
-                raise ValueError(f"PLANNER_SCHEMA_INVALID: {exc}") from exc
+                except Exception:
+                    if active_res:
+                        budget.settle_provider_invocation(
+                            active_res.pop(), usage_completeness="PARTIAL", failed=True
+                        )
+                    raise
+                if raw_res is not None and active_res:
+                    calc = self._pricing.calculate_cost(
+                        provider=raw_res.provider,
+                        model_name=raw_res.model_name,
+                        prompt_tokens=raw_res.prompt_tokens if raw_res.total_tokens > 0 else None,
+                        completion_tokens=(
+                            raw_res.completion_tokens if raw_res.total_tokens > 0 else None
+                        ),
+                        tokens_unknown=raw_res.total_tokens <= 0,
+                    )
+                    budget.settle_provider_invocation(
+                        active_res.pop(),
+                        prompt_tokens=raw_res.prompt_tokens,
+                        completion_tokens=raw_res.completion_tokens,
+                        total_tokens=raw_res.total_tokens,
+                        estimated_cost_usd=calc.calculated_cost_usd,
+                        usage_completeness=calc.completeness,
+                    )
+        finally:
+            while active_res:
+                budget.release_reservation(active_res.pop())
+            reset_execution_context(ctx_token)
 
-            if attempt < self._max_retries:
-                backoff = self._base_backoff_seconds * (2**attempt)
-                if deadline.remaining_seconds() <= backoff + 0.05:
-                    raise TimeoutError("DEADLINE_EXCEEDED: cannot start retry before deadline")
-                time.sleep(backoff)
+        # Reject late-arriving responses or stale workers AFTER provider returns!
+        state.assert_fencing()
+        deadline.assert_can_continue()
 
-        raise RuntimeError(f"PROVIDER_EXHAUSTED_RETRIES: {last_err}") from last_err
+        if raw_res is None:
+            raise RetryableProviderError("Provider returned empty structured JSON")
+        try:
+            decision = AgentStepDecision.model_validate(raw_res.data)
+        except ValidationError as exc:
+            raise ValueError(f"PLANNER_SCHEMA_INVALID: {exc}") from exc
+
+        calc_final = self._pricing.calculate_cost(
+            provider=raw_res.provider,
+            model_name=raw_res.model_name,
+            prompt_tokens=raw_res.prompt_tokens if raw_res.total_tokens > 0 else None,
+            completion_tokens=raw_res.completion_tokens if raw_res.total_tokens > 0 else None,
+            tokens_unknown=raw_res.total_tokens <= 0,
+        )
+        return PlannerTurnResult(
+            decision=decision,
+            is_deterministic=False,
+            provider=raw_res.provider,
+            model_name=raw_res.model_name,
+            prompt_tokens=raw_res.prompt_tokens,
+            completion_tokens=raw_res.completion_tokens,
+            total_tokens=raw_res.total_tokens,
+            estimated_cost_usd=calc_final.calculated_cost_usd,
+            usage_completeness=calc_final.completeness,
+            is_fallback=bool(last_record and last_record[-1].is_fallback),
+        )
 
 
 class IndependentAgentRuntime:
@@ -203,6 +348,9 @@ class IndependentAgentRuntime:
         planner: AgentPlannerAdapter,
         tool_backend: ReadToolBackend,
         prompt_loader: SystemPromptLoader | None = None,
+        context_builder: ContextBuilderProtocol | None = None,
+        evidence_validator: DomainEvidenceValidator | None = None,
+        result_builder: ResultBuilder | None = None,
         allow_experimental: bool = True,
     ) -> None:
         if definition.activation_state == AgentActivationState.DISABLED:
@@ -222,17 +370,19 @@ class IndependentAgentRuntime:
         self._tool_backend = tool_backend
         self._prompt_loader = prompt_loader or SystemPromptLoader()
         self._loaded_prompt = self._prompt_loader.load_for_definition(definition)
-        self._context_builder = RoleContextBuilder(
+        self._context_builder: ContextBuilderProtocol = context_builder or RoleContextBuilder(
             definition=definition,
             loaded_prompt=self._loaded_prompt,
         )
+        self._evidence_validator = evidence_validator
+        self._result_builder = result_builder
 
     @property
     def definition(self) -> AgentDefinition:
         return self._definition
 
     @property
-    def context_builder(self) -> RoleContextBuilder:
+    def context_builder(self) -> ContextBuilderProtocol:
         return self._context_builder
 
     def _build_agent_budget(self, parent_budget: BudgetNode | None) -> BudgetNode:
@@ -258,13 +408,19 @@ class IndependentAgentRuntime:
         decision: AgentStepDecision,
         state: AgentRunState,
     ) -> tuple[bool, str | None]:
-        """Backend verification of `AgentStopCondition` — never trusts LLM completion claims."""
+        """Backend verification of evidence kinds, scope, grounding, & domain validator."""
         sc = self._definition.stop_conditions
-        if len(state.authoritative_observations) < sc.min_authoritative_observations:
+        factual_obs = [
+            o
+            for o in state.authoritative_observations
+            if o.evidence_kind
+            in (AgentEvidenceKind.OBSERVED_FACT, AgentEvidenceKind.OBSERVED_ABSENCE)
+        ]
+        if len(factual_obs) < sc.min_authoritative_observations:
             return (
                 False,
                 f"INSUFFICIENT_OBSERVATIONS: need >= {sc.min_authoritative_observations} "
-                f"authoritative observations, have {len(state.authoritative_observations)}",
+                f"authoritative factual observations, have {len(factual_obs)}",
             )
         missing_tools = sc.required_tools_before_complete - state.successful_tool_names()
         if missing_tools:
@@ -273,7 +429,6 @@ class IndependentAgentRuntime:
                 f"MISSING_REQUIRED_TOOLS: must execute {sorted(missing_tools)} before COMPLETE",
             )
         if sc.require_evidence_refs_for_supported_findings:
-            known_set = set(state.known_evidence_refs)
             for finding in decision.findings:
                 if finding.verification_status == FindingVerificationStatus.SUPPORTED:
                     if not finding.evidence_refs:
@@ -282,13 +437,40 @@ class IndependentAgentRuntime:
                             f"UNGROUNDED_FINDING: finding '{finding.finding_id}' marked SUPPORTED "
                             "without evidence_refs",
                         )
-                    unknown_refs = [r for r in finding.evidence_refs if r not in known_set]
-                    if unknown_refs:
+                    has_factual_ref = False
+                    for ref in finding.evidence_refs:
+                        obs = state.find_observation(ref)
+                        if obs is None:
+                            return (
+                                False,
+                                f"UNKNOWN_EVIDENCE_REFS: finding '{finding.finding_id}' cites "
+                                f"unobserved ref '{ref}'",
+                            )
+                        if (obs.scope_session_id and obs.scope_session_id != state.session_id) or (
+                            obs.scope_merchant_id and obs.scope_merchant_id != state.merchant_id
+                        ):
+                            return (
+                                False,
+                                f"EVIDENCE_SCOPE_MISMATCH: ref '{ref}' outside agent scope",
+                            )
+                        if obs.evidence_kind in (
+                            AgentEvidenceKind.OBSERVED_FACT,
+                            AgentEvidenceKind.OBSERVED_ABSENCE,
+                        ):
+                            has_factual_ref = True
+                    if not has_factual_ref:
                         return (
                             False,
-                            f"UNKNOWN_EVIDENCE_REFS: finding '{finding.finding_id}' cites "
-                            f"unobserved refs {unknown_refs}",
+                            f"POLICY_ONLY_EVIDENCE: finding '{finding.finding_id}' cannot be "
+                            "SUPPORTED using only POLICY_REFERENCE without factual observation",
                         )
+
+        if self._evidence_validator is not None:
+            return self._evidence_validator.validate_completion(
+                decision=decision,
+                state=state,
+                definition=self._definition,
+            )
         return True, None
 
     def run(
@@ -312,6 +494,9 @@ class IndependentAgentRuntime:
             max_wall_time_seconds=self._definition.max_wall_time_seconds,
             parent=parent_deadline,
         )
+        # Synchronize AgentRunState.deadline with DeadlineController (single source of truth)
+        state.deadline = deadline.deadline_utc
+
         tool_exec = ScopedAgentToolExecutor(
             definition=self._definition,
             state=state,
@@ -341,6 +526,8 @@ class IndependentAgentRuntime:
                     budget=budget,
                     deadline=deadline,
                 )
+                deadline.assert_can_continue()
+
                 turn = self._planner.decide_next_step(
                     system_prompt=sys_prompt,
                     user_message=user_msg,
@@ -349,6 +536,9 @@ class IndependentAgentRuntime:
                     budget=budget,
                     deadline=deadline,
                 )
+                state.assert_fencing()
+                deadline.assert_can_continue()
+
                 if turn.is_deterministic:
                     budget.record_deterministic_round()
 
@@ -376,7 +566,7 @@ class IndependentAgentRuntime:
                         elif oc.status == "DENIED":
                             unauth_attempts += 1
                             state.validation_feedback = oc.error_message
-                        elif oc.status == "INVALID_ARGS":
+                        elif oc.status in ("INVALID_ARGS", "TIMEOUT", "ERROR"):
                             state.validation_feedback = oc.error_message
                     continue
 
@@ -424,7 +614,6 @@ class IndependentAgentRuntime:
                     state.run_status = AgentRunStatus.COMPLETED
                     break
 
-            # Final fencing check before finalizing result!
             state.assert_fencing()
             if state.run_status == AgentRunStatus.RUNNING:
                 state.run_status = AgentRunStatus.COMPLETED
@@ -440,7 +629,7 @@ class IndependentAgentRuntime:
             state.run_status = AgentRunStatus.CANCELLED
             outcome = AgentOutcome.CANCELLED
             term_reason = AgentTerminationReason.CANCELLED
-        except TimeoutError:
+        except (TimeoutError, httpx.TimeoutException):
             state.run_status = AgentRunStatus.TIMED_OUT
             outcome = AgentOutcome.TIMED_OUT
             term_reason = AgentTerminationReason.DEADLINE_EXCEEDED
@@ -460,8 +649,12 @@ class IndependentAgentRuntime:
             "llm_api_requests": c.llm_api_requests,
             "retry_requests": c.retry_requests,
             "fallback_requests": c.fallback_requests,
+            "failed_requests": c.failed_requests,
+            "in_flight_uncertain_requests": c.in_flight_uncertain_requests,
             "tool_calls": c.tool_calls,
             "replans": c.replans,
+            "prompt_tokens": c.prompt_tokens,
+            "completion_tokens": c.completion_tokens,
             "total_tokens": c.total_tokens,
             "reported_cost_usd": c.reported_cost_usd,
             "usage_completeness": c.usage_completeness,
@@ -474,7 +667,6 @@ class IndependentAgentRuntime:
                 if ref not in contradicting_refs:
                     contradicting_refs.append(ref)
 
-        in_flight_uncertain = getattr(self._planner, "in_flight_uncertain_requests", 0)
         metrics = AgentExecutionMetrics(
             steps_executed=state.current_step,
             replan_count=state.replan_count,
@@ -492,27 +684,25 @@ class IndependentAgentRuntime:
             estimated_cost_usd=c.reported_cost_usd,
             usage_completeness=c.usage_completeness,
             elapsed_ms=deadline.elapsed_ms(),
-            in_flight_uncertain_requests=int(in_flight_uncertain),
+            in_flight_uncertain_requests=c.in_flight_uncertain_requests,
         )
 
-        # Downgrade any ungrounded SUPPORTED findings if run ended early without verification
         safe_findings = []
-        known_set = set(state.known_evidence_refs)
         for f in state.findings:
-            if f.verification_status == FindingVerificationStatus.SUPPORTED and (
-                not f.evidence_refs or any(r not in known_set for r in f.evidence_refs)
-            ):
-                safe_findings.append(
-                    f.model_copy(
-                        update={
-                            "verification_status": FindingVerificationStatus.INSUFFICIENT_EVIDENCE
-                        }
-                    )
+            if f.verification_status == FindingVerificationStatus.SUPPORTED:
+                valid_factual = any(
+                    (obs := state.find_observation(r)) is not None
+                    and obs.evidence_kind
+                    in (AgentEvidenceKind.OBSERVED_FACT, AgentEvidenceKind.OBSERVED_ABSENCE)
+                    for r in f.evidence_refs
                 )
-            else:
-                safe_findings.append(f)
+                if not f.evidence_refs or not valid_factual:
+                    insuff = FindingVerificationStatus.INSUFFICIENT_EVIDENCE
+                    safe_findings.append(f.model_copy(update={"verification_status": insuff}))
+                    continue
+            safe_findings.append(f)
 
-        return AgentInvestigationResult(
+        base_result = AgentInvestigationResult(
             agent_run_id=state.agent_run_id,
             agent_id=self._definition.agent_id,
             role=self._definition.role.value,
@@ -529,3 +719,7 @@ class IndependentAgentRuntime:
             termination_reason=term_reason,
             execution_metrics=metrics,
         )
+
+        if self._result_builder is not None:
+            return self._result_builder(base_result, state, self._definition)
+        return base_result

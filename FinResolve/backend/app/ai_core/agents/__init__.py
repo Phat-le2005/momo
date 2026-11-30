@@ -1,4 +1,4 @@
-"""Independent Agent Runtime foundation package (Prompt 17.1)."""
+"""Independent Agent Runtime foundation package (Prompt 17.1 & 17.2)."""
 
 from app.ai_core.agents.budget import (
     BudgetConsumption,
@@ -7,7 +7,7 @@ from app.ai_core.agents.budget import (
     BudgetReservation,
     DeadlineController,
 )
-from app.ai_core.agents.context import RoleContextBuilder
+from app.ai_core.agents.context import ContextBuilderProtocol, RoleContextBuilder
 from app.ai_core.agents.definitions import (
     AgentActivationState,
     AgentDefinition,
@@ -17,12 +17,21 @@ from app.ai_core.agents.definitions import (
     PromptLoadError,
     SystemPromptLoader,
 )
+from app.ai_core.agents.pricing import (
+    DEFAULT_PRICING_REGISTRY,
+    CostCalculation,
+    ModelPricingEntry,
+    PricingRegistry,
+    estimate_text_tokens,
+)
 from app.ai_core.agents.registry import AgentRegistry, build_default_agent_registry
 from app.ai_core.agents.runtime import (
     AgentPlannerAdapter,
+    DomainEvidenceValidator,
     IndependentAgentRuntime,
     ModelAgentPlannerAdapter,
     PlannerTurnResult,
+    ResultBuilder,
     RetryableProviderError,
 )
 from app.ai_core.agents.schemas import (
@@ -41,14 +50,18 @@ from app.ai_core.agents.schemas import (
 )
 from app.ai_core.agents.scoped_tools import (
     EvidenceCacheBackend,
+    EvidenceCacheEntry,
     InMemoryEvidenceCache,
     ReadToolBackend,
     ScopedAgentToolExecutor,
     ScopedToolOutcome,
+    ScopeMismatchError,
     canonicalize_tool_args,
 )
 from app.ai_core.agents.state import (
+    AgentEvidenceKind,
     AgentRunState,
+    AgentScopeContract,
     AuthoritativeObservation,
     ExecutedToolCallRecord,
     UntrustedClaimRecord,
@@ -57,6 +70,7 @@ from app.ai_core.agents.state import (
 __all__ = [
     "AgentActivationState",
     "AgentDefinition",
+    "AgentEvidenceKind",
     "AgentExecutionMetrics",
     "AgentFinding",
     "AgentHandoffRequest",
@@ -68,6 +82,7 @@ __all__ = [
     "AgentRole",
     "AgentRunState",
     "AgentRunStatus",
+    "AgentScopeContract",
     "AgentStepActionKind",
     "AgentStepDecision",
     "AgentStopCondition",
@@ -77,19 +92,28 @@ __all__ = [
     "BudgetLimits",
     "BudgetNode",
     "BudgetReservation",
+    "ContextBuilderProtocol",
+    "CostCalculation",
+    "DEFAULT_PRICING_REGISTRY",
     "DeadlineController",
+    "DomainEvidenceValidator",
     "EvidenceCacheBackend",
+    "EvidenceCacheEntry",
     "ExecutedToolCallRecord",
     "FindingVerificationStatus",
     "InMemoryEvidenceCache",
     "IndependentAgentRuntime",
     "LoadedSystemPrompt",
     "ModelAgentPlannerAdapter",
+    "ModelPricingEntry",
     "PlannerTurnResult",
+    "PricingRegistry",
     "PromptLoadError",
     "ReadToolBackend",
+    "ResultBuilder",
     "RetryableProviderError",
     "RoleContextBuilder",
+    "ScopeMismatchError",
     "ScopedAgentToolExecutor",
     "ScopedToolOutcome",
     "SystemPromptLoader",
@@ -97,4 +121,5 @@ __all__ = [
     "UntrustedClaimRecord",
     "build_default_agent_registry",
     "canonicalize_tool_args",
+    "estimate_text_tokens",
 ]

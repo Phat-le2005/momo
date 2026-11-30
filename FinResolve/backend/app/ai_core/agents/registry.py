@@ -1,21 +1,23 @@
-"""AgentRegistry managing AgentDefinitions, prompt validation, activation state, and run creation.
+"""AgentRegistry with agent-specific model resolution, domain validators, and output schemas.
 
-Hard Domain Invariants (Prompt 17.1 Section 17 & 20):
-1. Registers all 7 foundational agent roles (`finance_agent`, `operations_agent`, `risk_agent`,
-   `support_agent`, `supervisor_agent`, `critic_agent`, `recovery_agent`) with distinct prompts
-   and strict read-only tool allowlists aligned with `CapabilityRegistry`.
-2. Unfinished specialized agents default to `EXPERIMENTAL` or `DISABLED` — never auto-activated
-   for every incident in production traffic.
-3. Validates prompt files, version consistency, tool allowlists, and output schema registration on
-   register/resolve.
-4. Provides clean resolution interfaces for Adaptive Supervisor (Prompt 17.6).
+Hard Domain Invariants (Prompt 17.2 Section 13 & 30):
+1. Registers all 7 foundational roles (`finance_agent` upgraded for Prompt 17.2; remaining roles
+   preserved in `EXPERIMENTAL`/`DISABLED` states).
+2. `resolve_model_adapter()` honors `AgentDefinition.model_provider` & `model_name` overrides
+   without hardcoding models into Agent classes.
+3. Supports per-agent `context_builder_factory`, `evidence_validator`, `result_builder`, and
+   specialized `output_schema` resolution (e.g., `FinanceInvestigationResult`).
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
+
+from app.ai_core.agents.context import ContextBuilderProtocol
 from app.ai_core.agents.definitions import (
     AgentActivationState,
     AgentDefinition,
@@ -24,11 +26,23 @@ from app.ai_core.agents.definitions import (
     LoadedSystemPrompt,
     SystemPromptLoader,
 )
-from app.ai_core.agents.runtime import AgentPlannerAdapter, IndependentAgentRuntime
+from app.ai_core.agents.runtime import (
+    AgentPlannerAdapter,
+    DomainEvidenceValidator,
+    IndependentAgentRuntime,
+    ResultBuilder,
+)
 from app.ai_core.agents.schemas import AgentInvestigationResult
 from app.ai_core.agents.scoped_tools import ReadToolBackend
 from app.ai_core.agents.state import AgentRunState, UntrustedClaimRecord
+from app.ai_core.model_adapter import (
+    DeterministicDemoAdapter,
+    LLMModelAdapter,
+    ModelAdapter,
+)
 from app.core.config import Settings, get_settings
+
+ContextBuilderFactory = Callable[[AgentDefinition, LoadedSystemPrompt], ContextBuilderProtocol]
 
 
 class AgentRegistry:
@@ -39,6 +53,9 @@ class AgentRegistry:
         self._output_schemas: dict[str, type[AgentInvestigationResult]] = {
             "AgentInvestigationResult": AgentInvestigationResult,
         }
+        self._context_factories: dict[str, ContextBuilderFactory] = {}
+        self._evidence_validators: dict[str, DomainEvidenceValidator] = {}
+        self._result_builders: dict[str, ResultBuilder] = {}
         self._prompt_loader = prompt_loader or SystemPromptLoader()
 
     def register_output_schema(self, name: str, schema_cls: type[AgentInvestigationResult]) -> None:
@@ -49,6 +66,21 @@ class AgentRegistry:
         if schema is None:
             raise KeyError(f"Unknown agent output schema '{name}'")
         return schema
+
+    def register_domain_hooks(
+        self,
+        agent_id: str,
+        *,
+        context_builder_factory: ContextBuilderFactory | None = None,
+        evidence_validator: DomainEvidenceValidator | None = None,
+        result_builder: ResultBuilder | None = None,
+    ) -> None:
+        if context_builder_factory is not None:
+            self._context_factories[agent_id] = context_builder_factory
+        if evidence_validator is not None:
+            self._evidence_validators[agent_id] = evidence_validator
+        if result_builder is not None:
+            self._result_builders[agent_id] = result_builder
 
     def register(self, definition: AgentDefinition, *, validate_prompt: bool = True) -> None:
         if definition.output_schema not in self._output_schemas:
@@ -100,6 +132,26 @@ class AgentRegistry:
             "model_name": defn.model_name or cfg.model_name or "deterministic",
         }
 
+    def resolve_model_adapter(
+        self,
+        agent_id: str,
+        *,
+        settings: Settings | None = None,
+        http_client: httpx.Client | None = None,
+    ) -> ModelAdapter:
+        """Instantiate an agent-specific `ModelAdapter` honoring `AgentDefinition` overrides."""
+        defn = self.resolve(agent_id)
+        cfg = settings or get_settings()
+        provider = (defn.model_provider or cfg.model_provider or "").strip()
+        model_name = (defn.model_name or cfg.model_name or "").strip()
+        api_key = cfg.model_api_key.get_secret_value().strip()
+        if provider and model_name and api_key:
+            eff_settings = cfg.model_copy(
+                update={"model_provider": provider, "model_name": model_name}
+            )
+            return LLMModelAdapter(eff_settings, http_client=http_client)
+        return DeterministicDemoAdapter()
+
     def create_isolated_state(
         self,
         agent_id: str,
@@ -110,6 +162,9 @@ class AgentRegistry:
         assigned_objective: str,
         incident_id: str | None = None,
         case_id: str | None = None,
+        commerce_session_id: str | None = None,
+        source_binding_id: str | None = None,
+        source_system: str = "SIMULATOR",
         target_entities: dict[str, str] | None = None,
         untrusted_claims: list[UntrustedClaimRecord] | None = None,
         fencing_token: str | None = None,
@@ -125,6 +180,9 @@ class AgentRegistry:
             assigned_objective=assigned_objective,
             incident_id=incident_id,
             case_id=case_id,
+            commerce_session_id=commerce_session_id,
+            source_binding_id=source_binding_id,
+            source_system=source_system,
             target_entities=dict(target_entities or {}),
             untrusted_claims=list(untrusted_claims or []),
             started_at=now,
@@ -142,42 +200,29 @@ class AgentRegistry:
         allow_experimental: bool = False,
     ) -> IndependentAgentRuntime:
         defn = self.resolve(agent_id)
+        loaded_prompt = self._prompt_loader.load_for_definition(defn)
+        ctx_factory = self._context_factories.get(agent_id)
+        ctx_builder = ctx_factory(defn, loaded_prompt) if ctx_factory else None
         return IndependentAgentRuntime(
             definition=defn,
             planner=planner,
             tool_backend=tool_backend,
             prompt_loader=self._prompt_loader,
+            context_builder=ctx_builder,
+            evidence_validator=self._evidence_validators.get(agent_id),
+            result_builder=self._result_builders.get(agent_id),
             allow_experimental=allow_experimental,
         )
 
 
 def build_default_agent_registry() -> AgentRegistry:
-    """Create the default Prompt 17.1 foundation registry (all roles experimental/disabled)."""
+    """Create the default registry with Specialized Finance Agent (17.2) + 6 foundation roles."""
+    from app.ai_core.agents.finance.agent import register_finance_agent
+
     registry = AgentRegistry()
+    register_finance_agent(registry)
+
     defaults = [
-        AgentDefinition(
-            agent_id="finance_agent",
-            agent_name="Finance Reconciliation Agent",
-            role=AgentRole.FINANCE,
-            description="Independent read-only payment ledger & refund balance investigator.",
-            system_prompt_path="finance_agent.md",
-            prompt_version="1.0.0-foundation",
-            allowed_read_tools=frozenset(
-                {"find_payment_candidates", "get_payment_record", "get_refund_history"}
-            ),
-            allowed_capability_categories=frozenset({"payment_ledger", "refund_history"}),
-            max_steps=6,
-            max_replans=2,
-            max_llm_requests=8,
-            max_tool_calls=10,
-            max_wall_time_seconds=45.0,
-            max_cost_usd=0.05,
-            stop_conditions=AgentStopCondition(
-                require_evidence_refs_for_supported_findings=True,
-                min_authoritative_observations=1,
-            ),
-            activation_state=AgentActivationState.EXPERIMENTAL,
-        ),
         AgentDefinition(
             agent_id="operations_agent",
             agent_name="Operations Sync & Inventory Agent",

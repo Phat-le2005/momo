@@ -148,15 +148,23 @@ class LLMModelAdapter:
         system_prompt: str,
         user_message: str,
         model_name: str,
+        *,
+        timeout_seconds: float | None = None,
     ) -> tuple[str, int, int, int]:
         orig_model = self._model_name
         self._model_name = model_name
         try:
             if self._provider in ("gemini", "google", "google_gemini"):
-                return self._call_gemini(client, system_prompt, user_message)
+                return self._call_gemini(
+                    client, system_prompt, user_message, timeout_seconds=timeout_seconds
+                )
             if self._provider == "anthropic":
-                return self._call_anthropic(client, system_prompt, user_message)
-            return self._call_openai_compatible(client, system_prompt, user_message)
+                return self._call_anthropic(
+                    client, system_prompt, user_message, timeout_seconds=timeout_seconds
+                )
+            return self._call_openai_compatible(
+                client, system_prompt, user_message, timeout_seconds=timeout_seconds
+            )
         finally:
             self._model_name = orig_model
 
@@ -182,23 +190,42 @@ class LLMModelAdapter:
         self,
         system_prompt: str,
         user_message: str,
+        *,
+        timeout_seconds: float | None = None,
+        deadline_monotonic: float | None = None,
+        max_retries_override: int | None = None,
+        allow_fallback: bool = True,
     ) -> tuple[str, int, int, int]:
         """Single shared external LLM provider boundary with per-attempt payload-aware
         reservation, bounded transient retry/backoff (429/500/503), optional fallback model,
-        and exact per-attempt usage accounting."""
+        strict deadline clamping, and exact per-attempt usage accounting."""
         exec_ctx = get_execution_context()
         self._last_used_model = self._model_name
         self._last_retry_count = 0
         self._last_fallback_reason = None
-        deadline = time.monotonic() + max(self._timeout * 1.8, 15.0)
+        eff_timeout = (
+            min(self._timeout, max(0.05, timeout_seconds))
+            if timeout_seconds is not None
+            else self._timeout
+        )
+        default_deadline = time.monotonic() + max(eff_timeout * 1.8, 15.0)
+        deadline = (
+            min(default_deadline, deadline_monotonic)
+            if deadline_monotonic is not None
+            else default_deadline
+        )
         is_gemini = self._provider in ("gemini", "google", "google_gemini")
         output_limit = 1536 if is_gemini else 1024
 
-        client = self._http_client or httpx.Client(timeout=self._timeout)
+        client = self._http_client or httpx.Client(timeout=eff_timeout)
         close_client = self._http_client is None
         try:
             models_to_try = [self._model_name]
-            if self._fallback_model_name and self._fallback_model_name != self._model_name:
+            if (
+                allow_fallback
+                and self._fallback_model_name
+                and self._fallback_model_name != self._model_name
+            ):
                 models_to_try.append(self._fallback_model_name)
 
             last_exc: Exception | None = None
@@ -206,13 +233,24 @@ class LLMModelAdapter:
             p_tok = c_tok = t_tok = 0
             succeeded = False
             global_attempt_num = 0
+            configured_retries = (
+                max(0, max_retries_override)
+                if max_retries_override is not None
+                else self._max_retries
+            )
 
             for idx, active_model in enumerate(models_to_try):
                 if idx > 0 and last_exc is not None:
                     self._last_fallback_reason = sanitize_provider_error(last_exc)
-                retry_budget = self._max_retries if idx == 0 else min(1, self._max_retries)
+                retry_budget = configured_retries if idx == 0 else min(1, configured_retries)
                 max_attempts = 1 + retry_budget
                 for attempt in range(max_attempts):
+                    remaining_before = deadline - time.monotonic()
+                    if remaining_before <= 0.05:
+                        raise TimeoutError(
+                            "DEADLINE_EXCEEDED: provider deadline exhausted before attempt"
+                        )
+                    attempt_timeout = min(eff_timeout, remaining_before)
                     global_attempt_num += 1
                     descriptor = LlmRequestDescriptor(
                         provider=self._provider,
@@ -243,10 +281,13 @@ class LLMModelAdapter:
 
                     try:
                         content, p_tok, c_tok, t_tok = self._dispatch_provider_once(
-                            client, system_prompt, user_message, active_model
+                            client,
+                            system_prompt,
+                            user_message,
+                            active_model,
+                            timeout_seconds=attempt_timeout,
                         )
                         self._last_used_model = active_model
-                        succeeded = True
                         if exec_ctx is not None:
                             tokens_unknown = t_tok <= 0 and p_tok <= 0 and c_tok <= 0
                             exec_ctx.record_llm_outcome(
@@ -255,13 +296,18 @@ class LLMModelAdapter:
                                     model_name=active_model,
                                     succeeded=True,
                                     timed_out=False,
-                                    is_fallback=False,
+                                    is_fallback=idx > 0,
                                     prompt_tokens=p_tok if not tokens_unknown else None,
                                     completion_tokens=c_tok if not tokens_unknown else None,
                                     total_tokens=t_tok if not tokens_unknown else None,
                                     tokens_unknown=tokens_unknown,
                                 )
                             )
+                        if deadline_monotonic is not None and time.monotonic() > deadline:
+                            raise TimeoutError(
+                                "DEADLINE_EXCEEDED: provider response arrived after deadline"
+                            )
+                        succeeded = True
                         break
                     except Exception as exc:
                         last_exc = exc
@@ -297,7 +343,7 @@ class LLMModelAdapter:
                                     model_name=active_model,
                                     succeeded=False,
                                     timed_out=is_timeout,
-                                    is_fallback=False,
+                                    is_fallback=idx > 0,
                                     prompt_tokens=rec_p,
                                     completion_tokens=rec_c,
                                     thinking_tokens=rec_th,
@@ -312,19 +358,26 @@ class LLMModelAdapter:
                             )
                         if isinstance(exc, BudgetExhaustedError):
                             raise
+                        if isinstance(exc, TimeoutError) and "DEADLINE_EXCEEDED" in str(exc):
+                            raise
                         retryable, retry_after = self._is_retryable_status(exc)
                         has_more_attempts = attempt + 1 < max_attempts
                         remaining = deadline - time.monotonic()
-                        if retryable and has_more_attempts and remaining > 0.5:
-                            self._last_retry_count += 1
+                        if retryable and has_more_attempts and remaining > 0.15:
                             base_delay = (
                                 retry_after
                                 if retry_after is not None
                                 else min(0.6 * (2**attempt), 4.0)
                             )
-                            jitter = random.uniform(0.05, 0.25)  # noqa: S311
-                            time.sleep(min(base_delay + jitter, max(0.1, remaining - 0.3)))
-                            continue
+                            if retry_after is not None and retry_after > remaining - 0.1:
+                                break
+                            self._last_retry_count += 1
+                            jitter = random.uniform(0.02, 0.10)  # noqa: S311
+                            sleep_s = min(base_delay + jitter, max(0.05, remaining - 0.1))
+                            if sleep_s > 0 and deadline - time.monotonic() > sleep_s + 0.05:
+                                time.sleep(sleep_s)
+                                continue
+                            break
                         break
                     finally:
                         guard_cm.__exit__(None, None, None)
@@ -380,10 +433,22 @@ class LLMModelAdapter:
         self,
         system_prompt: str,
         user_message: str,
+        *,
+        timeout_seconds: float | None = None,
+        deadline_monotonic: float | None = None,
+        max_retries_override: int | None = None,
+        allow_fallback: bool = True,
     ) -> StructuredJsonInvocationResult:
         """Invoke the configured external LLM and return a parsed JSON object with usage."""
         start_ns = time.perf_counter_ns()
-        raw_json_str, p_tok, c_tok, t_tok = self._invoke_provider(system_prompt, user_message)
+        raw_json_str, p_tok, c_tok, t_tok = self._invoke_provider(
+            system_prompt,
+            user_message,
+            timeout_seconds=timeout_seconds,
+            deadline_monotonic=deadline_monotonic,
+            max_retries_override=max_retries_override,
+            allow_fallback=allow_fallback,
+        )
 
         parsed_obj = self._extract_json_dict(raw_json_str)
         latency_ms = max(0, int((time.perf_counter_ns() - start_ns) / 1_000_000))
@@ -420,6 +485,7 @@ class LLMModelAdapter:
         user_message: str,
         *,
         model_name: str | None = None,
+        timeout_seconds: float | None = None,
     ) -> tuple[str, int, int, int]:
         url = self._resolve_openai_url()
         headers = {
@@ -436,7 +502,11 @@ class LLMModelAdapter:
             "max_tokens": 1024,
             "response_format": {"type": "json_object"},
         }
-        response = client.post(url, headers=headers, json=payload)
+        response = (
+            client.post(url, headers=headers, json=payload, timeout=timeout_seconds)
+            if timeout_seconds is not None
+            else client.post(url, headers=headers, json=payload)
+        )
         response.raise_for_status()
         body = response.json()
 
@@ -477,6 +547,7 @@ class LLMModelAdapter:
         user_message: str,
         *,
         model_name: str | None = None,
+        timeout_seconds: float | None = None,
     ) -> tuple[str, int, int, int]:
         eff_model = model_name or self._model_name
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{eff_model}:generateContent"
@@ -497,7 +568,11 @@ class LLMModelAdapter:
             "contents": [{"role": "user", "parts": [{"text": user_message}]}],
             "generationConfig": gen_cfg,
         }
-        response = client.post(url, headers=headers, json=payload)
+        response = (
+            client.post(url, headers=headers, json=payload, timeout=timeout_seconds)
+            if timeout_seconds is not None
+            else client.post(url, headers=headers, json=payload)
+        )
         response.raise_for_status()
         body = response.json()
 
@@ -525,6 +600,7 @@ class LLMModelAdapter:
         user_message: str,
         *,
         model_name: str | None = None,
+        timeout_seconds: float | None = None,
     ) -> tuple[str, int, int, int]:
         url = "https://api.anthropic.com/v1/messages"
         headers = {
@@ -539,7 +615,11 @@ class LLMModelAdapter:
             "system": system_prompt,
             "messages": [{"role": "user", "content": user_message}],
         }
-        response = client.post(url, headers=headers, json=payload)
+        response = (
+            client.post(url, headers=headers, json=payload, timeout=timeout_seconds)
+            if timeout_seconds is not None
+            else client.post(url, headers=headers, json=payload)
+        )
         response.raise_for_status()
         body = response.json()
 
