@@ -1,0 +1,209 @@
+{
+  "schema_version": 1,
+  "task": "G0",
+  "candidate_sha": "403aa505504f4b48bb6d77025d8755300bf8b648",
+  "status": "G0_COMPLETE",
+  "next_action": "STOP_FOR_G0_REVIEW",
+  "conditions": [
+    {
+      "id": "G0-01",
+      "name": "master_and_refs",
+      "kind": "REQUIRED",
+      "status": "PASS",
+      "evidence_refs": [
+        "./ARCHITECTURE_BASELINE.md"
+      ],
+      "note": "Master 20/20 and task 10/10 SHA-256 checks. Main and history pinned."
+    },
+    {
+      "id": "G0-02",
+      "name": "isolated_worktree",
+      "kind": "REQUIRED",
+      "status": "PASS",
+      "evidence_refs": [
+        "./ARCHITECTURE_BASELINE.md"
+      ],
+      "note": "Isolated worktree and pinned merge parent checks."
+    },
+    {
+      "id": "G0-03",
+      "name": "candidate_ancestry",
+      "kind": "REQUIRED",
+      "status": "PASS",
+      "evidence_refs": [
+        "./INTEGRATION_DIFF.md"
+      ],
+      "note": "Main, selected B1 and Finance all ancestors. PR #4 inherited from main."
+    },
+    {
+      "id": "G0-04",
+      "name": "compatibility_trace",
+      "kind": "REQUIRED",
+      "status": "PASS",
+      "evidence_refs": [
+        "./INTEGRATION_DIFF.md"
+      ],
+      "note": "Source compatibility and fixture call-signature corrections verified by the full suite."
+    },
+    {
+      "id": "G0-05",
+      "name": "static_checks",
+      "kind": "REQUIRED",
+      "status": "PASS",
+      "evidence_refs": [
+        "./TEST_RESULTS.md"
+      ],
+      "note": "Compile, Ruff lint/format and strict mypy successful locally."
+    },
+    {
+      "id": "G0-06",
+      "name": "legacy_regression",
+      "kind": "REQUIRED",
+      "status": "PASS",
+      "evidence_refs": [
+        "./TEST_RESULTS.md"
+      ],
+      "note": "Full FinResolve PostgreSQL suite including legacy, policy and taskforce."
+    },
+    {
+      "id": "G0-07",
+      "name": "b1_regression",
+      "kind": "REQUIRED",
+      "status": "PASS",
+      "evidence_refs": [
+        "./TEST_RESULTS.md"
+      ],
+      "note": "B1 and hardening suites covered by 392-test full run."
+    },
+    {
+      "id": "G0-08",
+      "name": "finance_regression",
+      "kind": "REQUIRED",
+      "status": "PASS",
+      "evidence_refs": [
+        "./TEST_RESULTS.md"
+      ],
+      "note": "Independent Agent and Finance preserved under explicit fixture opt-in."
+    },
+    {
+      "id": "G0-09",
+      "name": "supervisor_regression",
+      "kind": "REQUIRED",
+      "status": "PASS",
+      "evidence_refs": [
+        "./TEST_RESULTS.md"
+      ],
+      "note": "Supervisor race/cancellation/expiry suites and real parent fence probe."
+    },
+    {
+      "id": "G0-10",
+      "name": "postgres_runtime",
+      "kind": "REQUIRED",
+      "status": "PASS",
+      "evidence_refs": [
+        "./TEST_RESULTS.md"
+      ],
+      "note": "Both isolated PostgreSQL Compose HTTP acceptance variants passed."
+    },
+    {
+      "id": "G0-11",
+      "name": "oracle_freeze",
+      "kind": "REQUIRED",
+      "status": "PASS",
+      "evidence_refs": [
+        "./TEST_RESULTS.md"
+      ],
+      "note": "33 benchmark tests, 20 subtests; development-only Prompt 17 replay; plans/hash frozen."
+    },
+    {
+      "id": "G0-12",
+      "name": "gaps_classified",
+      "kind": "CHARACTERIZATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "./GAP_CHARACTERIZATION.md"
+      ],
+      "note": "All 12 gaps classified with examples and remediation gates."
+    },
+    {
+      "id": "G0-13",
+      "name": "outer_context_probe",
+      "kind": "CHARACTERIZATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "./GAP_CHARACTERIZATION.md"
+      ],
+      "note": "Real parent-context fixture and cancellation, one mock dispatch."
+    },
+    {
+      "id": "G0-14",
+      "name": "usage_accounting_probe",
+      "kind": "CHARACTERIZATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "./GAP_CHARACTERIZATION.md"
+      ],
+      "note": "Physical attempt, usage, known-vs-unknown, caps and fallback fixture."
+    },
+    {
+      "id": "G0-15",
+      "name": "pg_budget_probe",
+      "kind": "CHARACTERIZATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "./GAP_CHARACTERIZATION.md"
+      ],
+      "note": "Two spawned processes with barriers on real PostgreSQL session cap."
+    },
+    {
+      "id": "G0-16",
+      "name": "cache_b1_probe",
+      "kind": "CHARACTERIZATION",
+      "status": "PASS",
+      "evidence_refs": [
+        "./GRAPHIFY.md"
+      ],
+      "note": "Cache and flat batch characterized alongside B1 tests."
+    },
+    {
+      "id": "G0-17",
+      "name": "interface_handoff",
+      "kind": "REQUIRED",
+      "status": "PASS",
+      "evidence_refs": [
+        "./INTERFACE_FREEZE.md"
+      ],
+      "note": "Source contracts and G1a/b/c boundaries recorded."
+    },
+    {
+      "id": "G0-18",
+      "name": "safety_scope",
+      "kind": "REQUIRED",
+      "status": "PASS",
+      "evidence_refs": [
+        "./TEST_RESULTS.md"
+      ],
+      "note": "Internal networks, no live API, no main/public changes. ZaloPay suite isolated."
+    },
+    {
+      "id": "G0-19",
+      "name": "commit_artifact",
+      "kind": "REQUIRED",
+      "status": "PASS",
+      "evidence_refs": [
+        "./HANDOFF.md"
+      ],
+      "note": "Validated code pushed. Handoff contains exact code links and sanitized evidence."
+    },
+    {
+      "id": "G0-20",
+      "name": "review_stop",
+      "kind": "REQUIRED",
+      "status": "PASS",
+      "evidence_refs": [
+        "./G1_HANDOFF.md"
+      ],
+      "note": "STOP_FOR_G0_REVIEW, no G1 work."
+    }
+  ]
+}

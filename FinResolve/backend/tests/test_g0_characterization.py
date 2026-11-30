@@ -425,3 +425,35 @@ def test_g0_shared_zalopay_stays_non_authoritative_across_b1_lookup_variants():
         candidates = registry.execute("find_payment_candidates", {"order_id": row["order_id"]})
         assert candidates.status == "OK"
         assert candidates.data["candidates"][0]["authoritative_success"] is False
+
+
+def test_g0_session_fallback_dispatch_leaves_outstanding_reservation(active_session):
+    sid = active_session["id"]
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.path)
+        if len(seen) == 1:
+            return httpx.Response(503, json={"error": "synthetic transient"})
+        return gemini_fixture(
+            usage={"promptTokenCount": 40, "candidatesTokenCount": 10, "totalTokenCount": 50}
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http, session_budget_context(sid):
+        result = adapter_for(http, fallback="gemini-2.5-flash").generate_structured_json(
+            "fixture", "fixture"
+        )
+    assert [path.rsplit("/", 1)[-1] for path in seen] == [
+        "gemini-3.6-flash:generateContent",
+        "gemini-2.5-flash:generateContent",
+    ]
+    assert result.total_tokens == 50
+    with get_sessionmaker()() as db:
+        row = db.get(SupervisorState, sid)
+        assert row.llm_dispatched_count == 2 and row.llm_attempts_count == 1
+        assert row.llm_fallback_count == 1 and row.llm_reserved_calls == 1
+        assert row.llm_reserved_tokens > 0
+        assert row.llm_tokens_used == 0
+    print(
+        "GAP-07 observed: 2 HTTPs, 1 counted attempt, 1 leftover reservation, 0 billed-token proxy"
+    )
