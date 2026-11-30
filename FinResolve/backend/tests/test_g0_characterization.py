@@ -34,7 +34,7 @@ from app.connectors.read_tools import ToolResult
 from app.core.config import Settings
 from app.db.session import get_sessionmaker
 from app.models.gemini import GeminiAttempt
-from app.models.supervisor import SupervisorJob, SupervisorState
+from app.models.supervisor import SupervisorActivity, SupervisorJob, SupervisorState
 from app.supervisor.service import (
     _build_execution_context,
     ensure_supervisor_state,
@@ -164,6 +164,11 @@ def test_nested_finance_preserves_job_fence_and_settles_cancelled_response(activ
         assert accounting.llm_attempts_count == accounting.llm_dispatched_count == 1
         assert accounting.llm_reserved_calls == 0 and accounting.llm_tokens_used == 37
         assert attempt.job_id == job_id and attempt.total_tokens == 37
+        activity = db.scalars(
+            select(SupervisorActivity).where(SupervisorActivity.job_id == job_id)
+        ).all()
+        assert {row.kind for row in activity} >= {"LLM_CALL_STARTED", "LLM_CALL_SUCCEEDED"}
+        assert all(row.metadata_json["attempt_id"] == attempt.id for row in activity)
 
 
 def _run_budget_process(sid, use_pg, barrier, denied, results, job_id=None):

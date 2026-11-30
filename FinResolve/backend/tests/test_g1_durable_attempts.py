@@ -1,5 +1,7 @@
 """Durable lifecycle assertions against PostgreSQL using injected transport only."""
 
+import multiprocessing
+import os
 from dataclasses import replace
 from decimal import Decimal
 
@@ -14,6 +16,7 @@ from app.ai_core.gemini_store import LEGACY_PROJECT, GeminiStore
 from app.ai_core.gemini_types import GatewayError, Route, Usage
 from app.ai_core.telemetry import (
     BudgetExhaustedError,
+    JobCancelledError,
     ModelTaskBudget,
     get_execution_context,
     reset_execution_context,
@@ -38,11 +41,37 @@ def _route():
     return Route("legacy", LEGACY_PROJECT, "gemini-3.6-flash", False, None, None, None)
 
 
+def _crash_at_dispatch_boundary(intent, pipe):
+    store = GeminiStore(get_settings())
+    route = _route()
+    attempt_id = store.reserve_legacy(route, 100, 200, "synthetic-crash")
+    if intent:
+        store.dispatch(route, attempt_id)
+    pipe.send(attempt_id)
+    pipe.close()
+    os._exit(74)
+
+
 def test_crash_recovery_preserves_only_intent_exposure(store):
     route = _route()
-    reserved = store.reserve_legacy(route, 100, 200, "synthetic-1")
-    dispatched = store.reserve_legacy(route, 100, 200, "synthetic-2")
-    store.dispatch(route, dispatched)
+    ctx = multiprocessing.get_context("spawn")
+    attempts = []
+    for intent in (False, True):
+        reader, writer = ctx.Pipe(duplex=False)
+        process = ctx.Process(target=_crash_at_dispatch_boundary, args=(intent, writer))
+        process.start()
+        writer.close()
+        try:
+            assert reader.poll(15), "Child did not persist attempt before termination"
+            attempts.append(reader.recv())
+            process.join(10)
+            assert process.exitcode == 74
+        finally:
+            if process.is_alive():
+                process.terminate()
+                process.join(10)
+            reader.close()
+    reserved, dispatched = attempts
     with get_sessionmaker().begin() as db:
         for attempt in (reserved, dispatched):
             db.get(GeminiAttempt, attempt).deadline = 1
@@ -148,3 +177,67 @@ def test_task_cap_denial_rolls_back_exact_dimension(
             reset_execution_context(token)
     with get_sessionmaker()() as db:
         assert db.scalar(select(GeminiAttempt)) is None
+
+
+def test_failed_receipt_transaction_keeps_dispatch_uncertain(store, monkeypatch):
+    from app.ai_core import gemini_budget
+
+    route = _route()
+    attempt = store.reserve_legacy(route, 100, 200, "synthetic-transaction")
+    store.dispatch(route, attempt)
+    settlement = gemini_budget.settle
+
+    def rollback(*args, **kwargs):
+        settlement(*args, **kwargs)
+        raise OSError("synthetic process interruption before receipt commit")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(gemini_budget, "settle", rollback)
+        with pytest.raises(OSError):
+            store.finish(route, attempt, usage=Usage(input=50, output=20, thinking=0, cached=0))
+    with get_sessionmaker().begin() as db:
+        row = db.get(GeminiAttempt, attempt)
+        assert row.status == "DISPATCH_INTENT" and row.outcome_metadata is None
+        row.deadline = 1
+    assert store.recover_expired(route) == (0, 1)
+    with get_sessionmaker()() as db:
+        row = db.get(GeminiAttempt, attempt)
+        assert row.status == "UNKNOWN" and row.accounted_input == 100
+        assert row.input_tokens is None and row.paid_estimate_usd is None
+
+
+def test_cancel_before_intent_releases_reservation(store, active_session):
+    import time
+
+    calls = []
+    payload = generation_payload("gemini-3.6-flash", "synthetic system", "synthetic user")
+
+    def forbidden(request):
+        calls.append(request)
+        pytest.fail("cancelled call reached the transport")
+
+    def cancelled(stage):
+        assert stage == "gemini_generation_dispatch"
+        raise JobCancelledError("synthetic pre-dispatch cancellation")
+
+    with session_budget_context(active_session["id"]):
+        context = get_execution_context()
+        handle = set_execution_context(replace(context, check_guard=cancelled))
+        try:
+            with httpx.Client(transport=httpx.MockTransport(forbidden)) as client:
+                with pytest.raises(JobCancelledError):
+                    GeminiGateway(store.settings).run_legacy_once(
+                        client,
+                        "fixture",
+                        "gemini-3.6-flash",
+                        payload,
+                        deadline=time.monotonic() + 5,
+                        logical_turn_id="synthetic-cancel",
+                    )
+        finally:
+            reset_execution_context(handle)
+    assert calls == []
+    with get_sessionmaker()() as db:
+        row = db.scalar(select(GeminiAttempt))
+        assert row.status == "RELEASED_UNSENT" and row.started_at is None
+        assert row.accounted_input == row.accounted_output == row.accounted_cost_usd == 0

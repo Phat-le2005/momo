@@ -687,3 +687,45 @@ def test_legacy_quota_rejection_does_not_rotate(active_session) -> None:
             with pytest.raises(GatewayError, match="QUOTA_PROJECT"):
                 LLMModelAdapter(settings, remote).generate_structured_json("Synthetic", "Question")
     assert len(calls) == 1 and "gemini-3.6-flash" in calls[0]
+
+
+def test_paid_route_without_dated_or_approved_price_stops_before_count(
+    client: TestClient, gateway_env: Settings
+) -> None:
+    account = add(client, PROJECT, KEY_A, [FAST])
+    assert quota(client, PROJECT, FAST, input_rate=None, output_rate=None).is_success
+    assert enable(client, account).is_success
+
+    def forbidden(_request):
+        pytest.fail("Unknown paid price reached provider transport")
+
+    with httpx.Client(transport=httpx.MockTransport(forbidden)) as remote:
+        with pytest.raises(GatewayError, match="PRICE_UNAVAILABLE"):
+            GeminiGateway(gateway_env, remote).run(GeminiTask.STRUCTURED, 1, "Synthetic", "Fixture")
+
+
+@pytest.mark.parametrize("status", [401, 403, None])
+def test_key_rejection_and_tls_failure_fail_closed(
+    client: TestClient, gateway_env: Settings, status: int | None
+) -> None:
+    account = add(client, PROJECT, KEY_A, [FAST])
+    assert quota(client, PROJECT, FAST).is_success
+    assert enable(client, account).is_success
+    cfg = gateway_env.model_copy(update={"gemini_gateway_count_strategy": "LOCAL_BOUND"})
+    calls = []
+
+    def response(request):
+        calls.append(request.method)
+        if status is None:
+            raise httpx.ConnectError("synthetic certificate verification failed", request=request)
+        return httpx.Response(status, json={"error": {"message": KEY_A}})
+
+    with httpx.Client(transport=httpx.MockTransport(response)) as remote:
+        with pytest.raises(
+            GatewayError, match="KEY_REJECTED" if status else "PROVIDER_UNAVAILABLE"
+        ) as error:
+            GeminiGateway(cfg, remote).run(GeminiTask.STRUCTURED, 1, "Synthetic", "Fixture")
+    assert calls == ["POST"] and KEY_A not in str(error.value)
+    with get_sessionmaker()() as db:
+        row = db.get(GeminiAccount, account)
+        assert row.health == ("KEY_REJECTED" if status else "VERIFIED")

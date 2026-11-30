@@ -1,0 +1,11 @@
+# Gemini usage and reference pricing
+
+`Usage.from_metadata` retains explicit zero, presence and numeric allowlisted fields for prompts, cache subset, candidates, thoughts, totals and tool-use input. Inconsistent counts, absent components and unsupported modalities produce partial or unknown coverage. Invalid JSON, truncated and empty output carry metering separately from their structured outcome. The durable row can hold a sanitized provider model version, finish reason and JSON validity. Domain schema validation remains in the adapter and business verification remains independent.
+
+Public rates were verified on 2026-12-01 (Vietnam time). Gemini 3.6 Flash Standard text carries published introductory rates of USD 0.75 uncached input, 0.075 cached input and 3.75 output including thoughts per million tokens through 2026-12-31. The respective reference rates from 2027-01-01 are 1.50, 0.15 and 7.50. The application uses a UTC reference boundary, reserves at least the higher applicable published rate, and treats approved operator rates as dated dispatch configuration rather than invoice evidence. [Official pricing](https://aistudio.google.com/docs/pricing#gemini-3.6-flash) ? [Usage metadata](https://aistudio.google.com/api-reference/generate-content#data-models)
+
+For 110 input, 20 cached, 40 candidate and 30 thought tokens, the two reference totals are `0.0003315` and `0.0006630` USD. Cached tokens are an input subset. Total tokens are never billed as an additional category. Missing thought or cache fields leave exact reference cost empty. COUNT records token sizing separately, with no addition to generation tokens. A ReadTimeout retains reserved exposure without an invoice estimate. Project/month billed imports retain attribution at their original granularity.
+
+Google documents automatic rerouting from Gemini 2.5 Flash to 3.5 Flash-Lite effective December 1, 2026. The exact-model gate refuses that retired route after the application's UTC cutoff pending explicit selection and approval of a different model. Existing historical estimates and benchmark results were preserved byte-for-byte. [Published deprecation notice](https://aistudio.google.com/docs/pricing#gemini-2.5-flash)
+
+See [the separate historical reference note](./HISTORICAL_REFERENCE.md).

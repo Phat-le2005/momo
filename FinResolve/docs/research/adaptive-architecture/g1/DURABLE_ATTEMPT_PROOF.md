@@ -1,0 +1,11 @@
+# Durable attempt proof
+
+The additive migration `0021_gemini_durable_attempts` follows main head `0020_gemini_env_pool`. New fields are nullable for old rows. A disposable upgrade test inserted a historical 0020 estimate and verified that the estimate survived with usage and price snapshot still unknown. `alembic check` reported no schema drift.
+
+A queued generation retains its existing project queue position. Admission locks budget and quota together, persists RESERVED with input, output and price exposure, and associates authenticated session, epoch, subject, worker/job, task and logical turn where available. A second compare-and-transition records DISPATCH_INTENT just before the provider transport. Expired RESERVED can be released with proof that intent was absent. Expired DISPATCH_INTENT becomes UNKNOWN and retains exposure. Result metering and settlement share a transaction. Duplicate terminal receipts leave the first observation intact.
+
+Session counters, case and incident caps, task dimensions and global exposure are coordinated through PostgreSQL. A task's local metrics project durable generation results, and its read/replan control remains local. Unknown exposure is never cleared by resetting a demo session. Pending reservations remain attached to explicit attempt IDs. Provider timeouts remain uncertain even if the local concurrency slot ends.
+
+The conservative token/cost estimate limits admission. The provider may report higher actual usage. A bill ceiling requires verified provider entitlement and provider-side controls. Settled missing usage does not become a reference amount. A later external billing or usage receipt would need an authorized reconciliation operation. That operation is outside this candidate.
+
+The tests use PostgreSQL 16 and a controlled transport. They cover session contention across OS processes, separate input/output/cost denial, nested job cancellation after send, release before intent and uncertainty after intent, and replay of out-of-order receipts. The crash fixture uses spawned processes that terminate immediately after committing reserve or intent, then expires the fixture lease for deterministic recovery. A separate fault injection rolls back settlement before receipt commit. The receipt and settlement have a shared commit boundary.
