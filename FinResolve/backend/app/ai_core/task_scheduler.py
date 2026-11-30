@@ -24,7 +24,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -153,6 +153,10 @@ class GlobalReadGovernor:
                 if cancel_token is not None and cancel_token.is_cancelled():
                     waited_ms = max(0, int((time.perf_counter_ns() - wait_start_ns) / 1_000_000))
                     return False, waited_ms, cancel_token.reason or "CANCELLED"
+
+                if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+                    waited_ms = max(0, int((time.perf_counter_ns() - wait_start_ns) / 1_000_000))
+                    return False, waited_ms, "DEADLINE_EXCEEDED_IN_QUEUE"
 
                 src_active = self._active_by_source.get(source_key, 0)
                 if (
@@ -354,6 +358,7 @@ class ReadTaskScheduler:
         *,
         sequential_registry: ReadToolRegistry | None = None,
         already_executed_signatures: set[str] | None = None,
+        already_refreshed_signatures: set[str] | None = None,
         remaining_read_budget: int | None = None,
         deadline_monotonic: float | None = None,
         check_guard: Callable[[str], None] | None = None,
@@ -365,6 +370,9 @@ class ReadTaskScheduler:
         batch_start_ns = time.perf_counter_ns()
         token = cancel_token or CancellationToken()
         seen_sigs: set[str] = set(already_executed_signatures or set())
+        refreshed_sigs = (
+            already_refreshed_signatures if already_refreshed_signatures is not None else set()
+        )
         budget_left = remaining_read_budget
 
         wave_index_by_id: dict[str, int] = {}
@@ -385,6 +393,7 @@ class ReadTaskScheduler:
 
         inflight_lock = threading.Lock()
         inflight_count = 0
+        started_tasks: dict[str, datetime] = {}
 
         def _remaining_seconds() -> float | None:
             if deadline_monotonic is None:
@@ -490,7 +499,7 @@ class ReadTaskScheduler:
                 )
 
             sig = make_tool_signature(task.tool_name, resolved_args)
-            if sig in seen_sigs:
+            if sig in seen_sigs and (not task.fresh_read_reason or sig in refreshed_sigs):
                 reason = (
                     f"Task '{tid}' ({task.tool_name}) skipped: identical read already executed."
                 )
@@ -517,6 +526,8 @@ class ReadTaskScheduler:
 
             if budget_left is not None:
                 budget_left -= 1
+            if sig in seen_sigs:
+                refreshed_sigs.add(sig)
             seen_sigs.add(sig)
             return resolved_args, None
 
@@ -526,11 +537,12 @@ class ReadTaskScheduler:
             *,
             use_sequential: bool,
             use_governor: bool,
+            permit_reserved: bool = False,
         ) -> ScheduledTaskOutcome:
             nonlocal inflight_count, max_observed_concurrency, total_queue_wait_ms
             w_idx = wave_index_by_id[task.task_id]
             queue_wait_ms = 0
-            permit_acquired = False
+            permit_acquired = permit_reserved
 
             if use_governor:
                 acquired, queue_wait_ms, rej = self._governor.acquire(
@@ -580,6 +592,16 @@ class ReadTaskScheduler:
                     )
 
                 with inflight_lock:
+                    # Serialize the actual start with coordinator cancellation snapshots.
+                    if token.is_cancelled():
+                        return _make_skipped(
+                            task,
+                            outcome_status="CANCELLED",
+                            lifecycle_state="CANCELLED",
+                            reason="Cancelled before underlying read started.",
+                            resolved_args=resolved_args,
+                        )
+                    started_tasks[task.task_id] = datetime.now(UTC)
                     inflight_count += 1
                     if inflight_count > max_observed_concurrency:
                         max_observed_concurrency = inflight_count
@@ -609,7 +631,9 @@ class ReadTaskScheduler:
                     completed_at = datetime.now(UTC)
 
                     # Late-result fencing: if investigation was cancelled or timed out mid-flight
-                    if token.is_cancelled():
+                    if token.is_cancelled() or (
+                        deadline_monotonic is not None and time.monotonic() >= deadline_monotonic
+                    ):
                         return ScheduledTaskOutcome(
                             task_id=task.task_id,
                             batch_id=batch_id,
@@ -620,7 +644,11 @@ class ReadTaskScheduler:
                             lifecycle_state="DISCARDED_LATE_RESULT",
                             started=True,
                             tool_result=None,
-                            failure_category="CONTROLLER_REVOKED",
+                            failure_category=(
+                                "CONTROLLER_REVOKED"
+                                if token.is_cancelled()
+                                else "SCHEDULER_DEADLINE"
+                            ),
                             skip_reason=(
                                 "Late result discarded after investigation cancellation "
                                 f"({token.reason or 'CANCELLED'})."
@@ -737,300 +765,170 @@ class ReadTaskScheduler:
                 token.cancel(f"{type(exc).__name__}:{stage}")
                 raise
 
-        # --- EXECUTION PATH 1: Deterministic Sequential Replay (Track A / c=1) ---
-        if self._deterministic_replay or len(graph.tasks_by_id) == 1:
-            for wave_idx, wave_task_ids in enumerate(graph.waves):
-                _run_coordinator_guard(f"before_batch_wave_{wave_idx}")
-                for tid in wave_task_ids:
-                    r_args, skip_out = _prepare_task(tid)
-                    if skip_out is not None or r_args is None:
-                        assert skip_out is not None  # noqa: S101
-                        _record_outcome(skip_out)
-                        continue
-                    out = _exec_worker(
-                        graph.tasks_by_id[tid],
-                        r_args,
-                        use_sequential=True,
-                        use_governor=False,
-                    )
-                    _record_outcome(out)
+        # All asynchronous submissions hold a governor permit before entering the executor.
+        # This bounds its queue as well as active operations; waiting investigations poll on
+        # their coordinator, so a saturated merchant cannot occupy every worker thread.
+        pending_ids = list(graph.topological_order)
+        futures: dict[concurrent.futures.Future[ScheduledTaskOutcome], str] = {}
+        submitted_args: dict[str, dict[str, Any]] = {}
+        ready_since: dict[str, float] = {}
+        queue_delays: dict[str, int] = {}
+        abort_error: Exception | None = None
 
-        # --- EXECUTION PATH 2: Wave-Based Bounded Parallel (for A/B ablation) ---
-        elif self._scheduling_mode == "wave":
-            for wave_idx, wave_task_ids in enumerate(graph.waves):
-                _run_coordinator_guard(f"before_batch_wave_{wave_idx}")
-                dispatch_queue: list[tuple[ReadTaskSpec, dict[str, Any]]] = []
-                for tid in wave_task_ids:
-                    r_args, skip_out = _prepare_task(tid)
-                    if skip_out is not None or r_args is None:
-                        assert skip_out is not None  # noqa: S101
-                        _record_outcome(skip_out)
-                        continue
-                    dispatch_queue.append((graph.tasks_by_id[tid], r_args))
+        def _eligible(tid: str) -> bool:
+            if not all(dep in outcomes_by_id for dep in graph.tasks_by_id[tid].depends_on):
+                return False
+            if self._scheduling_mode == "wave":
+                return all(
+                    peer in outcomes_by_id
+                    for peer in graph.topological_order
+                    if wave_index_by_id[peer] < wave_index_by_id[tid]
+                )
+            return True
 
-                if not dispatch_queue:
-                    continue
-
-                if len(dispatch_queue) == 1:
-                    t0, a0 = dispatch_queue[0]
-                    _record_outcome(_exec_worker(t0, a0, use_sequential=False, use_governor=True))
-                    continue
-
-                # Respect per-investigation concurrency cap in chunks while sharing global governor
-                in_flight: dict[
-                    concurrent.futures.Future[ScheduledTaskOutcome],
-                    tuple[ReadTaskSpec, dict[str, Any]],
-                ] = {}
-                pending = list(dispatch_queue)
-                while pending or in_flight:
-                    while pending and len(in_flight) < self._max_concurrency and not has_timeout:
-                        if (
-                            deadline_monotonic is not None
-                            and time.monotonic() >= deadline_monotonic
-                        ):
-                            deadline_exceeded = True
-                            break
-                        t_next, a_next = pending.pop(0)
-                        fut = self._governor.submit(
-                            _exec_worker,
-                            t_next,
-                            a_next,
-                            use_sequential=False,
-                            use_governor=True,
-                        )
-                        in_flight[fut] = (t_next, a_next)
-
-                    if not in_flight:
-                        for t_rem, a_rem in pending:
-                            _record_outcome(
-                                _make_skipped(
-                                    t_rem,
-                                    outcome_status=(
-                                        "SKIPPED_AFTER_TIMEOUT"
-                                        if has_timeout
-                                        else "SKIPPED_DEADLINE"
-                                    ),
-                                    lifecycle_state=(
-                                        "SKIPPED_AFTER_TIMEOUT"
-                                        if has_timeout
-                                        else "SKIPPED_DEADLINE"
-                                    ),
-                                    reason=(
-                                        "Skipped after peer provider TIMEOUT."
-                                        if has_timeout
-                                        else "Investigation deadline reached before dispatch."
-                                    ),
-                                    failure_category=(
-                                        "PROVIDER_TIMEOUT" if has_timeout else "SCHEDULER_DEADLINE"
-                                    ),
-                                    resolved_args=a_rem,
-                                )
-                            )
-                        pending.clear()
-                        break
-
-                    wait_timeout = _remaining_seconds()
-                    if wait_timeout is not None and wait_timeout <= 0.0:
-                        done: set[concurrent.futures.Future[ScheduledTaskOutcome]] = set()
-                        not_done = set(in_flight.keys())
-                    else:
-                        done, not_done = concurrent.futures.wait(
-                            in_flight.keys(),
-                            timeout=wait_timeout,
-                            return_when=concurrent.futures.FIRST_COMPLETED,
-                        )
-
-                    for fut in done:
-                        in_flight.pop(fut, None)
-                        _record_outcome(fut.result())
-
-                    if not done and not_done:
-                        deadline_exceeded = True
-                        token.cancel("DEADLINE_EXCEEDED")
-                        for fut in list(not_done):
-                            t_late, a_late = in_flight.pop(fut)
-                            was_cancelled = fut.cancel()
-                            if was_cancelled:
-                                _record_outcome(
-                                    _make_skipped(
-                                        t_late,
-                                        outcome_status="SKIPPED_DEADLINE",
-                                        lifecycle_state="SKIPPED_DEADLINE",
-                                        reason=(
-                                            "Cancelled from queue before start due to deadline."
-                                        ),
-                                        failure_category="SCHEDULER_DEADLINE",
-                                        resolved_args=a_late,
-                                    )
-                                )
-                            else:
-                                # Already running thread keeps its governor permit until exit;
-                                # its late result is fenced and discarded.
-                                _record_outcome(
-                                    ScheduledTaskOutcome(
-                                        task_id=t_late.task_id,
-                                        batch_id=batch_id,
-                                        wave_index=wave_index_by_id[t_late.task_id],
-                                        tool_name=t_late.tool_name,
-                                        resolved_args=a_late,
-                                        outcome_status="DISCARDED_LATE_RESULT",
-                                        lifecycle_state="TIMED_OUT",
-                                        started=True,
-                                        tool_result=None,
-                                        failure_category="SCHEDULER_DEADLINE",
-                                        skip_reason=(
-                                            "In-flight read did not finish before investigation "
-                                            "deadline; late result discarded."
-                                        ),
-                                    )
-                                )
-                        for t_rem, a_rem in pending:
-                            _record_outcome(
-                                _make_skipped(
-                                    t_rem,
-                                    outcome_status="SKIPPED_DEADLINE",
-                                    lifecycle_state="SKIPPED_DEADLINE",
-                                    reason="Investigation deadline reached before dispatch.",
-                                    failure_category="SCHEDULER_DEADLINE",
-                                    resolved_args=a_rem,
-                                )
-                            )
-                        pending.clear()
-                        break
-
-        # --- EXECUTION PATH 3: Dependency-Ready Bounded Parallel (Default B1.1) ---
-        else:
-            _run_coordinator_guard("before_dependency_ready_batch")
-            remaining_deps: dict[str, int] = {
-                tid: len(task.depends_on) for tid, task in graph.tasks_by_id.items()
-            }
-            ready_queue: list[str] = sorted(tid for tid, deg in remaining_deps.items() if deg == 0)
-            in_flight_dr: dict[
-                concurrent.futures.Future[ScheduledTaskOutcome],
-                tuple[ReadTaskSpec, dict[str, Any]],
-            ] = {}
-
-            def _resolve_ready_or_skip() -> None:
-                while ready_queue and len(in_flight_dr) < self._max_concurrency:
-                    tid = ready_queue.pop(0)
-                    if tid in outcomes_by_id:
-                        continue
-                    r_args, skip_out = _prepare_task(tid)
-                    if skip_out is not None or r_args is None:
-                        assert skip_out is not None  # noqa: S101
-                        _record_outcome(skip_out)
-                        for child in graph.dependents.get(tid, ()):
-                            remaining_deps[child] -= 1
-                            if remaining_deps[child] == 0:
-                                ready_queue.append(child)
-                                ready_queue.sort()
-                        continue
-                    task_obj = graph.tasks_by_id[tid]
-                    fut = self._governor.submit(
-                        _exec_worker,
-                        task_obj,
-                        r_args,
-                        use_sequential=False,
-                        use_governor=True,
-                    )
-                    in_flight_dr[fut] = (task_obj, r_args)
-
-            _resolve_ready_or_skip()
-            while in_flight_dr:
-                wait_timeout = _remaining_seconds()
-                if wait_timeout is not None and wait_timeout <= 0.0:
-                    done_dr: set[concurrent.futures.Future[ScheduledTaskOutcome]] = set()
-                    not_done_dr = set(in_flight_dr.keys())
-                else:
-                    done_dr, not_done_dr = concurrent.futures.wait(
-                        in_flight_dr.keys(),
-                        timeout=wait_timeout,
-                        return_when=concurrent.futures.FIRST_COMPLETED,
-                    )
-
-                if not done_dr and not_done_dr:
+        try:
+            while pending_ids or futures:
+                _run_coordinator_guard("between_read_tasks")
+                remaining = _remaining_seconds()
+                if remaining is not None and remaining <= 0:
                     deadline_exceeded = True
-                    token.cancel("DEADLINE_EXCEEDED")
-                    for fut in list(not_done_dr):
-                        t_late, a_late = in_flight_dr.pop(fut)
-                        was_cancelled = fut.cancel()
-                        if was_cancelled:
-                            _record_outcome(
-                                _make_skipped(
-                                    t_late,
-                                    outcome_status="SKIPPED_DEADLINE",
-                                    lifecycle_state="SKIPPED_DEADLINE",
-                                    reason="Cancelled from queue before start due to deadline.",
-                                    failure_category="SCHEDULER_DEADLINE",
-                                    resolved_args=a_late,
-                                )
-                            )
-                        else:
-                            _record_outcome(
-                                ScheduledTaskOutcome(
-                                    task_id=t_late.task_id,
-                                    batch_id=batch_id,
-                                    wave_index=wave_index_by_id[t_late.task_id],
-                                    tool_name=t_late.tool_name,
-                                    resolved_args=a_late,
-                                    outcome_status="DISCARDED_LATE_RESULT",
-                                    lifecycle_state="TIMED_OUT",
-                                    started=True,
-                                    tool_result=None,
-                                    failure_category="SCHEDULER_DEADLINE",
-                                    skip_reason=(
-                                        "In-flight read did not finish before investigation "
-                                        "deadline; late result discarded."
-                                    ),
-                                )
-                            )
+                    break
+                if token.is_cancelled():
                     break
 
-                for fut in done_dr:
-                    in_flight_dr.pop(fut, None)
-                    out = fut.result()
-                    _record_outcome(out)
-                    for child in graph.dependents.get(out.task_id, ()):
-                        remaining_deps[child] -= 1
-                        if remaining_deps[child] == 0:
-                            ready_queue.append(child)
-                            ready_queue.sort()
-
-                _run_coordinator_guard("between_dependency_ready_tasks")
-                _resolve_ready_or_skip()
-
-            # Guarantee every planned task has an explicit outcome (e.g. after timeout/deadline)
-            for tid in graph.topological_order:
-                if tid not in outcomes_by_id:
-                    task_obj = graph.tasks_by_id[tid]
-                    if has_timeout:
-                        _record_outcome(
-                            _make_skipped(
-                                task_obj,
-                                outcome_status="SKIPPED_AFTER_TIMEOUT",
-                                lifecycle_state="SKIPPED_AFTER_TIMEOUT",
-                                reason="Skipped after upstream/peer provider TIMEOUT.",
-                                failure_category="PROVIDER_TIMEOUT",
-                            )
+                dispatched = False
+                for tid in list(pending_ids):
+                    if len(futures) >= self._max_concurrency:
+                        break
+                    if not _eligible(tid):
+                        continue
+                    ready_since.setdefault(tid, time.monotonic())
+                    # Do not reserve logical budget until a resource permit is available.
+                    # Short waits permit authoritative fencing checks even during saturation.
+                    poll_deadline = time.monotonic() + 0.02
+                    if deadline_monotonic is not None:
+                        poll_deadline = min(poll_deadline, deadline_monotonic)
+                    acquired, _, _ = self._governor.acquire(
+                        self._source_key,
+                        deadline_monotonic=poll_deadline,
+                        cancel_token=token,
+                    )
+                    if not acquired:
+                        break
+                    try:
+                        args, skipped = _prepare_task(tid)
+                    except BaseException:
+                        self._governor.release(self._source_key)
+                        raise
+                    pending_ids.remove(tid)
+                    if skipped is not None or args is None:
+                        self._governor.release(self._source_key)
+                        assert skipped is not None  # noqa: S101
+                        _record_outcome(skipped)
+                        continue
+                    submitted_args[tid] = args
+                    queue_ms = max(0, int((time.monotonic() - ready_since[tid]) * 1000))
+                    queue_delays[tid] = queue_ms
+                    total_queue_wait_ms += queue_ms
+                    if self._deterministic_replay:
+                        # Caller-owned registry preserves the benchmark virtual clock.
+                        out = _exec_worker(
+                            graph.tasks_by_id[tid],
+                            args,
+                            use_sequential=True,
+                            use_governor=False,
+                            permit_reserved=True,
                         )
-                    elif deadline_exceeded:
-                        _record_outcome(
-                            _make_skipped(
-                                task_obj,
-                                outcome_status="SKIPPED_DEADLINE",
-                                lifecycle_state="SKIPPED_DEADLINE",
-                                reason="Skipped after investigation deadline expiration.",
-                                failure_category="SCHEDULER_DEADLINE",
-                            )
-                        )
+                        _record_outcome(replace(out, queue_wait_ms=queue_ms))
+                        _run_coordinator_guard("after_sequential_read")
                     else:
+                        try:
+                            fut = self._governor.submit(
+                                _exec_worker,
+                                graph.tasks_by_id[tid],
+                                args,
+                                use_sequential=False,
+                                use_governor=False,
+                                permit_reserved=True,
+                            )
+                        except BaseException:
+                            self._governor.release(self._source_key)
+                            raise
+                        futures[fut] = tid
+                    dispatched = True
+
+                if futures:
+                    remaining = _remaining_seconds()
+                    done, _ = concurrent.futures.wait(
+                        futures,
+                        timeout=min(0.02, max(0.0, remaining)) if remaining is not None else 0.02,
+                        return_when=concurrent.futures.FIRST_COMPLETED,
+                    )
+                    # Check fencing before admitting ANY result into the dependency set.
+                    _run_coordinator_guard("before_collecting_read_results")
+                    for fut in sorted(
+                        done, key=lambda f: graph.topological_order.index(futures[f])
+                    ):
+                        tid = futures.pop(fut)
+                        # Actual ready-to-dispatch delay was recorded separately above.
+                        out = fut.result()
+                        _record_outcome(replace(out, queue_wait_ms=queue_delays.get(tid, 0)))
+                elif not dispatched and pending_ids:
+                    # No eligible tasks means the already validated graph was mutated.
+                    if not any(_eligible(tid) for tid in pending_ids):
+                        raise RuntimeError("Validated task graph no longer has an eligible node")
+        except Exception as exc:
+            abort_error = exc
+        finally:
+            if futures or pending_ids or abort_error is not None:
+                with inflight_lock:
+                    token.cancel(
+                        "SCHEDULER_ABORTED"
+                        if abort_error
+                        else ("DEADLINE_EXCEEDED" if deadline_exceeded else "CANCELLED")
+                    )
+                    start_snapshot = dict(started_tasks)
+                for fut, tid in list(futures.items()):
+                    # A queued future still owns a permit. Cancellation transfers release to
+                    # the coordinator; a running worker retains ownership until its finally.
+                    if fut.cancel():
+                        self._governor.release(self._source_key)
+                    if tid in start_snapshot:
+                        _record_outcome(
+                            ScheduledTaskOutcome(
+                                task_id=tid,
+                                batch_id=batch_id,
+                                wave_index=wave_index_by_id[tid],
+                                tool_name=graph.tasks_by_id[tid].tool_name,
+                                resolved_args=submitted_args[tid],
+                                outcome_status="DISCARDED_LATE_RESULT",
+                                lifecycle_state="TIMED_OUT" if deadline_exceeded else "CANCELLED",
+                                started=True,
+                                started_at=start_snapshot[tid],
+                                failure_category="SCHEDULER_DEADLINE"
+                                if deadline_exceeded
+                                else "CONTROLLER_REVOKED",
+                                queue_wait_ms=queue_delays.get(tid, 0),
+                            )
+                        )
+                for tid in graph.topological_order:
+                    if tid not in outcomes_by_id:
                         _record_outcome(
                             _make_skipped(
-                                task_obj,
-                                outcome_status="SKIPPED_DEPENDENCY",
-                                lifecycle_state="SKIPPED_DEPENDENCY",
-                                reason="Upstream dependency did not complete.",
-                                failure_category="DEPENDENCY_FAILURE",
+                                graph.tasks_by_id[tid],
+                                outcome_status="SKIPPED_DEADLINE"
+                                if deadline_exceeded
+                                else "CANCELLED",
+                                lifecycle_state="SKIPPED_DEADLINE"
+                                if deadline_exceeded
+                                else "CANCELLED",
+                                reason="Investigation deadline expired."
+                                if deadline_exceeded
+                                else "Investigation cancelled before read start.",
+                                failure_category="SCHEDULER_DEADLINE"
+                                if deadline_exceeded
+                                else "CONTROLLER_REVOKED",
+                                resolved_args=submitted_args.get(tid),
                             )
                         )
 
@@ -1053,7 +951,7 @@ class ReadTaskScheduler:
         skipped_count = len(ordered_outcomes) - started_count
         wall_ms = max(0, int((time.perf_counter_ns() - batch_start_ns) / 1_000_000))
 
-        return BatchExecutionResult(
+        batch_result = BatchExecutionResult(
             batch_id=batch_id,
             graph_depth=graph.depth,
             wave_count=len(graph.waves),
@@ -1076,3 +974,9 @@ class ReadTaskScheduler:
             scheduling_mode=self._scheduling_mode,
             replan_notes=tuple(replan_notes),
         )
+
+        if abort_error is not None:
+            # Preserve fencing exception types while exposing complete audit/budget outcomes.
+            abort_error.batch_result = batch_result  # type: ignore[attr-defined]
+            raise abort_error
+        return batch_result

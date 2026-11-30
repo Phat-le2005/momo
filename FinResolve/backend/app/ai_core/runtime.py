@@ -21,7 +21,6 @@ Hard Domain Invariants:
 
 from __future__ import annotations
 
-import json
 import re
 import time
 import uuid
@@ -45,11 +44,18 @@ from app.ai_core.schemas import (
     is_strict_int,
 )
 from app.ai_core.task_graph import (
+    ScopeExpectation,
     TaskGraphValidationError,
     make_tool_signature,
+    normalize_tool_output,
     validate_read_task_graph,
 )
-from app.ai_core.task_scheduler import ReadTaskScheduler
+from app.ai_core.task_scheduler import (
+    CancellationToken,
+    GlobalReadGovernor,
+    ReadTaskScheduler,
+    SchedulingMode,
+)
 from app.ai_core.telemetry import (
     BudgetExhaustedError,
     JobCancelledError,
@@ -57,6 +63,7 @@ from app.ai_core.telemetry import (
     LlmInvocationRecord,
     assert_execution_fencing_in_txn,
     get_execution_context,
+    investigation_deadline_scope,
 )
 from app.ai_core.understanding import analyze_vietnamese_complaint
 from app.cases.state_machine import can_transition, transition_case
@@ -76,6 +83,7 @@ from app.models.enums import (
     RiskLevel,
     RiskResponse,
 )
+from app.models.monitoring import CommerceSourceBinding
 from app.models.risk import RiskSignal
 from app.models.simulator import SimOrder, SimPayment, SimRefund
 
@@ -282,6 +290,8 @@ class BoundedAgentRuntime:
         max_graph_depth: int | None = None,
         max_total_read_tools: int | None = None,
         deterministic_replay: bool = False,
+        scheduler_mode: SchedulingMode | None = None,
+        scheduler_governor: GlobalReadGovernor | None = None,
         scheduler_session_factory: Callable[[], Session] | None = None,
         scheduler_tool_executor_factory: Callable[[], Callable[[str, dict[str, Any]], ToolResult]]
         | None = None,
@@ -335,6 +345,8 @@ class BoundedAgentRuntime:
             ),
         )
         self._deterministic_replay = bool(deterministic_replay)
+        self._scheduler_mode: SchedulingMode = scheduler_mode or settings.agent_scheduler_mode
+        self._scheduler_governor = scheduler_governor
         self._scheduler_session_factory = scheduler_session_factory
         self._scheduler_tool_executor_factory = scheduler_tool_executor_factory
 
@@ -631,9 +643,27 @@ class BoundedAgentRuntime:
             source_binding_id=case.source_binding_id,
         )
 
+        binding = (
+            self._db.get(CommerceSourceBinding, case.source_binding_id)
+            if (case.source_binding_id and case.source_system == "COMMERCE_HTTP")
+            else None
+        )
+        scope = (
+            ScopeExpectation(
+                merchant_id=binding.merchant_id,
+                commerce_session_id=binding.commerce_session_id,
+                world_epoch=binding.commerce_world_epoch,
+                source_binding_id=binding.id,
+            )
+            if binding is not None
+            else None
+        )
+        cancel_token = CancellationToken()
+        investigation_deadline = start_monotonic + self._max_wall_time_seconds
         tool_observations: list[ToolObservationRecord] = []
         step_traces: list[InvestigationStepTrace] = []
         executed_tool_signatures: set[str] = set()
+        refreshed_tool_signatures: set[str] = set()
         proposed_action_ids: list[str] = []
         risk_signal_ids: list[str] = []
 
@@ -641,6 +671,10 @@ class BoundedAgentRuntime:
         replans_used = 0
         total_tokens_used = 0
         total_tool_executions = 0
+        completed_tool_executions = 0
+        skipped_tool_tasks = 0
+        discarded_late_results = 0
+        total_queue_wait_ms = 0
         batch_count = 0
         max_concurrent_reads = 0
         graph_depths: list[int] = []
@@ -747,7 +781,10 @@ class BoundedAgentRuntime:
             plan_error: str | None = None
             invocation = None
             try:
-                invocation = self._adapter.generate_plan(context)
+                with investigation_deadline_scope(investigation_deadline):
+                    invocation = self._adapter.generate_plan(context)
+                if time.monotonic() >= investigation_deadline:
+                    raise TimeoutError("Planner returned after investigation deadline")
                 if not isinstance(invocation.plan.case_id, str) or (
                     invocation.plan.case_id != case_id
                 ):
@@ -878,7 +915,7 @@ class BoundedAgentRuntime:
             if step_kind == PlanStepKind.READ_TOOL:
                 tool_name = str(plan.next_step.tool_name)
                 tool_args = dict(plan.next_step.args)
-                signature = f"{tool_name}:{json.dumps(tool_args, sort_keys=True, default=str)}"
+                signature = make_tool_signature(tool_name, tool_args)
 
                 # Prevent duplicate tool call loops
                 if signature in executed_tool_signatures:
@@ -937,7 +974,16 @@ class BoundedAgentRuntime:
                     tool_name,
                     tool_args,
                     simulate_timeout=simulate_timeout,
+                    timeout_seconds=max(0.0, investigation_deadline - time.monotonic()),
                 )
+                completed_tool_executions += 1
+                if time.monotonic() >= investigation_deadline:
+                    stop_reason = "TIME_BUDGET_EXCEEDED"
+                    discarded_late_results += 1
+                    case = self._safe_transition(
+                        case, CaseState.ESCALATED, reason="Investigation deadline expired."
+                    )
+                    break
                 if exec_ctx is not None:
                     exec_ctx.check_guard(f"after_tool_{tool_name}")
                     exec_ctx.emit_activity(
@@ -1081,6 +1127,7 @@ class BoundedAgentRuntime:
                         max_tasks=self._max_batch_tasks,
                         max_depth=self._max_graph_depth,
                         already_executed_signatures=executed_tool_signatures,
+                        source_system=case.source_system,
                     )
                 except TaskGraphValidationError as graph_err:
                     replans_used += 1
@@ -1147,6 +1194,9 @@ class BoundedAgentRuntime:
                     source_system=case.source_system,
                     source_binding_id=case.source_binding_id,
                     max_concurrency=self._max_parallel_reads,
+                    scope_expectation=scope,
+                    governor=self._scheduler_governor,
+                    scheduling_mode=self._scheduler_mode,
                     deterministic_replay=self._deterministic_replay,
                     session_factory=self._scheduler_session_factory,
                     tool_executor_factory=self._scheduler_tool_executor_factory,
@@ -1156,10 +1206,12 @@ class BoundedAgentRuntime:
                     validated_graph,
                     sequential_registry=tool_registry,
                     already_executed_signatures=executed_tool_signatures,
+                    already_refreshed_signatures=refreshed_tool_signatures,
                     remaining_read_budget=remaining_reads,
                     deadline_monotonic=deadline_mono,
                     check_guard=exec_ctx.check_guard if exec_ctx is not None else None,
                     simulate_timeout=simulate_timeout,
+                    cancel_token=cancel_token,
                 )
 
                 if exec_ctx is not None:
@@ -1175,12 +1227,41 @@ class BoundedAgentRuntime:
 
                 batch_count += 1
                 graph_depths.append(batch_res.graph_depth)
-                total_tool_executions += batch_res.executed_count
+                total_tool_executions += batch_res.started_count
+                completed_tool_executions += batch_res.completed_count
+                skipped_tool_tasks += batch_res.skipped_count
+                discarded_late_results += batch_res.discarded_late_count
+                total_queue_wait_ms += batch_res.total_queue_wait_ms
                 if batch_res.max_observed_concurrency > max_concurrent_reads:
                     max_concurrent_reads = batch_res.max_observed_concurrency
 
                 batch_obs_records: list[ToolObservationRecord] = []
                 for outcome in batch_res.task_outcomes:
+                    self._record_event(
+                        case=case,
+                        event_type="TOOL_TASK_OUTCOME",
+                        payload={
+                            "run_id": effective_run_id,
+                            "batch_id": batch_res.batch_id,
+                            "task_id": outcome.task_id,
+                            "tool_name": outcome.tool_name,
+                            "lifecycle_state": outcome.lifecycle_state,
+                            "started": outcome.started,
+                            "failure_category": outcome.failure_category,
+                            "skip_reason": outcome.skip_reason,
+                            "queue_wait_ms": outcome.queue_wait_ms,
+                            "started_at": outcome.started_at.isoformat()
+                            if outcome.started_at
+                            else None,
+                            "completed_at": outcome.completed_at.isoformat()
+                            if outcome.completed_at
+                            else None,
+                        },
+                    )
+                    if outcome.started:
+                        executed_tool_signatures.add(
+                            make_tool_signature(outcome.tool_name, outcome.resolved_args)
+                        )
                     if outcome.tool_result is None:
                         continue
                     t_res = outcome.tool_result
@@ -1204,6 +1285,19 @@ class BoundedAgentRuntime:
                             "task_id": outcome.task_id,
                             "batch_id": batch_res.batch_id,
                             "wave_index": outcome.wave_index,
+                            "investigation_id": effective_run_id,
+                            "source_binding_id": case.source_binding_id,
+                            "lifecycle_state": outcome.lifecycle_state,
+                            "queue_wait_ms": outcome.queue_wait_ms,
+                            "started_at": outcome.started_at.isoformat()
+                            if outcome.started_at
+                            else None,
+                            "completed_at": outcome.completed_at.isoformat()
+                            if outcome.completed_at
+                            else None,
+                            "normalized_refs": outcome.normalized_refs.to_provenance_dict()
+                            if outcome.normalized_refs
+                            else None,
                             "duration_ms": outcome.duration_ms,
                             "status": t_res.status,
                             "source_mode": t_res.source_mode,
@@ -1231,6 +1325,13 @@ class BoundedAgentRuntime:
                         batch_id=batch_res.batch_id,
                         task_id=outcome.task_id,
                         duration_ms=outcome.duration_ms,
+                        lifecycle_state=outcome.lifecycle_state,
+                        queue_wait_ms=outcome.queue_wait_ms,
+                        started_at=outcome.started_at,
+                        completed_at=outcome.completed_at,
+                        normalized_refs=outcome.normalized_refs.to_provenance_dict()
+                        if outcome.normalized_refs
+                        else None,
                     )
                     tool_observations.append(obs_rec)
                     batch_obs_records.append(obs_rec)
@@ -1287,6 +1388,13 @@ class BoundedAgentRuntime:
                         batch_observations=batch_obs_records,
                     )
                 )
+
+                if batch_res.deadline_exceeded:
+                    stop_reason = "TIME_BUDGET_EXCEEDED"
+                    case = self._safe_transition(
+                        case, CaseState.ESCALATED, reason="Investigation deadline expired."
+                    )
+                    break
 
                 if batch_res.has_timeout:
                     stop_reason = "PROVIDER_TIMEOUT_UNKNOWN"
@@ -1548,6 +1656,11 @@ class BoundedAgentRuntime:
             risk_signal_ids=risk_signal_ids,
             planner_rounds=steps_executed,
             total_tool_executions=total_tool_executions,
+            started_tool_executions=total_tool_executions,
+            completed_tool_executions=completed_tool_executions,
+            skipped_tool_tasks=skipped_tool_tasks,
+            discarded_late_results=discarded_late_results,
+            total_queue_wait_ms=total_queue_wait_ms,
             batch_count=batch_count,
             max_concurrent_reads=max_concurrent_reads,
             graph_depths=graph_depths,
@@ -1571,27 +1684,41 @@ class BoundedAgentRuntime:
             if obs.status != "OK":
                 continue
             evidence_ids.append(obs.evidence_id)
-            if obs.tool_name == "get_order":
-                if obs.data.get("found") is True and not obs.data.get("is_ambiguous"):
-                    oid = obs.data.get("order_id")
-                    if isinstance(oid, str) and oid.strip():
-                        observed_order_ids.add(oid.strip())
-            elif obs.tool_name == "find_payment_candidates":
-                if not obs.data.get("is_ambiguous") and not obs.data.get(
-                    "unanchored_amount_search"
-                ):
-                    cands = obs.data.get("candidates")
-                    if isinstance(cands, list) and len(cands) == 1:
-                        cand = cands[0]
-                        if isinstance(cand, dict):
-                            pid = cand.get("payment_id")
-                            if isinstance(pid, str) and pid.strip():
-                                observed_payments[pid.strip()] = cand
-            elif obs.tool_name == "get_payment_record":
-                if obs.data.get("found") is True:
-                    pid = obs.data.get("payment_id")
-                    if isinstance(pid, str) and pid.strip():
-                        observed_payments[pid.strip()] = obs.data
+            refs = normalize_tool_output(
+                obs.tool_name,
+                ToolResult(
+                    tool_name=obs.tool_name,
+                    status=obs.status,
+                    source=obs.source,
+                    source_ref=obs.source_ref,
+                    source_mode=obs.source_mode,
+                    observed_at=obs.observed_at,
+                    data=obs.data,
+                ),
+            )
+            if (
+                refs.scope_mismatch
+                or refs.is_ambiguous
+                or refs.requires_identifier
+                or refs.truncated
+            ):
+                continue
+            if obs.tool_name == "get_order" and refs.order_id:
+                observed_order_ids.add(refs.order_id)
+            if (
+                obs.tool_name in ("get_payment_record", "find_payment_candidates")
+                and refs.payment_id
+            ):
+                raw = obs.data.get("payment")
+                if not isinstance(raw, dict):
+                    candidates = obs.data.get("candidates")
+                    raw = (
+                        candidates[0]
+                        if isinstance(candidates, list) and len(candidates) == 1
+                        else obs.data
+                    )
+                if isinstance(raw, dict):
+                    observed_payments[refs.payment_id] = raw
 
         return observed_order_ids, observed_payments, evidence_ids
 

@@ -334,6 +334,13 @@ def _run_replanning_test(
     db_session.commit()
 
     class FakeCommerceConnector:
+        merchant_id = "MERCHANT_FINSHOP_01"
+        commerce_session_id = "CSESS_FINSHOP_DEFAULT_01"
+        world_epoch = 1
+
+        def with_timeout(self, timeout_seconds: float):
+            return self
+
         def get_order(self, order_id: str) -> dict[str, object]:
             return {
                 "endpoint": f"/api/v1/service/orders/{order_id}",

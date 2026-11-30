@@ -13,6 +13,7 @@ Security & Boundary Invariants:
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import urlparse
@@ -157,6 +158,7 @@ class CommerceReadConnector:
         self.commerce_session_id = commerce_session_id
         self.world_epoch = world_epoch
         self.timeout_seconds = timeout_seconds
+        self._deadline_monotonic: float | None = None
         self.max_retries = max(0, min(max_retries, 3))
         self._transport = transport
 
@@ -176,17 +178,19 @@ class CommerceReadConnector:
 
     def with_timeout(self, timeout_seconds: float) -> CommerceReadConnector:
         """Return a shallow clone bounded by `min(self.timeout_seconds, timeout_seconds)`."""
-        bounded = max(0.05, min(self.timeout_seconds, float(timeout_seconds)))
-        return CommerceReadConnector(
+        bounded = max(0.001, min(self.timeout_seconds, float(timeout_seconds)))
+        clone = CommerceReadConnector(
             base_url=self.base_url,
             service_key=self._service_key,
             merchant_id=self.merchant_id,
             commerce_session_id=self.commerce_session_id,
             world_epoch=self.world_epoch,
             timeout_seconds=bounded,
-            max_retries=0 if bounded < 1.0 else self.max_retries,
+            max_retries=0,
             transport=self._transport,
         )
+        clone._deadline_monotonic = time.monotonic() + max(0, timeout_seconds)
+        return clone
 
     def _request_json(
         self, path: str, *, params: dict[str, Any] | None = None
@@ -198,14 +202,22 @@ class CommerceReadConnector:
         url = f"{self.base_url}{path}"
         last_err: Exception | None = None
         for attempt in range(self.max_retries + 1):
+            deadline = getattr(self, "_deadline_monotonic", None)
+            remaining = (
+                deadline - time.monotonic() if deadline is not None else self.timeout_seconds
+            )
+            if remaining <= 0:
+                raise CommerceConnectorError("Investigation HTTP deadline expired", retryable=False)
             try:
                 with httpx.Client(
-                    timeout=self.timeout_seconds,
+                    timeout=min(self.timeout_seconds, remaining),
                     transport=self._transport,
                     follow_redirects=False,
                 ) as client:
                     resp = client.get(url, headers=self._headers(), params=params)
                 observed_at = datetime.now(UTC)
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise CommerceConnectorError("Late HTTP result discarded", retryable=False)
                 if resp.status_code == 200:
                     return resp.json(), observed_at
                 if 300 <= resp.status_code < 400:

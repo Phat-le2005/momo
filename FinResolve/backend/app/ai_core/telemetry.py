@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
@@ -58,6 +59,24 @@ _CURRENT_EXECUTION_CONTEXT: ContextVar[RuntimeExecutionContext | None] = Context
     "finresolve_supervisor_exec_ctx",
     default=None,
 )
+
+_INVESTIGATION_DEADLINE: ContextVar[float | None] = ContextVar(
+    "finresolve_investigation_deadline", default=None
+)
+
+
+def get_investigation_deadline() -> float | None:
+    return _INVESTIGATION_DEADLINE.get()
+
+
+@contextmanager
+def investigation_deadline_scope(deadline: float) -> Iterator[None]:
+    parent = get_investigation_deadline()
+    token = _INVESTIGATION_DEADLINE.set(min(parent, deadline) if parent else deadline)
+    try:
+        yield
+    finally:
+        _INVESTIGATION_DEADLINE.reset(token)
 
 
 def get_execution_context() -> RuntimeExecutionContext | None:

@@ -234,6 +234,7 @@ class ReadToolRegistry:
             conn = conn.with_timeout(timeout_seconds)
 
         scope_meta = {
+            "source_binding_id": self._source_binding_id,
             "merchant_id": conn.merchant_id,
             "commerce_session_id": conn.commerce_session_id,
             "world_epoch": conn.world_epoch,
@@ -657,8 +658,6 @@ class ReadToolRegistry:
                 sku = _safe_str(args, "sku") or None
                 inv_order_id = _safe_str(args, "order_id") or None
                 target_variant_ids: set[str] = set()
-                if variant_id:
-                    target_variant_ids.add(variant_id)
                 if inv_order_id:
                     order_env = conn.get_order(inv_order_id)
                     raw_ord = order_env.get("data")
@@ -670,11 +669,15 @@ class ReadToolRegistry:
                     variant_id=variant_id if (variant_id and not inv_order_id and not sku) else None
                 )
                 filtered_inv = [row for row in inv if isinstance(row, dict)]
-                if target_variant_ids:
+                if inv_order_id:
                     filtered_inv = [
                         row
                         for row in filtered_inv
                         if str(row.get("variant_id")) in target_variant_ids
+                    ]
+                if variant_id:
+                    filtered_inv = [
+                        row for row in filtered_inv if str(row.get("variant_id")) == variant_id
                     ]
                 if sku:
                     sku_low = sku.lower()
@@ -854,6 +857,11 @@ class ReadToolRegistry:
         customer_phone = _safe_str(args, "customer_phone")
         amount = _safe_pos_int(args, "amount")
 
+        def matches(order: SimOrder) -> bool:
+            return (not customer_phone or order.customer_phone == customer_phone) and (
+                amount is None or order.amount == amount
+            )
+
         if order_id:
             # 1. Exact match within session
             exact = self._db.scalar(
@@ -862,7 +870,7 @@ class ReadToolRegistry:
                 .where(SimOrder.session_id == self._session_id, SimOrder.id == order_id)
             )
             if exact is not None:
-                return [exact], False, "exact_order_id"
+                return [exact] if matches(exact) else [], False, "exact_order_id"
 
             # 2. Prefix match within session (require at least 5 chars e.g. "ORD-S" or "ORD-SYNC")
             if len(order_id) >= 5:
@@ -878,7 +886,7 @@ class ReadToolRegistry:
                     ).all()
                 )
                 if prefix_matches:
-                    return prefix_matches, False, "prefix_order_id"
+                    return [o for o in prefix_matches if matches(o)], False, "prefix_order_id"
 
             return [], False, "order_id_not_found"
 
@@ -894,7 +902,7 @@ class ReadToolRegistry:
                     .order_by(SimOrder.created_at.asc())
                 ).all()
             )
-            return by_phone, False, "customer_phone"
+            return [o for o in by_phone if matches(o)], False, "customer_phone"
 
         if amount is not None:
             by_amount = list(
@@ -1265,21 +1273,13 @@ class ReadToolRegistry:
                 data={"timed_out": True, "outcome": "UNKNOWN"},
             )
 
-        payment: SimPayment | None = None
+        stmt = select(SimPayment).where(SimPayment.session_id == self._session_id)
         if payment_id:
-            payment = self._db.scalar(
-                select(SimPayment).where(
-                    SimPayment.session_id == self._session_id,
-                    SimPayment.id == payment_id,
-                )
-            )
-        if payment is None and provider_ref:
-            payment = self._db.scalar(
-                select(SimPayment).where(
-                    SimPayment.session_id == self._session_id,
-                    SimPayment.provider_ref == provider_ref,
-                )
-            )
+            stmt = stmt.where(SimPayment.id == payment_id)
+        if provider_ref:
+            stmt = stmt.where(SimPayment.provider_ref == provider_ref)
+        matches = list(self._db.scalars(stmt).all())
+        payment = matches[0] if len(matches) == 1 else None
 
         if payment is None:
             return ToolResult(
@@ -1564,33 +1564,24 @@ class ReadToolRegistry:
         sku = _safe_str(args, "sku")
         order_id_arg = _safe_str(args, "order_id")
 
-        product_ids: list[str] = []
-        if product_id:
-            product_ids.append(product_id)
-
-        if sku:
-            prod_by_sku = self._db.scalars(
-                select(Product).where(
-                    Product.session_id == self._session_id,
-                    Product.sku.ilike(f"{sku}%"),
-                )
-            ).all()
-            product_ids.extend(p.id for p in prod_by_sku)
-
-        if order_id_arg:
-            resolved_order = self._resolve_unique_order({"order_id": order_id_arg})
-            if resolved_order is not None:
-                items = self._db.scalars(
-                    select(OrderItem).where(
-                        OrderItem.session_id == self._session_id,
-                        OrderItem.order_id == resolved_order.id,
-                    )
-                ).all()
-                product_ids.extend(i.product_id for i in items)
-
         stmt = select(InventoryLevel).where(InventoryLevel.session_id == self._session_id)
-        if product_ids:
-            stmt = stmt.where(InventoryLevel.product_id.in_(product_ids))
+        if product_id:
+            stmt = stmt.where(InventoryLevel.product_id == product_id)
+        if sku:
+            products = select(Product.id).where(
+                Product.session_id == self._session_id, Product.sku == sku
+            )
+            stmt = stmt.where(InventoryLevel.product_id.in_(products))
+        if order_id_arg:
+            order = self._resolve_unique_order({"order_id": order_id_arg})
+            products = select(OrderItem.product_id).where(
+                OrderItem.session_id == self._session_id,
+                OrderItem.order_id == (order.id if order else "__MISSING_ORDER__"),
+            )
+            stmt = stmt.where(InventoryLevel.product_id.in_(products))
+        warehouse_id = _safe_str(args, "warehouse_id")
+        if warehouse_id:
+            stmt = stmt.where(InventoryLevel.warehouse_id == warehouse_id)
 
         levels = self._db.scalars(stmt).all()
         products_map = {

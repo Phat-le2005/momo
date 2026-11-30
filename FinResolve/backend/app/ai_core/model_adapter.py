@@ -32,6 +32,7 @@ from app.ai_core.schemas import (
 from app.ai_core.telemetry import (
     LlmInvocationRecord,
     get_execution_context,
+    get_investigation_deadline,
     sanitize_provider_error,
 )
 from app.core.config import ModelMode, Settings, get_settings
@@ -184,6 +185,9 @@ class LLMModelAdapter:
         self._last_retry_count = 0
         self._last_fallback_reason = None
         deadline = time.monotonic() + max(self._timeout * 1.8, 15.0)
+        investigation_deadline = get_investigation_deadline()
+        if investigation_deadline is not None:
+            deadline = min(deadline, investigation_deadline)
 
         try:
             client = self._http_client or httpx.Client(timeout=self._timeout)
@@ -205,9 +209,17 @@ class LLMModelAdapter:
                     max_attempts = 1 + retry_budget
                     for attempt in range(max_attempts):
                         try:
+                            remaining = deadline - time.monotonic()
+                            if remaining <= 0:
+                                raise TimeoutError("Investigation planner deadline expired")
+                            if exec_ctx is not None:
+                                exec_ctx.check_guard("before_provider_attempt")
+                            client.timeout = httpx.Timeout(min(self._timeout, remaining))
                             content, p_tok, c_tok, t_tok = self._dispatch_provider_once(
                                 client, system_prompt, user_message, active_model
                             )
+                            if time.monotonic() >= deadline:
+                                raise TimeoutError("Provider result exceeded planner deadline")
                             self._last_used_model = active_model
                             succeeded = True
                             break

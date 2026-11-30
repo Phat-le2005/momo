@@ -25,7 +25,7 @@ from app.ai_core.schemas import (
     VietnameseCaseUnderstanding,
 )
 from app.ai_core.understanding import analyze_vietnamese_complaint
-from app.connectors.tool_contracts import read_tool_input_schemas
+from app.connectors.tool_contracts import read_tool_contracts_for_source
 from app.models.cases import Case, Evidence
 from app.models.enums import EvidenceKind
 
@@ -50,6 +50,7 @@ class ObservedFactItem(BaseModel):
 class InvestigationContext(BaseModel):
     """Bounded, structured context passed to a ModelAdapter at each planner step."""
 
+    source_system: str = "SIMULATOR"
     case_id: str
     session_id: str
     case_type: str
@@ -133,6 +134,7 @@ class ContextBuilder:
             understanding = analyze_vietnamese_complaint(intake_text, case_type=case.type)
 
         return InvestigationContext(
+            source_system=case.source_system,
             case_id=case.id,
             session_id=self._session_id,
             case_type=case.type,
@@ -257,7 +259,7 @@ class ContextBuilder:
                 for t in context.tool_observations
             ],
             "validation_error_feedback": context.validation_error_feedback,
-            "read_tool_input_schemas": read_tool_input_schemas(),
+            "read_tool_input_schemas": read_tool_contracts_for_source(context.source_system),
         }
         if context.parallel_tools_enabled:
             user_payload["supported_task_output_fields"] = {

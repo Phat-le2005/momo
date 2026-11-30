@@ -258,6 +258,7 @@ class ReadTaskSpec(BaseModel):
     args: dict[str, Any] = Field(default_factory=dict)
     depends_on: list[str] = Field(default_factory=list)
     arg_refs: dict[str, TaskOutputRef] = Field(default_factory=dict)
+    fresh_read_reason: str | None = Field(default=None, min_length=8, max_length=240)
 
     @model_validator(mode="after")
     def _validate_task_safety(self) -> ReadTaskSpec:
@@ -336,6 +337,8 @@ class NextStep(BaseModel):
                 )
 
         elif self.kind == PlanStepKind.READ_TOOL_BATCH:
+            if self.args or self.tool_name is not None:
+                raise ValueError("READ_TOOL_BATCH only accepts tasks, without batch args/tool_name")
             if not self.tasks:
                 raise ValueError(
                     "next_step.tasks must contain at least 1 task when kind is READ_TOOL_BATCH"
@@ -456,6 +459,11 @@ class ToolObservationRecord(BaseModel):
     batch_id: str | None = None
     task_id: str | None = None
     duration_ms: int | None = None
+    lifecycle_state: str | None = None
+    queue_wait_ms: int | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    normalized_refs: dict[str, Any] | None = None
 
 
 class InvestigationStepTrace(BaseModel):
@@ -496,6 +504,11 @@ class InvestigationRunResult(BaseModel):
     # Research B1 efficiency telemetry (backward-compatible defaults)
     planner_rounds: int = 0
     total_tool_executions: int = 0
+    started_tool_executions: int = 0
+    completed_tool_executions: int = 0
+    skipped_tool_tasks: int = 0
+    discarded_late_results: int = 0
+    total_queue_wait_ms: int = 0
     batch_count: int = 0
     max_concurrent_reads: int = 0
     graph_depths: list[int] = Field(default_factory=list)

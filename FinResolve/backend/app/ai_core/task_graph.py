@@ -56,6 +56,7 @@ class ScopeExpectation:
     merchant_id: str | None = None
     commerce_session_id: str | None = None
     world_epoch: int | None = None
+    source_binding_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -96,6 +97,12 @@ class NormalizedEntityRefs:
 
     def to_provenance_dict(self) -> dict[str, Any]:
         return {
+            "tool_name": self.tool_name,
+            "source": self.source,
+            "source_ref": self.source_ref,
+            "source_mode": self.source_mode,
+            "observed_at": self.observed_at.isoformat(),
+            "field_errors": self.field_errors,
             "merchant_id": self.merchant_id,
             "commerce_session_id": self.commerce_session_id,
             "world_epoch": self.world_epoch,
@@ -232,6 +239,53 @@ def normalize_tool_output(
     top_session = _nonempty_str(data.get("commerce_session_id"))
     top_epoch = _strict_int_or_none(data.get("world_epoch"))
 
+    # Validate all observed rows, including inventory/refund/event collections. An
+    # envelope's trusted binding metadata cannot override contradictory entity metadata.
+    scope_error = _check_scope_mismatch(
+        scope=scope,
+        merchant_id=top_merchant,
+        commerce_session_id=top_session,
+        world_epoch=top_epoch,
+    )
+    if (
+        scope
+        and scope.source_binding_id
+        and data.get("source_binding_id") != scope.source_binding_id
+    ):
+        scope_error = "Missing or mismatched source binding."
+    records: list[dict[str, Any]] = []
+    for key in (
+        "order",
+        "payment",
+        "orders",
+        "candidates",
+        "refunds",
+        "inventory",
+        "levels",
+        "events",
+    ):
+        value = data.get(key)
+        if isinstance(value, dict):
+            records.append(value)
+        elif isinstance(value, list):
+            if any(not isinstance(row, dict) for row in value):
+                return NormalizedEntityRefs(
+                    **base_kwargs,
+                    is_ambiguous=True,
+                    field_errors={"payload": "Malformed entity collection."},
+                )
+            records.extend(value)
+    for record in records:
+        for key, expected in (
+            ("merchant_id", top_merchant),
+            ("commerce_session_id", top_session),
+            ("world_epoch", top_epoch),
+        ):
+            if expected is not None and key in record and record[key] != expected:
+                scope_error = f"Entity {key} contradicts source envelope."
+    if scope_error:
+        return NormalizedEntityRefs(**base_kwargs, scope_mismatch=scope_error)
+
     if top_ambiguous or top_requires_id:
         return NormalizedEntityRefs(
             **base_kwargs,
@@ -267,7 +321,7 @@ def normalize_tool_output(
                     is_ambiguous=True,
                     truncated=truncated,
                 )
-        elif data.get("found") is True or _nonempty_str(data.get("order_id")):
+        elif data.get("found") is True:
             if data.get("found") is False:
                 order_obj = None
             else:
@@ -503,17 +557,17 @@ def normalize_tool_output(
             )
 
         payment_id = (
-            _nonempty_str(data.get("payment_id"))
-            if data.get("payment_found") is not False
-            else None
+            _nonempty_str(data.get("payment_id")) if data.get("payment_found") is True else None
         )
-        order_id = (
-            _nonempty_str(data.get("order_id")) if data.get("order_found") is not False else None
-        )
+        order_id = _nonempty_str(data.get("order_id")) if data.get("order_found") is True else None
         ref_pay_id, ref_pay_amb = _unique_str_from_records(refunds, ("payment_id",))
         ref_ord_id, ref_ord_amb = _unique_str_from_records(refunds, ("order_id",))
         refund_id, ref_id_amb = _unique_str_from_records(refunds, ("refund_id", "id"))
 
+        if payment_id and ref_pay_id and payment_id != ref_pay_id:
+            field_errors["payment_id"] = "Refund belongs to a different payment."
+        if order_id and ref_ord_id and order_id != ref_ord_id:
+            field_errors["order_id"] = "Refund belongs to a different order."
         if payment_id is None:
             if ref_pay_amb:
                 field_errors["payment_id"] = (
@@ -591,13 +645,9 @@ def normalize_tool_output(
         events = (
             [e for e in events_raw if isinstance(e, dict)] if isinstance(events_raw, list) else []
         )
-        order_id = _nonempty_str(data.get("order_id"))
-        if order_id is None:
-            ev_oid, ev_oid_amb = _unique_str_from_records(events, ("order_id",))
-            if ev_oid_amb:
-                field_errors["order_id"] = "Order events span multiple order_ids."
-            else:
-                order_id = ev_oid
+        order_id, ev_oid_amb = _unique_str_from_records(events, ("order_id",))
+        if ev_oid_amb:
+            field_errors["order_id"] = "Order events span multiple order_ids."
         payment_id, pay_amb = _unique_str_from_records(events, ("payment_id",))
         if pay_amb:
             field_errors["payment_id"] = "Order events span multiple payment_ids."
@@ -724,7 +774,7 @@ def validate_read_task_graph(
                 errors.append(
                     f"Duplicate identical tool request in batch: '{task.tool_name}' (task '{tid}')."
                 )
-            elif sig in prior_sigs:
+            elif sig in prior_sigs and not task.fresh_read_reason:
                 errors.append(
                     f"Task '{tid}' duplicates an already-executed read '{task.tool_name}' "
                     "with identical arguments."
