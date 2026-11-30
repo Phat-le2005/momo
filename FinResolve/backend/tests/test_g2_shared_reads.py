@@ -237,6 +237,11 @@ def test_finance_runtime_executes_real_registry_dag(subject, monkeypatch):
                             },
                         },
                         {
+                            "task_id": "refund",
+                            "tool_name": "get_refund_history",
+                            "args": {"order_id": ORDER_ID},
+                        },
+                        {
                             "task_id": "payment",
                             "tool_name": "get_payment_record",
                             "arg_refs": {
@@ -275,12 +280,14 @@ def test_finance_runtime_executes_real_registry_dag(subject, monkeypatch):
         )
         result = runtime.run(state)
         assert result.execution_metrics.llm_api_requests == 0
-        assert [(rec.tool_name, rec.status) for rec in state.executed_tool_calls] == [
-            ("get_order", "OK"),
-            ("find_payment_candidates", "OK"),
-            ("get_payment_record", "OK"),
-        ], state.executed_tool_calls
-        assert state.executed_tool_calls[-1].args == {"payment_id": PAYMENT_ID}
+        records = {rec.tool_name: rec for rec in state.executed_tool_calls}
+        assert {tool: rec.status for tool, rec in records.items()} == {
+            "get_order": "OK",
+            "find_payment_candidates": "OK",
+            "get_payment_record": "OK",
+            "get_refund_history": "OK",
+        }
+        assert records["get_payment_record"].args == {"payment_id": PAYMENT_ID}
         assert {obs.evidence_id for obs in state.authoritative_observations} == set(
             db.scalars(select(SharedReadAttempt.id)).all()
         )
@@ -299,6 +306,8 @@ def test_packet_preserves_early_payment_and_strips_noncontract_fields():
             "amount": 1000,
             "currency": "VND",
             "status": "SUCCESS",
+            "authority_class": "MOCK_LEDGER",
+            "version": 2,
             "raw": "private",
             "customer_phone": "private",
             "provider_ref": "private",
@@ -312,6 +321,8 @@ def test_packet_preserves_early_payment_and_strips_noncontract_fields():
         "amount": 1000,
         "currency": "VND",
         "status": "SUCCESS",
+        "authority_class": "MOCK_LEDGER",
+        "version": 2,
     }
     assert "private" not in str(packet)
     assert (
@@ -512,3 +523,45 @@ def test_grant_partition_and_causal_change_reject_inflight_observation(subject):
     with get_sessionmaker()() as db:
         late = db.scalar(select(SharedReadAttempt).where(SharedReadAttempt.state == "LATE"))
         assert late is not None and late.result_json is None
+
+
+@pytest.mark.parametrize("reuse", ["CACHE_HIT", "FLIGHT_FOLLOWER"])
+def test_policy_guard_rejects_reused_order_provenance(client, active_session, reuse):
+    from app.models import ActionProposal, Evidence
+    from app.policy.engine import PolicyEngine
+
+    sid = active_session["id"]
+    headers = {"X-Demo-Session": active_session["token"]}
+    case = client.post(
+        "/api/v1/cases",
+        headers=headers,
+        json={
+            "text": (
+                "Tôi đã thanh toán 250.000đ qua ví MoMo mã GD MOMO_TXN_888, "
+                "nhưng đơn hàng ORD-SYNC của tôi vẫn chưa được xác nhận."
+            ),
+            "type": "PAYMENT_DISPUTE",
+        },
+    )
+    assert case.status_code == 201
+    investigation = client.post(f"/api/v1/cases/{case.json()['id']}/investigate", headers=headers)
+    assert investigation.status_code == 200
+    (proposal_id,) = investigation.json()["proposed_action_ids"]
+
+    with get_sessionmaker().begin() as db:
+        proposal = db.get(ActionProposal, proposal_id)
+        assert proposal is not None
+        policy = PolicyEngine(db, sid)
+        assert policy.evaluate(proposal).allowed
+        source_refs = db.scalars(
+            select(Evidence).where(
+                Evidence.id.in_(proposal.evidence_refs), Evidence.source == "SIM_ORDERS_DB"
+            )
+        ).all()
+        assert source_refs
+        for row in source_refs:
+            row.payload_json = {**row.payload_json, "read_use": reuse}
+        db.flush()
+        blocked = policy.evaluate(proposal)
+        assert not blocked.allowed
+        assert blocked.violation_code == "INSUFFICIENT_OBSERVED_FACT_PROVENANCE"

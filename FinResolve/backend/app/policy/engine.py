@@ -231,7 +231,10 @@ class PolicyEngine:
                 ).all()
             )
             observed_sources = {
-                e.source for e in ev_rows if e.kind == EvidenceKind.OBSERVED_FACT.value
+                e.source
+                for e in ev_rows
+                if e.kind == EvidenceKind.OBSERVED_FACT.value
+                and (e.payload_json or {}).get("read_use") in (None, "PHYSICAL")
             }
             missing_sources = contract.required_evidence_sources - observed_sources
             if missing_sources:
