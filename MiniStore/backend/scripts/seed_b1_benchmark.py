@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import secrets
+
 from sqlalchemy.engine import make_url
 
 from app.core.config import get_settings
@@ -26,7 +28,7 @@ def main() -> None:
                 merchant_id=DEFAULT_MERCHANT_ID,
                 commerce_session_id=DEFAULT_SESSION_ID,
                 display_name="MOCK B1 benchmark",
-                session_token="synthetic-b11-fixture-token",
+                session_token=secrets.token_hex(32),
                 phone="0900000000",
             )
         )
