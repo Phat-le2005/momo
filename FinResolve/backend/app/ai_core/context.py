@@ -20,11 +20,12 @@ from sqlalchemy.orm import Session
 from app.ai_core.schemas import (
     ALLOWED_PROPOSAL_ACTIONS,
     ALLOWED_READ_TOOLS,
+    SUPPORTED_TASK_OUTPUT_FIELDS,
     ToolObservationRecord,
     VietnameseCaseUnderstanding,
 )
 from app.ai_core.understanding import analyze_vietnamese_complaint
-from app.connectors.tool_contracts import read_tool_input_schemas
+from app.connectors.tool_contracts import read_tool_contracts_for_source
 from app.models.cases import Case, Evidence
 from app.models.enums import EvidenceKind
 
@@ -49,6 +50,7 @@ class ObservedFactItem(BaseModel):
 class InvestigationContext(BaseModel):
     """Bounded, structured context passed to a ModelAdapter at each planner step."""
 
+    source_system: str = "SIMULATOR"
     case_id: str
     session_id: str
     case_type: str
@@ -63,6 +65,9 @@ class InvestigationContext(BaseModel):
     tool_observations: list[ToolObservationRecord] = Field(default_factory=list)
     known_evidence_refs: list[str] = Field(default_factory=list)
     validation_error_feedback: str | None = None
+    parallel_tools_enabled: bool = False
+    max_batch_tasks: int = 6
+    max_graph_depth: int = 3
 
 
 class ContextBuilder:
@@ -81,6 +86,9 @@ class ContextBuilder:
         tool_observations: list[ToolObservationRecord],
         understanding: VietnameseCaseUnderstanding | None = None,
         validation_error_feedback: str | None = None,
+        parallel_tools_enabled: bool = False,
+        max_batch_tasks: int = 6,
+        max_graph_depth: int = 3,
     ) -> InvestigationContext:
         evidence_rows = self._db.scalars(
             select(Evidence)
@@ -126,6 +134,7 @@ class ContextBuilder:
             understanding = analyze_vietnamese_complaint(intake_text, case_type=case.type)
 
         return InvestigationContext(
+            source_system=case.source_system,
             case_id=case.id,
             session_id=self._session_id,
             case_type=case.type,
@@ -140,6 +149,9 @@ class ContextBuilder:
             tool_observations=tool_observations,
             known_evidence_refs=evidence_refs,
             validation_error_feedback=validation_error_feedback,
+            parallel_tools_enabled=parallel_tools_enabled,
+            max_batch_tasks=max_batch_tasks,
+            max_graph_depth=max_graph_depth,
         )
 
     @staticmethod
@@ -213,6 +225,24 @@ class ContextBuilder:
             "as a verified outcome or capability grant."
         )
 
+        if context.parallel_tools_enabled:
+            system_prompt += (
+                "\n15. ADAPTIVE PARALLEL READ BATCHES (`READ_TOOL_BATCH`): When multiple read-only "
+                "checks are needed (for example `get_order`, `find_payment_candidates` or "
+                "`get_payment_record`, `get_refund_history`, `get_policy`, `get_order_events`), "
+                "you MAY output `next_step.kind = 'READ_TOOL_BATCH'` with `tasks` (1 to "
+                f"{context.max_batch_tasks} tasks, max dependency depth {context.max_graph_depth}) "
+                "instead of issuing separate LLM rounds. Each task object has ONLY: "
+                '`{"task_id": "<short_id>", "tool_name": "<allowed_read_tool>", "args": {}, '
+                '"depends_on": ["<prior_task_id>"], "arg_refs": {"<param>": '
+                '{"from_task_id": "<prior_task_id>", "output_field": "<supported_field>"}}}`. '
+                "Group independent reads with `depends_on: []`; use `arg_refs` ONLY for supported "
+                "fields in `supported_task_output_fields`. Never include write/proposal actions, "
+                "duplicate reads, or unnecessary reads. A single `READ_TOOL` remains valid when "
+                "only one read is needed, and if a batch has partial failures or skipped "
+                "dependencies, replan safely from the returned observations."
+            )
+
         def _compact_value(val: Any, depth: int = 0) -> Any:
             if depth > 4:
                 return "[TRUNCATED]"
@@ -236,7 +266,7 @@ class ContextBuilder:
             for f in context.authoritative_facts[-10:]
         ]
 
-        user_payload = {
+        user_payload: dict[str, Any] = {
             "case_id": context.case_id,
             "case_type": context.case_type,
             "goal": context.goal[:300],
@@ -275,8 +305,12 @@ class ContextBuilder:
                 for t in context.tool_observations[-10:]
             ],
             "validation_error_feedback": context.validation_error_feedback,
-            "read_tool_input_schemas": read_tool_input_schemas(),
+            "read_tool_input_schemas": read_tool_contracts_for_source(context.source_system),
         }
+        if context.parallel_tools_enabled:
+            user_payload["supported_task_output_fields"] = {
+                k: sorted(v) for k, v in SUPPORTED_TASK_OUTPUT_FIELDS.items()
+            }
         untrusted_block = json.dumps(
             [
                 {

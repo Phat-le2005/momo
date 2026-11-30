@@ -73,13 +73,17 @@ _STRING_ARG_KEYS: frozenset[str] = frozenset(
         "provider_ref",
         "customer_phone",
         "product_id",
+        "variant_id",
         "sku",
+        "warehouse_id",
         "category",
         "reason",
         "question",
         "risk_category",
         "status",
         "observed_payment_status",
+        "query",
+        "symptom",
     }
 )
 
@@ -90,7 +94,9 @@ _IDENTIFIER_ARG_KEYS: frozenset[str] = frozenset(
         "provider_ref",
         "customer_phone",
         "product_id",
+        "variant_id",
         "sku",
+        "warehouse_id",
     }
 )
 
@@ -180,10 +186,114 @@ def _validate_arg_types(args: dict[str, Any]) -> None:
 
 class PlanStepKind(StrEnum):
     READ_TOOL = "READ_TOOL"
+    READ_TOOL_BATCH = "READ_TOOL_BATCH"
     ASK_USER = "ASK_USER"
     PROPOSE_ACTION = "PROPOSE_ACTION"
     ESCALATE = "ESCALATE"
     STOP = "STOP"
+
+
+_TASK_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,32}$")
+
+# Strict allowlist of output fields that a dependent task may reference from a prior read task.
+SUPPORTED_TASK_OUTPUT_FIELDS: dict[str, frozenset[str]] = {
+    "get_order": frozenset(
+        {
+            "order_id",
+            "customer_phone",
+            "product_id",
+            "variant_id",
+            "sku",
+            "payment_id",
+            "provider_ref",
+        }
+    ),
+    "find_payment_candidates": frozenset({"payment_id", "provider_ref", "order_id"}),
+    "get_payment_record": frozenset({"payment_id", "provider_ref", "order_id"}),
+    "get_refund_history": frozenset({"payment_id", "order_id", "refund_id"}),
+    "get_inventory": frozenset({"product_id", "variant_id", "sku", "order_id"}),
+    "get_order_events": frozenset({"order_id", "payment_id"}),
+    "get_policy": frozenset(),
+    "get_operational_telemetry": frozenset(),
+    "get_incident_experience": frozenset(),
+}
+
+# Strict typed compatibility matrix: which downstream input parameters each output field may bind.
+OUTPUT_TO_INPUT_COMPATIBILITY: dict[str, frozenset[str]] = {
+    "order_id": frozenset({"order_id"}),
+    "payment_id": frozenset({"payment_id"}),
+    "provider_ref": frozenset({"provider_ref"}),
+    "customer_phone": frozenset({"customer_phone"}),
+    "product_id": frozenset({"product_id"}),
+    "variant_id": frozenset({"variant_id"}),
+    "sku": frozenset({"sku"}),
+    "refund_id": frozenset(),
+}
+
+
+class TaskOutputRef(BaseModel):
+    """Typed, schema-validated reference to an authoritative output field of a prior read task."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    from_task_id: str = Field(..., min_length=1, max_length=32)
+    output_field: str = Field(..., min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def _validate_ref_syntax(self) -> TaskOutputRef:
+        if not _TASK_ID_PATTERN.match(self.from_task_id):
+            raise ValueError(f"Invalid from_task_id '{self.from_task_id}'")
+        if _URL_PATTERN.search(self.from_task_id) or _URL_PATTERN.search(self.output_field):
+            raise ValueError("URLs are forbidden in TaskOutputRef")
+        return self
+
+
+class ReadTaskSpec(BaseModel):
+    """Single read-only task node inside a READ_TOOL_BATCH DAG."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: str = Field(..., min_length=1, max_length=32)
+    tool_name: str = Field(..., min_length=1, max_length=64)
+    args: dict[str, Any] = Field(default_factory=dict)
+    depends_on: list[str] = Field(default_factory=list)
+    arg_refs: dict[str, TaskOutputRef] = Field(default_factory=dict)
+    fresh_read_reason: str | None = Field(default=None, min_length=8, max_length=240)
+
+    @model_validator(mode="after")
+    def _validate_task_safety(self) -> ReadTaskSpec:
+        if not _TASK_ID_PATTERN.match(self.task_id):
+            raise ValueError(
+                f"Invalid task_id '{self.task_id}'; must match ^[a-zA-Z0-9_-]{{1,32}}$"
+            )
+        if _URL_PATTERN.search(self.tool_name):
+            raise ValueError("tool_name must not contain a URL")
+        if self.tool_name not in ALLOWED_READ_TOOLS:
+            raise ValueError(
+                f"Unauthorized or unknown read tool '{self.tool_name}' in READ_TOOL_BATCH. "
+                f"Allowed read tools: {sorted(ALLOWED_READ_TOOLS)}"
+            )
+        _scan_dict_for_violations(self.args, path=f"task[{self.task_id}].args")
+        _validate_arg_types(self.args)
+        # Reject internal fault/simulation flags and cross-merchant overrides inside batch tasks
+        for forbidden_key in ("simulate_timeout", "merchant_id", "session_id", "tenant_id"):
+            if forbidden_key in self.args:
+                raise ValueError(
+                    f"Argument '{forbidden_key}' is forbidden inside READ_TOOL_BATCH tasks"
+                )
+        for dep in self.depends_on:
+            if not _TASK_ID_PATTERN.match(dep):
+                raise ValueError(f"Invalid depends_on task_id '{dep}'")
+            if dep == self.task_id:
+                raise ValueError(f"Task '{self.task_id}' cannot depend on itself")
+        for arg_name, ref in self.arg_refs.items():
+            if arg_name.strip().lower() in FORBIDDEN_PRIVILEGE_KEYS:
+                raise ValueError(f"Forbidden arg_ref target '{arg_name}'")
+            if ref.from_task_id == self.task_id:
+                raise ValueError(f"Task '{self.task_id}' cannot reference its own output")
+            if ref.from_task_id not in self.depends_on:
+                self.depends_on.append(ref.from_task_id)
+        return self
 
 
 class Hypothesis(BaseModel):
@@ -200,6 +310,7 @@ class NextStep(BaseModel):
     tool_name: str | None = Field(default=None, max_length=64)
     action_type: str | None = Field(default=None, max_length=64)
     args: dict[str, Any] = Field(default_factory=dict)
+    tasks: list[ReadTaskSpec] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_step_safety(self) -> NextStep:
@@ -212,6 +323,9 @@ class NextStep(BaseModel):
         if self.action_type and _URL_PATTERN.search(self.action_type):
             raise ValueError("action_type must not contain a URL")
 
+        if self.kind != PlanStepKind.READ_TOOL_BATCH and self.tasks:
+            raise ValueError("next_step.tasks is only permitted when kind is READ_TOOL_BATCH")
+
         # 2. Enforce strict READ_TOOL allowlist
         if self.kind == PlanStepKind.READ_TOOL:
             if not self.tool_name:
@@ -221,6 +335,16 @@ class NextStep(BaseModel):
                     f"Unauthorized or unknown read tool '{self.tool_name}'. "
                     f"Allowed read tools: {sorted(ALLOWED_READ_TOOLS)}"
                 )
+
+        elif self.kind == PlanStepKind.READ_TOOL_BATCH:
+            if self.args or self.tool_name is not None:
+                raise ValueError("READ_TOOL_BATCH only accepts tasks, without batch args/tool_name")
+            if not self.tasks:
+                raise ValueError(
+                    "next_step.tasks must contain at least 1 task when kind is READ_TOOL_BATCH"
+                )
+            if self.action_type is not None:
+                raise ValueError("next_step.action_type is forbidden when kind is READ_TOOL_BATCH")
 
         # 3. Enforce strict PROPOSE_ACTION allowlist & required argument references
         elif self.kind == PlanStepKind.PROPOSE_ACTION:
@@ -335,6 +459,14 @@ class ToolObservationRecord(BaseModel):
     freshness_ms: int = 0
     observed_at: datetime
     data: dict[str, Any] = Field(default_factory=dict)
+    batch_id: str | None = None
+    task_id: str | None = None
+    duration_ms: int | None = None
+    lifecycle_state: str | None = None
+    queue_wait_ms: int | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    normalized_refs: dict[str, Any] | None = None
 
 
 class InvestigationStepTrace(BaseModel):
@@ -346,6 +478,7 @@ class InvestigationStepTrace(BaseModel):
     is_fallback: bool
     plan: Plan
     tool_observation: ToolObservationRecord | None = None
+    batch_observations: list[ToolObservationRecord] = Field(default_factory=list)
 
 
 class InvestigationRunResult(BaseModel):
@@ -371,3 +504,14 @@ class InvestigationRunResult(BaseModel):
     step_traces: list[InvestigationStepTrace]
     proposed_action_ids: list[str] = Field(default_factory=list)
     risk_signal_ids: list[str] = Field(default_factory=list)
+    # Research B1 efficiency telemetry (backward-compatible defaults)
+    planner_rounds: int = 0
+    total_tool_executions: int = 0
+    started_tool_executions: int = 0
+    completed_tool_executions: int = 0
+    skipped_tool_tasks: int = 0
+    discarded_late_results: int = 0
+    total_queue_wait_ms: int = 0
+    batch_count: int = 0
+    max_concurrent_reads: int = 0
+    graph_depths: list[int] = Field(default_factory=list)

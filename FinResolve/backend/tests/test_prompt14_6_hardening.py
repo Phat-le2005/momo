@@ -542,6 +542,13 @@ def test_fix1_fix2_fix5_commerce_http_exact_version_and_provenance(
         db.commit()
 
         class _FakeConn:
+            merchant_id = "MERCHANT_FINSHOP_01"
+            commerce_session_id = "CSESS_FINSHOP_DEFAULT_01"
+            world_epoch = 1
+
+            def with_timeout(self, timeout_seconds: float):
+                return self
+
             def get_order(self, order_id: str) -> dict[str, Any]:
                 return {
                     "endpoint": f"/api/v1/service/orders/{order_id}",
