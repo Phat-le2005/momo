@@ -55,6 +55,8 @@ from app.ai_core.task_scheduler import (
     GlobalReadGovernor,
     ReadTaskScheduler,
     SchedulingMode,
+    bounded_read_permit,
+    get_global_read_governor,
 )
 from app.ai_core.telemetry import (
     BudgetExhaustedError,
@@ -967,15 +969,28 @@ class BoundedAgentRuntime:
                         {"tool_name": tool_name, "step": steps_executed},
                     )
                 executed_tool_signatures.add(signature)
-                total_tool_executions += 1
-                if max_concurrent_reads < 1:
-                    max_concurrent_reads = 1
-                tool_result = tool_registry.execute(
-                    tool_name,
-                    tool_args,
-                    simulate_timeout=simulate_timeout,
-                    timeout_seconds=max(0.0, investigation_deadline - time.monotonic()),
-                )
+                try:
+                    with bounded_read_permit(
+                        self._scheduler_governor or get_global_read_governor(),
+                        f"{case.source_system}:{case.source_binding_id or session_id}",
+                        deadline=investigation_deadline,
+                        check_guard=exec_ctx.check_guard if exec_ctx is not None else None,
+                    ):
+                        total_tool_executions += 1
+                        if max_concurrent_reads < 1:
+                            max_concurrent_reads = 1
+                        tool_result = tool_registry.execute(
+                            tool_name,
+                            tool_args,
+                            simulate_timeout=simulate_timeout,
+                            timeout_seconds=max(0.0, investigation_deadline - time.monotonic()),
+                        )
+                except TimeoutError:
+                    stop_reason = "TIME_BUDGET_EXCEEDED"
+                    case = self._safe_transition(
+                        case, CaseState.ESCALATED, reason="Read resource queue deadline expired."
+                    )
+                    break
                 completed_tool_executions += 1
                 if time.monotonic() >= investigation_deadline:
                     stop_reason = "TIME_BUDGET_EXCEEDED"

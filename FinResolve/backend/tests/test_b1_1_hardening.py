@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.ai_core.schemas import NextStep, ReadTaskSpec, TaskOutputRef
 from app.ai_core.task_graph import (
     ScopeExpectation,
+    make_tool_signature,
     normalize_tool_output,
     validate_read_task_graph,
 )
@@ -350,6 +351,7 @@ def test_postgresql_operations_overlap_with_separate_connections() -> None:
         assert out.started_count == 2
         assert len(pids) == 2
         assert out.max_observed_concurrency == 2
+        assert get_engine().pool.checkedout() == 0
     finally:
         governor.shutdown(wait=True)
 
@@ -364,5 +366,87 @@ def test_cancelled_before_dispatch_has_no_started_reads() -> None:
         )
         assert out.started_count == 0
         assert all(o.lifecycle_state == "CANCELLED" for o in out.task_outcomes)
+    finally:
+        governor.shutdown(wait=True)
+
+
+def test_expired_http_operation_discards_even_successful_late_response() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        time.sleep(0.03)
+        return httpx.Response(200, json={"id": "ORD-1", "version": 1})
+
+    connector = CommerceReadConnector(
+        base_url="http://127.0.0.1:8100",
+        service_key="mock-only",
+        merchant_id="M",
+        commerce_session_id="S",
+        transport=httpx.MockTransport(handler),
+    )
+    with Session() as db:
+        registry = ReadToolRegistry(
+            db, "S", source_system="COMMERCE_HTTP", commerce_connector=connector
+        )
+        observed = registry.execute("get_order", {"order_id": "ORD-1"}, timeout_seconds=0.01)
+        assert observed.status != "OK"
+        assert normalize_tool_output("get_order", observed).order_id is None
+
+
+def test_explicit_refresh_is_bounded_to_once_per_signature() -> None:
+    signature = make_tool_signature("get_order", {"order_id": "ORD-1", "amount": None})
+    assert signature == make_tool_signature("get_order", {"order_id": "ORD-1"})
+    task = ReadTaskSpec(
+        task_id="fresh",
+        tool_name="get_order",
+        args={"order_id": "ORD-1"},
+        fresh_read_reason="Reconcile observed source version after state change.",
+    )
+    validated = validate_read_task_graph([task], already_executed_signatures={signature})
+    refreshes: set[str] = set()
+    governor = GlobalReadGovernor(max_global_reads=1)
+    try:
+        scheduler = ReadTaskScheduler(
+            session_id="S",
+            governor=governor,
+            tool_executor_factory=lambda: lambda tool, args: result(tool, {"found": True, **args}),
+        )
+        first = scheduler.execute_graph(
+            validated,
+            already_executed_signatures={signature},
+            already_refreshed_signatures=refreshes,
+        )
+        second = scheduler.execute_graph(
+            validated,
+            already_executed_signatures={signature},
+            already_refreshed_signatures=refreshes,
+        )
+        assert first.started_count == 1
+        assert second.started_count == 0
+        assert second.task_outcomes[0].outcome_status == "SKIPPED_DUPLICATE"
+    finally:
+        governor.shutdown(wait=True)
+
+
+def test_postgresql_statement_timeout_releases_session_and_permit() -> None:
+    if get_engine().dialect.name != "postgresql":
+        pytest.skip("Requires actual PostgreSQL statement timeout")
+
+    def execute(tool: str, args: dict[str, Any]) -> ToolResult:
+        with get_sessionmaker()() as db:
+            db.execute(text("SET LOCAL statement_timeout = 20"))
+            db.execute(text("SELECT pg_sleep(1)"))
+        raise AssertionError("pg_sleep must be cancelled by PostgreSQL")
+
+    governor = GlobalReadGovernor(max_global_reads=1)
+    try:
+        single = validate_read_task_graph(
+            [ReadTaskSpec(task_id="read", tool_name="get_order", args={"order_id": "ORD-1"})]
+        )
+        out = ReadTaskScheduler(
+            session_id="S", governor=governor, tool_executor_factory=lambda: execute
+        ).execute_graph(single)
+        assert out.started_count == 1
+        assert out.task_outcomes[0].tool_result.status != "OK"
+        assert governor.active_global == 0
+        assert get_engine().pool.checkedout() == 0
     finally:
         governor.shutdown(wait=True)

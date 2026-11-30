@@ -23,7 +23,8 @@ import concurrent.futures
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -119,7 +120,6 @@ class GlobalReadGovernor:
         self._active_global = 0
         self._peak_global = 0
         self._active_by_source: dict[str, int] = {}
-        self._peak_by_source: dict[str, int] = {}
         self._executor = concurrent.futures.ThreadPoolExecutor(
             max_workers=self.max_global_reads,
             thread_name_prefix="b1-shared-read",
@@ -168,8 +168,6 @@ class GlobalReadGovernor:
                         self._peak_global = self._active_global
                     new_src = src_active + 1
                     self._active_by_source[source_key] = new_src
-                    if new_src > self._peak_by_source.get(source_key, 0):
-                        self._peak_by_source[source_key] = new_src
                     waited_ms = max(0, int((time.perf_counter_ns() - wait_start_ns) / 1_000_000))
                     return True, waited_ms, None
 
@@ -246,6 +244,31 @@ def reset_global_read_governor(
             max_per_source_reads=max_per_source_reads,
         )
         return _GLOBAL_GOVERNOR
+
+
+@contextmanager
+def bounded_read_permit(
+    governor: GlobalReadGovernor,
+    source_key: str,
+    *,
+    deadline: float,
+    check_guard: Callable[[str], None] | None = None,
+) -> Iterator[None]:
+    """Bound legacy single reads using the same process governor as graph execution."""
+    while True:
+        if check_guard is not None:
+            check_guard("waiting_for_single_read_permit")
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Investigation expired waiting for read permit")
+        acquired, _, _ = governor.acquire(
+            source_key, deadline_monotonic=min(deadline, time.monotonic() + 0.02)
+        )
+        if acquired:
+            break
+    try:
+        yield
+    finally:
+        governor.release(source_key)
 
 
 @dataclass(frozen=True)
@@ -937,7 +960,7 @@ class ReadTaskScheduler:
         )
         started_count = sum(1 for o in ordered_outcomes if o.started)
         completed_count = sum(
-            1 for o in ordered_outcomes if o.lifecycle_state in ("COMPLETED", "FAILED")
+            1 for o in ordered_outcomes if o.started and o.completed_at is not None
         )
         cancelled_count = sum(1 for o in ordered_outcomes if o.lifecycle_state == "CANCELLED")
         discarded_late_count = sum(

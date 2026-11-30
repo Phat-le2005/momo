@@ -825,7 +825,7 @@ class ReadToolRegistry:
             if bind is not None and bind.dialect.name == "postgresql":
                 from sqlalchemy import text
 
-                timeout_ms = max(50, int(timeout_seconds * 1000))
+                timeout_ms = max(1, int(timeout_seconds * 1000))
                 self._db.execute(text(f"SET LOCAL statement_timeout = {timeout_ms}"))
 
         dispatch_map = {
@@ -1174,6 +1174,32 @@ class ReadToolRegistry:
                     .order_by(SimPayment.created_at.asc())
                 ).all()
             )
+
+        # Every supplied lookup criterion is conjunctive on the observed records.
+        if provider_ref_arg:
+            payments = [p for p in payments if p.provider_ref == provider_ref_arg]
+        if amount_arg is not None:
+            payments = [p for p in payments if p.amount == amount_arg]
+        phone = _safe_str(args, "customer_phone")
+        if phone:
+            owned_orders = set(
+                self._db.scalars(
+                    select(SimOrder.id).where(
+                        SimOrder.session_id == self._session_id, SimOrder.customer_phone == phone
+                    )
+                ).all()
+            )
+            if not order_id_arg and not provider_ref_arg and amount_arg is None:
+                payments = list(
+                    self._db.scalars(
+                        select(SimPayment).where(
+                            SimPayment.session_id == self._session_id,
+                            SimPayment.order_id.in_(owned_orders),
+                        )
+                    ).all()
+                )
+            else:
+                payments = [p for p in payments if p.order_id in owned_orders]
 
         # Check if any candidate record signals a simulated gateway timeout (result_code 504)
         for p in payments:
