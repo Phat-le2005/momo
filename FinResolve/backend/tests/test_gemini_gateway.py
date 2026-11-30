@@ -761,7 +761,15 @@ def test_reserved_footprint_crosses_pacific_midnight(client, gateway_env):
 
 
 def _contending_generation(account, sid, barrier, denied):
-    from app.ai_core.telemetry import BudgetExhaustedError
+    from dataclasses import replace
+
+    from app.ai_core.telemetry import (
+        BudgetExhaustedError,
+        ModelTaskBudget,
+        get_execution_context,
+        reset_execution_context,
+        set_execution_context,
+    )
     from app.supervisor.service import session_budget_context
 
     calls = []
@@ -779,8 +787,15 @@ def _contending_generation(account, sid, barrier, denied):
             subject="synthetic-shared-incident",
         ),
     ):
-        barrier.wait(10)
+        context = get_execution_context()
+        handle = set_execution_context(
+            replace(
+                context,
+                task_budget=ModelTaskBudget(account, 1, 4000, 5000, 9000, 1.0),
+            )
+        )
         try:
+            barrier.wait(10)
             GeminiGateway(cfg, client).run(
                 GeminiTask.STRUCTURED,
                 1,
@@ -791,6 +806,8 @@ def _contending_generation(account, sid, barrier, denied):
         except (GatewayError, BudgetExhaustedError) as exc:
             denied.set()
             return getattr(exc, "code", "BUDGET"), len(calls)
+        finally:
+            reset_execution_context(handle)
     return "SUCCESS", len(calls)
 
 
@@ -802,7 +819,15 @@ def test_budget_and_project_race_share_one_transaction(
 
     sid = active_session["id"]
     accounts = [add(client, PROJECT, key, [FAST]) for key in (KEY_A, KEY_B)]
-    assert quota(client, PROJECT, FAST, rpm=quota_slots).is_success
+    from app.ai_core.gemini_types import task_profile
+
+    profile = task_profile(GeminiTask.STRUCTURED, 1)
+    input_bound = provider.local_input_bound(
+        provider.generation_payload(FAST, "Synthetic", "Fixture", profile)
+    )
+    assert quota(
+        client, PROJECT, FAST, rpm=quota_slots, rpd=quota_slots, tpm=quota_slots * input_bound
+    ).is_success
     assert all(enable(client, account).is_success for account in accounts)
     with get_sessionmaker().begin() as db:
         state = ensure_supervisor_state(db, sid)
@@ -1173,3 +1198,23 @@ def test_newly_managed_key_preserves_legacy_quota_window(client, gateway_env):
         with pytest.raises(GatewayError, match="LEGACY_CREDENTIAL_QUOTA_ACTIVE"):
             gateway.run(GeminiTask.STRUCTURED, 1, "Synthetic", "Fixture")
     assert calls == ["POST"]
+
+
+def test_dispatch_rechecks_expired_quota_after_reservation(client, gateway_env):
+    from app.models.gemini import GeminiLimit
+
+    account = add(client, PROJECT, KEY_A, [FAST])
+    assert quota(client, PROJECT, FAST).is_success and enable(client, account).is_success
+    store = GeminiStore(gateway_env)
+    task = GeminiTask.STRUCTURED
+    route = store.routes(task, 1)[0]
+    attempt = store.enqueue(route, task, 1, 12)
+    assert store.try_admit(attempt, route, task, 1)[0]
+    with get_sessionmaker().begin() as db:
+        db.get(GeminiLimit, (PROJECT, FAST)).expires_at = 1
+    with pytest.raises(GatewayError, match="LIMIT_NOT_VERIFIED"):
+        store.dispatch(route, attempt, task, 1)
+    store.finish(route, attempt, unsent=True)
+    with get_sessionmaker()() as db:
+        row = db.get(GeminiAttempt, attempt)
+        assert row.status == "RELEASED_UNSENT" and row.started_at is None
