@@ -1,6 +1,8 @@
-"""Read-tool argument contracts shared by planner documentation and dispatch.
+"""Read-tool argument contracts shared by planner documentation, DAG validation, and dispatch.
 
 These schemas describe lookup parameters, never grant identity or payment truth.
+Source-specific contracts ensure every advertised parameter has exact authorized semantics for
+both SIMULATOR and COMMERCE_HTTP backends (never silently ignoring unsupported filters).
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ def _schema(
     return result
 
 
-READ_TOOL_INPUT_SCHEMAS = {
+READ_TOOL_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
     "get_order": _schema(
         ("order_id", "customer_phone"),
         ("order_id", "customer_phone", "amount"),
@@ -49,11 +51,41 @@ READ_TOOL_INPUT_SCHEMAS = {
     ),
     "get_refund_history": _schema(("order_id", "payment_id"), ("order_id", "payment_id")),
     "get_inventory": _schema(
-        ("order_id", "product_id", "sku", "warehouse_id"), ("order_id", "product_id", "sku")
+        ("order_id", "product_id", "sku", "warehouse_id"),
+        ("order_id", "product_id", "sku"),
     ),
     "get_policy": _schema(("category",)),
     "get_order_events": _schema(
-        ("order_id", "customer_phone"), ("order_id", "customer_phone"), integers=("limit",)
+        ("order_id", "customer_phone"),
+        ("order_id", "customer_phone"),
+        integers=("limit",),
+    ),
+    "get_operational_telemetry": _schema((), integers=("window_seconds",)),
+    "get_incident_experience": _schema(("merchant_id", "query", "symptom"), integers=("limit",)),
+}
+
+COMMERCE_HTTP_READ_TOOL_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
+    "get_order": _schema(
+        ("order_id", "customer_phone"),
+        ("order_id", "customer_phone", "amount"),
+        integers=("amount",),
+    ),
+    "get_payment_record": _schema(("payment_id", "provider_ref"), ("payment_id", "provider_ref")),
+    "find_payment_candidates": _schema(
+        ("order_id", "provider_ref"),
+        ("order_id", "provider_ref", "amount"),
+        integers=("amount",),
+    ),
+    "get_refund_history": _schema(("order_id", "payment_id"), ("order_id", "payment_id")),
+    "get_inventory": _schema(
+        ("order_id", "variant_id", "sku"),
+        ("order_id", "variant_id", "sku"),
+    ),
+    "get_policy": _schema(("category",)),
+    "get_order_events": _schema(
+        ("order_id",),
+        ("order_id",),
+        integers=("limit",),
     ),
     "get_operational_telemetry": _schema((), integers=("window_seconds",)),
     "get_incident_experience": _schema(("merchant_id", "query", "symptom"), integers=("limit",)),
@@ -64,17 +96,35 @@ def read_tool_input_schemas() -> dict[str, Any]:
     return deepcopy(READ_TOOL_INPUT_SCHEMAS)
 
 
-def argument_errors(tool_name: str, args: dict[str, Any]) -> list[str]:
-    schema = READ_TOOL_INPUT_SCHEMAS[tool_name]
-    errors = []
+def read_tool_contracts_for_source(source_system: str = "SIMULATOR") -> dict[str, Any]:
+    norm = (source_system or "SIMULATOR").strip().upper()
+    if norm == "COMMERCE_HTTP":
+        return deepcopy(COMMERCE_HTTP_READ_TOOL_INPUT_SCHEMAS)
+    return deepcopy(READ_TOOL_INPUT_SCHEMAS)
+
+
+def argument_errors(
+    tool_name: str,
+    args: dict[str, Any],
+    *,
+    source_system: str = "SIMULATOR",
+) -> list[str]:
+    contracts = read_tool_contracts_for_source(source_system)
+    schema = contracts.get(tool_name)
+    if schema is None:
+        return [f"Unknown read tool: {tool_name}"]
+    errors: list[str] = []
     supplied = {key: value for key, value in args.items() if value is not None}
     for key, value in supplied.items():
-        # Existing MOCK test hook stays accepted but is not advertised to models.
+        # Existing MOCK test hook stays accepted for SIMULATOR but is never advertised to models.
         if key == "simulate_timeout" and isinstance(value, bool):
             continue
         prop = schema["properties"].get(key)
         if prop is None:
-            errors.append(f"Unexpected argument: {key}")
+            errors.append(
+                f"Unsupported or unexpected argument '{key}' for tool '{tool_name}' "
+                f"on source '{(source_system or 'SIMULATOR').strip().upper()}'"
+            )
         elif prop["type"] == "string" and (
             not isinstance(value, str) or not value.strip() or len(value) > prop["maxLength"]
         ):
