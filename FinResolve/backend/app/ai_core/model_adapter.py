@@ -772,7 +772,7 @@ class DeterministicDemoAdapter:
                 order_args["order_id"] = hint_order_id
             if hint_phone:
                 order_args["customer_phone"] = hint_phone
-            if hint_amount:
+            if hint_amount and u.intent != IntentCategory.REFUND_DISPUTE:
                 order_args["amount"] = hint_amount
 
             return Plan(
@@ -871,7 +871,7 @@ class DeterministicDemoAdapter:
         # 2. Step 2: Query payment candidates bound to this resolved order
         if "find_payment_candidates" not in called_tools:
             pay_args: dict[str, Any] = {"order_id": resolved_order_id}
-            if hint_pay_ref:
+            if hint_pay_ref and not hint_pay_ref.upper().startswith("PAY-"):
                 pay_args["provider_ref"] = hint_pay_ref
             if order_amount > 0:
                 pay_args["amount"] = order_amount

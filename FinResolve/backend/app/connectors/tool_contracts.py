@@ -130,7 +130,11 @@ def argument_errors(
     supplied = {key: value for key, value in args.items() if value is not None}
     for key, value in supplied.items():
         # Existing MOCK test hook stays accepted for SIMULATOR but is never advertised to models.
-        if key == "simulate_timeout" and isinstance(value, bool):
+        if (
+            key == "simulate_timeout"
+            and isinstance(value, bool)
+            and source_system.strip().upper() == "SIMULATOR"
+        ):
             continue
         prop = schema["properties"].get(key)
         if prop is None:
