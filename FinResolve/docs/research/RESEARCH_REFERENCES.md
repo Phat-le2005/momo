@@ -1,0 +1,7 @@
+# Research References (Prompt 17.0)
+
+1. **AIOpsLab** — *A Holistic Framework to Evaluate AI Agents for Enabling Autonomous Cloud* ([arXiv:2501.06706](https://arxiv.org/abs/2501.06706)). Used to structure FinResolve's separation between fault/chaos injection (MiniStore Chaos / Judge Arena), agent observation, and independent state-based Oracle evaluation.
+2. **$\tau$-bench** — *A Benchmark for Tool-Agent-User Interaction in Real-World Domains* ([arXiv:2406.12045](https://arxiv.org/abs/2406.12045)). Used for policy-constrained tool evaluation, independent database postcondition grading, and multi-trial stability metrics (`pass@1` / `pass^k`).
+3. **ToolSandbox** — *A Stateful, Conversational, Interactive Evaluation Benchmark for LLM Tool Use Capabilities* ([arXiv:2408.04682](https://arxiv.org/abs/2408.04682)). Used to design Group C (open-world/missing data/ambiguous candidates) and Group F (capability-gap / insufficient-tool recognition) scenarios.
+4. **Towards a Science of Scaling Agent Systems** ([arXiv:2512.08296](https://arxiv.org/abs/2512.08296)). Used to frame the baseline comparison between single-agent (`BoundedAgentRuntime`), fixed multi-role pipelines (`TaskforceManager`), and future adaptive multi-agent topologies (Prompts 17.1–17.6).
+5. **ReAct** ([arXiv:2210.03629](https://arxiv.org/abs/2210.03629)) & **LLMCompiler** ([ICML 2024](https://proceedings.mlr.press/v235/kim24y.html)). Referenced for the pending B1 Parallel Tool Calling architecture (`research/b1-parallel-tool-calling`).

@@ -1,0 +1,18 @@
+{
+  "prompt": "17.0",
+  "git_sha": "bc40d7e6ee516131639e7c29c3caedbc9727d227",
+  "prompt_version": "b0-sequential-v1",
+  "generated_at": "2026-11-30T11:30:53.003154+00:00",
+  "scenario_count": 24,
+  "trials_per_scenario": 3,
+  "modes_evaluated": [
+    "deterministic",
+    "existing_taskforce",
+    "single_agent_llm"
+  ],
+  "splits": [
+    "development",
+    "validation",
+    "holdout_test"
+  ]
+}
