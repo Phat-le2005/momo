@@ -603,3 +603,25 @@ def test_concurrent_unknown_exposure_persists_after_world_reset(store, client, a
         assert len(rows) == 2
         assert all(row.status == "UNKNOWN" and row.budget_epoch == 1 for row in rows)
         assert all(row.accounted_cost_usd > 0 and row.paid_estimate_usd is None for row in rows)
+
+
+def test_dispatch_lock_wait_cannot_extend_provider_deadline(store):
+    from app.ai_core.gemini_budget import RESOURCE_LOCK
+    from app.ai_core.gemini_store import project_lock
+
+    route = _route()
+    attempt = store.reserve_legacy(route, 100, 200, "synthetic-lock")
+    with get_sessionmaker().begin() as guard:
+        project_lock(guard, RESOURCE_LOCK)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            result = pool.submit(
+                store.dispatch,
+                route,
+                attempt,
+                deadline_monotonic=time.monotonic() + 0.2,
+            )
+            with pytest.raises(GatewayError, match="GATEWAY_LOCK_TIMEOUT"):
+                result.result(timeout=3)
+    with get_sessionmaker()() as db:
+        row = db.get(GeminiAttempt, attempt)
+        assert row.status == "RESERVED" and row.started_at is None

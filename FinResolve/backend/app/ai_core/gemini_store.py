@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import case, func, or_, select, text, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.ai_core import gemini_budget as budget
@@ -256,9 +257,27 @@ class GeminiStore:
         budget.bind_scope(row, logical_turn_id)
         return row
 
-    def _lock_resources(self, db: Session, route: Route) -> float:
-        project_lock(db, budget.RESOURCE_LOCK)
-        now = project_lock(db, route.project)
+    def _lock_resources(
+        self, db: Session, route: Route, deadline_monotonic: float | None = None
+    ) -> float:
+        if db.get_bind().dialect.name != "postgresql":
+            raise GatewayError("POSTGRES_REQUIRED")
+        timeout_ms = 2000
+        if deadline_monotonic is not None:
+            remaining = deadline_monotonic - time.monotonic()
+            if remaining <= 0:
+                raise GatewayError("GATEWAY_DEADLINE")
+            timeout_ms = min(timeout_ms, max(1, int(remaining * 1000)))
+        db.execute(
+            text("SELECT set_config('lock_timeout', :timeout, true)"), {"timeout": str(timeout_ms)}
+        )
+        try:
+            project_lock(db, budget.RESOURCE_LOCK)
+            now = project_lock(db, route.project)
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) == "55P03":
+                raise GatewayError("GATEWAY_LOCK_TIMEOUT") from None
+            raise
         return self.clock() if self.clock else now
 
     @staticmethod
@@ -347,7 +366,7 @@ class GeminiStore:
         legacy_key: str | None = None,
     ) -> str | None:
         with self.maker.begin() as db:
-            now = self._lock_resources(db, route)
+            now = self._lock_resources(db, route, deadline_monotonic)
             if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
                 raise GatewayError("GATEWAY_DEADLINE")
             row = db.get(GeminiAttempt, attempt)
