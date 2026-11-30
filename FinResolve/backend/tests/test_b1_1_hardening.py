@@ -26,6 +26,7 @@ from app.ai_core.telemetry import JobSupersededError
 from app.connectors.commerce import CommerceReadConnector
 from app.connectors.read_tools import ReadToolRegistry, ToolResult
 from app.db.session import get_engine, get_sessionmaker
+from tests.test_b1_parallel_tool_calling import _seed_case_with_order_and_payment
 
 
 def result(tool: str, data: dict[str, Any]) -> ToolResult:
@@ -450,3 +451,29 @@ def test_postgresql_statement_timeout_releases_session_and_permit() -> None:
         assert get_engine().pool.checkedout() == 0
     finally:
         governor.shutdown(wait=True)
+
+
+def test_legacy_reference_alias_is_only_for_observed_mock_momo_records() -> None:
+    with get_sessionmaker()() as db:
+        sid, _, order, payment = _seed_case_with_order_and_payment(db, "B11-ALIAS")
+        payment.provider = "MOCK_MOMO"
+        payment.provider_ref = "MOMO_TXN_123456ABCDEF_888"
+        payment.source_mode = "MOCK"
+        db.commit()
+        registry = ReadToolRegistry(db, sid)
+        observed = registry.execute(
+            "find_payment_candidates", {"order_id": order.id, "provider_ref": "MOMO_TXN_888"}
+        )
+        assert observed.status == "OK"
+        assert observed.data["candidates"][0]["provider_ref"] == payment.provider_ref
+        assert normalize_tool_output("find_payment_candidates", observed).payment_id == payment.id
+        payment.provider = "VNPAY_SANDBOX"
+        db.commit()
+        unrelated = registry.execute(
+            "find_payment_candidates", {"order_id": order.id, "provider_ref": "MOMO_TXN_888"}
+        )
+        assert unrelated.data["candidates"] == []
+        mismatched = registry.execute(
+            "get_payment_record", {"payment_id": payment.id, "provider_ref": "WRONG"}
+        )
+        assert mismatched.status == "NOT_FOUND"

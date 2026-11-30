@@ -15,6 +15,7 @@ Hard Domain Invariants:
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -23,7 +24,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.ai_core.schemas import ALLOWED_READ_TOOLS, is_strict_int
+from app.ai_core.schemas import ALLOWED_READ_TOOLS, SUPPORTED_TASK_OUTPUT_FIELDS, is_strict_int
 from app.connectors.commerce import CommerceConnectorError, CommerceReadConnector
 from app.connectors.tool_contracts import (
     argument_errors,
@@ -56,6 +57,20 @@ def _safe_pos_int(args: dict[str, Any], key: str) -> int | None:
     if is_strict_int(val) and int(val) > 0:
         return int(val)
     return None
+
+
+def _matches_simulator_reference(payment: SimPayment, requested: str) -> bool:
+    """Exact ledger reference or the documented MOCK_MOMO seeded demo alias.
+
+    The alias is derived from an observed scoped record, never returned as a new ID,
+    and is never accepted for Commerce, VNPAY, or other real provider records.
+    """
+    if payment.provider_ref == requested:
+        return True
+    if payment.provider != "MOCK_MOMO" or payment.source_mode != "MOCK":
+        return False
+    match = re.fullmatch(r"MOMO_TXN_[0-9A-F]{12}_([0-9]{3})", payment.provider_ref or "")
+    return bool(match and requested == f"MOMO_TXN_{match.group(1)}")
 
 
 class ToolResult(BaseModel):
@@ -169,6 +184,14 @@ class ReadToolRegistry:
         schemas = read_tool_contracts_for_source(self._source_system)
         for capability in capabilities:
             capability["input_schema"] = schemas[capability["tool_name"]]
+            capability["output_contract"] = {
+                "raw_result_schema": ToolResult.model_json_schema(),
+                "normalized_reference_fields": sorted(
+                    SUPPORTED_TASK_OUTPUT_FIELDS.get(capability["tool_name"], frozenset())
+                ),
+                "reference_authority": "successful scoped source observation only",
+                "atomic_batch_snapshot": False,
+            }
         return capabilities
 
     def _resolve_commerce_connector(self) -> CommerceReadConnector | None:
@@ -1177,7 +1200,7 @@ class ReadToolRegistry:
 
         # Every supplied lookup criterion is conjunctive on the observed records.
         if provider_ref_arg:
-            payments = [p for p in payments if p.provider_ref == provider_ref_arg]
+            payments = [p for p in payments if _matches_simulator_reference(p, provider_ref_arg)]
         if amount_arg is not None:
             payments = [p for p in payments if p.amount == amount_arg]
         phone = _safe_str(args, "customer_phone")
@@ -1302,9 +1325,19 @@ class ReadToolRegistry:
         stmt = select(SimPayment).where(SimPayment.session_id == self._session_id)
         if payment_id:
             stmt = stmt.where(SimPayment.id == payment_id)
-        if provider_ref:
-            stmt = stmt.where(SimPayment.provider_ref == provider_ref)
         matches = list(self._db.scalars(stmt).all())
+        if provider_ref:
+            matches = [p for p in matches if _matches_simulator_reference(p, provider_ref)]
+        if len(matches) > 1:
+            return ToolResult(
+                tool_name="get_payment_record",
+                status="OK",
+                source="PROVIDER_LEDGER_MOCK",
+                source_ref="sim_payments:ambiguous",
+                source_mode="MOCK",
+                observed_at=now,
+                data={"found": False, "is_ambiguous": True, "candidate_count": len(matches)},
+            )
         payment = matches[0] if len(matches) == 1 else None
 
         if payment is None:
