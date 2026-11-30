@@ -144,7 +144,7 @@ export default function OrdersPage() {
                     Đơn hàng: {orderStatusLabelVi(ord.status)}
                   </span>
                   <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-[#fe2c55]">
-                    Thanh toán: {paymentStatusLabelVi(ord.payment_status)}
+                    Thanh toán: {paymentStatusLabelVi(ord.payment_status, ord.payment?.provider)}
                   </span>
                   {reconciliationLabelVi(ord.reconciliation_status) && (
                     <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-900">

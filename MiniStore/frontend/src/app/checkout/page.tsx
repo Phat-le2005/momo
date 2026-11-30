@@ -219,7 +219,7 @@ function CheckoutContent() {
             <div>
               <span className="text-slate-500">Trạng thái thanh toán: </span>
               <strong className="text-slate-900">
-                {paymentStatusLabelVi(createdPayment.status)}
+                {paymentStatusLabelVi(createdPayment.status, createdPayment.provider)}
               </strong>
             </div>
             <div>

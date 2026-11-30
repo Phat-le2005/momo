@@ -79,7 +79,7 @@ function ReturnContent() {
       {(!path || error) && <p role="alert">{error ?? "Thiếu thông tin đơn hàng Sandbox."}</p>}
       {details && (
         <div aria-live="polite" className="space-y-2 rounded-xl border border-slate-200 p-4">
-          <p>Thanh toán · {paymentStatusLabelVi(details.payment.status)}</p>
+          <p>Thanh toán · {paymentStatusLabelVi(details.payment.status, details.payment.provider)}</p>
           <p>Đơn hàng · {orderStatusLabelVi(details.order_status)}</p>
           {details.payment.reconciliation_required && <p>Cần đối soát trước khi xử lý tiếp.</p>}
         </div>

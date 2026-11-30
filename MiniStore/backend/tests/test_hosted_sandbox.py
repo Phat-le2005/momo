@@ -27,7 +27,7 @@ from app.models.entities import (
     PaymentQueryAttempt,
     ProviderNotification,
 )
-from app.payments.hosted import HostedSandboxAdapter
+from app.payments.hosted import HostedSandboxAdapter, reconcile_hosted_payments
 from app.payments.hosted_protocol import (
     STRIPE,
     STRIPE_VERSION,
@@ -144,6 +144,14 @@ def test_vectors_and_raw_body_guards() -> None:
     raw_event = json.dumps({"livemode": False, "api_version": STRIPE_VERSION}).encode()
     signed = f"t={now},v1=" + mac(WEBHOOK, f"{now}.".encode() + raw_event)
     assert stripe_event(raw_event, signed, WEBHOOK, now=now)["livemode"] is False
+    for version, accepted in (("2026-11-18.endive", True), ("2099-01-01.unknown", False)):
+        versioned = json.dumps({"livemode": False, "api_version": version}).encode()
+        signature = f"t={now},v1=" + mac(WEBHOOK, f"{now}.".encode() + versioned)
+        if accepted:
+            assert stripe_event(versioned, signature, WEBHOOK, now=now)["api_version"] == version
+        else:
+            with pytest.raises(ProtocolError, match="INVALID_EVENT_ENVIRONMENT"):
+                stripe_event(versioned, signature, WEBHOOK, now=now)
     for body, secret, clock in [
         (raw_event + b" ", WEBHOOK, now),
         (raw_event, K2, now),
@@ -198,7 +206,8 @@ def test_stripe_exact_resume_query_and_signed_event(
             form = parse_qs(request.content.decode())
             ref = form["client_reference_id"][0]
             assert request.headers["idempotency-key"] == ref
-            assert form["payment_method_types[]"] == ["card"]
+            assert form["allowed_payment_method_types[]"] == ["card"]
+            assert "payment_method_types[]" not in form
             create_bytes.append(request.content)
             if len(create_bytes) == 1:
                 raise httpx.ReadTimeout("fixture lost response")
@@ -407,13 +416,16 @@ def test_stripe_exact_resume_query_and_signed_event(
         assert client.post(query, headers=merchant).json()["status"] == "PENDING"
         simulate_unpaid = False
         query_clock(66)
-        assert client.post(query, headers=merchant).json()["status"] == "SUCCEEDED"
+        with get_sessionmaker()() as db:
+            assert reconcile_hosted_payments(db, limit=1) == 1
         result = client.get(
             f"/api/v1/store/orders/{late_order}/hosted-payment", headers=customer
         ).json()
         assert (
             result["order_status"] == "CANCELLED" and result["payment"]["reconciliation_required"]
         )
+        assert result["payment"]["status"] == "SUCCEEDED"
+        assert result["payment"]["observation_source"] == "STRIPE_QUERY"
         with get_sessionmaker()() as db:
             assert sync_confirmed_payments_to_orders(db) == 0
 
@@ -685,8 +697,6 @@ def test_late_lease_and_bounded_worker_query(
                 },
             )
         return httpx.Response(503, json={"message": "fixture outage"})
-
-    from app.payments.hosted import reconcile_hosted_payments
 
     with patch(
         "app.payments.hosted.HostedClient",

@@ -26,6 +26,7 @@ SOURCES = {
     ZALOPAY: ("ZALOPAY_QUERY", "ZALOPAY_CALLBACK"),
 }
 STRIPE_VERSION = "2026-09-30.endive"
+STRIPE_WEBHOOK_VERSIONS = frozenset({STRIPE_VERSION, "2026-11-18.endive"})
 HOSTED_TTL_SECONDS = {STRIPE: 2100, ZALOPAY: 900}
 HOSTED_SETTLEMENT_GRACE_SECONDS = 180
 STRIPE_API = "https://api.stripe.com"
@@ -187,7 +188,7 @@ def create_parameters(
     if binding.provider == STRIPE:
         return {
             "mode": "payment",
-            "payment_method_types[]": "card",
+            "allowed_payment_method_types[]": "card",
             "adaptive_pricing[enabled]": "false",
             "automatic_tax[enabled]": "false",
             "success_url": url,
@@ -246,7 +247,12 @@ def stripe_event(
     ):
         raise ProtocolError("INVALID_SIGNATURE")
     obj = json_object(raw)
-    if obj.get("livemode") is not False or obj.get("api_version") != STRIPE_VERSION:
+    api_version = obj.get("api_version")
+    if (
+        obj.get("livemode") is not False
+        or not isinstance(api_version, str)
+        or api_version not in STRIPE_WEBHOOK_VERSIONS
+    ):
         raise ProtocolError("INVALID_EVENT_ENVIRONMENT")
     return obj
 

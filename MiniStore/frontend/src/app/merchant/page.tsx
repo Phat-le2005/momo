@@ -489,7 +489,7 @@ export default function MerchantCenterPage() {
                       </p>
                       <p className="mt-1">
                         Đơn: <strong>{orderStatusLabelVi(o.status)}</strong> · Thanh toán:{" "}
-                        <strong>{paymentStatusLabelVi(o.payment_status)}</strong>
+                        <strong>{paymentStatusLabelVi(o.payment_status, o.payment?.provider)}</strong>
                       </p>
                       {o.reconciliation_reason && (
                         <p className="mt-1 text-[11px] font-medium text-amber-900">
@@ -709,7 +709,7 @@ export default function MerchantCenterPage() {
                             )}
                           </td>
                           <td className="p-3">
-                            <p className="font-semibold">{paymentStatusLabelVi(p.status)}</p>
+                            <p className="font-semibold">{paymentStatusLabelVi(p.status, p.provider)}</p>
                             <p className="text-[10px] text-slate-500">
                               {p.observation_source} ·{" "}
                               {p.verification_method === "AUTHENTICATED_PROVIDER_API"

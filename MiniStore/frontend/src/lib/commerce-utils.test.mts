@@ -28,5 +28,7 @@ test("order and payment status labels remain strictly separate", () => {
   assert.equal(orderStatusLabelVi("PENDING_PAYMENT"), "Chờ thanh toán");
   assert.equal(orderStatusLabelVi("CONFIRMED"), "Đã xác nhận");
   assert.equal(paymentStatusLabelVi("SUCCEEDED"), "Đã thanh toán (MOCK)");
+  assert.equal(paymentStatusLabelVi("SUCCEEDED", "STRIPE_SANDBOX"), "Đã thanh toán Sandbox");
+  assert.equal(paymentStatusLabelVi("SUCCEEDED", "ZALOPAY_SANDBOX"), "Đã thanh toán Sandbox");
   assert.equal(paymentStatusLabelVi("UNKNOWN"), "Chưa xác định (UNKNOWN)");
 });

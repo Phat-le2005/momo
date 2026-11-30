@@ -33,7 +33,10 @@ export function orderStatusLabelVi(status: string): string {
   return map[status] ?? status;
 }
 
-export function paymentStatusLabelVi(status: string): string {
+export function paymentStatusLabelVi(status: string, provider?: string): string {
+  if (status === "SUCCEEDED" && (provider === "STRIPE_SANDBOX" || provider === "ZALOPAY_SANDBOX")) {
+    return "Đã thanh toán Sandbox";
+  }
   const map: Record<string, string> = {
     INITIATED: "Chờ thanh toán",
     PENDING: "Đang chờ xác nhận",
