@@ -73,13 +73,17 @@ _STRING_ARG_KEYS: frozenset[str] = frozenset(
         "provider_ref",
         "customer_phone",
         "product_id",
+        "variant_id",
         "sku",
+        "warehouse_id",
         "category",
         "reason",
         "question",
         "risk_category",
         "status",
         "observed_payment_status",
+        "query",
+        "symptom",
     }
 )
 
@@ -90,7 +94,9 @@ _IDENTIFIER_ARG_KEYS: frozenset[str] = frozenset(
         "provider_ref",
         "customer_phone",
         "product_id",
+        "variant_id",
         "sku",
+        "warehouse_id",
     }
 )
 
@@ -191,15 +197,37 @@ _TASK_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,32}$")
 
 # Strict allowlist of output fields that a dependent task may reference from a prior read task.
 SUPPORTED_TASK_OUTPUT_FIELDS: dict[str, frozenset[str]] = {
-    "get_order": frozenset({"order_id", "customer_phone", "product_id", "sku"}),
+    "get_order": frozenset(
+        {
+            "order_id",
+            "customer_phone",
+            "product_id",
+            "variant_id",
+            "sku",
+            "payment_id",
+            "provider_ref",
+        }
+    ),
     "find_payment_candidates": frozenset({"payment_id", "provider_ref", "order_id"}),
     "get_payment_record": frozenset({"payment_id", "provider_ref", "order_id"}),
-    "get_refund_history": frozenset({"payment_id", "order_id"}),
-    "get_inventory": frozenset({"product_id", "sku", "order_id"}),
+    "get_refund_history": frozenset({"payment_id", "order_id", "refund_id"}),
+    "get_inventory": frozenset({"product_id", "variant_id", "sku", "order_id"}),
     "get_order_events": frozenset({"order_id", "payment_id"}),
     "get_policy": frozenset(),
     "get_operational_telemetry": frozenset(),
     "get_incident_experience": frozenset(),
+}
+
+# Strict typed compatibility matrix: which downstream input parameters each output field may bind.
+OUTPUT_TO_INPUT_COMPATIBILITY: dict[str, frozenset[str]] = {
+    "order_id": frozenset({"order_id"}),
+    "payment_id": frozenset({"payment_id"}),
+    "provider_ref": frozenset({"provider_ref"}),
+    "customer_phone": frozenset({"customer_phone"}),
+    "product_id": frozenset({"product_id"}),
+    "variant_id": frozenset({"variant_id"}),
+    "sku": frozenset({"sku"}),
+    "refund_id": frozenset(),
 }
 
 
