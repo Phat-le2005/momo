@@ -266,7 +266,7 @@ test("Gemini Gateway admin renders account status and redacts credentials with f
   const tokenInput = page.locator('input[type="password"]').first();
   await tokenInput.fill("wrong");
   await page.locator('main > form button[type="submit"]').click();
-  await expect(page.getByRole("alert")).toHaveText("Unauthorized");
+  await expect(page.locator("main").getByRole("alert")).toHaveText("Unauthorized");
   await tokenInput.fill(token);
   await page.locator('main > form button[type="submit"]').click();
   const account = page.getByRole("row").filter({ hasText: "Synthetic account" });
@@ -274,7 +274,7 @@ test("Gemini Gateway admin renders account status and redacts credentials with f
   await account.getByRole("button", { name: "Bật", exact: true }).click();
   const probe = account.getByRole("button", { name: "Gọi thử", exact: true });
   await probe.click();
-  await expect(page.getByRole("status")).toBeVisible();
+  await expect(page.locator("main").getByRole("status")).toBeVisible();
   expect(probes).toBe(1);
   await account.getByRole("button", { name: "Tắt", exact: true }).click();
   await expect(probe).toHaveCount(0);
