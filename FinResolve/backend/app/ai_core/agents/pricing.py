@@ -12,7 +12,12 @@ Hard Domain Invariants:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Literal
+
+from app.ai_core.gemini_types import Usage
+from app.ai_core.pricebook import PROMOTION_END, TextRates, standard_text_rates
 
 
 @dataclass(frozen=True)
@@ -131,6 +136,14 @@ class PricingRegistry:
         safety_margin: float = 1.15,
     ) -> tuple[float, bool]:
         """Return `(conservative_cost_usd, pricing_available)` for pre-call budget reservation."""
+        if provider.strip().lower() in {"gemini", "google", "google_gemini"}:
+            rates = standard_text_rates(model_name, max(datetime.now(UTC), PROMOTION_END))
+            if rates is not None:
+                raw_bound = (
+                    estimated_input_tokens * rates.input
+                    + (output_token_limit + thinking_budget_tokens) * rates.output
+                ) / 1_000_000
+                return round(float(raw_bound) * safety_margin, 8), True
         entry = self.lookup(provider, model_name)
         if entry is None:
             total_est = max(1, estimated_input_tokens + output_token_limit + thinking_budget_tokens)
@@ -149,12 +162,46 @@ class PricingRegistry:
         model_name: str,
         prompt_tokens: int | None,
         completion_tokens: int | None,
-        cached_input_tokens: int = 0,
+        cached_input_tokens: int | None = None,
         thinking_tokens: int | None = None,
         tokens_unknown: bool = False,
+        usage: Usage | None = None,
+        as_of: datetime | None = None,
     ) -> CostCalculation:
         """Compute `calculated_cost_usd` from actual usage; never fabricates `$0.0` when unknown."""
         entry = self.lookup(provider, model_name)
+        if provider.strip().lower() in {"gemini", "google", "google_gemini"}:
+            rates = standard_text_rates(model_name, as_of or datetime.now(UTC))
+            if rates is None and entry is not None and model_name != "gemini-3.6-flash":
+                rates = TextRates(
+                    Decimal(str(entry.input_per_1m_usd)),
+                    Decimal(str(entry.cached_input_per_1m_usd)),
+                    Decimal(str(entry.output_per_1m_usd)),
+                    entry.pricing_version,
+                )
+            normalized = usage or Usage(
+                input=prompt_tokens,
+                cached=cached_input_tokens,
+                output=completion_tokens,
+                thinking=thinking_tokens,
+            )
+            reference = rates.reference_cost(normalized) if rates and not tokens_unknown else None
+            return CostCalculation(
+                calculated_cost_usd=float(reference) if reference is not None else None,
+                actual_billed_cost_usd=None,
+                currency="USD",
+                pricing_version=rates.version if rates else None,
+                pricing_available=rates is not None,
+                is_estimated=True,
+                completeness=(
+                    "EXACT"
+                    if reference is not None
+                    else "UNKNOWN"
+                    if normalized.completeness == "UNKNOWN"
+                    else "PARTIAL"
+                ),
+            )
+        cached_input_tokens = cached_input_tokens or 0
         if tokens_unknown or prompt_tokens is None or completion_tokens is None:
             return CostCalculation(
                 calculated_cost_usd=None,

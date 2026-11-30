@@ -22,6 +22,8 @@ import httpx
 from pydantic import BaseModel
 
 from app.ai_core.context import ContextBuilder, InvestigationContext
+from app.ai_core.gemini_provider import parse_generation
+from app.ai_core.gemini_types import Generation
 from app.ai_core.schemas import (
     Hypothesis,
     IntentCategory,
@@ -126,6 +128,7 @@ class LLMModelAdapter:
         self._timeout = self._settings.model_timeout_seconds
         self._max_retries = self._settings.model_max_retries
         self._http_client = http_client
+        self._last_generation: Generation | None = None
         self._last_used_model: str = self._model_name
         self._last_retry_count: int = 0
         self._last_fallback_reason: str | None = None
@@ -279,6 +282,7 @@ class LLMModelAdapter:
                             exec_ctx.release_llm_reservation(reservation_id)
                         raise
 
+                    self._last_generation = None
                     try:
                         content, p_tok, c_tok, t_tok = self._dispatch_provider_once(
                             client,
@@ -287,13 +291,21 @@ class LLMModelAdapter:
                             active_model,
                             timeout_seconds=attempt_timeout,
                         )
+                        generation = self._last_generation
+                        if generation is not None:
+                            self._extract_json_dict(content)
                         if time.monotonic() >= deadline:
                             raise TimeoutError(
                                 "DEADLINE_EXCEEDED: provider response arrived after deadline"
                             )
                         self._last_used_model = active_model
                         if exec_ctx is not None:
-                            tokens_unknown = t_tok <= 0 and p_tok <= 0 and c_tok <= 0
+                            usage = generation.usage if generation is not None else None
+                            tokens_unknown = (
+                                usage.total is None
+                                if usage
+                                else t_tok <= 0 and p_tok <= 0 and c_tok <= 0
+                            )
                             exec_ctx.record_llm_outcome(
                                 LlmInvocationRecord(
                                     provider=self._provider,
@@ -302,9 +314,26 @@ class LLMModelAdapter:
                                     timed_out=False,
                                     is_fallback=False,
                                     reservation_id=reservation_id,
-                                    prompt_tokens=p_tok if not tokens_unknown else None,
-                                    completion_tokens=c_tok if not tokens_unknown else None,
-                                    total_tokens=t_tok if not tokens_unknown else None,
+                                    prompt_tokens=usage.input
+                                    if usage
+                                    else p_tok
+                                    if not tokens_unknown
+                                    else None,
+                                    completion_tokens=usage.output
+                                    if usage
+                                    else c_tok
+                                    if not tokens_unknown
+                                    else None,
+                                    thinking_tokens=usage.thinking if usage else None,
+                                    total_tokens=usage.total
+                                    if usage
+                                    else t_tok
+                                    if not tokens_unknown
+                                    else None,
+                                    usage=usage,
+                                    model_version=generation.model_version if generation else None,
+                                    finish_reason=generation.finish_reason if generation else None,
+                                    structured_result="JSON_VALID" if generation else None,
                                     tokens_unknown=tokens_unknown,
                                 )
                             )
@@ -338,6 +367,10 @@ class LLMModelAdapter:
                             else:
                                 fcat = "PROVIDER_ERROR"
                                 rec_p = rec_c = rec_th = rec_t = None
+                            generation = self._last_generation
+                            usage = generation.usage if generation is not None else None
+                            if generation is not None and not generation.error and not is_timeout:
+                                fcat = "INVALID_STRUCTURED_OUTPUT"
                             exec_ctx.record_llm_outcome(
                                 LlmInvocationRecord(
                                     provider=self._provider,
@@ -346,12 +379,20 @@ class LLMModelAdapter:
                                     timed_out=is_timeout,
                                     is_fallback=False,
                                     reservation_id=reservation_id,
-                                    prompt_tokens=rec_p,
-                                    completion_tokens=rec_c,
-                                    thinking_tokens=rec_th,
-                                    total_tokens=rec_t,
+                                    prompt_tokens=usage.input if usage else rec_p,
+                                    completion_tokens=usage.output if usage else rec_c,
+                                    thinking_tokens=usage.thinking if usage else rec_th,
+                                    total_tokens=usage.total if usage else rec_t,
+                                    usage=usage,
+                                    model_version=generation.model_version if generation else None,
+                                    finish_reason=generation.finish_reason if generation else None,
+                                    structured_result="JSON_INVALID"
+                                    if fcat == "INVALID_STRUCTURED_OUTPUT"
+                                    else None,
                                     tokens_unknown=(
-                                        rec_t is None and fcat in ("TIMEOUT", "OUTPUT_TRUNCATED")
+                                        usage.total is None
+                                        if usage
+                                        else rec_t is None and (is_gemini or fcat == "TIMEOUT")
                                     ),
                                     output_truncated=is_trunc,
                                     failure_category=fcat,
@@ -578,22 +619,20 @@ class LLMModelAdapter:
         response.raise_for_status()
         body = response.json()
 
-        cand = body["candidates"][0]
-        usage = body.get("usageMetadata") or {}
-        p_tok = int(usage.get("promptTokenCount") or 0)
-        c_tok = int(usage.get("candidatesTokenCount") or 0)
-        thoughts_tok = int(usage.get("thoughtsTokenCount") or 0)
-        t_tok = int(usage.get("totalTokenCount") or (p_tok + c_tok + thoughts_tok))
-        if str(cand.get("finishReason") or "").upper() == "MAX_TOKENS":
+        generation = parse_generation(body)
+        self._last_generation = generation
+        usage = generation.usage
+        if generation.error == "OUTPUT_TRUNCATED":
             raise _OutputTruncatedError(
                 "Gemini output truncated at maxOutputTokens=1536; incomplete JSON",
-                prompt_tokens=p_tok,
-                completion_tokens=c_tok,
-                thinking_tokens=thoughts_tok,
-                total_tokens=t_tok,
+                prompt_tokens=usage.input or 0,
+                completion_tokens=usage.output or 0,
+                thinking_tokens=usage.thinking or 0,
+                total_tokens=usage.total or 0,
             )
-        content = str(cand["content"]["parts"][0]["text"])
-        return content, p_tok, c_tok, t_tok
+        if generation.error:
+            raise ValueError(generation.error)
+        return generation.text, usage.input or 0, usage.output or 0, usage.total or 0
 
     def _call_anthropic(
         self,

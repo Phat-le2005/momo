@@ -14,7 +14,14 @@ import httpx
 from app.ai_core import gemini_provider as provider
 from app.ai_core.context import ContextBuilder, InvestigationContext
 from app.ai_core.gemini_store import FAILOVER_ERRORS, GeminiStore
-from app.ai_core.gemini_types import GatewayError, GatewayResult, GeminiTask, Route, Usage
+from app.ai_core.gemini_types import (
+    GatewayError,
+    GatewayResult,
+    GeminiTask,
+    Generation,
+    Route,
+    Usage,
+)
 from app.ai_core.model_adapter import (
     LLMModelAdapter,
     ModelInvocationResult,
@@ -206,6 +213,11 @@ class GeminiGateway:
                         )
                         raise
                     error = GatewayError(generation.error, 200) if generation.error else None
+                    if error is None:
+                        try:
+                            LLMModelAdapter._extract_json_dict(generation.text)
+                        except (TypeError, ValueError):
+                            error = GatewayError("INVALID_STRUCTURED_OUTPUT", 200)
                     self._record(
                         route,
                         attempt,
@@ -213,6 +225,7 @@ class GeminiGateway:
                         generation.usage,
                         _ms(started),
                         reservation_id=reservation_id,
+                        generation=generation,
                     )
                     if error:
                         raise error
@@ -239,6 +252,7 @@ class GeminiGateway:
         latency_ms: int,
         *,
         reservation_id: str | None,
+        generation: Generation | None = None,
     ) -> None:
         ctx = get_execution_context()
         try:
@@ -252,6 +266,16 @@ class GeminiGateway:
                         succeeded=error is None,
                         timed_out=error is not None and error.code == "PROVIDER_TIMEOUT",
                         reservation_id=reservation_id,
+                        usage=usage,
+                        model_version=generation.model_version if generation else None,
+                        finish_reason=generation.finish_reason if generation else None,
+                        structured_result=(
+                            "JSON_VALID"
+                            if error is None
+                            else "JSON_INVALID"
+                            if error.code == "INVALID_STRUCTURED_OUTPUT"
+                            else None
+                        ),
                         prompt_tokens=usage.input,
                         completion_tokens=usage.output,
                         thinking_tokens=usage.thinking,

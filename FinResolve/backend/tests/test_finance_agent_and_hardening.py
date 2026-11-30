@@ -246,17 +246,23 @@ def test_pricing_input_output_budget_scope_cache_and_immutability_hardening() ->
         model_name="gemini-3.6-flash",
         prompt_tokens=1_000_000,
         completion_tokens=1_000_000,
+        cached_input_tokens=0,
+        thinking_tokens=0,
+        as_of=datetime(2026, 12, 31, tzinfo=UTC),
     )
     c_pro = pricing.calculate_cost(
         provider="gemini",
         model_name="gemini-2.5-pro",
         prompt_tokens=1_000_000,
         completion_tokens=1_000_000,
+        cached_input_tokens=0,
+        thinking_tokens=0,
+        as_of=datetime(2026, 12, 31, tzinfo=UTC),
     )
     c_unknown = pricing.calculate_cost(
         provider="custom", model_name="unknown-model-x", prompt_tokens=1000, completion_tokens=200
     )
-    assert c_flash.calculated_cost_usd == pytest.approx(0.75)
+    assert c_flash.calculated_cost_usd == pytest.approx(4.50)
     assert c_pro.calculated_cost_usd == pytest.approx(11.25)
     assert c_unknown.calculated_cost_usd is None
     assert c_unknown.pricing_available is False

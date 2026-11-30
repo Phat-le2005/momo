@@ -122,6 +122,7 @@ def success() -> httpx.Response:
             "candidates": [{"content": {"parts": [{"text": '{"result": 1}'}]}}],
             "usageMetadata": {
                 "promptTokenCount": 20,
+                "cachedContentTokenCount": 0,
                 "candidatesTokenCount": 5,
                 "thoughtsTokenCount": 7,
                 "totalTokenCount": 32,

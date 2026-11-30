@@ -228,7 +228,7 @@ def test_g0_cross_process_last_cap(active_session, use_pg):
 
 
 @pytest.mark.parametrize("case", ["full", "missing", "truncated", "invalid", "timeout"])
-def test_g0_usage_from_wire_to_accounting(case):
+def test_gemini_usage_from_wire_to_accounting(case):
     records, descriptors, payloads = [], [], []
     known_usage = {
         "promptTokenCount": 110,
@@ -282,10 +282,10 @@ def test_g0_usage_from_wire_to_accounting(case):
             40,
             180,
         )
-        assert record.thinking_tokens == (30 if case == "truncated" else None)
-        assert not hasattr(record, "cached_input_tokens")
+        assert record.thinking_tokens == 30
+        assert record.usage is not None and record.usage.cached == 20
     if case == "invalid":
-        assert record.succeeded  # HTTP settlement occurs before schema/JSON parse.
+        assert not record.succeeded and record.structured_result == "JSON_INVALID"
     if case in {"missing", "timeout"}:
         assert record.tokens_unknown and record.total_tokens is None
     print(
@@ -295,7 +295,7 @@ def test_g0_usage_from_wire_to_accounting(case):
     )
 
 
-def test_g0_pricing_mislabels_missing_components_exact():
+def test_pricebook_refuses_exact_reference_with_missing_components():
     from app.ai_core.agents.pricing import DEFAULT_PRICING_REGISTRY
 
     result = DEFAULT_PRICING_REGISTRY.calculate_cost(
@@ -305,9 +305,8 @@ def test_g0_pricing_mislabels_missing_components_exact():
         completion_tokens=40,
         thinking_tokens=None,
     )
-    assert result.completeness == "EXACT" and result.actual_billed_cost_usd is None
-    assert result.calculated_cost_usd == pytest.approx(0.0000405)
-    print("GAP-05/06: legacy reference USD=0.0000405, EXACT despite missing thought/cache")
+    assert result.completeness == "PARTIAL" and result.actual_billed_cost_usd is None
+    assert result.calculated_cost_usd is None
 
 
 def test_g0_earliest_deadline_and_denied_dispatch():

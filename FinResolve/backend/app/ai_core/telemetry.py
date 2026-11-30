@@ -11,6 +11,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai_core.gemini_types import Usage
+
 
 class JobCancelledError(RuntimeError):
     """Raised when a running SupervisorJob has cooperative cancellation requested."""
@@ -60,6 +62,10 @@ class LlmInvocationRecord:
     failure_category: str | None = None
     error_summary: str | None = None
     reservation_id: str | None = None
+    usage: Usage | None = None
+    model_version: str | None = None
+    finish_reason: str | None = None
+    structured_result: str | None = None
 
 
 @dataclass

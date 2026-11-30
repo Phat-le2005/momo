@@ -220,6 +220,7 @@ class ModelAgentPlannerAdapter:
                 completion_tokens=record.completion_tokens,
                 thinking_tokens=record.thinking_tokens,
                 tokens_unknown=record.tokens_unknown,
+                usage=record.usage,
             )
             budget.settle_provider_invocation(
                 res,

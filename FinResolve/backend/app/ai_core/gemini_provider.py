@@ -82,10 +82,18 @@ def _request(
     url: str,
     key: str,
     payload: dict[str, Any] | None = None,
+    *,
+    timeout_seconds: float | None = None,
 ) -> dict[str, Any]:
     try:
+        kwargs: dict[str, Any] = {"timeout": timeout_seconds} if timeout_seconds is not None else {}
         response = client.request(
-            method, url, headers={"x-goog-api-key": key}, json=payload, follow_redirects=False
+            method,
+            url,
+            headers={"x-goog-api-key": key},
+            json=payload,
+            follow_redirects=False,
+            **kwargs,
         )
     except httpx.TimeoutException:
         raise GatewayError("PROVIDER_TIMEOUT") from None
@@ -170,30 +178,45 @@ def count_input(client: httpx.Client, key: str, model: str, payload: dict[str, A
     return count
 
 
-def _nonnegative_int(value: Any) -> int | None:
-    return value if type(value) is int and 0 <= value <= 2_147_483_647 else None
-
-
-def generate(client: httpx.Client, key: str, model: str, payload: dict[str, Any]) -> Generation:
-    body = _request(client, "POST", f"{API}/{model}:generateContent", key, payload)
-    metadata = body.get("usageMetadata") or {}
-    if not isinstance(metadata, dict):
-        metadata = {}
-    usage = Usage(
-        input=_nonnegative_int(metadata.get("promptTokenCount")),
-        cached=_nonnegative_int(metadata.get("cachedContentTokenCount")),
-        output=_nonnegative_int(metadata.get("candidatesTokenCount")),
-        thinking=_nonnegative_int(metadata.get("thoughtsTokenCount")),
-        total=_nonnegative_int(metadata.get("totalTokenCount")),
+def generate(
+    client: httpx.Client,
+    key: str,
+    model: str,
+    payload: dict[str, Any],
+    *,
+    timeout_seconds: float | None = None,
+) -> Generation:
+    if not re.fullmatch(MODEL_PATTERN, model):
+        raise GatewayError("INVALID_MODEL")
+    body = _request(
+        client,
+        "POST",
+        f"{API}/{model}:generateContent",
+        key,
+        payload,
+        timeout_seconds=timeout_seconds,
     )
+    return parse_generation(body)
+
+
+def parse_generation(body: dict[str, Any]) -> Generation:
+    usage = Usage.from_metadata(body.get("usageMetadata"))
+    raw_model = body.get("modelVersion")
+    version = (
+        raw_model if isinstance(raw_model, str) and re.fullmatch(MODEL_PATTERN, raw_model) else None
+    )
+    reason = None
     try:
         candidate = body["candidates"][0]
-        if candidate.get("finishReason") == "MAX_TOKENS":
-            return Generation("", usage, "OUTPUT_TRUNCATED")
+        raw_reason = candidate.get("finishReason")
+        if isinstance(raw_reason, str) and re.fullmatch(r"[A-Z_]{1,32}", raw_reason):
+            reason = raw_reason
+        if reason == "MAX_TOKENS":
+            return Generation("", usage, "OUTPUT_TRUNCATED", version, reason)
         parts = candidate["content"]["parts"]
         text = "".join(p["text"] for p in parts if "text" in p and not p.get("thought"))
         if text.strip():
-            return Generation(text, usage)
+            return Generation(text, usage, model_version=version, finish_reason=reason)
     except (KeyError, IndexError, TypeError, AttributeError):
         pass
-    return Generation("", usage, "EMPTY_OUTPUT")
+    return Generation("", usage, "EMPTY_OUTPUT", version, reason)
