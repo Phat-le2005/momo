@@ -74,7 +74,7 @@ class HostedBinding:
 
     @property
     def identity(self) -> str:
-        parts = (self.provider, self.account, self.merchant_id)
+        parts: tuple[str, ...] = (self.provider, self.account, self.merchant_id)
         if self.credential_scope == SHARED_SCOPE:
             parts = (SHARED_SCOPE, *parts)
         return _binding_digest(parts)
