@@ -1875,6 +1875,7 @@ def run_prompt17_benchmark(
                         args: dict[str, Any],
                         *,
                         simulate_timeout: bool = False,
+                        timeout_seconds: float | None = None,
                         _orig_exec: Any = orig_exec,
                         _run_id: str = run_id,
                         _scenario_id: str = scenario.scenario_id,
@@ -1885,7 +1886,11 @@ def run_prompt17_benchmark(
                         t_s_ns = time.perf_counter_ns()
                         t_iso = datetime.now(UTC).isoformat()
                         res = _orig_exec(
-                            reg_self, tool_name, args, simulate_timeout=simulate_timeout
+                            reg_self,
+                            tool_name,
+                            args,
+                            simulate_timeout=simulate_timeout,
+                            timeout_seconds=timeout_seconds,
                         )
                         dur_ms = round((time.perf_counter_ns() - t_s_ns) / 1_000_000.0, 3)
                         t_rec = {
@@ -2405,6 +2410,7 @@ def run_track_b_e2e_benchmark(db: Session) -> dict[str, Any]:
             updated_at=now,
         )
     )
+    db.flush()
     binding = CommerceSourceBinding(
         id=f"CBIND-{uuid.uuid4().hex[:6].upper()}",
         session_id=sid,

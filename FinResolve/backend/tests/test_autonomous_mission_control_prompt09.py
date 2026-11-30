@@ -469,7 +469,7 @@ def test_prompt09_test7_and_test8_prompt_injection_cross_session_isolation_and_l
     assert "sk-never-exposed-secret-key-09" not in st_cfg.text
 
     def _failing_call(
-        self: LLMModelAdapter, _client: object, _sys: str, _usr: str
+        self: LLMModelAdapter, _client: object, _sys: str, _usr: str, **_kwargs: object
     ) -> tuple[str, int, int, int]:
         raise RuntimeError("Simulated provider error with sk-never-exposed-secret-key-09")
 
