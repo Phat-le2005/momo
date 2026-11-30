@@ -26,6 +26,8 @@ SOURCES = {
     ZALOPAY: ("ZALOPAY_QUERY", "ZALOPAY_CALLBACK"),
 }
 STRIPE_VERSION = "2026-09-30.endive"
+HOSTED_TTL_SECONDS = {STRIPE: 2100, ZALOPAY: 900}
+HOSTED_SETTLEMENT_GRACE_SECONDS = 180
 STRIPE_API = "https://api.stripe.com"
 ZALOPAY_API = "https://sb-openapi.zalopay.vn"
 VIETNAM_TZ = timezone(timedelta(hours=7))
@@ -197,14 +199,14 @@ def create_parameters(
             "line_items[0][price_data][unit_amount]": amount,
             "line_items[0][price_data][product_data][name]": "FinShop Sandbox",
             "line_items[0][quantity]": 1,
-            "expires_at": int(now.timestamp()) + 2100,
+            "expires_at": int(now.timestamp()) + HOSTED_TTL_SECONDS[STRIPE],
         }
     return {
         "app_id": int(binding.account),
         "app_trans_id": ref,
         "app_user": "finshop-sandbox",
         "app_time": int(now.timestamp() * 1000),
-        "expire_duration_seconds": 900,
+        "expire_duration_seconds": HOSTED_TTL_SECONDS[ZALOPAY],
         "amount": amount,
         "description": "FinShop Sandbox",
         "bank_code": "",

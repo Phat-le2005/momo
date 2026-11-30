@@ -16,3 +16,4 @@ Cấu hình mặc định giữ LOCAL_MOCK. Profile VNPAY Limited giữ nguyên 
 - [Ma trận khả năng](./CAPABILITY_MATRIX.md) và [kết quả probe](./PROBE_RESULTS.md)
 - [Quyết định kỹ thuật](./ARCHITECTURE_DECISIONS.md) và [ma trận nghiệm thu](./ACCEPTANCE_MATRIX.md)
 - [Chạy local](./LOCAL_RUNBOOK.md) và [các điều kiện còn thiếu](./REMAINING_BLOCKERS.md)
+- [Bản sửa sau review độc lập](./LIFECYCLE_REVIEW.md)

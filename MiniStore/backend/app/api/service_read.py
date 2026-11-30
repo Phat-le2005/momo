@@ -41,7 +41,11 @@ from app.models.enums import (
     ReconciliationStatus,
 )
 from app.payments.adapter import build_payment_observation
-from app.payments.hosted import HostedSandboxAdapter, hosted_payment_verified
+from app.payments.hosted import (
+    HostedSandboxAdapter,
+    hosted_payment_verified,
+    hosted_verified_sources,
+)
 
 router = APIRouter(prefix="/service", tags=["service-read-connectors"])
 
@@ -120,11 +124,7 @@ def service_payment_capabilities(
             "query_enabled": bool(binding and binding.query),
             "callback_enabled": bool(binding and binding.callback),
             "verified_sources": sorted(
-                {
-                    row.observation_source
-                    for row in recent
-                    if row.observation_source and hosted_payment_verified(row)
-                }
+                {source for row in recent for source in hosted_verified_sources(row)}
             ),
             "refund_enabled": False,
         }
@@ -360,6 +360,7 @@ def _hosted_evidence(payment: Payment) -> dict[str, Any]:
         return {}
     return {
         "verification_method": payment.verification_method,
+        "verified_sources": hosted_verified_sources(payment),
         "authority_verified": hosted_payment_verified(payment),
         "credential_scope": "OWNED_SANDBOX",
     }

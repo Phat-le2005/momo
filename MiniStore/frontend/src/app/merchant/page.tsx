@@ -716,6 +716,11 @@ export default function MerchantCenterPage() {
                                 ? "Đã xác minh qua API"
                                 : p.signature_verified ? "Chữ ký hợp lệ" : "Chưa xác thực chữ ký"}
                             </p>
+                            {!!p.verified_sources?.length && (
+                              <p className="text-[10px] text-slate-500">
+                                Nguồn đã xác minh · {p.verified_sources.join(", ")}
+                              </p>
+                            )}
                           </td>
                           <td className="p-3 space-y-1">
                             <div>

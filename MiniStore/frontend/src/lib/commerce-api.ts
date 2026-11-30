@@ -139,6 +139,7 @@ export interface PaymentDTO {
   observation_source: string;
   signature_verified: boolean;
   verification_method?: string | null;
+  verified_sources?: string[];
   hosted_create_state?: string | null;
   last_observed_at: string | null;
   redirect_url: string | null;

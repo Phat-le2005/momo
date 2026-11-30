@@ -55,7 +55,7 @@ from app.models.enums import (
     RefundRequestStatus,
 )
 from app.payments.adapter import MockPaymentAdapter
-from app.payments.hosted import HostedSandboxAdapter
+from app.payments.hosted import HostedSandboxAdapter, hosted_verified_sources
 from app.payments.hosted_protocol import STRIPE, ZALOPAY, ProtocolError
 from app.payments.registry import list_payment_methods
 from app.payments.vnpay.adapter import VNPaySandboxAdapter
@@ -121,6 +121,7 @@ def _to_payment_response(p: Payment) -> PaymentResponse:
         observation_source=p.observation_source,
         signature_verified=p.signature_verified,
         verification_method=p.verification_method,
+        verified_sources=hosted_verified_sources(p),
         hosted_create_state=(p.hosted_create or {}).get("state"),
         last_observed_at=p.last_observed_at,
         redirect_url=(

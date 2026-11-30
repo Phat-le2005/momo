@@ -164,6 +164,7 @@ class PaymentResponse(BaseModel):
     observation_source: str = "INTERNAL_LEDGER"
     signature_verified: bool = False
     verification_method: str | None = None
+    verified_sources: list[str] = Field(default_factory=list)
     hosted_create_state: str | None = None
     last_observed_at: datetime | None = None
     redirect_url: str | None = None

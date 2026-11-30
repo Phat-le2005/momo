@@ -412,7 +412,11 @@ def create_order_from_items(
             ErrorCode.FORBIDDEN, f"{label} is disabled in this profile", status_code=403
         )
     from app.models.enums import HOSTED_SANDBOX_PROVIDERS, PaymentProvider
-    from app.payments.hosted_protocol import configured_binding
+    from app.payments.hosted_protocol import (
+        HOSTED_SETTLEMENT_GRACE_SECONDS,
+        HOSTED_TTL_SECONDS,
+        configured_binding,
+    )
 
     if norm_pm not in {provider.value for provider in PaymentProvider}:
         raise CommerceError(
@@ -483,6 +487,8 @@ def create_order_from_items(
     sorted_vids = sorted(merged.keys())
     now = datetime.now(UTC)
     ttl_s = get_settings().reservation_ttl_seconds
+    if norm_pm in HOSTED_TTL_SECONDS:
+        ttl_s = max(ttl_s, HOSTED_TTL_SECONDS[norm_pm] + HOSTED_SETTLEMENT_GRACE_SECONDS)
     expires_at = now + timedelta(seconds=ttl_s)
     corr_id = f"CORR-{uuid.uuid4().hex[:12].upper()}"
     order_id = f"ORD-{uuid.uuid4().hex[:10].upper()}"

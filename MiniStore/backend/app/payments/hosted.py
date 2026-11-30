@@ -50,6 +50,13 @@ from app.payments.hosted_protocol import (
 )
 
 CLAIM_TTL = timedelta(seconds=45)
+QUERY_MIN_INTERVAL = timedelta(minutes=1)
+QUERY_WINDOW = timedelta(hours=48)
+# Offsets from the original provider deadline. At most one request consumes each checkpoint.
+QUERY_OFFSETS = {
+    STRIPE: (-30, -15, 0, 5, 30),
+    ZALOPAY: (0, 1, 5, 30, 120),
+}
 PENDING = (PaymentStatus.INITIATED.value, PaymentStatus.PENDING.value, PaymentStatus.UNKNOWN.value)
 
 
@@ -69,6 +76,18 @@ def hosted_payment_verified(payment: Payment) -> bool:
             and payment.observation_source in sources[1:]
         )
     )
+
+
+def hosted_verified_sources(payment: Payment) -> list[str]:
+    if not hosted_payment_verified(payment):
+        return []
+    recorded = (payment.provider_payload_json or {}).get("hosted_observations", {})
+    return [
+        source
+        for source in SOURCES[payment.provider]
+        if source == payment.observation_source
+        or (isinstance(recorded, dict) and source in recorded)
+    ]
 
 
 def _error(message: str, code: int = 409) -> CommerceError:
@@ -108,6 +127,25 @@ def _fingerprint(parameters: dict[str, Any]) -> str:
 
 def _time(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def _checkout_expires(provider: str, parameters: dict[str, Any]) -> datetime:
+    if provider == STRIPE:
+        return datetime.fromtimestamp(parameters["expires_at"], UTC)
+    return datetime.fromtimestamp(parameters["app_time"] / 1000, UTC) + timedelta(
+        seconds=parameters["expire_duration_seconds"]
+    )
+
+
+def _next_query_checkpoint(
+    provider: str, parameters: dict[str, Any], *, after: datetime | None = None
+) -> datetime | None:
+    expires = _checkout_expires(provider, parameters)
+    for minutes in QUERY_OFFSETS[provider]:
+        checkpoint = expires + timedelta(minutes=minutes)
+        if after is None or checkpoint > after:
+            return max(checkpoint, after + QUERY_MIN_INTERVAL) if after else checkpoint
+    return None
 
 
 class HostedSandboxAdapter:
@@ -157,8 +195,9 @@ class HostedSandboxAdapter:
             raise _error("Hosted sandbox requires a positive VND total")
         ensure_no_active_payment_for_order(db, order_id=order.id)
         now = datetime.now(UTC)
-        ref = transaction_reference(binding.provider, uuid.uuid4().hex, now)
-        parameters = create_parameters(binding, ref, order.id, order.total_vnd, now)
+        order_created = _time(order.created_at)
+        ref = transaction_reference(binding.provider, uuid.uuid4().hex, order_created)
+        parameters = create_parameters(binding, ref, order.id, order.total_vnd, order_created)
         payment = Payment(
             id=f"PAY-{uuid.uuid4().hex[:12].upper()}",
             order_id=order.id,
@@ -198,7 +237,7 @@ class HostedSandboxAdapter:
             binding.provider == STRIPE
             and dispatches == 1
             and not fresh_claim
-            and now - _time(payment.created_at) < timedelta(minutes=3)
+            and now - _time(order.created_at) < timedelta(minutes=3)
         )
         if (
             world is None
@@ -214,6 +253,11 @@ class HostedSandboxAdapter:
         parameters = intent.get("parameters")
         if not isinstance(parameters, dict) or _fingerprint(parameters) != intent.get("digest"):
             raise _error("Hosted attempt parameters changed")
+        # Stripe needs >=30 min remaining at creation. Leave room for account/HTTP latency.
+        min_time = timedelta(minutes=32) if binding.provider == STRIPE else timedelta()
+        if _checkout_expires(binding.provider, parameters) <= now + min_time:
+            db.commit()
+            return payment
         token, ref, amount = uuid.uuid4().hex, payment.provider_ref, payment.amount_vnd
         payment.hosted_create = intent | {
             "state": "IN_FLIGHT",
@@ -224,9 +268,7 @@ class HostedSandboxAdapter:
         payment.status = PaymentStatus.UNKNOWN.value
         order.payment_status = PaymentStatus.UNKNOWN.value
         if payment.querydr_next_attempt_at is None:
-            payment.querydr_next_attempt_at = now + timedelta(
-                seconds=900 if binding.provider == ZALOPAY else 60
-            )
+            payment.querydr_next_attempt_at = _next_query_checkpoint(binding.provider, parameters)
         db.commit()
 
         remote = None
@@ -260,10 +302,6 @@ class HostedSandboxAdapter:
             ):
                 payment.status = PaymentStatus.PENDING.value
                 order.payment_status = PaymentStatus.PENDING.value
-        if payment.querydr_next_attempt_at is None:
-            payment.querydr_next_attempt_at = now + timedelta(
-                seconds=900 if binding.provider == ZALOPAY else 60
-            )
         db.commit()
         return payment
 
@@ -397,7 +435,6 @@ class HostedSandboxAdapter:
         binding = self._matches(payment)
         now = datetime.now(UTC)
         intent = payment.hosted_create or {}
-        age = now - _time(payment.created_at)
         remote = payment.remote_checkout_ref or (
             payment.provider_ref if binding.provider == ZALOPAY else ""
         )
@@ -406,31 +443,34 @@ class HostedSandboxAdapter:
             or not remote
             or not intent.get("dispatches")
             or payment.status not in PENDING
-            or payment.querydr_exhausted
-            or age >= timedelta(hours=48)
-            or (binding.provider == ZALOPAY and age < timedelta(minutes=15))
-            or (payment.querydr_next_attempt_at and _time(payment.querydr_next_attempt_at) > now)
+            or now - _time(payment.created_at) >= QUERY_WINDOW
+            or (payment.querydr_exhausted and payment.querydr_next_attempt_at is None)
             or (payment.querydr_locked_until and _time(payment.querydr_locked_until) > now)
         ):
             raise _error("Hosted payment query unavailable or not yet eligible")
-        count = (
-            db.scalar(
-                select(func.count())
-                .select_from(PaymentQueryAttempt)
-                .where(
-                    PaymentQueryAttempt.payment_id == payment.id,
-                )
+        parameters = intent["parameters"]
+        last_attempt = db.scalar(
+            select(func.max(PaymentQueryAttempt.created_at)).where(
+                PaymentQueryAttempt.payment_id == payment.id,
+                PaymentQueryAttempt.command == "hosted-query",
             )
-            or 0
         )
-        if count >= 5:
-            payment.querydr_exhausted = True
+        due = _next_query_checkpoint(
+            binding.provider, parameters, after=_time(last_attempt) if last_attempt else None
+        )
+        if due is None or due > now:
+            # Normalize legacy rows, including those whose old budget expired too early.
+            payment.querydr_next_attempt_at = due
+            payment.querydr_exhausted = due is None
             db.commit()
-            raise _error("Hosted query budget exhausted")
+            raise _error("Hosted payment query unavailable or not yet eligible")
         token = uuid.uuid4().hex
         payment.querydr_claim_token = token
         payment.querydr_locked_until = now + CLAIM_TTL
-        payment.querydr_next_attempt_at = now + timedelta(minutes=1)
+        payment.querydr_next_attempt_at = _next_query_checkpoint(
+            binding.provider, parameters, after=now
+        )
+        payment.querydr_exhausted = payment.querydr_next_attempt_at is None
         attempt_id, ref, amount = "PQA-" + token, payment.provider_ref, payment.amount_vnd
         db.add(
             PaymentQueryAttempt(
@@ -443,6 +483,7 @@ class HostedSandboxAdapter:
                 command="hosted-query",
                 observation_provenance=binding.provider,
                 error_message="IN_FLIGHT",
+                created_at=now,
             )
         )
         db.commit()
@@ -486,7 +527,6 @@ class HostedSandboxAdapter:
         if payment.querydr_claim_token == token:
             payment.querydr_claim_token = None
             payment.querydr_locked_until = None
-            payment.querydr_exhausted = count + 1 >= 5
         db.commit()
         return build_payment_observation(db, payment=payment)
 
@@ -544,8 +584,7 @@ def reconcile_hosted_payments(db: Session, *, limit: int = 5) -> int:
             or_(*scopes),
             Payment.status.in_(PENDING),
             Payment.querydr_next_attempt_at <= now,
-            Payment.created_at > now - timedelta(hours=48),
-            Payment.querydr_exhausted.is_(False),
+            Payment.created_at > now - QUERY_WINDOW,
             or_(Payment.querydr_locked_until.is_(None), Payment.querydr_locked_until <= now),
         )
         .order_by(Payment.querydr_next_attempt_at)

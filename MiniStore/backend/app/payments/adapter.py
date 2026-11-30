@@ -252,6 +252,15 @@ def build_payment_observation(db: Session, *, payment: Payment) -> PaymentObserv
     )
 
 
+def _record_hosted_observation(payment: Payment, source: str, now: datetime) -> None:
+    payload = payment.provider_payload_json or {}
+    observations = payload.get("hosted_observations", {})
+    if source not in observations:
+        payment.provider_payload_json = payload | {
+            "hosted_observations": observations | {source: now.isoformat()}
+        }
+
+
 def apply_authoritative_payment_observation(
     db: Session,
     *,
@@ -437,6 +446,11 @@ def apply_authoritative_payment_observation(
                 return payment, True
 
     now = datetime.now(UTC)
+    notification_evidence = (
+        {"observation_source": observation_source, "verification_method": verification_method}
+        if hosted
+        else {}
+    )
     curr = PaymentStatus(payment.status)
     observed_status = target_status
     if expected_provider == PaymentProvider.VNPAY_SANDBOX.value and (
@@ -479,7 +493,11 @@ def apply_authoritative_payment_observation(
                 merchant_id=payment.merchant_id,
                 payload_hash=payload_hash,
                 outcome=observed_status.value,
-                response_json={"status": payment.status, "idempotent_same_state": True},
+                response_json={
+                    "status": payment.status,
+                    "idempotent_same_state": True,
+                    **notification_evidence,
+                },
                 received_at=now,
                 processed_at=now,
             )
@@ -513,6 +531,8 @@ def apply_authoritative_payment_observation(
             payment.provider_environment = provider_environment
             payment.provider_response_code = provider_response_code
             payment.provider_transaction_status = provider_transaction_status
+        if hosted and curr == observed_status == PaymentStatus.SUCCEEDED:
+            _record_hosted_observation(payment, observation_source, now)
         if force_reconciliation and not payment.reconciliation_required:
             payment.reconciliation_required = True
             payment.reconciliation_note = reconciliation_note
@@ -541,7 +561,11 @@ def apply_authoritative_payment_observation(
             merchant_id=payment.merchant_id,
             payload_hash=payload_hash,
             outcome=target_status.value,
-            response_json={"previous_status": curr.value, "new_status": target_status.value},
+            response_json={
+                "previous_status": curr.value,
+                "new_status": target_status.value,
+                **notification_evidence,
+            },
             received_at=now,
             processed_at=now,
         )
@@ -597,6 +621,8 @@ def apply_authoritative_payment_observation(
         **({"last_notification_id": clean_nid} if clean_nid else {}),
         **(raw_payload or {}),
     }
+    if hosted:
+        _record_hosted_observation(payment, observation_source, now)
     payment.updated_at = now
 
     world_epoch = order.world_epoch if order is not None else 1
