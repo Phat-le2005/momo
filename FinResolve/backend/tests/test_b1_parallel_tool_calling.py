@@ -502,6 +502,7 @@ def test_runtime_timeout_budget_and_cancellation_guards_in_batch_mode() -> None:
     # 1. Provider TIMEOUT in batch transitions Case to UNKNOWN_OUTCOME
     with maker() as db:
         sid, case, order, _ = _seed_case_with_order_and_payment(db, "B1-TMO")
+        order_id_val = order.id
 
         def _timeout_exec_factory():
             def _exec(tool_name: str, args: dict[str, Any]) -> ToolResult:
@@ -511,7 +512,7 @@ def test_runtime_timeout_budget_and_cancellation_guards_in_batch_mode() -> None:
                     source="SIM",
                     source_ref=tool_name,
                     observed_at=datetime.now(UTC),
-                    data={"found": True, "order_id": order.id},
+                    data={"found": True, "order_id": order_id_val},
                 )
 
             return _exec

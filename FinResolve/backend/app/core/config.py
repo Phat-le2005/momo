@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -94,6 +95,10 @@ class Settings(BaseSettings):
     agent_max_batch_tasks: int = Field(default=6, ge=1, le=12)
     agent_max_graph_depth: int = Field(default=3, ge=1, le=6)
     agent_max_total_read_tools: int = Field(default=12, ge=1, le=50)
+    # Process-local shared concurrency limits across concurrent investigations in this process
+    agent_max_global_parallel_reads: int = Field(default=6, ge=1, le=32)
+    agent_max_source_parallel_reads: int = Field(default=4, ge=1, le=16)
+    agent_scheduler_mode: Literal["dependency_ready", "wave"] = "dependency_ready"
 
     demo_max_scenario_runs_per_session: int = Field(default=10, ge=1, le=200)
     demo_stale_run_timeout_seconds: int = Field(default=120, ge=1, le=3600)
