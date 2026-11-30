@@ -612,6 +612,11 @@ class ReadToolRegistry:
                     raw_pay = pay_env.get("data")
                     pay_data = raw_pay if isinstance(raw_pay, dict) else {}
                     pay_order_id = str(pay_data.get("order_id") or "")
+                    actual_payment_id = pay_data.get("id") or pay_data.get("payment_id")
+                    if actual_payment_id != payment_id or not pay_order_id:
+                        raise CommerceConnectorError(
+                            "Malformed refund payment ownership", retryable=False
+                        )
                     if order_id and pay_order_id and pay_order_id != order_id:
                         return ToolResult(
                             tool_name=tool_name,
@@ -642,6 +647,7 @@ class ReadToolRegistry:
                         data={
                             **scope_meta,
                             "payment_found": True,
+                            "ownership_observation": pay_env,
                             "order_found": bool(pay_order_id),
                             "payment_id": payment_id,
                             "order_id": pay_order_id or None,
@@ -649,6 +655,15 @@ class ReadToolRegistry:
                             "refunds": refunds_list,
                         },
                     )
+                # An empty refund list does not establish that an echoed order exists.
+                order_env = conn.get_order(order_id)
+                observed_order = order_env.get("data")
+                if not isinstance(observed_order, dict):
+                    raise CommerceConnectorError("Malformed refund order source", retryable=False)
+                observed_order_id = observed_order.get("id") or observed_order.get("order_id")
+                if not observed_order_id:
+                    raise CommerceConnectorError("Missing refund order identity", retryable=False)
+                order_id = str(observed_order_id)
                 refunds, obs_at, is_complete = conn.list_all_refunds(
                     order_id=order_id or None,
                     page_size=100,
@@ -669,6 +684,7 @@ class ReadToolRegistry:
                     data={
                         **scope_meta,
                         "order_found": True,
+                        "ownership_observation": order_env,
                         "order_id": order_id or None,
                         "truncated": not is_complete,
                         "refund_count": len(filtered_refunds),

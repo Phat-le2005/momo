@@ -324,6 +324,17 @@ class CommerceReadConnector:
 
     def get_order(self, order_id: str) -> dict[str, Any]:
         raw, observed_at = self._request_json(f"/api/v1/service/orders/{order_id}")
+        if not isinstance(raw, dict) or not (raw.get("id") or raw.get("order_id")):
+            raise CommerceConnectorError("Malformed order source record", retryable=False)
+        if order_id not in (raw.get("id"), raw.get("order_id"), raw.get("order_code")):
+            raise CommerceConnectorError("Source order identity mismatch", retryable=False)
+        for key, expected in (
+            ("merchant_id", self.merchant_id),
+            ("commerce_session_id", self.commerce_session_id),
+            ("world_epoch", self.world_epoch),
+        ):
+            if key in raw and raw[key] != expected:
+                raise CommerceConnectorError("Source order scope mismatch", retryable=False)
         return self._envelope(raw, observed_at, endpoint=f"/api/v1/service/orders/{order_id}")
 
     def list_payments(
@@ -354,6 +365,17 @@ class CommerceReadConnector:
 
     def get_payment(self, payment_id: str) -> dict[str, Any]:
         raw, observed_at = self._request_json(f"/api/v1/service/payments/{payment_id}")
+        if not isinstance(raw, dict) or not (raw.get("id") or raw.get("payment_id")):
+            raise CommerceConnectorError("Malformed payment source record", retryable=False)
+        if payment_id not in (raw.get("id"), raw.get("payment_id"), raw.get("order_code")):
+            raise CommerceConnectorError("Source payment identity mismatch", retryable=False)
+        for key, expected in (
+            ("merchant_id", self.merchant_id),
+            ("commerce_session_id", self.commerce_session_id),
+            ("world_epoch", self.world_epoch),
+        ):
+            if key in raw and raw[key] != expected:
+                raise CommerceConnectorError("Source payment scope mismatch", retryable=False)
         return self._envelope(raw, observed_at, endpoint=f"/api/v1/service/payments/{payment_id}")
 
     def get_payment_refunds(self, payment_id: str) -> dict[str, Any]:

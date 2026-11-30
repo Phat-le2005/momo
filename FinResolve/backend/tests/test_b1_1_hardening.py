@@ -477,3 +477,80 @@ def test_legacy_reference_alias_is_only_for_observed_mock_momo_records() -> None
             "get_payment_record", {"payment_id": payment.id, "provider_ref": "WRONG"}
         )
         assert mismatched.status == "NOT_FOUND"
+
+
+def test_distinct_investigations_cannot_exceed_global_cap() -> None:
+    governor = GlobalReadGovernor(max_global_reads=2, max_per_source_reads=2)
+    barrier = threading.Barrier(2)
+    single = validate_read_task_graph(
+        [
+            ReadTaskSpec(task_id="a", tool_name="get_order", args={"order_id": "ORD-1"}),
+            ReadTaskSpec(task_id="b", tool_name="get_payment_record", args={"payment_id": "PAY-1"}),
+        ]
+    )
+
+    def execute(tool: str, args: dict[str, Any]) -> ToolResult:
+        barrier.wait(timeout=3)
+        return result(tool, {"found": True, **args})
+
+    def run(index: int) -> Any:
+        return ReadTaskScheduler(
+            session_id=f"SESSION-{index}",
+            governor=governor,
+            max_concurrency=2,
+            tool_executor_factory=lambda: execute,
+        ).execute_graph(single)
+
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(run, range(4)))
+        assert all(r.started_count == 2 for r in results)
+        assert all(
+            o.tool_result and o.tool_result.status == "OK" for r in results for o in r.task_outcomes
+        )
+        assert governor.peak_global == 2
+        assert governor.active_global == 0
+    finally:
+        governor.shutdown(wait=True)
+
+
+@pytest.mark.parametrize("payload", [{}, {"id": "OTHER"}, {"id": "ORD-1", "merchant_id": "OTHER"}])
+def test_http_rejects_malformed_or_unrelated_entity(payload: dict[str, Any]) -> None:
+    connector = CommerceReadConnector(
+        base_url="http://127.0.0.1:8100",
+        service_key="mock-only",
+        merchant_id="M",
+        commerce_session_id="S",
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload)),
+    )
+    with Session() as db:
+        observed = ReadToolRegistry(
+            db, "S", source_system="COMMERCE_HTTP", commerce_connector=connector
+        ).execute("get_order", {"order_id": "ORD-1"})
+        assert observed.status == "ERROR"
+        assert normalize_tool_output("get_order", observed).order_id is None
+
+
+def test_empty_refund_list_cannot_verify_an_echoed_order() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path.endswith("/orders/MISSING"):
+            return httpx.Response(404, json={"error": "not found"})
+        return httpx.Response(200, json=[])
+
+    connector = CommerceReadConnector(
+        base_url="http://127.0.0.1:8100",
+        service_key="mock-only",
+        merchant_id="M",
+        commerce_session_id="S",
+        transport=httpx.MockTransport(handler),
+    )
+    with Session() as db:
+        observed = ReadToolRegistry(
+            db, "S", source_system="COMMERCE_HTTP", commerce_connector=connector
+        ).execute("get_refund_history", {"order_id": "MISSING"})
+        assert observed.status == "NOT_FOUND"
+        assert normalize_tool_output("get_refund_history", observed).order_id is None
+        assert calls == ["/api/v1/service/orders/MISSING"]
