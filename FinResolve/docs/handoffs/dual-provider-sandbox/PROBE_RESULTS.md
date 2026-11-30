@@ -9,9 +9,16 @@ Stripe CLI chính thức `1.55.15` được cài riêng ngoài repository. CLI t
 | GET `/v1/account` | HTTP 200, account khớp hồ sơ, test-key prefix hợp lệ |
 | POST `/v1/checkout/sessions` · VND 104.000, card | HTTP 400, `invalid_request_error`, trường `payment_method_types` |
 | GET `/v1/payment_method_configurations` | HTTP 200, cấu hình card active, available và preference bật |
-| POST cùng hợp đồng với `payment_method_types[]` | HTTP 400 ở cùng trường. Phản hồi đề cập hạn chế card của Sandbox chưa claim |
+| POST cùng hợp đồng với `payment_method_types[]` | HTTP 400 ở cùng trường |
 
-Bốn request API quan sát được, cộng một lần chạy CLI provisioning. Cả hai POST đều không tạo Session nên không có Session để Query hoặc đối chiếu callback. Phản hồi và đối chứng nghiêng về hạn chế checkout của Sandbox chưa claim. G0 không xác minh giao dịch hoặc callback. API request được pin ở `2026-09-30.endive`. [Claimable Sandboxes](https://stripe.dev/blog/claimable-sandboxes-frictionless-stripe-accounts-for-agents) · [Checkout Sessions](https://docs.stripe.com/api/checkout/sessions/create)
+Bốn request API được ghi ở G0, cộng một lần chạy CLI provisioning. Hai POST đều không tạo Session. Kết luận G0 về quyền card được thay thế bằng đối chứng trên cùng credential sau khi owner claim Sandbox.
+
+| Đối chứng với cùng credential CLI và API `2026-09-30.endive` | Kết quả |
+|---|---|
+| `payment_method_types[]=card` | HTTP 400, `invalid_request_error`, trường `payment_method_types` |
+| `allowed_payment_method_types[]=card` | HTTP 200, Session test, 104.000 VND, card, binding khớp |
+
+Stripe đã loại trường request `payment_method_types` từ `2026-09-30.endive`. `allowed_payment_method_types` lọc những phương thức mà Stripe xét đủ điều kiện. `payment_method_types` vẫn có thể xuất hiện ở response. Với khóa test mới của cùng tài khoản, Account API và Checkout 104.000 VND cũng trả 200. Các phép thử tạo Session 104.000 VND chưa thực hiện thanh toán. [Giải thích HTTP 400](https://support.stripe.com/questions/fix-the-payment-method-types-error) · [Checkout Sessions](https://docs.stripe.com/api/checkout/sessions/create)
 
 ## ZaloPay
 

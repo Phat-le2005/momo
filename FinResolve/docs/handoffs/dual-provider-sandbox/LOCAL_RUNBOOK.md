@@ -17,7 +17,7 @@ FinResolve mở ở `http://localhost:3001`, FinShop `http://localhost:3111` và
 1. Owner claim Sandbox qua hồ sơ CLI riêng hoặc sử dụng Stripe Sandbox do nhóm sở hữu có quyền card. Kiểm tra thông tin Sandbox, `GET /v1/account`, key test và API version được pin.
 2. Đặt `COMMERCE_STRIPE_ACCOUNT_ID`, `COMMERCE_STRIPE_SECRET_KEY` và bật `COMMERCE_STRIPE_CHECKOUT_ENABLED` cùng `COMMERCE_STRIPE_QUERY_ENABLED`. Dùng duy nhất phương tiện thanh toán test do Stripe công bố.
 3. Tạo checkout từ FinShop. Trước khi bật callback, kiểm tra Query của cùng một payment từ Merchant. Xem payment, history, inventory và Guardian sau khi đồng bộ.
-4. Để kiểm tra callback, dùng Stripe CLI trên cùng Sandbox, lọc `checkout.session.completed` và forward đến `http://localhost:8111/api/v1/payments/stripe/webhook`. Kiểm tra event version mà CLI hoặc endpoint cung cấp khớp `2026-09-30.endive`. Lưu signing secret của chính listener vào `COMMERCE_STRIPE_WEBHOOK_SECRET` một cách riêng tư. Đặt `COMMERCE_STRIPE_CALLBACK_TRANSPORT=CLI_FORWARDED`, rồi mới bật `COMMERCE_STRIPE_CALLBACK_ENABLED`. [Stripe CLI](https://docs.stripe.com/cli#listen)
+4. Để kiểm tra callback, dùng Stripe CLI trên cùng Sandbox, lọc `checkout.session.completed` và forward đến `http://localhost:8111/api/v1/payments/stripe/webhook`. HTTP client pin ở `2026-09-30.endive`. Callback chấp nhận hai snapshot version đã kiểm tra `2026-09-30.endive` và `2026-11-18.endive`; listener CLI thực tế dùng bản thứ hai. Lưu signing secret của chính listener vào `COMMERCE_STRIPE_WEBHOOK_SECRET` một cách riêng tư. Đặt `COMMERCE_STRIPE_CALLBACK_TRANSPORT=CLI_FORWARDED`, rồi bật `COMMERCE_STRIPE_CALLBACK_ENABLED`. [Stripe CLI](https://docs.stripe.com/cli#listen)
 
 ## ZaloPay
 

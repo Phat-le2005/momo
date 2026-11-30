@@ -10,5 +10,5 @@
 | Commerce → FinResolve | HTTP loopback và PostgreSQL thật, provider transport giả lập. Cả hai query đi qua API Merchant, lưu ledger, đến Agent read tool, scoped policy và Guardian review. Commerce Worker cập nhật kho đúng một lượt, event giữ provenance theo provider |
 | Tĩnh / Compose | Ruff trên file Python thay đổi, mypy ở cả hai backend, ESLint các file thay đổi và tsc cả hai frontend, Compose v2.40.3 config quiet |
 | Cơ sở dữ liệu | Upgrade đến revision mới, downgrade trên DB sạch và upgrade lại. Chưa chạy migration trên dữ liệu của Competition |
-| Sandbox trực tiếp | Probe Stripe riêng như [PROBE_RESULTS.md](./PROBE_RESULTS.md); chưa tạo thanh toán. ZaloPay có 0 request |
+| Sandbox trực tiếp | Hai giao dịch Stripe 274.000 VND đã xác minh riêng đường signed webhook và Merchant Query khi listener tắt. ZaloPay có 0 request. [Stripe live](./STRIPE_LIVE_ACCEPTANCE.md) |
 | CI | [CI và Runtime Acceptance của nhánh](https://github.com/Phat-le2005/momo/actions?query=branch%3Afeat%2Fdual-provider-sandbox) |

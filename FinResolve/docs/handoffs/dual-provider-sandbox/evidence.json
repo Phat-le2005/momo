@@ -13,7 +13,7 @@
       "e2e": "OFFLINE_PASS",
       "request_count": 4,
       "blockers": [
-        "Unclaimed private Sandbox restricts card Checkout. Two HTTP 400 responses named payment_method_types. Owner must claim the Sandbox or provide an entitled owned Sandbox. No live Checkout Session or webhook."
+        "At this historical revision, Checkout sent payment_method_types and received HTTP 400. The same-credential control in PROBE_RESULTS.md confirms Stripe removed that request parameter in 2026-09-30.endive. See the later Stripe live evidence for the fixed revision."
       ]
     },
     {
@@ -358,7 +358,7 @@
       "id": "DP055",
       "result": "BLOCKED",
       "mode": "LIVE_SANDBOX",
-      "evidence": "Unclaimed Stripe Sandbox HTTP 400 in payment_method_types; no Checkout Session was created."
+      "evidence": "This revision sent the retired payment_method_types request parameter and got HTTP 400. Superseded by the same-credential control and owned Sandbox Checkout in STRIPE_LIVE_ACCEPTANCE.md."
     },
     {
       "id": "DP056",
