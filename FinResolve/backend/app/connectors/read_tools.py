@@ -1999,6 +1999,7 @@ class ReadToolRegistry:
                         "event_type": pe.event_type,
                         "provider": pe.provider,
                         "request_id": pe.request_id,
+                        "source_mode": pe.source_mode,
                         "created_at": pe.created_at.isoformat(),
                     }
                     for pe in pay_events

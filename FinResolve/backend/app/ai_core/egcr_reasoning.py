@@ -1,0 +1,589 @@
+"""Bounded diagnostic contributions within the AC-01 task lifecycle."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from itertools import combinations
+from typing import Any
+
+from app.ai_core.adaptive_obligations import Capability, Evaluation, select_frontier
+from app.ai_core.adaptive_tasks import CooperativeRead
+from app.ai_core.agents.budget import BudgetLimits, BudgetNode
+from app.ai_core.agents.definitions import AgentActivationState, AgentDefinition, AgentRole
+from app.ai_core.agents.finance.evidence import (
+    ExtractedFinancialBundle,
+    ExtractedOrderFact,
+    ExtractedPaymentFact,
+)
+from app.ai_core.agents.finance.reconciliation import reconcile_financial_state
+from app.ai_core.agents.finance.schemas import FinancialReconciliationSummary
+from app.ai_core.agents.registry import build_default_agent_registry
+from app.ai_core.agents.runtime import ModelAgentPlannerAdapter, reason_once
+from app.ai_core.agents.schemas import AgentStepActionKind, AgentStepDecision
+from app.ai_core.agents.state import AgentRunState
+from app.ai_core.egcr_knowledge import (
+    DeliveryProjection,
+    Knowledge,
+    Observation,
+    OrderProjection,
+    PaymentProjection,
+)
+from app.ai_core.gemini_gateway import GEMINI_TASK, ManagedGeminiAdapter
+from app.ai_core.gemini_provider import generation_payload
+from app.ai_core.gemini_types import GeminiTask, task_profile
+from app.ai_core.model_adapter import get_model_adapter
+from app.ai_core.shadow_safety import ShadowAccess, ShadowRead, ShadowRole, permits_shadow_read
+from app.ai_core.shared_reads import digest
+from app.core.config import ModelMode, get_settings
+
+_VERSION = "1.0.0-egcr"
+_OBJECTIVES = frozenset({"PAYMENT_SYNC", "PAYMENT_DELIVERY", "REFUND_REVIEW"})
+_PREDICTIONS = {
+    "CALLBACK_RECORDED": frozenset({"RECEIVED"}),
+    "CALLBACK_NOT_RECORDED": frozenset({"ABSENT_IN_COVERED_HISTORY"}),
+}
+_DELIVERY_FINDINGS = {
+    "RECEIVED": "CALLBACK_RECEIVED",
+    "ABSENT_IN_COVERED_HISTORY": "CALLBACK_ABSENT_IN_COVERED_HISTORY",
+}
+_CATALOG = {
+    "INSPECT_DELIVERY_HISTORY": Capability(
+        "history_check",
+        "callback_history",
+        CooperativeRead(name="history_check", role="operations_agent", tool=ShadowRead.OPERATIONS),
+    ),
+    "INTERPRET_DELIVERY": Capability(
+        "interpret_delivery",
+        "callback_interpretation",
+        CooperativeRead(
+            name="interpret_delivery",
+            role="operations_agent",
+            kind="REASON",
+            tool=ShadowRead.OPERATIONS,
+            alternative=ShadowRead.ORDER,
+        ),
+    ),
+    "CHECK_FINANCIAL_CONFLICT": Capability(
+        "critique_amount",
+        "payment_consistency",
+        CooperativeRead(
+            name="critique_amount",
+            role="critic_agent",
+            kind="REASON",
+            tool=ShadowRead.PAYMENT,
+            alternative=ShadowRead.ORDER,
+        ),
+    ),
+}
+
+
+def uses_egcr(objective: str, payment_id: object) -> bool:
+    return (
+        get_settings().agent_egcr_enabled
+        and objective in _OBJECTIVES
+        and isinstance(payment_id, str)
+    )
+
+
+def _reconciliation(knowledge: Knowledge) -> FinancialReconciliationSummary | None:
+    if knowledge.conflicts.keys() & {ShadowRead.ORDER, ShadowRead.PAYMENT}:
+        return None
+    order = next((item for item in knowledge.observations if item.tool == ShadowRead.ORDER), None)
+    payment = next(
+        (item for item in knowledge.observations if item.tool == ShadowRead.PAYMENT), None
+    )
+    if (
+        order is None
+        or payment is None
+        or not isinstance(order.value, OrderProjection)
+        or not isinstance(payment.value, PaymentProjection)
+    ):
+        return None
+    o, p = order.value, payment.value
+    bundle = ExtractedFinancialBundle(
+        orders={
+            o.order_id: ExtractedOrderFact(
+                o.order_id,
+                o.status,
+                o.payment_status,
+                o.grand_total,
+                o.currency,
+                None,
+                o.version,
+                order.ref,
+                order.record.source,
+            )
+        },
+        payments={
+            p.payment_id: ExtractedPaymentFact(
+                p.payment_id,
+                p.order_id,
+                p.status,
+                p.amount,
+                p.currency,
+                None,
+                None,
+                p.verified_at.isoformat() if p.verified_at else None,
+                payment.ref,
+                payment.record.source,
+                p.authoritative_success,
+            )
+        },
+        has_order_observation=True,
+        has_payment_observation=True,
+        evidence_ids=[order.ref, payment.ref],
+    )
+    state = AgentRunState(
+        "finance_agent",
+        "",
+        "MERCHANT_MOCK_01",
+        1,
+        "EGCR reconciliation",
+        target_entities={"order_id": o.order_id, "payment_id": p.payment_id},
+    )
+    return reconcile_financial_state(state, bundle).summary
+
+
+def _outcome(knowledge: Knowledge) -> str:
+    fact = knowledge.facts.get(ShadowRead.OPERATIONS)
+    if fact is None or fact.data.get("coverage") != "COMPLETE":
+        return "UNKNOWN"
+    return "RECEIVED" if fact.data.get("webhook") else "ABSENT_IN_COVERED_HISTORY"
+
+
+def discrimination(codes: set[str]) -> int:
+    """Count only registered, disjoint pairs for the covered-history test."""
+    return sum(
+        1
+        for a, b in combinations(sorted(codes & _PREDICTIONS.keys()), 2)
+        if _PREDICTIONS[a].isdisjoint(_PREDICTIONS[b])
+    )
+
+
+@dataclass(frozen=True)
+class RolePacket:
+    role: ShadowRole
+    allowed: frozenset[str]
+    facts: dict[str, Observation]
+    snapshot: str
+    wire: str
+
+
+def _offers(
+    role: ShadowRole, objective: str, knowledge: Knowledge, mismatch: bool
+) -> frozenset[str]:
+    if objective != "PAYMENT_DELIVERY":
+        return frozenset()
+    if role == ShadowRole.LEAD:
+        delivery = (
+            "INSPECT_DELIVERY_HISTORY"
+            if ShadowRead.OPERATIONS not in knowledge.facts
+            else "INTERPRET_DELIVERY"
+        )
+        return frozenset({delivery, "CHECK_FINANCIAL_CONFLICT"} if mismatch else {delivery})
+    if role == ShadowRole.OPERATIONS and mismatch:
+        return frozenset({"CHECK_FINANCIAL_CONFLICT"})
+    return frozenset()
+
+
+def compile_packet(
+    role: ShadowRole,
+    objective: str,
+    question: str,
+    knowledge: Knowledge,
+    state: dict[str, Any],
+    obligations: list[dict[str, Any]],
+    material: str,
+    grants: frozenset[str],
+) -> RolePacket:
+    visible = [
+        item
+        for item in knowledge.observations
+        if item.tool in grants and permits_shadow_read(role, item.tool)
+    ]
+    if len(visible) > 8:
+        raise PermissionError("CONTEXT_PACKET_OVERFLOW")
+    aliases = {f"f{i}": item for i, item in enumerate(visible, 1)}
+    reverse = {item.ref: alias for alias, item in aliases.items()}
+    finance = _reconciliation(knowledge)
+    mismatch = bool(
+        finance and (finance.amount_consistent is False or finance.currency_consistent is False)
+    )
+    allowed = _offers(role, objective, knowledge, mismatch)
+    facts = []
+    for alias, observation in aliases.items():
+        values = observation.value.model_dump(mode="json", exclude={"order_id", "payment_id"})
+        if isinstance(observation.value, DeliveryProjection):
+            values["timeline"] = [
+                event.model_dump(mode="json", exclude={"id"})
+                for event in observation.value.timeline
+            ]
+        facts.append(
+            {
+                "ref": alias,
+                "tool": observation.tool,
+                "source": observation.record.source,
+                "value": values,
+                "observed_at": observation.record.observed_at.isoformat(),
+            }
+        )
+    projection = {
+        "schema_version": 1,
+        "role": role,
+        "objective": objective,
+        "question": question,
+        "obligations": [
+            {key: item[key] for key in ("predicate", "state", "required_for", "blocking")}
+            for item in obligations
+        ],
+        "facts": facts,
+        "conflicts": [
+            [reverse[ref] for ref in refs if ref in reverse]
+            for refs in knowledge.conflicts.values()
+        ],
+        "hypotheses": {code: item["state"] for code, item in state.get("hypotheses", {}).items()},
+        "findings": [
+            code
+            for code, finding in state.get("findings", {}).items()
+            if set(finding["refs"]) <= reverse.keys()
+        ],
+        "offers": [
+            {
+                "capability": item,
+                "target": "payment" if item == "CHECK_FINANCIAL_CONFLICT" else "order",
+            }
+            for item in sorted(allowed)
+        ],
+        "delivery_outcomes": {code: sorted(values) for code, values in _PREDICTIONS.items()}
+        if "INSPECT_DELIVERY_HISTORY" in allowed
+        else {},
+        "finance": {
+            "linked": finance.payment_order_linked,
+            "amount_equal": finance.amount_consistent,
+            "currency_equal": finance.currency_consistent,
+        }
+        if finance and role in {ShadowRole.FINANCE, ShadowRole.CRITIC, ShadowRole.LEAD}
+        else None,
+        "authority": "ONE_READ_ONLY_QUANTUM",
+    }
+    wire = json.dumps(projection, sort_keys=True, separators=(",", ":"))
+    if len(wire.encode("utf-8")) > 4600:
+        raise PermissionError("CONTEXT_PACKET_OVERFLOW")
+    pinned = digest((material, state.get("revision"), wire, list(reverse)))
+    return RolePacket(role, allowed, aliases, pinned, wire)
+
+
+def reason(access: ShadowAccess, packet: RolePacket) -> AgentStepDecision:
+    settings = get_settings()
+    if not (
+        settings.agent_egcr_enabled
+        and settings.gemini_gateway_enabled
+        and settings.agent_specialist_b1_enabled
+        and settings.model_mode == ModelMode.LLM_API
+    ):
+        raise PermissionError("EGCR_MANAGED_REASONING_UNAVAILABLE")
+    adapter = get_model_adapter()
+    if not isinstance(adapter, ManagedGeminiAdapter):
+        raise PermissionError("EGCR_MANAGED_GATEWAY_REQUIRED")
+    registry = build_default_agent_registry()
+    role = packet.role
+    agent_id = "lead_egcr" if role == ShadowRole.LEAD else role.value
+    path = role.value.removesuffix("_agent") + "_egcr.md"
+    if role == ShadowRole.LEAD:
+        registry.register(
+            AgentDefinition(
+                agent_id=agent_id,
+                agent_name="EGCR Lead",
+                role=AgentRole.LEAD,
+                description="Grounded diagnostic triage with read-only authority.",
+                system_prompt_path=path,
+                prompt_version=_VERSION,
+                max_llm_requests=1,
+                allowed_read_tools=frozenset({ShadowRead.ORDER, ShadowRead.PAYMENT}),
+                activation_state=AgentActivationState.ENABLED,
+            ),
+            validate_prompt=True,
+        )
+    else:
+        original = registry.resolve(agent_id)
+        # Replace only the private role definition in this one-step registry.
+        from app.ai_core.agents.registry import AgentRegistry
+
+        registry = AgentRegistry()
+        definition = original.model_copy(
+            update={
+                "system_prompt_path": path,
+                "prompt_version": _VERSION,
+                "activation_state": AgentActivationState.ENABLED,
+            }
+        )
+        registry.register(definition, validate_prompt=True)
+    definition = registry.resolve(agent_id)
+    prompt = registry.load_prompt(agent_id).body
+    profile = {
+        ShadowRole.LEAD: GeminiTask.PLANNER,
+        ShadowRole.CRITIC: GeminiTask.ROLE_SYNTHESIS,
+    }.get(role, GeminiTask.ROLE_SELECTION)
+    # G1 independently bounds and reserves the exact selected provider payload.
+    envelope = generation_payload("gemini-mock", prompt, packet.wire, task_profile(profile, 1))
+    if len(json.dumps(envelope, ensure_ascii=True).encode("utf-8")) > 8500:
+        raise PermissionError("CONTEXT_PACKET_OVERFLOW")
+    state = registry.create_isolated_state(
+        agent_id,
+        session_id=access.scope.session_id,
+        merchant_id="MERCHANT_MOCK_01",
+        case_id=access.scope.case_id,
+        incident_id=access.scope.incident_id,
+        world_epoch=access.scope.world_epoch,
+        assigned_objective="Scoped diagnostic inference",
+        fencing_checker=access._fence,
+    )
+    state.agent_run_id = access.scope.run_id
+    token = GEMINI_TASK.set((profile, 1))
+    try:
+        turn = reason_once(
+            ModelAgentPlannerAdapter(adapter, max_retries_override=0, allow_fallback=False),
+            system_prompt=prompt,
+            user_message=packet.wire,
+            state=state,
+            definition=definition,
+            budget=BudgetNode(scope_name="adaptive-task", limits=BudgetLimits(max_llm_requests=1)),
+            deadline=access.deadline,
+        )
+    finally:
+        GEMINI_TASK.reset(token)
+    return turn.decision
+
+
+def validate_delta(
+    decision: AgentStepDecision,
+    packet: RolePacket,
+    knowledge: Knowledge,
+) -> dict[str, Any]:
+    output = decision.egcr_delta
+    handoff = decision.action_kind == AgentStepActionKind.REQUEST_HANDOFF
+    if (
+        output is None
+        or handoff != bool(output.requests)
+        or decision.action_kind
+        not in {
+            AgentStepActionKind.REQUEST_HANDOFF,
+            AgentStepActionKind.COMPLETE,
+            AgentStepActionKind.STOP,
+        }
+        or decision.model_fields_set - {"action_kind", "egcr_delta"}
+        or bool(output.requests) != (output.stop_reason == "NEEDS_EVIDENCE")
+    ):
+        raise ValueError("EGCR_INVALID_ACTION")
+
+    def resolve(refs: list[str], tools: set[ShadowRead]) -> list[str]:
+        cited = [packet.facts.get(ref) for ref in refs]
+        if {fact.tool for fact in cited if fact is not None} != tools or any(
+            fact is None for fact in cited
+        ):
+            raise ValueError("EGCR_NON_ENTAILING_OR_FOREIGN_REF")
+        return sorted({fact.ref for fact in cited if fact is not None})
+
+    hypotheses = {}
+    for item in output.hypotheses:
+        if packet.role != ShadowRole.LEAD:
+            raise ValueError("EGCR_HYPOTHESIS_NOT_GRANTED")
+        hypotheses[item.code] = resolve(item.refs, {ShadowRead.ORDER, ShadowRead.PAYMENT})
+
+    findings = {}
+    for finding in output.findings:
+        if (
+            packet.role == ShadowRole.OPERATIONS
+            and _DELIVERY_FINDINGS.get(_outcome(knowledge)) == finding.code
+        ):
+            refs = resolve(finding.refs, {ShadowRead.OPERATIONS})
+        elif (
+            packet.role in {ShadowRole.FINANCE, ShadowRole.CRITIC}
+            and finding.code == "AMOUNT_OR_CURRENCY_CONFLICT"
+        ):
+            refs = resolve(finding.refs, {ShadowRead.ORDER, ShadowRead.PAYMENT})
+            finance = _reconciliation(
+                Knowledge(tuple(fact for fact in packet.facts.values() if fact.ref in refs))
+            )
+            if not finance or (
+                finance.amount_consistent is not False and finance.currency_consistent is not False
+            ):
+                raise ValueError("EGCR_FINDING_NOT_ENTAILED")
+        else:
+            raise ValueError("EGCR_FINDING_NOT_ENTAILED")
+        findings[finding.code] = refs
+
+    requests = {}
+    for request in output.requests:
+        if request.capability not in packet.allowed or request.target != (
+            "payment" if request.capability == "CHECK_FINANCIAL_CONFLICT" else "order"
+        ):
+            raise ValueError("EGCR_CAPABILITY_NOT_GRANTED")
+        tools = (
+            {ShadowRead.OPERATIONS}
+            if packet.role == ShadowRole.OPERATIONS
+            else {ShadowRead.ORDER, ShadowRead.PAYMENT}
+        )
+        requests[request.capability] = resolve(request.refs, tools)
+    return {
+        "outcome": output.stop_reason,
+        "hypotheses": hypotheses,
+        "findings": findings,
+        "requests": requests,
+        "prompt_version": _VERSION,
+        "snapshot": packet.snapshot,
+        "reused_refs": len(packet.facts),
+    }
+
+
+def update_state(
+    knowledge: Knowledge, children: dict[str, Any], previous: dict[str, Any]
+) -> dict[str, Any]:
+    observed = _outcome(knowledge)
+    hypotheses, findings, requests = {}, {}, {}
+    refs = {item.ref for item in knowledge.observations}
+    for task in children.values():
+        delta = (task.adaptive_receipt or {}).get("egcr_delta") or {}
+        for code, support in delta.get("hypotheses", {}).items():
+            if not set(support) <= refs:
+                continue
+            expected = _PREDICTIONS.get(code)
+            state = (
+                "OPEN"
+                if observed == "UNKNOWN" or not expected
+                else "SUPPORTED"
+                if observed in expected
+                else "REFUTED"
+            )
+            hypotheses[code] = {
+                "state": state,
+                "refs": support,
+                "author": task.role,
+                "assessment_refs": [
+                    item.ref
+                    for item in knowledge.observations
+                    if item.tool == ShadowRead.OPERATIONS
+                ],
+            }
+        for code, support in delta.get("findings", {}).items():
+            if set(support) <= refs and not knowledge.conflicts:
+                findings[code] = {
+                    "refs": support,
+                    "author": task.role,
+                    "verification": "RULE_VALIDATED",
+                }
+        for code, support in delta.get("requests", {}).items():
+            if set(support) <= refs:
+                requests[code] = {"refs": support, "author": task.role}
+    finance = _reconciliation(knowledge)
+    summary = (
+        {
+            "amount_equal": finance.amount_consistent,
+            "currency_equal": finance.currency_consistent,
+            "linked": finance.payment_order_linked,
+        }
+        if finance
+        else None
+    )
+    semantic = digest(
+        (
+            sorted({item.semantic_digest for item in knowledge.observations}),
+            sorted((k, v["state"]) for k, v in hypotheses.items()),
+            sorted(findings),
+            sorted(requests),
+        )
+    )
+    changed = previous.get("digest") != semantic
+    return {
+        "schema": 1,
+        "revision": int(previous.get("revision", 0)) + changed,
+        "digest": semantic,
+        "facts": [
+            {
+                "ref": item.ref,
+                "tool": item.tool,
+                "task": item.task_id,
+                "semantic": item.semantic_digest,
+            }
+            for item in knowledge.observations
+        ],
+        "hypotheses": hypotheses,
+        "findings": findings,
+        "requests": requests,
+        "comparable_conflicts": knowledge.conflicts,
+        "finance": summary,
+        "delivery_outcome": observed,
+        "processing": "UNKNOWN",
+        "discriminated_pairs": discrimination(set(hypotheses)),
+    }
+
+
+def egcr_frontier(
+    objective: str,
+    assessment: Evaluation,
+    caps: tuple[Capability, ...],
+    children: dict[str, Any],
+    knowledge: Knowledge,
+    state: dict[str, Any],
+    *,
+    reasoning: bool,
+) -> tuple[CooperativeRead, ...]:
+    mandatory = select_frontier(assessment, caps, set(children), reasoning=False)
+    if mandatory or assessment.action_ready or assessment.disposition == "NO_ACTION":
+        return mandatory
+    if objective == "REFUND_REVIEW" or not reasoning:
+        return ()
+    requests = state["requests"]
+    outcome = state["delivery_outcome"]
+    financial = state.get("finance") or {}
+    mismatch = financial.get("amount_equal") is False or financial.get("currency_equal") is False
+    seen = set(children)
+    feasible: dict[str, int] = {}
+    if objective == "PAYMENT_DELIVERY":
+        if "INSPECT_DELIVERY_HISTORY" in requests and not {"delivery", "history_check"} & seen:
+            feasible["INSPECT_DELIVERY_HISTORY"] = discrimination(
+                {code for code, item in state["hypotheses"].items() if item["state"] == "OPEN"}
+            )
+        needs_interpretation = {"INSPECT_DELIVERY_HISTORY", "INTERPRET_DELIVERY"} & requests.keys()
+        if outcome != "UNKNOWN" and needs_interpretation and "interpret_delivery" not in seen:
+            # A completed test leaves an interpretation obligation. Its existing
+            # projection addresses that question without another physical read.
+            return (_node(_CATALOG["INTERPRET_DELIVERY"]),)
+    if (
+        (mismatch or knowledge.conflicts)
+        and "critique_amount" not in seen
+        and (objective == "PAYMENT_SYNC" or "CHECK_FINANCIAL_CONFLICT" in requests)
+    ):
+        feasible["CHECK_FINANCIAL_CONFLICT"] = 0
+    if feasible:
+        selected = min(
+            feasible, key=lambda code: (-feasible[code], _CATALOG[code].task.kind == "REASON", code)
+        )
+        return (_node(_CATALOG[selected]),)
+    has_delivery_gap = any(
+        item.predicate == "delivery_event" and item.state == "UNAVAILABLE"
+        for item in assessment.obligations
+    )
+    if (
+        objective == "PAYMENT_DELIVERY"
+        and (mismatch or has_delivery_gap)
+        and "lead_diagnosis" not in seen
+    ):
+        return (
+            CooperativeRead(
+                name="lead_diagnosis",
+                role=ShadowRole.LEAD,
+                kind="REASON",
+                tool=ShadowRead.ORDER,
+                alternative=ShadowRead.PAYMENT,
+                obligation="callback_history",
+            ),
+        )
+    return ()
+
+
+def _node(cap: Capability) -> CooperativeRead:
+    return cap.task.model_copy(
+        update={"obligation": cap.predicate, "capability_version": cap.version}
+    )

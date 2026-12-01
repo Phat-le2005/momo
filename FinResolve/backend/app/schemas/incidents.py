@@ -40,6 +40,7 @@ class AgentTaskItemResponse(BaseModel):
     allowed_tools: list[str]
     evidence_refs: list[str]
     handoff_json: dict[str, Any]
+    diagnostic_summary: dict[str, Any] | None = None
     created_at: datetime
     updated_at: datetime
 
