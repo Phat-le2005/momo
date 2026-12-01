@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 
 from app.ai_core.agents.budget import BudgetNode, DeadlineController
@@ -24,7 +24,15 @@ from app.ai_core.telemetry import get_execution_context
 from app.connectors.read_tools import ToolResult
 from app.core.config import get_settings
 from app.db.session import get_engine
-from app.models import Case, IncidentCase, SimOrder, SimPayment, SupervisorJob
+from app.models import (
+    Case,
+    IncidentCase,
+    SimOrder,
+    SimPayment,
+    SimPaymentEvent,
+    SimRefund,
+    SupervisorJob,
+)
 
 
 class ShadowRead(StrEnum):
@@ -185,7 +193,10 @@ class ShadowAccess:
         # The persistent incident ledger is the only logical reservation. B1 owns scheduling,
         # and admission refunds requests that never link to a physical attempt.
         return ReadTaskScheduler(
-            session_id=self.scope.session_id, case_id=self.scope.case_id, shared_admission=admission
+            session_id=self.scope.session_id,
+            case_id=self.scope.case_id,
+            shared_admission=admission,
+            max_concurrency=get_settings().agent_max_parallel_reads,
         ).execute_graph(
             validate_read_task_graph(tasks),
             deadline_monotonic=self.deadline.deadline_monotonic,
@@ -209,11 +220,49 @@ class ShadowAccess:
             is ObservationKind.OBSERVED_FACT
         )
 
-    def current_pair(self, order: ToolResult, payment: ToolResult) -> bool:
+    def current_pair(
+        self,
+        order: ToolResult,
+        payment: ToolResult,
+        *,
+        require_empty_refunds: bool = False,
+        webhook_event: str | None = None,
+    ) -> bool:
         """Final publication guard. Lock exact versioned order and scoped ledger row briefly."""
         self.guard("shadow_sufficiency")
         with Session(self.engine) as db, db.begin():
+            db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
             self.scope.validate(db, lock=True)
+            if (
+                require_empty_refunds
+                and db.scalar(
+                    select(SimRefund.id)
+                    .where(
+                        SimRefund.session_id == self.scope.session_id,
+                        or_(
+                            SimRefund.payment_id == self.scope.payment_id,
+                            SimRefund.order_id == self.scope.order_id,
+                        ),
+                    )
+                    .limit(1)
+                )
+                is not None
+            ):
+                return False
+            if (
+                webhook_event is not None
+                and db.scalar(
+                    select(SimPaymentEvent.id).where(
+                        SimPaymentEvent.id == webhook_event,
+                        SimPaymentEvent.session_id == self.scope.session_id,
+                        SimPaymentEvent.payment_id == self.scope.payment_id,
+                        SimPaymentEvent.event_type == "WEBHOOK_RECEIVED",
+                        SimPaymentEvent.source_mode == "MOCK",
+                    )
+                )
+                is None
+            ):
+                return False
             o = db.scalar(
                 select(SimOrder)
                 .where(
@@ -234,6 +283,7 @@ class ShadowAccess:
                 and p is not None
                 and p.order_id == o.id
                 and o.source_mode == p.source_mode == "MOCK"
+                and p.provider == "LOCAL_MOCK"
                 and (o.version, o.status, o.payment_status, o.grand_total, o.currency)
                 == (
                     order.data.get("version"),

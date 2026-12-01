@@ -1,0 +1,305 @@
+{
+  "status": "RESEARCH_SHADOW_ONLY",
+  "source": "PostgreSQL 16 simulator and HTTPX MockTransport",
+  "provider_calls_per_scenario_count_from": "G1 PostgreSQL GeminiAttempt ledger",
+  "logical_reads_count_from": "G2 PostgreSQL SharedReadConsumer ledger",
+  "real_provider_requests": 0,
+  "business_mutations_by_coordinator": 0,
+  "measurement": "one observed run per scenario, local wall time, no latency generalization",
+  "ancestry": {
+    "reviewed_g2": "61479d007d2f591f856fad95a1b5a361e1509e48",
+    "g2_research_ready": "e7bbf98a447585151efd294cd2726d4ea1e6630e"
+  },
+  "focused_receipt_sha256": "a6b5d93cbbfa9485174ad9bf5ee98339280185bdd330d41c3ff40bfe629577e0",
+  "g2_original_gate_counts": {
+    "PASS": 26,
+    "BLOCKED": 14
+  },
+  "g7_deferred_gate_ids": [
+    "B03",
+    "B07",
+    "B08",
+    "B09",
+    "B11",
+    "B15",
+    "B16",
+    "B17",
+    "B18",
+    "C11",
+    "C12",
+    "X01",
+    "X02",
+    "X05"
+  ],
+  "scenarios": [
+    {
+      "scenario": "d01_fast_path",
+      "decision": "REVIEW_REQUIRED",
+      "recommendation": "REVIEW_ORDER_SYNC",
+      "trace": [
+        {
+          "stage": "triage",
+          "route": "SAFE_AUTOMATIC_RECOVERY"
+        },
+        {
+          "stage": "read",
+          "role": "lead",
+          "tool": "get_order",
+          "status": "OK",
+          "duration_ms": 149,
+          "physical": true
+        },
+        {
+          "stage": "read",
+          "role": "lead",
+          "tool": "get_payment_record",
+          "status": "OK",
+          "duration_ms": 150,
+          "physical": true
+        },
+        {
+          "stage": "read",
+          "role": "finance_agent",
+          "tool": "get_refund_history",
+          "status": "OK",
+          "duration_ms": 90,
+          "physical": true
+        }
+      ],
+      "logical_reads": 3,
+      "physical_reads": 3,
+      "llm_calls": 0,
+      "elapsed_ms": 386.187
+    },
+    {
+      "scenario": "backlog_finance_only",
+      "decision": "WAITING_EVIDENCE",
+      "recommendation": null,
+      "trace": [
+        {
+          "stage": "triage",
+          "route": "LLM_INVESTIGATION_REQUIRED"
+        },
+        {
+          "stage": "read",
+          "role": "lead",
+          "tool": "get_order",
+          "status": "OK",
+          "duration_ms": 203,
+          "physical": true
+        },
+        {
+          "stage": "read",
+          "role": "lead",
+          "tool": "get_payment_record",
+          "status": "OK",
+          "duration_ms": 211,
+          "physical": true
+        },
+        {
+          "stage": "reason",
+          "role": "finance_agent",
+          "duration_ms": 171.554
+        },
+        {
+          "stage": "read",
+          "role": "finance_agent",
+          "tool": "get_refund_history",
+          "status": "OK",
+          "duration_ms": 145,
+          "physical": true
+        }
+      ],
+      "logical_reads": 3,
+      "physical_reads": 3,
+      "llm_calls": 1,
+      "elapsed_ms": 723.299
+    },
+    {
+      "scenario": "backlog_finance_ops",
+      "decision": "REVIEW_REQUIRED",
+      "recommendation": "REVIEW_ORDER_SYNC",
+      "trace": [
+        {
+          "stage": "triage",
+          "route": "LLM_INVESTIGATION_REQUIRED"
+        },
+        {
+          "stage": "read",
+          "role": "lead",
+          "tool": "get_order",
+          "status": "OK",
+          "duration_ms": 247,
+          "physical": true
+        },
+        {
+          "stage": "read",
+          "role": "lead",
+          "tool": "get_payment_record",
+          "status": "OK",
+          "duration_ms": 225,
+          "physical": true
+        },
+        {
+          "stage": "reason",
+          "role": "finance_agent",
+          "duration_ms": 191.359
+        },
+        {
+          "stage": "read",
+          "role": "finance_agent",
+          "tool": "get_refund_history",
+          "status": "OK",
+          "duration_ms": 155,
+          "physical": true
+        },
+        {
+          "stage": "read",
+          "role": "operations_agent",
+          "tool": "get_order_events",
+          "status": "OK",
+          "duration_ms": 133,
+          "physical": true
+        }
+      ],
+      "logical_reads": 4,
+      "physical_reads": 4,
+      "llm_calls": 1,
+      "elapsed_ms": 992.965
+    },
+    {
+      "scenario": "budget_stop",
+      "decision": "BUDGET_EXHAUSTED",
+      "recommendation": null,
+      "trace": [
+        {
+          "stage": "triage",
+          "route": "SAFE_AUTOMATIC_RECOVERY"
+        },
+        {
+          "stage": "read",
+          "role": "lead",
+          "tool": "get_order",
+          "status": "OK",
+          "duration_ms": 144,
+          "physical": true
+        },
+        {
+          "stage": "read",
+          "role": "lead",
+          "tool": "get_payment_record",
+          "status": "OK",
+          "duration_ms": 144,
+          "physical": true
+        },
+        {
+          "stage": "read",
+          "role": "finance_agent",
+          "tool": "get_refund_history",
+          "status": "ERROR",
+          "duration_ms": 16,
+          "physical": false
+        }
+      ],
+      "logical_reads": 2,
+      "physical_reads": 2,
+      "llm_calls": 0,
+      "elapsed_ms": 268.311
+    },
+    {
+      "scenario": "material_change",
+      "decision": "FENCED_OR_UNAVAILABLE",
+      "recommendation": null,
+      "trace": [
+        {
+          "stage": "triage",
+          "route": "LLM_INVESTIGATION_REQUIRED"
+        },
+        {
+          "stage": "read",
+          "role": "lead",
+          "tool": "get_order",
+          "status": "OK",
+          "duration_ms": 141,
+          "physical": true
+        },
+        {
+          "stage": "read",
+          "role": "lead",
+          "tool": "get_payment_record",
+          "status": "OK",
+          "duration_ms": 145,
+          "physical": true
+        },
+        {
+          "stage": "reason",
+          "role": "finance_agent",
+          "duration_ms": 116.064
+        }
+      ],
+      "logical_reads": 2,
+      "physical_reads": 2,
+      "llm_calls": 1,
+      "elapsed_ms": 344.09
+    },
+    {
+      "scenario": "weak_signal",
+      "decision": "WATCH_ONLY",
+      "recommendation": null,
+      "trace": [
+        {
+          "stage": "triage",
+          "route": "WATCH_ONLY"
+        }
+      ],
+      "logical_reads": 0,
+      "physical_reads": 0,
+      "llm_calls": 0,
+      "elapsed_ms": 34.611
+    },
+    {
+      "scenario": "lead_reread",
+      "decision": "REVIEW_REQUIRED",
+      "recommendation": null,
+      "trace": [
+        {
+          "stage": "triage",
+          "route": "LLM_INVESTIGATION_REQUIRED"
+        },
+        {
+          "stage": "read",
+          "role": "lead",
+          "tool": "get_order",
+          "status": "OK",
+          "duration_ms": 177,
+          "physical": true
+        },
+        {
+          "stage": "read",
+          "role": "lead",
+          "tool": "get_payment_record",
+          "status": "OK",
+          "duration_ms": 176,
+          "physical": true
+        },
+        {
+          "stage": "reason",
+          "role": "lead",
+          "duration_ms": 128.401
+        },
+        {
+          "stage": "read",
+          "role": "lead",
+          "tool": "get_payment_record",
+          "status": "OK",
+          "duration_ms": 89,
+          "physical": true
+        }
+      ],
+      "logical_reads": 3,
+      "physical_reads": 3,
+      "llm_calls": 1,
+      "elapsed_ms": 539.015
+    }
+  ]
+}

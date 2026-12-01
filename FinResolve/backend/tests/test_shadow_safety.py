@@ -3,6 +3,7 @@
 import json
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -17,9 +18,11 @@ from app.core.config import get_settings
 from app.db.session import get_sessionmaker
 from app.models import Case, IncidentCase, SharedReadConsumer, SimOrder, SupervisorJob
 from app.supervisor.service import _build_execution_context, ensure_supervisor_state
+from tests import test_g2_shared_reads as shared_fixture
 from tests.test_g0_characterization import adapter_for, gemini_fixture
-from tests.test_g2_shared_reads import ORDER_ID, PAYMENT_ID, subject  # noqa: F401
+from tests.test_g2_shared_reads import ORDER_ID, PAYMENT_ID
 
+subject = shared_fixture.subject
 MARKER = "SYNTHETIC-PRIVACY-MARKER"
 
 
@@ -133,6 +136,6 @@ def test_stale_version_and_lost_claim_are_fenced(subject):
             access.read(ShadowRole.LEAD, ShadowRead.ORDER)
         access = ShadowAccess("CASE-G2", "INC-G2", DeadlineController(15))
         with get_sessionmaker().begin() as db:
-            db.get(SupervisorJob, "SHADOW-FIXTURE-CASE-G2").claim_token = "new-owner"
+            db.get(SupervisorJob, "SHADOW-FIXTURE-CASE-G2").claim_token = uuid4().hex
         with pytest.raises(JobSupersededError):
             access.read(ShadowRole.LEAD, ShadowRead.ORDER)
