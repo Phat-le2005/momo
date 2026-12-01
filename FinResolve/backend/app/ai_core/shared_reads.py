@@ -176,12 +176,20 @@ class SharedReadScope:
 class SharedReadAdmission:
     """Admission for simulator reads; only versioned exact order reads are reusable."""
 
-    def __init__(self, engine: Engine, scope: SharedReadScope, *, logical_limit: int = 12) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        scope: SharedReadScope,
+        *,
+        logical_limit: int = 12,
+        fresh_only: bool = False,
+    ) -> None:
         if engine.dialect.name != "postgresql":
             raise ValueError("SHARED_READS_REQUIRE_POSTGRESQL")
         self._engine = engine
         self._scope = scope
         self._logical_limit = logical_limit
+        self._fresh_only = fresh_only
 
     def _order_version(
         self, db: Session, tool: str, args: dict[str, object], *, lock: bool = False
@@ -383,7 +391,9 @@ class SharedReadAdmission:
                 tool,
                 args,
                 version,
-                request_id if version is None or refresh_ticket is not None else None,
+                request_id
+                if self._fresh_only or version is None or refresh_ticket is not None
+                else None,
             )
         )
         lock_key = _lock_key(("g2-flight", key))
@@ -655,6 +665,7 @@ class SharedReadAdmission:
                 )
                 reusable = (
                     outcome == "COMPLETE"
+                    and not self._fresh_only
                     and version is not None
                     and result is not None
                     and observation_kind == ObservationKind.OBSERVED_FACT
