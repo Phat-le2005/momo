@@ -39,7 +39,7 @@ def correlated_payment_candidates(
             (order, payment) not in targets
             or event.get("world_epoch") != epoch
             or event.get("source_mode") != "MOCK"
-            or event.get("event_type") not in {"PAYMENT_CONFIRMED", "PAYMENT_SUCCEEDED"}
+            or event.get("event_type") not in {"DEMO_PAYMENT_CONFIRMED", "PAYMENT_SUCCEEDED"}
         ):
             continue
         try:

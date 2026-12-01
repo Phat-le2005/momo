@@ -138,7 +138,7 @@ def test_weak_or_foreign_traces_never_become_common_cause() -> None:
     events = [
         {
             "event_id": f"EVT-{n}",
-            "event_type": "PAYMENT_CONFIRMED",
+            "event_type": "DEMO_PAYMENT_CONFIRMED",
             "source_mode": "MOCK",
             "order_id": f"ORD-{n}",
             "payment_id": f"PAY-{n}",
@@ -172,3 +172,24 @@ def test_regime_requires_complete_non_transitional_window() -> None:
         == "UNKNOWN"
     )
     assert classify_regime([{**live, "status": "ENDED"}], start, end) == "UNKNOWN"
+
+
+def test_unpaired_payment_does_not_claim_zero_backlog() -> None:
+    data = business_health(
+        CommerceSourceBinding(),
+        coverage={"orders_complete": True, "payments_complete": True, "refunds_complete": True},
+        orders=[],
+        payments=[
+            {
+                "status": "SUCCEEDED",
+                "payment_id": "PAY-1",
+                "order_id": "ORD-MISSING",
+                "is_synced_to_order": False,
+            }
+        ],
+        refunds=[],
+        observed_at=datetime.now(UTC),
+        grace_seconds=10,
+    )
+    assert data["aged_unsynced_orders_or_payments"] is None
+    assert data["status"] == "UNKNOWN"

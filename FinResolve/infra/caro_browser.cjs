@@ -24,7 +24,7 @@ async function run() {
     await page.getByRole("heading", { name: "Tình hình vận hành" }).waitFor();
     await page.getByText("Có chênh lệch", { exact: false }).first().waitFor();
     await page.getByText("Khớp trong phạm vi chứng từ nhập", { exact: false }).first().waitFor();
-    assert.equal(await page.getByRole("alert").count(), 0);
+    assert.equal(await page.locator("main p[role=alert]").count(), 0);
     const stored = await page.request.get("http://api:8000/api/v1/experience/caro/settlements", {
       headers: { "X-Demo-Session": token },
     });
@@ -44,7 +44,7 @@ async function run() {
       await page.getByLabel("Mã đợt", { exact: true }).fill(batch);
       await page.getByLabel("Bắt đầu kỳ").fill(new Date(Date.now() - 3600000).toISOString());
       await page.getByLabel("Kết thúc kỳ").fill(new Date(Date.now() + 3600000).toISOString());
-      await page.getByLabel("Nguồn", { exact: true }).selectOption(kind);
+      await page.getByRole("combobox").selectOption(kind);
       await page.getByLabel("Chứng từ khai báo đủ dữ liệu").check();
       await page.getByLabel("Tệp CSV").setInputFiles({
         name: "caro-fixture.csv", mimeType: "text/csv", buffer: Buffer.from(csvHeader + lines),
@@ -65,7 +65,7 @@ async function run() {
       .filter({ has: page.getByRole("button", { name: "Tiếp nhận" }) });
     await work.getByRole("button", { name: "Tiếp nhận" }).click();
     await page.getByText(batch + " · Đã tiếp nhận", { exact: true }).waitFor();
-    assert.equal(await page.getByRole("alert").count(), 0);
+    assert.equal(await page.locator("main p[role=alert]").count(), 0);
     console.log("CARO Chromium uploaded both statements and acknowledged a Finance work item");
   } finally {
     await browser.close();

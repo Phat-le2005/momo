@@ -38,14 +38,18 @@ def business_health(
     unknown_age = 0
     for row in paid:
         order = by_id.get(row.get("order_id"))
-        if (
-            row.get("is_synced_to_order") is not False
-            or not order
-            or order.get("status") != "PENDING_PAYMENT"
-        ):
+        if row.get("is_synced_to_order") is not False:
+            continue
+        if order is None:
+            unknown_age += 1
+            continue
+        if order.get("status") != "PENDING_PAYMENT":
             continue
         try:
-            at = datetime.fromisoformat(row["confirmed_at"]).astimezone(UTC)
+            confirmed = datetime.fromisoformat(row["confirmed_at"])
+            if confirmed.utcoffset() is None:
+                raise ValueError("PAYMENT_CONFIRMATION_TIMEZONE_UNKNOWN")
+            at = confirmed.astimezone(UTC)
             aged += (observed_at - at).total_seconds() >= grace_seconds
         except (KeyError, TypeError, ValueError):
             unknown_age += 1

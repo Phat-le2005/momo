@@ -389,6 +389,9 @@ def review_refund_tasks(outcomes: dict[str, str]) -> str:
 
 
 def _commerce_objective(code: str, *, sync: bool) -> ObjectiveRule:
+    def supports(case: Case, targets: dict[str, Any]) -> bool:
+        return case.source_system == "COMMERCE_HTTP" and targets.get("commerce_objective") == code
+
     return ObjectiveRule(
         Objective(
             code,
@@ -400,8 +403,7 @@ def _commerce_objective(code: str, *, sync: bool) -> ObjectiveRule:
             evaluator=partial(evaluate_commerce, allow_sync=sync),
             capabilities=payment_capabilities(),
         ),
-        lambda case, targets: case.source_system == "COMMERCE_HTTP"
-        and targets.get("commerce_objective") == code,
+        supports,
     )
 
 
