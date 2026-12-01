@@ -464,3 +464,40 @@ def test_material_change_resumes_once_with_existing_budget(subject, monkeypatch)
         ]
         assert sum(r.adaptive_receipt["physical_reads"] for r in roots) == 5
         assert len(list(db.scalars(select(ActionProposal)))) == 1
+
+
+def test_recorrelation_unlink_keeps_case_in_adaptive_ownership(subject, monkeypatch):
+    from app.incidents.adaptive_routing import case_incident_route, incident_route
+
+    _setup(subject, monkeypatch)
+    with get_sessionmaker().begin() as db:
+        enqueue_case_investigation_job(db, session_id=subject, case_id="CASE-G2")
+    _advance(subject)
+    with get_sessionmaker().begin() as db:
+        db.delete(db.get(IncidentCase, "link-CASE-G2"))
+    with get_sessionmaker().begin() as db:
+        assert case_incident_route(db, "CASE-G2", subject).owner == "HOLD"
+        db.add(
+            Incident(
+                id="INC-AC01-NEW",
+                session_id=subject,
+                title="Re-correlated",
+                hypothesis="Synthetic re-correlation",
+                correlation_key="ac01",
+                correlation_trace="synthetic association",
+            )
+        )
+        db.flush()
+        db.add(
+            IncidentCase(
+                id="LINK-AC01-FOLLOWUP",
+                incident_id="INC-AC01-NEW",
+                case_id="CASE-G2",
+                session_id=subject,
+                link_reason="Re-correlated",
+                causal_factors_json={"order_id": g2.ORDER_ID, "payment_id": g2.PAYMENT_ID},
+            )
+        )
+        db.flush()
+        assert incident_route(db, "INC-AC01-NEW", subject).owner == "HOLD"
+        assert case_incident_route(db, "CASE-G2", subject).owner == "HOLD"

@@ -45,6 +45,22 @@ def incident_route(
     epoch = state.world_epoch if state is not None else 1
     if incident.routing_epoch is not None and incident.routing_epoch != epoch:
         return IncidentRoute("HOLD")
+    moved = db.scalar(
+        select(AgentTask.id)
+        .join(IncidentCase, IncidentCase.case_id == AgentTask.case_id)
+        .where(
+            IncidentCase.incident_id == incident_id,
+            IncidentCase.session_id == session_id,
+            AgentTask.session_id == session_id,
+            AgentTask.incident_id != incident_id,
+            AgentTask.role == "COORDINATOR",
+            AgentTask.adaptive_contract["version"].as_integer() == 2,
+            AgentTask.adaptive_contract["world_epoch"].as_integer() == epoch,
+        )
+        .limit(1)
+    )
+    if moved is not None:
+        return IncidentRoute("HOLD")
     if incident.routing_owner == "LEGACY":
         return IncidentRoute("LEGACY")
     settings = get_settings()
@@ -130,13 +146,30 @@ def case_incident_route(
             .limit(2)
         )
     )
+    # Re-correlation may detach a Case from its original Incident. A committed
+    # Adaptive root is still a fence against switching engines within this epoch.
+    state = db.get(SupervisorState, session_id, populate_existing=True)
+    epoch = state.world_epoch if state is not None else 1
+    prior = select(AgentTask.id).where(
+        AgentTask.case_id == case_id,
+        AgentTask.session_id == session_id,
+        AgentTask.role == "COORDINATOR",
+        AgentTask.adaptive_contract["version"].as_integer() == 2,
+        AgentTask.adaptive_contract["world_epoch"].as_integer() == epoch,
+    )
+    if len(ids) == 1:
+        prior = prior.where(AgentTask.incident_id != ids[0])
+    if db.scalar(prior.limit(1)) is not None:
+        return IncidentRoute("HOLD")
     if not ids:
         return IncidentRoute("LEGACY")
     if len(ids) > 1:
         owned = db.scalar(
             select(Incident.id)
+            .join(IncidentCase, IncidentCase.incident_id == Incident.id)
             .where(
-                Incident.id.in_(ids),
+                IncidentCase.case_id == case_id,
+                IncidentCase.session_id == session_id,
                 Incident.session_id == session_id,
                 Incident.routing_owner == "ADAPTIVE",
             )

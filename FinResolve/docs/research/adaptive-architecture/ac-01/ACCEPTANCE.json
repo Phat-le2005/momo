@@ -54,7 +54,8 @@
         "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_correlation_owns_two_cases_and_api_cannot_fall_back",
         "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_competing_incident_routes_only_enqueue_once",
         "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_owned_case_manual_api_returns_real_queue_status",
-        "FinResolve/backend/tests/test_incident_taskforce_prompt05.py"
+        "FinResolve/backend/tests/test_incident_taskforce_prompt05.py",
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_recorrelation_unlink_keeps_case_in_adaptive_ownership"
       ],
       "blocker": null
     },

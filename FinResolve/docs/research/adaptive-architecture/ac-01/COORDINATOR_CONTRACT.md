@@ -1,6 +1,6 @@
 # Coordinator contract
 
-The version 2 AgentTask root is scoped to a Case, Incident, session, world epoch, case revision and material source revision. The Incident row serializes flow ownership and prevents legacy Taskforce dispatch after Adaptive acceptance. Repeated correlation can enqueue new material through the existing Supervisor deduplication path. API requests for Taskforce receive the selected route and existing task list. A 202 acknowledges queued work.
+The version 2 AgentTask root is scoped to a Case, Incident, session, world epoch, case revision and material source revision. The Incident row serializes flow ownership and prevents legacy Taskforce dispatch after Adaptive acceptance. Repeated correlation can enqueue new material through the existing Supervisor deduplication path. Reassignment or unlinking keeps prior Adaptive authority fenced within the world epoch. API requests for Taskforce receive the selected route and existing task list. A 202 acknowledges queued work.
 
 Each objective evaluates the current, scope-attested observations into typed obligations. An objective registered in ObjectiveRegistry provides an evaluator and Capability descriptors. For example, a new read-only objective can implement an evaluator returning a MISSING order_identity obligation and register a Capability that binds that predicate to a scoped CooperativeRead. Once the order receipt is validated, the evaluator may mark the obligation SATISFIED and return NO_ACTION or emit a different obligation. Use the new extension test as an executable example.
 
