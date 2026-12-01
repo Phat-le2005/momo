@@ -4,6 +4,8 @@ This research candidate runs Obligation ? Capability ? Task ? Evidence ? Obligat
 
 - Base main: 2807aeca8aa0449a6cf4c153bf86fffe432f9932
 - Branch: research/adaptive-coordinator-obligation-v1
+- Decision: ADAPTIVE_COORDINATOR_DEV_READY for isolated simulator development.
+- Tested candidate: [e110416](https://github.com/Phat-le2005/momo/commit/e11041602e783abdcfc7d5846ec3b975c231ccde). This follow-up handoff contains documentation changes only.
 - Database: apply migration 0025_incident_routing before running the new API/worker together.
 - Isolated simulator: set ADAPTIVE_COORDINATOR_ENABLED=true and AGENT_SPECIALIST_B1_ENABLED=true on API and Supervisor Worker. Managed reasoning additionally requires the existing Gateway configuration and registered profiles. Use mock HTTP transport for acceptance.
 - See [Coordinator contract](COORDINATOR_CONTRACT.md), [test evidence](TEST_RESULTS.md) and [acceptance matrix](ACCEPTANCE.json).

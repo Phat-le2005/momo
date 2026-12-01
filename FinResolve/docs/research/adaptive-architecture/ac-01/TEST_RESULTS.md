@@ -17,3 +17,16 @@ Ran focused pytest against dedicated PostgreSQL using test_adaptive_coordinator_
 - Static checks use ruff check and ruff format --check with the changed Python path list and mypy app.
 
 Exact-SHA verification links are in the [handoff](HANDOFF.md). Default workflow checks and enabled-mode evidence answer different questions.
+
+## GitHub acceptance
+
+Both workflows passed on e11041602e783abdcfc7d5846ec3b975c231ccde. The runtime matrix exercised the complete nine-service stack, real OCR, Chromium and persistent receipt verification with parallel tools enabled and disabled. The workflow used default Coordinator flags. The separate Coordinator-on Compose smoke used the same application source as this tested candidate.
+
+- [FinResolve CI](https://github.com/Phat-le2005/momo/actions/runs/46615216735)
+- [Runtime Acceptance](https://github.com/Phat-le2005/momo/actions/runs/46615216678)
+
+Focused PostgreSQL regression from FinResolve/backend, after configuring a disposable database:
+
+```sh
+python -m pytest -o addopts= -q tests/test_adaptive_coordinator_ac01.py tests/test_incident_taskforce_prompt05.py tests/test_six_step_workflow.py tests/test_adaptive_base.py tests/test_adaptive_integration.py tests/test_g2_shared_reads.py
+```
