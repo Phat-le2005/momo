@@ -20,7 +20,6 @@ import math
 import random
 import statistics
 import time
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -182,6 +181,90 @@ ABLATION_REGISTRY: dict[str, AblationSpec] = {
         improved_arm="single_agent",
         feature_flag_verified=True,
         blocker_reason="Requires live Gemini provider authorization; if gateway changes model, must declare model treatment.",
+    ),
+    "AB-11": AblationSpec(
+        ablation_id="AB-11",
+        baseline_name="Legacy Rule-Based / Taskforce Runtime",
+        improved_name="AC-01 Obligation-Driven Adaptive Coordinator",
+        objective="Measure verified recovery & obligation frontier precision on real PostgreSQL",
+        experimental_variable="adaptive_coordinator_enabled",
+        status="READY_REAL_POSTGRES",
+        baseline_arm="rule_based",
+        improved_arm="adaptive_ac01",
+        feature_flag_verified=True,
+        blocker_reason=None,
+    ),
+    "AB-12": AblationSpec(
+        ablation_id="AB-12",
+        baseline_name="AC-01 Adaptive Coordinator (Arm E)",
+        improved_name="EGCR Evidence-Grounded Collaborative Reasoning (Arm F)",
+        objective="Measure paired D08 diagnostic findings, selective critic, and marginal tokens per verified finding",
+        experimental_variable="agent_egcr_enabled",
+        status="READY_REAL_POSTGRES",
+        baseline_arm="adaptive_ac01",
+        improved_arm="adaptive_egcr",
+        feature_flag_verified=True,
+        blocker_reason=None,
+    ),
+    "AB-13": AblationSpec(
+        ablation_id="AB-13",
+        baseline_name="EGCR Unconditional Critic",
+        improved_name="EGCR Selective Critic",
+        objective="Isolate selective critic savings when callback is absent",
+        experimental_variable="egcr_selective_critic_enabled",
+        status="BLOCKED_ABLATION",
+        baseline_arm=None,
+        improved_arm=None,
+        feature_flag_verified=False,
+        blocker_reason="No product feature flag isolates selective critic independently of EGCR.",
+    ),
+    "AB-14": AblationSpec(
+        ablation_id="AB-14",
+        baseline_name="Raw Evidence Re-Transmission",
+        improved_name="EGCR Canonical Knowledge Projection Reuse",
+        objective="Isolate token savings from canonical knowledge projections",
+        experimental_variable="egcr_canonical_projection_enabled",
+        status="BLOCKED_ABLATION",
+        baseline_arm=None,
+        improved_arm=None,
+        feature_flag_verified=False,
+        blocker_reason="Canonical knowledge projection is mandatory inside EGCR; cannot be toggled off.",
+    ),
+    "AB-15": AblationSpec(
+        ablation_id="AB-15",
+        baseline_name="Unvalidated Free-Form Reasoning Delta",
+        improved_name="EGCR Closed Wire Vocabulary & Grounding Validation",
+        objective="Isolate forged-reference rejection via closed wire grounding",
+        experimental_variable="egcr_delta_validation_enabled",
+        status="BLOCKED_ABLATION",
+        baseline_arm=None,
+        improved_arm=None,
+        feature_flag_verified=False,
+        blocker_reason="Delta grounding validation is a non-bypassable safety invariant in EGCR.",
+    ),
+    "AB-16": AblationSpec(
+        ablation_id="AB-16",
+        baseline_name="Fixed Handoff Sequence",
+        improved_name="EGCR Hypothesis Discrimination Frontier",
+        objective="Isolate hypothesis discrimination frontier efficiency",
+        experimental_variable="egcr_hypothesis_frontier_enabled",
+        status="BLOCKED_ABLATION",
+        baseline_arm=None,
+        improved_arm=None,
+        feature_flag_verified=False,
+        blocker_reason="Hypothesis discrimination is coupled to EGCR frontier planning with no separate toggle.",
+    ),
+    "AB-17": AblationSpec(
+        ablation_id="AB-17",
+        baseline_name="Unshared Per-Agent Reads",
+        improved_name="G2 Shared Read Admission & Deduplication",
+        objective="Isolate physical read savings from G2 shared read admission",
+        experimental_variable="shared_read_admission_enabled",
+        status="BLOCKED_ABLATION",
+        baseline_arm=None,
+        improved_arm=None,
+        feature_flag_verified=False,
+        blocker_reason="G2 shared read admission is mandatory in AC-01/EGCR with no separate disable flag.",
     ),
 }
 
@@ -354,54 +437,124 @@ def run_controlled_b1_scheduler_ablation(
     num_parallel_tools: int = 3,
     repetitions: int = 3,
 ) -> dict[str, Any]:
-    """AB-01 Level 1 Controlled Scheduler Benchmark (Prompt 18.2 Section 20).
+    """AB-01 Level 1 Controlled Real B1 ReadTaskScheduler Benchmark (Prompt 18.3 Section 29).
 
-    Same 3-tool DAG, same simulated I/O delay, measuring true serial vs parallel latency,
-    actual parallel overlap, and scheduler overhead (zero mock-LLM token claims!).
+    Executes the ACTUAL product `app.ai_core.task_scheduler.ReadTaskScheduler`,
+    `GlobalReadGovernor`, and `validate_read_task_graph` on a real 3-read-tool DAG
+    (`get_order`, `get_payment_record`, `get_order_events`) comparing:
+      - Serial: `max_concurrency=1, deterministic_replay=True`
+      - Parallel: `max_concurrency=num_parallel_tools, deterministic_replay=False`
     """
+    import sys
+    import threading
+    from pathlib import Path
+
+    backend_dir = Path(__file__).resolve().parents[4] / "FinResolve" / "backend"
+    if str(backend_dir) not in sys.path:
+        sys.path.insert(0, str(backend_dir))
+
+    from app.ai_core.schemas import ReadTaskSpec
+    from app.ai_core.task_graph import validate_read_task_graph
+    from app.ai_core.task_scheduler import GlobalReadGovernor, ReadTaskScheduler
+    from app.connectors.read_tools import ToolResult
+
+    base_specs = [
+        ReadTaskSpec(task_id="t_order", tool_name="get_order", args={"order_id": "ORD-AB01-1"}),
+        ReadTaskSpec(
+            task_id="t_payment",
+            tool_name="get_payment_record",
+            args={"payment_id": "PAY-AB01-1"},
+        ),
+        ReadTaskSpec(
+            task_id="t_events",
+            tool_name="get_order_events",
+            args={"order_id": "ORD-AB01-1"},
+        ),
+    ]
+    specs = base_specs[: max(1, min(num_parallel_tools, len(base_specs)))]
+    graph = validate_read_task_graph(specs, max_tasks=6, max_depth=3, source_system="SIMULATOR")
+
     serial_runs: list[float] = []
     parallel_runs: list[float] = []
     overlap_runs: list[float] = []
-
-    def _sim_tool(idx: int) -> tuple[int, int, int]:
-        t0 = time.perf_counter_ns()
-        time.sleep(tool_delay_ms / 1000.0)
-        t1 = time.perf_counter_ns()
-        return idx, t0, t1
+    all_completed = True
 
     for rep in range(repetitions):
-        # Serial
+        timings_lock = threading.Lock()
+        ser_timings: list[tuple[str, int, int]] = []
+        par_timings: list[tuple[str, int, int]] = []
+
+        def _make_exec(sink: list[tuple[str, int, int]]):
+            def _factory():
+                def _run(tool_name: str, resolved_args: dict[str, Any]) -> ToolResult:
+                    t0 = time.perf_counter_ns()
+                    time.sleep(tool_delay_ms / 1000.0)
+                    t1 = time.perf_counter_ns()
+                    with timings_lock:
+                        sink.append((tool_name, t0, t1))
+                    return ToolResult(
+                        tool_name=tool_name,
+                        ok=True,
+                        source="SIMULATOR",
+                        source_ref=str(resolved_args),
+                        payload={"ok": True, "tool": tool_name},
+                    )
+
+                return _run
+
+            return _factory
+
+        gov = GlobalReadGovernor(max_global_reads=6, max_per_source_reads=4)
+
+        # Serial via real ReadTaskScheduler (max_concurrency=1, deterministic_replay=True)
+        ser_sched = ReadTaskScheduler(
+            session_id=f"AB01-SER-{rep}",
+            case_id="CASE-AB01",
+            max_concurrency=1,
+            deterministic_replay=True,
+            governor=gov,
+            tool_executor_factory=_make_exec(ser_timings),
+        )
         s0 = time.perf_counter_ns()
-        for i in range(num_parallel_tools):
-            _sim_tool(i)
+        ser_res = ser_sched.execute_graph(graph)
         serial_runs.append(round((time.perf_counter_ns() - s0) / 1_000_000.0, 3))
 
-        # Parallel
+        # Parallel via real ReadTaskScheduler (max_concurrency=len(specs), deterministic_replay=False)
+        par_sched = ReadTaskScheduler(
+            session_id=f"AB01-PAR-{rep}",
+            case_id="CASE-AB01",
+            max_concurrency=len(specs),
+            deterministic_replay=False,
+            governor=gov,
+            tool_executor_factory=_make_exec(par_timings),
+        )
         p0 = time.perf_counter_ns()
-        with ThreadPoolExecutor(max_workers=num_parallel_tools) as ex:
-            results = list(ex.map(_sim_tool, range(num_parallel_tools)))
+        par_res = par_sched.execute_graph(graph)
         p1 = time.perf_counter_ns()
         parallel_runs.append(round((p1 - p0) / 1_000_000.0, 3))
 
+        if ser_res.completed_count != len(specs) or par_res.completed_count != len(specs):
+            all_completed = False
+
         spans = [
             ExecutionSpan(
-                run_id="AB01-CTRL",
+                run_id="AB01-REAL-B1",
                 trial_id=f"rep-{rep}",
-                task_id="DAG-3",
+                task_id="DAG-3-REAL-B1",
                 episode_id="EP",
                 incident_id=None,
-                case_id=None,
-                architecture_id="b1_scheduler",
+                case_id="CASE-AB01",
+                architecture_id="b1_read_task_scheduler",
                 trace_id=f"TR-{rep}",
-                span_id=f"T-{idx}",
+                span_id=f"T-{idx}-{tname}",
                 parent_span_id=None,
-                component_id="tool_execution",
+                component_id="b1_read_task_scheduler",
                 component_type="tool",
                 start_monotonic_ns=ts,
                 end_monotonic_ns=te,
                 duration_ms=round((te - ts) / 1_000_000.0, 3),
             )
-            for idx, ts, te in results
+            for idx, (tname, ts, te) in enumerate(par_timings)
         ]
         lb = compute_latency_breakdown(spans)
         overlap_runs.append(float(lb["parallel_overlap_ms"]))
@@ -413,16 +566,17 @@ def run_controlled_b1_scheduler_ablation(
     sched_overhead = round(max(0.0, par_mean - tool_delay_ms), 3)
 
     return {
-        "benchmark_type": "AB-01_CONTROLLED_SCHEDULER_BENCHMARK",
+        "benchmark_type": "AB-01_CONTROLLED_REAL_B1_SCHEDULER_BENCHMARK",
+        "scheduler_class": "app.ai_core.task_scheduler.ReadTaskScheduler",
         "tool_delay_ms": tool_delay_ms,
-        "num_parallel_tools": num_parallel_tools,
+        "num_parallel_tools": len(specs),
         "repetitions": repetitions,
         "serial_mean_ms": round(ser_mean, 3),
         "parallel_mean_ms": round(par_mean, 3),
         "actual_parallel_overlap_ms": round(ov_mean, 3),
         "scheduler_overhead_ms": sched_overhead,
         "speedup": speedup,
-        "dependency_correctness": True,
+        "dependency_correctness": all_completed,
         "status": "MOCK_MECHANISM_VERIFIED" if (speedup and speedup > 1.5 and ov_mean > 0) else "NO_SIGNIFICANT_GAIN",
     }
 
