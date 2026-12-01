@@ -65,19 +65,21 @@ def incident_route(
         return IncidentRoute("LEGACY")
     settings = get_settings()
     enabled = settings.adaptive_coordinator_enabled and settings.source_mode is SourceMode.MOCK
-    if incident.routing_owner == "ADAPTIVE" and not settings.agent_egcr_enabled:
-        pinned = db.scalar(
-            select(AgentTask.id)
-            .where(
-                AgentTask.role == "COORDINATOR",
-                AgentTask.incident_id == incident_id,
-                AgentTask.session_id == session_id,
-                AgentTask.adaptive_contract["version"].as_integer() == 3,
-                AgentTask.adaptive_contract["world_epoch"].as_integer() == epoch,
-            )
-            .limit(1)
+    if incident.routing_owner == "ADAPTIVE" and (
+        not settings.agent_egcr_enabled or not settings.agent_reasoning_admission_enabled
+    ):
+        pinned = select(AgentTask.id).where(
+            AgentTask.role == "COORDINATOR",
+            AgentTask.incident_id == incident_id,
+            AgentTask.session_id == session_id,
+            AgentTask.adaptive_contract["version"].as_integer() == 3,
+            AgentTask.adaptive_contract["world_epoch"].as_integer() == epoch,
         )
-        if pinned:
+        if settings.agent_egcr_enabled:
+            pinned = pinned.where(
+                AgentTask.adaptive_contract["reasoning_strategy"].as_string() == "VARA_V1"
+            )
+        if db.scalar(pinned.limit(1)):
             return IncidentRoute("HOLD")
     if not enabled and incident.routing_owner == "ADAPTIVE":
         return IncidentRoute("HOLD")

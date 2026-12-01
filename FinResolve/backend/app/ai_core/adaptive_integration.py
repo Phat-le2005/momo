@@ -18,7 +18,12 @@ from app.ai_core.adaptive_coordinator import (
     ShadowReport,
 )
 from app.ai_core.adaptive_objectives import DEFAULT_OBJECTIVES, Objective, ObjectiveRegistry
-from app.ai_core.adaptive_obligations import current_observations, project_fact, select_frontier
+from app.ai_core.adaptive_obligations import (
+    Evaluation,
+    current_observations,
+    project_fact,
+    select_frontier,
+)
 from app.ai_core.adaptive_tasks import (
     CooperativeRead,
     InvestigationContract,
@@ -55,6 +60,13 @@ from app.ai_core.egcr_reasoning import (
 from app.ai_core.gemini_gateway import ManagedGeminiAdapter
 from app.ai_core.gemini_types import GatewayError
 from app.ai_core.model_adapter import get_model_adapter
+from app.ai_core.reasoning_admission import (
+    ResolutionMode,
+    assess_resolution,
+    can_afford_followup,
+    close_knowledge,
+    resource_counts,
+)
 from app.ai_core.runtime import BoundedAgentRuntime
 from app.ai_core.schemas import ReadTaskSpec
 from app.ai_core.shadow_safety import ShadowAccess, ShadowRead, ShadowRole
@@ -280,7 +292,21 @@ def investigate(
     ):
         raise PermissionError("ADAPTIVE_OBJECTIVE_UNAVAILABLE")
     version = 2 if obligation_route else 1
-    if obligation_route and objective.evaluator and uses_egcr(objective.code, payment_id):
+    settings = get_settings()
+    vara_enabled = settings.agent_reasoning_admission_enabled
+    if (
+        obligation_route
+        and objective.evaluator
+        and (
+            uses_egcr(objective.code, payment_id)
+            or (
+                settings.agent_egcr_enabled
+                and vara_enabled
+                and objective.residual_question
+                and isinstance(payment_id, str)
+            )
+        )
+    ):
         prior_v2 = db.scalar(
             select(AgentTask.id)
             .where(
@@ -299,6 +325,7 @@ def investigate(
             version = 3
     contract = InvestigationContract(
         version=version,
+        reasoning_strategy="VARA_V1" if version == 3 and vara_enabled else None,
         objective_code=objective.code,
         objective_revision=objective.version,
         case_revision=case.version,
@@ -477,7 +504,7 @@ def enqueue_material_continuations(db: Session, session_id: str | None = None) -
             or objective_input_digest(case, link) != contract.material_identity
         ):
             continue
-        if contract.version == 3 and not get_settings().agent_egcr_enabled:
+        if _disabled_strategy(contract):
             continue
         revision = source_revision(db, case, link, version=contract.version)
         saved = task.adaptive_receipt or {}
@@ -488,6 +515,14 @@ def enqueue_material_continuations(db: Session, session_id: str | None = None) -
             **saved,
             "continued_at_revision": revision,
             "continuation_job_id": job.id,
+            **(
+                {
+                    "knowledge": {**saved.get("knowledge", {}), "validity": "STALE"},
+                    "action_ready": False,
+                }
+                if contract.reasoning_strategy
+                else {}
+            ),
         }
         queued += 1
     return queued
@@ -557,6 +592,7 @@ def run_cooperative_task(
         observations: list[dict[str, object]] | None = None,
         access: ShadowAccess | None = None,
         egcr_delta: dict[str, Any] | None = None,
+        read_denied: bool = False,
     ) -> None:
         read_succeeded = result in {
             "OBSERVED",
@@ -577,6 +613,8 @@ def run_cooperative_task(
         }
         if contract.version == 3:
             child.adaptive_receipt["egcr_delta"] = egcr_delta
+        if contract.reasoning_strategy:
+            child.adaptive_receipt["read_denied"] = read_denied
         child.evidence_refs = refs
         db.add(
             CaseEvent(
@@ -603,7 +641,7 @@ def run_cooperative_task(
             case = db.get(Case, case_id)
             link = db.get(IncidentCase, contract.link_id)
             objective = registry.lookup(contract.objective_code, contract.objective_revision)
-            disabled = contract.version == 3 and not get_settings().agent_egcr_enabled
+            disabled = _disabled_strategy(contract)
             if (
                 disabled
                 or objective is None
@@ -615,7 +653,7 @@ def run_cooperative_task(
                 previous = root.adaptive_receipt or {}
                 root.adaptive_receipt = {
                     **previous,
-                    "stop_reason": "EGCR_DISABLED_HOLD" if disabled else "SUPERSEDED",
+                    "stop_reason": disabled or "SUPERSEDED",
                     "action_ready": False,
                     **(
                         {"knowledge": {**previous.get("knowledge", {}), "validity": "STALE"}}
@@ -626,6 +664,8 @@ def run_cooperative_task(
                         {**item, "state": "STALE"} for item in previous.get("obligations", [])
                     ],
                 }
+                if contract.reasoning_strategy:
+                    _retain_vara_resources(db, root, siblings)
                 return
             _advance_obligations(db, root, siblings, objective, case, link, access)
             return
@@ -698,9 +738,10 @@ def run_cooperative_task(
         if child.state in {AgentTaskState.COMPLETED, AgentTaskState.BLOCKED}:
             return task_id, "ALREADY_SETTLED", 0
         objective = registry.lookup(contract.objective_code, contract.objective_revision)
-        if contract.version == 3 and not get_settings().agent_egcr_enabled:
-            settle(root, child, siblings, contract, "EGCR_DISABLED_HOLD", [])
-            return task_id, "EGCR_DISABLED_HOLD", 0
+        disabled = _disabled_strategy(contract)
+        if disabled:
+            settle(root, child, siblings, contract, disabled, [])
+            return task_id, disabled, 0
         if (
             objective is None
             or not get_settings().adaptive_coordinator_enabled
@@ -793,9 +834,12 @@ def run_cooperative_task(
         root_id = root.id
         packet: RolePacket | None = None
         egcr_run_id: str | None = None
+        if contract.reasoning_strategy and spec.kind == "READ":
+            egcr_run_id = f"SHADOW-{uuid4().hex}"
+            child.handoff_json = {"read_run_id": egcr_run_id}
         if contract.version == 3 and spec.kind == "REASON":
             try:
-                packet, _ = _egcr_packet(db, root, siblings, contract, spec)
+                packet, _ = _egcr_packet(db, root, siblings, contract, spec, objective)
                 egcr_run_id = f"SHADOW-{uuid4().hex}"
                 child.handoff_json = {
                     "model_run_id": egcr_run_id,
@@ -805,8 +849,8 @@ def run_cooperative_task(
                 }
             except PermissionError as error:
                 stop = (
-                    "CONTEXT_PACKET_OVERFLOW"
-                    if str(error) == "CONTEXT_PACKET_OVERFLOW"
+                    str(error)
+                    if str(error) in {"REASONING_SUPPRESSED", "CONTEXT_PACKET_OVERFLOW"}
                     else "UNAVAILABLE"
                 )
                 settle(root, child, siblings, contract, stop, [])
@@ -832,6 +876,7 @@ def run_cooperative_task(
     role = ShadowRole(spec.role)
     access = None
     model_decision = None
+    read_denied = False
     facts: dict[ShadowRead, ToolResult]
     try:
         access = ShadowAccess(
@@ -841,6 +886,7 @@ def run_cooperative_task(
             material_revision=contract.source_revision,
             resume_run_id=egcr_run_id or (prior_run_id if isinstance(prior_run_id, str) else None),
             knowledge_task=(root_id, task_id) if contract.version == 3 else None,
+            vara_pinned=contract.reasoning_strategy == "VARA_V1",
         )
         if packet is not None:
             model_decision = reason_egcr(access, packet)
@@ -868,8 +914,9 @@ def run_cooperative_task(
         else:
             response = access.read(role, read)
             status, facts = _facts_from_batch(access, response)
-    except BudgetExhaustedError:
+    except BudgetExhaustedError as error:
         status, facts = "BUDGET_EXHAUSTED", {}
+        read_denied = str(error) == "ADAPTIVE_READ_BUDGET"
     except GatewayError as error:
         status = "WAITING_CAPACITY" if error.status == 429 else "UNAVAILABLE"
         facts = {}
@@ -890,7 +937,10 @@ def run_cooperative_task(
             status = "REFUND_OBSERVED_PRESENT" if refunds else "REFUND_OBSERVED_EMPTY"
         else:
             status = "UNAVAILABLE"
-    if result is not None and result.data.get("error_code") == "SHARED_LOGICAL_READ_LIMIT":
+    read_denied |= (
+        result is not None and result.data.get("error_code") == "SHARED_LOGICAL_READ_LIMIT"
+    )
+    if read_denied:
         status = "BUDGET_EXHAUSTED"
     refs = [fact.shared_attempt_id for fact in facts.values() if fact.shared_attempt_id]
     order = facts.get(ShadowRead.ORDER)
@@ -930,8 +980,9 @@ def run_cooperative_task(
             or 0
         )
         accepted_delta: dict[str, Any] | None = None
-        if not current(root, contract):
-            status, refs = "SUPERSEDED", []
+        disabled = _disabled_strategy(contract)
+        if disabled or not current(root, contract):
+            status, refs = disabled or "SUPERSEDED", []
             conflict = payment_verified = False
         elif packet is not None and get_settings().agent_egcr_enabled:
             unknown = db.scalar(
@@ -949,7 +1000,7 @@ def run_cooperative_task(
             elif model_decision is not None:
                 try:
                     current_packet, current_knowledge = _egcr_packet(
-                        db, root, siblings, contract, spec
+                        db, root, siblings, contract, spec, objective
                     )
                     if (
                         packet.snapshot != current_packet.snapshot
@@ -957,6 +1008,10 @@ def run_cooperative_task(
                     ):
                         raise ValueError("EGCR_SNAPSHOT_CHANGED")
                     delta = validate_delta(model_decision, packet, current_knowledge)
+                    if contract.reasoning_strategy and (
+                        len(delta["requests"]) > 1 or delta["hypotheses"] or delta["findings"]
+                    ):
+                        raise ValueError("VARA_EXPECTED_ONE_DIAGNOSTIC_HANDOFF")
                     if any(delta[key] for key in ("hypotheses", "findings", "requests")):
                         accepted_delta = delta
                         status = "EGCR_ACCEPTED"
@@ -991,6 +1046,7 @@ def run_cooperative_task(
             else [],
             access=access,
             egcr_delta=accepted_delta,
+            read_denied=read_denied,
         )
     return run_id, status, model_calls
 
@@ -1080,12 +1136,65 @@ def _read_reason_plan(
     return ("REASONED" if status == "OBSERVED" else status), facts
 
 
+def _disabled_strategy(contract: InvestigationContract) -> str | None:
+    settings = get_settings()
+    if contract.version == 3 and not settings.agent_egcr_enabled:
+        return "EGCR_DISABLED_HOLD"
+    if contract.reasoning_strategy and not settings.agent_reasoning_admission_enabled:
+        return "VARA_DISABLED_HOLD"
+    return None
+
+
+def _can_reason(children: dict[str, AgentTask]) -> bool:
+    settings = get_settings()
+    return (
+        settings.gemini_gateway_enabled
+        and settings.agent_specialist_b1_enabled
+        and settings.model_mode == ModelMode.LLM_API
+        and sum(
+            int((task.adaptive_receipt or {}).get("model_calls", 0)) for task in children.values()
+        )
+        < 3
+    )
+
+
+def _assess_knowledge(objective: Objective, knowledge: Knowledge) -> Evaluation:
+    if objective.evaluator is None:
+        raise PermissionError("ADAPTIVE_OBJECTIVE_UNAVAILABLE")
+    assessment = objective.evaluator(knowledge.facts)
+    if not knowledge.conflicts:
+        return assessment
+    return replace(
+        assessment,
+        obligations=assessment.obligations
+        + tuple(
+            DecisionObligation(f"observation_{tool}", "CONFLICT", conflict_refs=tuple(refs))
+            for tool, refs in sorted(knowledge.conflicts.items())
+        ),
+        action_ready=False,
+        disposition="REVIEW_REQUIRED",
+    )
+
+
+def _retain_vara_resources(db: Session, root: AgentTask, children: dict[str, AgentTask]) -> None:
+    counts = resource_counts(db, root, children)
+    previous = root.adaptive_receipt or {}
+    root.adaptive_receipt = {
+        **previous,
+        "resources": counts,
+        "physical_reads": counts["physical_reads"],
+        "logical_reads": counts["logical_charged"],
+        "llm_calls": counts["generate_attempts"],
+    }
+
+
 def _egcr_packet(
     db: Session,
     root: AgentTask,
     children: dict[str, AgentTask],
     contract: InvestigationContract,
     spec: CooperativeRead,
+    objective: Objective,
 ) -> tuple[RolePacket, Knowledge]:
     link = db.get(IncidentCase, contract.link_id, populate_existing=True)
     if link is None or not contract.source_revision:
@@ -1095,15 +1204,38 @@ def _egcr_packet(
         db, root, children, contract, targets.get("order_id"), targets.get("payment_id")
     )
     receipt = root.adaptive_receipt or {}
+    state = receipt.get("knowledge", {})
+    choices = None
+    if contract.reasoning_strategy:
+        state = close_knowledge(knowledge, children, state, contract)
+        resolution = assess_resolution(
+            objective,
+            contract,
+            _assess_knowledge(objective, knowledge),
+            knowledge,
+            state,
+            children,
+            model_available=_can_reason(children),
+            read_capacity=can_afford_followup(db, root, contract),
+            dispatching=spec.name,
+        )
+        if (
+            resolution.mode != ResolutionMode.REASON
+            or not spec.admission_id
+            or resolution.nodes[0] != spec
+        ):
+            raise PermissionError("REASONING_SUPPRESSED")
+        choices = resolution.choices
     return compile_packet(
         ShadowRole(spec.role),
         contract.objective_code,
         spec.obligation or spec.name,
         knowledge,
-        receipt.get("knowledge", {}),
+        state,
         receipt.get("obligations", []),
         contract.source_revision,
         frozenset(spec.tools),
+        residual_choices=choices,
     ), knowledge
 
 
@@ -1135,23 +1267,17 @@ def _advance_obligations(
             db, root, children, contract, targets.get("order_id"), targets.get("payment_id")
         )
         facts = knowledge.facts
-        state = update_state(knowledge, children, previous.get("knowledge", {}))
+        state = (
+            close_knowledge(knowledge, children, previous.get("knowledge", {}), contract)
+            if contract.reasoning_strategy
+            else update_state(knowledge, children, previous.get("knowledge", {}))
+        )
+        assessment = _assess_knowledge(objective, knowledge)
     else:
         facts = current_observations(
             db, root, children, contract.world_epoch, link.causal_factors_json
         )
-    assessment = objective.evaluator(facts)
-    if knowledge is not None and knowledge.conflicts:
-        assessment = replace(
-            assessment,
-            obligations=assessment.obligations
-            + tuple(
-                DecisionObligation(f"observation_{tool}", "CONFLICT", conflict_refs=tuple(refs))
-                for tool, refs in sorted(knowledge.conflicts.items())
-            ),
-            action_ready=False,
-            disposition="REVIEW_REQUIRED",
-        )
+        assessment = objective.evaluator(facts)
     step = assessment.trace()
     running = any(
         task.state in {AgentTaskState.ASSIGNED, AgentTaskState.IN_PROGRESS}
@@ -1172,7 +1298,21 @@ def _advance_obligations(
     child_stops = {
         str((task.adaptive_receipt or {}).get("stop_reason")) for task in children.values()
     }
-    if knowledge is not None:
+    resolution = None
+    if knowledge is not None and contract.reasoning_strategy:
+        resolution = assess_resolution(
+            objective,
+            contract,
+            assessment,
+            knowledge,
+            state,
+            children,
+            model_available=_can_reason(children),
+            read_capacity=not objective.residual_question
+            or can_afford_followup(db, root, contract),
+        )
+        candidates = resolution.nodes
+    elif knowledge is not None:
         candidates = egcr_frontier(
             objective.code,
             assessment,
@@ -1180,24 +1320,23 @@ def _advance_obligations(
             children,
             knowledge,
             state,
-            reasoning=settings.gemini_gateway_enabled
-            and settings.agent_specialist_b1_enabled
-            and settings.model_mode == ModelMode.LLM_API
-            and sum(
-                int((task.adaptive_receipt or {}).get("model_calls", 0))
-                for task in children.values()
-            )
-            < 3,
+            reasoning=_can_reason(children),
         )
     proposed = None
-    stop = assessment.disposition
+    stop = (
+        "REVIEW_REQUIRED"
+        if resolution and resolution.mode in {ResolutionMode.REVIEW, ResolutionMode.REUSE}
+        else assessment.disposition
+    )
     if running:
         stop = "TASKS_PENDING"
     elif "DISPATCH_UNKNOWN" in child_stops:
         stop = "DISPATCH_UNKNOWN"
     elif "BUDGET_EXHAUSTED" in child_stops:
         stop = "BUDGET_EXHAUSTED"
-    elif assessment.action_ready:
+    elif assessment.action_ready and (
+        resolution is None or resolution.mode == ResolutionMode.PROPOSE
+    ):
         skill = recovery_skills.DEFAULT_RECOVERY_SKILLS.resolve(
             objective.recovery_skill or "", action_type="ORDER_SYNC", source_mode="MOCK"
         )
@@ -1243,6 +1382,19 @@ def _advance_obligations(
             "eligible": [c.name for c in candidates],
             "selected": [c.name for c in candidates] if stop == "TASKS_QUEUED" else [],
             "stop_reason": stop,
+            **(
+                {
+                    "resolution": resolution.trace(),
+                    "semantic_input": state["digest"],
+                    "knowledge_mode": (
+                        ResolutionMode.REUSE.value
+                        if previous.get("knowledge", {}).get("digest") == state["digest"]
+                        else ResolutionMode.RULE.value
+                    ),
+                }
+                if resolution
+                else {}
+            ),
         }
     )
     root.evidence_refs = refs
@@ -1266,6 +1418,17 @@ def _advance_obligations(
         "selection_trace": trace[-8:],
         **({"knowledge": state} if knowledge is not None else {}),
     }
+    if resolution:
+        root.adaptive_receipt = {
+            **root.adaptive_receipt,
+            "strategy": contract.reasoning_strategy,
+            "resolution": resolution.trace(),
+            "reasoning_suppressed_tasks": sum(
+                (task.adaptive_receipt or {}).get("stop_reason") == "REASONING_SUPPRESSED"
+                for task in children.values()
+            ),
+        }
+        _retain_vara_resources(db, root, children)
     if stop not in {"TASKS_PENDING", "TASKS_QUEUED"}:
         root.state = AgentTaskState.COMPLETED if stop == "NO_ACTION" else AgentTaskState.BLOCKED
         db.add(

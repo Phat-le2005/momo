@@ -90,6 +90,7 @@ class PinnedShadowScope(SharedReadScope):
     material_revision: str | None = None
     knowledge_root: str | None = None
     knowledge_task: str | None = None
+    vara_pinned: bool = False
 
     def diagnostic_projection(
         self, tool: str, args: dict[str, object], result: ToolResult
@@ -115,6 +116,8 @@ class PinnedShadowScope(SharedReadScope):
             or job.locked_until <= datetime.now(UTC)
         ):
             raise PermissionError("SHADOW_JOB_FENCED")
+        if self.vara_pinned and not get_settings().agent_reasoning_admission_enabled:
+            raise PermissionError("VARA_DISABLED_HOLD")
         if self.knowledge_root is not None and not get_settings().agent_egcr_enabled:
             raise PermissionError("EGCR_DISABLED_HOLD")
         subject = super().validate(db, lock=lock)
@@ -162,6 +165,7 @@ class ShadowAccess:
         material_revision: str | None = None,
         resume_run_id: str | None = None,
         knowledge_task: tuple[str, str] | None = None,
+        vara_pinned: bool = False,
     ) -> None:
         ctx = get_execution_context()
         if (
@@ -213,6 +217,7 @@ class ShadowAccess:
                 material_revision=material_revision,
                 knowledge_root=knowledge_task[0] if knowledge_task else None,
                 knowledge_task=knowledge_task[1] if knowledge_task else None,
+                vara_pinned=vara_pinned,
             )
             self.scope.validate(db)
 

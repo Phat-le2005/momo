@@ -31,6 +31,7 @@ class InvestigationContract(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     version: int = Field(default=1, ge=1, le=3)
+    reasoning_strategy: Literal["VARA_V1"] | None = None
     objective_code: str = Field(min_length=1, max_length=64)
     objective_revision: int = Field(ge=1)
     case_revision: int = Field(ge=1)
@@ -40,6 +41,12 @@ class InvestigationContract(BaseModel):
     material_identity: str = Field(pattern=r"^[a-f0-9]{64}$")
     source_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     dispatch_claim: str | None = Field(default=None, max_length=64)
+
+    @model_validator(mode="after")
+    def strategy_scope(self) -> InvestigationContract:
+        if self.reasoning_strategy is not None and self.version != 3:
+            raise ValueError("REASONING_STRATEGY_REQUIRES_EGCR")
+        return self
 
 
 def objective_input_digest(case: Case, link: IncidentCase) -> str:
@@ -312,6 +319,7 @@ class CooperativeRead(BaseModel):
     tool: str = Field(min_length=1, max_length=64)
     alternative: str | None = None
     capability_version: int = Field(default=1, ge=1)
+    admission_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     obligation: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_]{1,48}$")
     agent_id: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{2,63}$")
     depends_on: tuple[str, ...] = ()
@@ -319,7 +327,11 @@ class CooperativeRead(BaseModel):
 
     @model_validator(mode="after")
     def validate_reasoning(self) -> CooperativeRead:
-        if self.kind == "READ" and (self.alternative is not None or self.agent_id is not None):
+        if self.kind == "READ" and (
+            self.alternative is not None
+            or self.agent_id is not None
+            or self.admission_id is not None
+        ):
             raise ValueError("READ_TASK_HAS_REASONING_OPTIONS")
         if self.alternative == self.tool or (self.when != "ALWAYS" and not self.depends_on):
             raise ValueError("INVALID_TASK_CONDITION")
@@ -498,6 +510,17 @@ def retire_adaptive_job(
             "action_ready": False,
             "knowledge": {**previous.get("knowledge", {}), "validity": "STALE"},
         }
+        if (root.adaptive_contract or {}).get("reasoning_strategy"):
+            from app.ai_core.reasoning_admission import resource_counts
+
+            resources = resource_counts(db, root, children)
+            root.adaptive_receipt = {
+                **root.adaptive_receipt,
+                "resources": resources,
+                "llm_calls": resources["generate_attempts"],
+                "physical_reads": resources["physical_reads"],
+                "logical_reads": resources["logical_charged"],
+            }
 
 
 def checkpoint_tasks(
