@@ -14,7 +14,7 @@ For the paired D08 fixture, the inputs are identical. The order and verified exa
 
 The EGCR received trace is order and payment receipts, Lead hypotheses and accepted history test, B1 event observation, supported/refuted hypothesis pair, Operations finding and targeted financial handoff, then Critic's grounded counterfinding. Processing remains UNKNOWN. Comparing this paired fixture does not measure accuracy or reference cost of a real model.
 
-The final GitHub workflow receipts are recorded separately against the exact implementation SHA.
+FinResolve CI and Runtime Acceptance passed at 7a6fbece2f4b5e3010458a8811808eca991d10bf. The runtime matrix used default EGCR-off flags and exercised the nine-service stack, local OCR, Chromium and receipt persistence with parallel tools enabled and disabled. The independent enabled Compose and managed mock worker evidence establish the EGCR-on behavior. [CI](https://github.com/Phat-le2005/momo/actions/runs/46627528874) | [Runtime Acceptance](https://github.com/Phat-le2005/momo/actions/runs/46627528841).
 
 ## Local checks
 

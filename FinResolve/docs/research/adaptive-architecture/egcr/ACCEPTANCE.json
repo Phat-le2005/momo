@@ -1,6 +1,6 @@
 {
   "task_id": "EGCR",
-  "decision": "EGCR_PARTIAL",
+  "decision": "EGCR_DEV_READY",
   "scope": "Isolated LOCAL_MOCK simulator, eligible exact-payment PAYMENT_SYNC / PAYMENT_DELIVERY, REFUND_REVIEW review-only, same-root authorized knowledge; default-off; no live calls or deployment",
   "planned_base_main_sha": "f343f0a708ab38e49dbb4c6ed5bde47c85d56f18",
   "actual_base_main_sha": "f343f0a708ab38e49dbb4c6ed5bde47c85d56f18",
@@ -24,15 +24,16 @@
   },
   "candidate": {
     "branch": "research/egcr-grounded-reasoning-v1",
-    "implementation_sha": null,
+    "implementation_sha": "7a6fbece2f4b5e3010458a8811808eca991d10bf",
     "docs_head_sha": null,
-    "docs_only_diff_verified": null,
-    "ci_run_url": null,
-    "ci_head_sha": null,
-    "ci_conclusion": null,
-    "runtime_run_url": null,
-    "runtime_head_sha": null,
-    "runtime_conclusion": null
+    "docs_only_diff_verified": true,
+    "ci_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46627528874",
+    "ci_head_sha": "7a6fbece2f4b5e3010458a8811808eca991d10bf",
+    "ci_conclusion": "success",
+    "runtime_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46627528841",
+    "runtime_head_sha": "7a6fbece2f4b5e3010458a8811808eca991d10bf",
+    "runtime_conclusion": "success",
+    "docs_head_note": "This documentation-only attestation is the immediate child of implementation_sha. Use git log for its own hash."
   },
   "criteria": [
     {
@@ -124,14 +125,16 @@
     {
       "id": "E07",
       "name": "Integration, regression and handoff",
-      "status": "PENDING",
+      "status": "PASS",
       "required": "Focused PG/static/migration, enabled reasoning and stack smoke, exact candidate CI/runtime, functional paired trace/metrics, branch and docs",
       "evidence": [
         "Combined PostgreSQL regression: 121 passed. Final focused EGCR after lease checkpoint/accounting changes: 19 passed.",
         "Ruff lint/format on changed Python files and mypy app.",
-        "Nine healthy isolated Compose services; real Supervisor version 3 root persisted three scoped facts and WAITING_APPROVAL."
+        "Nine healthy isolated Compose services; real Supervisor version 3 root persisted three scoped facts and WAITING_APPROVAL.",
+        "https://github.com/Phat-le2005/momo/actions/runs/46627528874",
+        "https://github.com/Phat-le2005/momo/actions/runs/46627528841"
       ],
-      "blocker": "Wait for exact implementation SHA GitHub workflow receipts."
+      "blocker": null
     }
   ],
   "focused_pg_tests": {
