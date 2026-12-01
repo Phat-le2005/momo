@@ -16,7 +16,7 @@ async function run() {
   try {
     const page = await browser.newPage();
     await page.addInitScript((session) => {
-      localStorage.setItem("finresolve_experience_session_token_v1", session);
+      sessionStorage.setItem("finresolve_experience_session_token_v1", session);
     }, token);
     await page.goto("http://web:3000/experience/business/caro");
     await page.getByRole("heading", { name: "Công việc và đối soát" }).waitFor();
