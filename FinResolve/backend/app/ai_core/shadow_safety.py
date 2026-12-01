@@ -18,8 +18,10 @@ from app.ai_core.agents.definitions import AgentActivationState
 from app.ai_core.agents.registry import AgentRegistry
 from app.ai_core.agents.runtime import AgentPlannerAdapter, reason_once
 from app.ai_core.agents.schemas import AgentStepActionKind, AgentStepDecision
+from app.ai_core.gemini_gateway import GEMINI_TASK
+from app.ai_core.gemini_types import GeminiTask
 from app.ai_core.observation import ObservationKind, classify_observation
-from app.ai_core.schemas import ReadTaskSpec
+from app.ai_core.schemas import ReadTaskSpec, TaskOutputRef
 from app.ai_core.shared_reads import SharedReadAdmission, SharedReadScope, digest
 from app.ai_core.task_graph import ValidatedTaskGraph, validate_read_task_graph
 from app.ai_core.task_scheduler import BatchExecutionResult, ReadTaskScheduler
@@ -41,6 +43,7 @@ from app.models import (
 class ShadowRead(StrEnum):
     ORDER = "get_order"
     PAYMENT = "get_payment_record"
+    CANDIDATES = "find_payment_candidates"
     REFUNDS = "get_refund_history"
     OPERATIONS = "get_order_events"
 
@@ -58,6 +61,12 @@ _READ_GRANTS = {
     ShadowRole.OPERATIONS: frozenset({ShadowRead.ORDER, ShadowRead.OPERATIONS}),
     ShadowRole.RISK: frozenset({ShadowRead.REFUNDS}),
 }
+
+
+def permits_shadow_read(role: ShadowRole, read: ShadowRead) -> bool:
+    return read in _READ_GRANTS[role]
+
+
 _SYSTEM = (
     "You are interpreting an isolated simulator evidence gap. "
     "Return an AgentStepDecision: one offered read, a read_tasks DAG of offered tools, or STOP. "
@@ -193,6 +202,29 @@ class ShadowAccess:
                 args = {"payment_id": self.scope.payment_id}
             tasks.append(ReadTaskSpec(task_id=read.name.lower(), tool_name=read.value, args=args))
         return self._execute_tasks(tasks)
+
+    def discover_payment(self) -> BatchExecutionResult:
+        """Resolve a candidate only through B1's authoritative single-candidate contract."""
+        if self.scope.payment_id is not None:
+            raise PermissionError("ADAPTIVE_DISCOVERY_EXACT_PAYMENT_ALREADY_BOUND")
+        return self._execute_tasks(
+            [
+                ReadTaskSpec(
+                    task_id="candidates",
+                    tool_name=ShadowRead.CANDIDATES,
+                    args={"order_id": self.scope.order_id},
+                ),
+                ReadTaskSpec(
+                    task_id="payment",
+                    tool_name=ShadowRead.PAYMENT,
+                    arg_refs={
+                        "payment_id": TaskOutputRef(
+                            from_task_id="candidates", output_field="payment_id"
+                        )
+                    },
+                ),
+            ]
+        )
 
     def read_model_graph(
         self,
@@ -452,15 +484,20 @@ class ShadowAccess:
             fencing_checker=lambda: self._fence(),
         )
         state.agent_run_id = self.scope.run_id
-        turn = reason_once(
-            planner,
-            system_prompt=_SYSTEM,
-            user_message=message,
-            state=state,
-            definition=definition,
-            budget=budget,
-            deadline=self.deadline,
-        )
+        profile = GeminiTask.PLANNER if role is ShadowRole.LEAD else GeminiTask.ROLE_SELECTION
+        profile_token = GEMINI_TASK.set((profile, 1))
+        try:
+            turn = reason_once(
+                planner,
+                system_prompt=_SYSTEM,
+                user_message=message,
+                state=state,
+                definition=definition,
+                budget=budget,
+                deadline=self.deadline,
+            )
+        finally:
+            GEMINI_TASK.reset(profile_token)
         self.guard("shadow_model_receipt")
         return turn.decision
 

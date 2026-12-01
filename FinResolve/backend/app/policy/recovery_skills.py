@@ -15,6 +15,27 @@ class RecoverySkill:
     source_mode: str
     required_preconditions: frozenset[str]
 
+    def proposal_arguments(
+        self, *, order_id: str, payment_id: str, amount: object, order_version: object
+    ) -> dict[str, object]:
+        if (
+            self.action_type != "ORDER_SYNC"
+            or self.source_mode != "MOCK"
+            or not order_id
+            or not payment_id
+            or type(amount) is not int
+            or amount <= 0
+            or type(order_version) is not int
+            or order_version <= 0
+        ):
+            raise PermissionError("RECOVERY_SKILL_INPUT_UNSUPPORTED")
+        return {
+            "order_id": order_id,
+            "payment_id": payment_id,
+            "amount": amount,
+            "expected_order_version": order_version,
+        }
+
 
 class RecoverySkillRegistry:
     def __init__(self, skills: Iterable[RecoverySkill]) -> None:

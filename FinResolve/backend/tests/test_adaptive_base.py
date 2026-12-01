@@ -45,7 +45,7 @@ def test_objective_extension_persists_worker_receipt(subject, monkeypatch):
     event = finish(subject)
     with get_sessionmaker()() as db:
         task = db.scalars(select(AgentTask).where(AgentTask.adaptive_contract.is_not(None))).one()
-        assert task.state == "COMPLETED"
+        assert task.state == "BLOCKED"
         assert task.adaptive_contract["objective_code"] == "SYNTHETIC_LEDGER_CHECK"
         assert task.adaptive_contract["objective_revision"] == 2
         assert task.adaptive_receipt["run_id"] == event.payload_json["run_id"]
@@ -190,3 +190,348 @@ def test_recovery_skill_descriptor_extension_keeps_action_authority():
     assert registry.resolve("UNREGISTERED", action_type="ORDER_SYNC", source_mode="MOCK") is None
     with pytest.raises(ValueError, match="INVALID_RECOVERY_SKILL"):
         RecoverySkillRegistry((replace(extension, required_preconditions=frozenset({"forged"})),))
+
+
+def _parallel_read_worker(session_id, worker_id, barrier, output, before_admission):
+    from app.connectors.read_tools import ReadToolRegistry
+
+    execute = ReadToolRegistry.execute
+
+    def synchronized(self, *args, **kwargs):
+        barrier.wait(timeout=20)
+        return execute(self, *args, **kwargs)
+
+    if before_admission:
+        read = ShadowAccess.read
+
+        def enter_admission(self, *args, **kwargs):
+            barrier.wait(timeout=20)
+            return read(self, *args, **kwargs)
+
+        ShadowAccess.read = enter_admission
+    else:
+        ReadToolRegistry.execute = synchronized
+    job = process_next_supervisor_job(session_id=session_id, worker_id=worker_id)
+    output.put(job)
+
+
+@pytest.mark.parametrize("limit", [2, 1], ids=["physical-overlap", "last-slot"])
+def test_cooperative_refund_workers_overlap_and_share_read_cap(subject, monkeypatch, limit):
+    import multiprocessing
+
+    from app.models import SharedReadConsumer, SupervisorJob, SupervisorState
+
+    monkeypatch.setattr(get_settings(), "adaptive_coordinator_enabled", True)
+    monkeypatch.setattr(get_settings(), "agent_specialist_b1_enabled", True)
+    monkeypatch.setattr(get_settings(), "agent_max_total_read_tools", limit)
+    monkeypatch.setenv("ADAPTIVE_COORDINATOR_ENABLED", "true")
+    monkeypatch.setenv("AGENT_SPECIALIST_B1_ENABLED", "true")
+    monkeypatch.setenv("AGENT_MAX_TOTAL_READ_TOOLS", str(limit))
+    enqueue(subject)
+    with get_sessionmaker().begin() as db:
+        db.get(Case, "CASE-G2").type = "REFUND_REQUEST"
+    first_job = process_next_supervisor_job(session_id=subject)
+    assert first_job["status"] == "COMPLETED"
+    with get_sessionmaker()() as db:
+        pending = list(db.scalars(select(SupervisorJob).where(SupervisorJob.status == "QUEUED")))
+        assert len(pending) == 2 and all(job.job_type == "ADAPTIVE_TASK" for job in pending)
+    spawn = multiprocessing.get_context("spawn")
+    barrier = spawn.Barrier(2)
+    output = spawn.Queue()
+    workers = [
+        spawn.Process(
+            target=_parallel_read_worker,
+            args=(subject, f"g7-child-{i}", barrier, output, limit == 1),
+        )
+        for i in range(2)
+    ]
+    try:
+        for worker in workers:
+            worker.start()
+        jobs = [output.get(timeout=30), output.get(timeout=30)]
+        assert all(job and job["status"] == "COMPLETED" for job in jobs), jobs
+        assert len({job["job_id"] for job in jobs}) == 2
+        for worker in workers:
+            worker.join(timeout=5)
+            assert worker.exitcode == 0
+    finally:
+        for worker in workers:
+            if worker.is_alive():
+                worker.terminate()
+                worker.join(timeout=5)
+        output.close()
+    with get_sessionmaker()() as db:
+        children = list(
+            db.scalars(select(SupervisorJob).where(SupervisorJob.job_type == "ADAPTIVE_TASK"))
+        )
+        assert {job.worker_id for job in children if job.status == "COMPLETED"} == {
+            "g7-child-0",
+            "g7-child-1",
+        }
+        queued = sum(job.status == "QUEUED" for job in children)
+        assert bool(db.get(SupervisorState, subject).active_job_id) == bool(queued)
+        if limit == 2:
+            assert queued == 1
+    if queued:
+        result = process_next_supervisor_job(session_id=subject, worker_id="g7-dependent")
+        assert result["status"] == "COMPLETED"
+    assert finish(subject).payload_json["stop_reason"] == "WAITING_EVIDENCE"
+    with get_sessionmaker()() as db:
+        receipts = list(
+            db.scalars(select(SharedReadConsumer).where(SharedReadConsumer.use_kind == "PHYSICAL"))
+        )
+        assert len(receipts) == limit and len({x.subject_key for x in receipts}) == 1
+        children = list(db.scalars(select(AgentTask).where(AgentTask.role != "COORDINATOR")))
+        outcomes = {item.role: item.adaptive_receipt["stop_reason"] for item in children}
+        assert "BUDGET_EXHAUSTED" in outcomes.values()
+        if limit == 1:
+            assert sorted(outcomes[role] for role in ("finance_agent", "lead")) == [
+                "BUDGET_EXHAUSTED",
+                "OBSERVED",
+            ]
+        assert db.get(SupervisorState, subject).active_job_id is None
+
+
+def test_material_update_reopens_wait_and_duplicate_input_is_deduplicated(subject, monkeypatch):
+    from app.models import SimPayment
+    from app.supervisor.service import enqueue_case_investigation_job
+
+    monkeypatch.setattr(get_settings(), "adaptive_coordinator_enabled", True)
+    enqueue(subject, cross_domain=True)
+    with get_sessionmaker().begin() as db:
+        db.get(SimPayment, g2.PAYMENT_ID).status = "PENDING"
+    assert process_next_supervisor_job(session_id=subject)["status"] == "COMPLETED"
+    assert finish(subject).payload_json["stop_reason"] == "WAITING_EVIDENCE"
+    with get_sessionmaker().begin() as db:
+        db.get(SimPayment, g2.PAYMENT_ID).status = "SUCCESS"
+        first = enqueue_case_investigation_job(db, session_id=subject, case_id="CASE-G2")
+        duplicate = enqueue_case_investigation_job(db, session_id=subject, case_id="CASE-G2")
+        assert first.id == duplicate.id
+    assert process_next_supervisor_job(session_id=subject)["status"] == "COMPLETED"
+    with get_sessionmaker()() as db:
+        tasks = list(db.scalars(select(AgentTask).where(AgentTask.role == "COORDINATOR")))
+        assert len(tasks) == 2
+        assert len({task.adaptive_contract["source_revision"] for task in tasks}) == 2
+        assert {task.adaptive_receipt["stop_reason"] for task in tasks} == {
+            "WAITING_EVIDENCE",
+            "WAITING_APPROVAL",
+        }
+
+
+def test_registered_recovery_variant_reaches_independent_verification(
+    client, active_session, subject, monkeypatch
+):
+    from app.models import ActionProposal, SimOrder, Verification
+    from app.policy import recovery_skills
+    from app.policy.engine import PolicyEngine
+    from tests.test_prompt27_agent_console import headers
+
+    monkeypatch.setattr(get_settings(), "adaptive_coordinator_enabled", True)
+    extension = replace(LOCAL_ORDER_SYNC, version="SYNTHETIC_ORDER_SYNC_V1")
+    monkeypatch.setattr(
+        recovery_skills,
+        "DEFAULT_RECOVERY_SKILLS",
+        RecoverySkillRegistry((LOCAL_ORDER_SYNC, extension)),
+    )
+    objective = Objective(
+        "SKILL_EXTENSION",
+        2,
+        "D01",
+        "PAYMENT_SYNC_MISMATCH",
+        "HIGH",
+        recovery_skill=extension.version,
+    )
+    monkeypatch.setattr(
+        adaptive_integration,
+        "DEFAULT_OBJECTIVES",
+        ObjectiveRegistry(
+            (ObjectiveRule(objective, lambda case, _: case.type == "PAYMENT_DISPUTE"),)
+        ),
+    )
+    enqueue(subject)
+    assert process_next_supervisor_job(session_id=subject)["status"] == "COMPLETED"
+    proposal_id = finish(subject).payload_json["proposal_id"]
+    with get_sessionmaker()() as db:
+        proposal = db.get(ActionProposal, proposal_id)
+        assert proposal.params_json["recovery_skill"]["version"] == extension.version
+        proposal.params_json = {
+            **proposal.params_json,
+            "recovery_skill": {**proposal.params_json["recovery_skill"], "version": "UNREGISTERED"},
+        }
+        assert not PolicyEngine(db, subject).evaluate(proposal).allowed
+        db.rollback()
+    approval = client.post(
+        f"/api/v1/actions/{proposal_id}/simulate-demo-approval",
+        headers=headers(active_session),
+        json={"reason": "Approve synthetic extension"},
+    )
+    assert approval.status_code == 200
+    assert process_next_supervisor_job(session_id=subject)["status"] == "COMPLETED"
+    with get_sessionmaker()() as db:
+        assert db.get(SimOrder, g2.ORDER_ID).status == "PAID"
+        assert (
+            db.scalars(select(Verification).where(Verification.case_id == "CASE-G2")).one().verdict
+            == "PASSED"
+        )
+
+
+def test_registered_task_generator_and_evaluator_drive_unrelated_case(subject, monkeypatch):
+    from app.ai_core.adaptive_tasks import CooperativeRead
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "adaptive_coordinator_enabled", True)
+    monkeypatch.setattr(settings, "agent_specialist_b1_enabled", True)
+    observed = []
+
+    def evaluate(results):
+        observed.append(results)
+        return "NO_ACTION" if results == {"identity": "OBSERVED"} else "WAITING_EVIDENCE"
+
+    objective = Objective(
+        "SYNTHETIC_IDENTITY",
+        1,
+        "EXTENSION",
+        "IDENTITY_REVIEW",
+        "LOW",
+        recovery_skill=None,
+        task_generator=lambda _case, _targets: (
+            CooperativeRead(name="identity", role="lead", tool="get_order"),
+        ),
+        evaluate_tasks=evaluate,
+    )
+    monkeypatch.setattr(
+        adaptive_integration,
+        "DEFAULT_OBJECTIVES",
+        ObjectiveRegistry(
+            (ObjectiveRule(objective, lambda case, _: case.type == "IDENTITY_REVIEW"),)
+        ),
+    )
+    enqueue(subject)
+    with get_sessionmaker().begin() as db:
+        db.get(Case, "CASE-G2").type = "IDENTITY_REVIEW"
+    assert process_next_supervisor_job(session_id=subject)["status"] == "COMPLETED"
+    assert not observed
+    assert process_next_supervisor_job(session_id=subject)["status"] == "COMPLETED"
+    assert observed == [{"identity": "OBSERVED"}]
+    assert finish(subject).payload_json["stop_reason"] == "NO_ACTION"
+
+
+def test_supervisor_poll_wakes_once_after_scoped_material_change(subject, monkeypatch):
+    from app.models import SimPayment, SupervisorJob
+
+    monkeypatch.setattr(get_settings(), "adaptive_coordinator_enabled", True)
+    enqueue(subject)
+    with get_sessionmaker().begin() as db:
+        db.get(SimPayment, g2.PAYMENT_ID).status = "PENDING"
+    assert process_next_supervisor_job(session_id=subject)["status"] == "COMPLETED"
+    assert process_next_supervisor_job(session_id=subject) is None
+    with get_sessionmaker().begin() as db:
+        db.get(SimPayment, g2.PAYMENT_ID).status = "SUCCESS"
+    # No manual re-enqueue: the normal idle worker detects the normalized revision.
+    assert process_next_supervisor_job(session_id=subject) is None
+    assert process_next_supervisor_job(session_id=subject)["status"] == "COMPLETED"
+    assert process_next_supervisor_job(session_id=subject) is None
+    with get_sessionmaker()() as db:
+        assert len(list(db.scalars(select(SupervisorJob)))) == 2
+        roots = list(db.scalars(select(AgentTask).where(AgentTask.role == "COORDINATOR")))
+        assert sorted(task.adaptive_receipt["stop_reason"] for task in roots) == [
+            "WAITING_APPROVAL",
+            "WAITING_EVIDENCE",
+        ]
+
+
+def test_cooperative_claim_restart_keeps_ambiguous_dispatch_unknown(subject, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from app.models import SharedReadConsumer, SupervisorJob
+    from app.supervisor.service import recover_stale_supervisor_jobs
+
+    monkeypatch.setattr(get_settings(), "adaptive_coordinator_enabled", True)
+    monkeypatch.setattr(get_settings(), "agent_specialist_b1_enabled", True)
+    enqueue(subject)
+    with get_sessionmaker().begin() as db:
+        db.get(Case, "CASE-G2").type = "REFUND_REQUEST"
+    assert process_next_supervisor_job(session_id=subject)["status"] == "COMPLETED"
+
+    def interrupt(*args, **kwargs):
+        raise SystemExit("synthetic worker death after checkpoint")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(ShadowAccess, "read", interrupt)
+        with pytest.raises(SystemExit, match="synthetic worker death"):
+            process_next_supervisor_job(session_id=subject, worker_id="g7-before-restart")
+    with get_sessionmaker().begin() as db:
+        job = db.scalar(select(SupervisorJob).where(SupervisorJob.status == "RUNNING"))
+        original_claim = job.claim_token
+        job_id = job.id
+        job.locked_until = datetime.now(UTC) - timedelta(seconds=1)
+    with get_sessionmaker()() as db:
+        assert recover_stale_supervisor_jobs(db, session_id=subject) == [job_id]
+    with get_sessionmaker().begin() as db:
+        job = db.get(SupervisorJob, job_id)
+        job.priority = 1
+        job.next_retry_at = None
+    result = process_next_supervisor_job(session_id=subject, worker_id="g7-after-restart")
+    assert result["status"] == "COMPLETED"
+    with get_sessionmaker()() as db:
+        child = db.scalar(
+            select(AgentTask).where(
+                AgentTask.adaptive_receipt["stop_reason"].as_string() == "DISPATCH_UNKNOWN"
+            )
+        )
+        assert child is not None and child.state == "BLOCKED"
+        assert child.adaptive_contract["dispatch_claim"] == original_claim
+        assert list(db.scalars(select(SharedReadConsumer))) == []
+
+
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_order_only_discovery_uses_typed_b1_candidate_link(subject, monkeypatch, ambiguous):
+    from app.models import IncidentCase, SimPayment
+
+    monkeypatch.setattr(get_settings(), "adaptive_coordinator_enabled", True)
+    enqueue(subject)
+    with get_sessionmaker().begin() as db:
+        db.get(IncidentCase, "link-CASE-G2").causal_factors_json = {"order_id": g2.ORDER_ID}
+        if ambiguous:
+            db.add(
+                SimPayment(
+                    id="SECOND-FIXTURE",
+                    provider_ref="second-fixture-ref",
+                    session_id=subject,
+                    order_id=g2.ORDER_ID,
+                    provider="LOCAL_MOCK",
+                    amount=1000,
+                    status="PENDING",
+                )
+            )
+    assert process_next_supervisor_job(session_id=subject)["status"] == "COMPLETED"
+    event = finish(subject).payload_json
+    assert event["proposal_id"] is None
+    assert event["physical_reads"] == (1 if ambiguous else 2)
+    assert event["stop_reason"] == ("WAITING_EVIDENCE" if ambiguous else "REVIEW_REQUIRED")
+    assert any(
+        item["state"] == ("AMBIGUOUS" if ambiguous else "MISSING") for item in event["obligations"]
+    )
+
+
+def test_dependency_rejects_cross_case_receipt_without_dispatch(subject, monkeypatch):
+    from app.models import SharedReadConsumer
+
+    monkeypatch.setattr(get_settings(), "adaptive_coordinator_enabled", True)
+    monkeypatch.setattr(get_settings(), "agent_specialist_b1_enabled", True)
+    enqueue(subject)
+    with get_sessionmaker().begin() as db:
+        db.get(Case, "CASE-G2").type = "REFUND_REQUEST"
+    for _ in range(3):
+        assert process_next_supervisor_job(session_id=subject)["status"] == "COMPLETED"
+    with get_sessionmaker().begin() as db:
+        payment_step = db.scalar(select(AgentTask).where(AgentTask.role == "finance_agent"))
+        ref = payment_step.evidence_refs[0]
+        consumer = db.scalar(select(SharedReadConsumer).where(SharedReadConsumer.attempt_id == ref))
+        consumer.case_id = "CASE-G2-OPS"
+    assert process_next_supervisor_job(session_id=subject)["status"] == "COMPLETED"
+    with get_sessionmaker()() as db:
+        risk = db.scalar(select(AgentTask).where(AgentTask.role == "risk_agent"))
+        assert risk.adaptive_receipt["stop_reason"] == "DEPENDENCY_UNAVAILABLE"
+        assert not risk.evidence_refs
+        assert len(list(db.scalars(select(SharedReadConsumer)))) == 2

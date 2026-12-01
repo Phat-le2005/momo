@@ -71,13 +71,14 @@
         "D05",
         "D10"
       ],
-      "status": "BLOCKED",
-      "tested_scope": "Registry-selected objective runs in the existing worker",
+      "status": "PASS",
+      "tested_scope": "Registry executes a task generator and evaluates actual durable step results for an unrelated Case. Finance/Risk/D08 business predicates live in their registered workflow. Order-only discovery and ambiguous stop run through B1.",
       "evidence_refs": [
-        "tests/test_adaptive_base.py::test_objective_extension_persists_worker_receipt"
+        "tests/test_adaptive_base.py::test_registered_task_generator_and_evaluator_drive_unrelated_case",
+        "tests/test_adaptive_base.py::test_order_only_discovery_uses_typed_b1_candidate_link"
       ],
       "observed_result": null,
-      "remaining_blocker": "Generalized advance hooks and order-only discovery remain incomplete"
+      "remaining_blocker": null
     },
     {
       "id": "BASE-02",
@@ -116,12 +117,13 @@
         "B14"
       ],
       "status": "BLOCKED",
-      "tested_scope": "Worker checkpoints typed model graph and B1 runs exact bound dependency",
+      "tested_scope": "Worker runs typed dependent B1 reads; deterministic candidate search reads the unique payment only and skips dependent read on ambiguity.",
       "evidence_refs": [
-        "tests/test_adaptive_base.py::test_model_typed_dag_uses_worker_admission"
+        "tests/test_adaptive_base.py::test_model_typed_dag_uses_worker_admission",
+        "tests/test_adaptive_base.py::test_order_only_discovery_uses_typed_b1_candidate_link"
       ],
       "observed_result": null,
-      "remaining_blocker": "Lead-specific discovery, ambiguity and dependency-ready overlap not attested"
+      "remaining_blocker": "A Lead model choosing the same discovery graph and complete parity of invalid/cycle paths are not attested."
     },
     {
       "id": "BASE-04",
@@ -135,12 +137,13 @@
         "A15"
       ],
       "status": "BLOCKED",
-      "tested_scope": "Shared one-step primitive and fenced AgentTask checkpoint; duplicate input does zero additional reads",
+      "tested_scope": "AgentTask child checkpoint, typed read dependency, actual distinct Supervisor worker claims, canonical handoff and lease recovery with UNKNOWN preserved.",
       "evidence_refs": [
-        "tests/test_adaptive_base.py::test_same_material_checkpoint_does_not_repeat_reads"
+        "tests/test_adaptive_base.py::test_cooperative_claim_restart_keeps_ambiguous_dispatch_unknown",
+        "tests/test_adaptive_base.py::test_cooperative_refund_workers_overlap_and_share_read_cap"
       ],
       "observed_result": null,
-      "remaining_blocker": "Durable handoff, restart/reclaim and multi-step resume incomplete"
+      "remaining_blocker": "Inter-agent reasoning handoff/resumable model quantum and the complete post-receipt crash/apply matrix remain open."
     },
     {
       "id": "BASE-05",
@@ -157,12 +160,12 @@
         "C11"
       ],
       "status": "BLOCKED",
-      "tested_scope": "Existing Incident admission retained",
+      "tested_scope": "Two spawned Supervisor workers reach a barrier inside physical reads. Last-slot race admits one read. The dependent job consumes no read after the shared cap. Active session reflects queue settlement.",
       "evidence_refs": [
-        "EXECUTION_PROOFS.md"
+        "tests/test_adaptive_base.py::test_cooperative_refund_workers_overlap_and_share_read_cap"
       ],
       "observed_result": null,
-      "remaining_blocker": "Two real workers for independent child tasks and final-slot race remain unverified"
+      "remaining_blocker": "Independent model task overlap and last-slot G1 settlement in the durable graph are not implemented."
     },
     {
       "id": "BASE-06",
@@ -187,12 +190,12 @@
         "F05"
       ],
       "status": "BLOCKED",
-      "tested_scope": "Actual MiniStore 200/403/409 and simulator current scope",
+      "tested_scope": "Same-case physical canonical evidence reference required before dispatch; foreign Case receipt denied without a physical read. Existing MiniStore HTTP path retained.",
       "evidence_refs": [
-        "EXECUTION_PROOFS.md"
+        "tests/test_adaptive_base.py::test_dependency_rejects_cross_case_receipt_without_dispatch"
       ],
       "observed_result": null,
-      "remaining_blocker": "General canonical evidence links and revoke/read isolation combinations incomplete"
+      "remaining_blocker": "General shared evidence API, grant revocation/relink and all source/authority combinations still open."
     },
     {
       "id": "BASE-07",
@@ -209,12 +212,13 @@
         "D17"
       ],
       "status": "BLOCKED",
-      "tested_scope": "Case objective change fences an earlier scope without relying on Case.version",
+      "tested_scope": "Supervisor idle poll wakes once after material payment change. Unchanged evidence does not enqueue. Obsolete read result is not applied and interrupted dispatch is kept UNKNOWN.",
       "evidence_refs": [
-        "tests/test_adaptive_base.py::test_objective_change_fences_old_read_scope"
+        "tests/test_adaptive_base.py::test_supervisor_poll_wakes_once_after_scoped_material_change",
+        "tests/test_adaptive_base.py::test_material_update_reopens_wait_and_duplicate_input_is_deduplicated"
       ],
       "observed_result": null,
-      "remaining_blocker": "Causal revision, automatic wake and bounded capacity resume incomplete"
+      "remaining_blocker": "Read-set-sensitive material generations, sibling exception rules, WAITING_CAPACITY and semantic event resume still required."
     },
     {
       "id": "BASE-08",
@@ -258,12 +262,12 @@
         "D14"
       ],
       "status": "BLOCKED",
-      "tested_scope": "Actual mock HTTP wire aliases and unchanged budget fences",
+      "tested_scope": "Server chooses PLANNER versus ROLE_SELECTION and keeps fixed origin/tool/alias-only model payload.",
       "evidence_refs": [
         "tests/test_adaptive_base.py::test_model_typed_dag_uses_worker_admission"
       ],
       "observed_result": null,
-      "remaining_blocker": "Whole-wire overflow and two task profiles not attested for every path"
+      "remaining_blocker": "Both managed profiles, context overflow and full active-path trust matrix lack end-to-end proof."
     },
     {
       "id": "BASE-09",
@@ -275,13 +279,14 @@
         "E14",
         "E15"
       ],
-      "status": "BLOCKED",
-      "tested_scope": "Second reusable skill descriptor; invalid action, source, version and precondition rejected",
+      "status": "PASS",
+      "tested_scope": "Synthetic alternative registered and selected by objective. Existing policy denied a forged version, accepted the real binding through explicit approval, and verifier confirmed the effect.",
       "evidence_refs": [
+        "tests/test_adaptive_base.py::test_registered_recovery_variant_reaches_independent_verification",
         "tests/test_adaptive_base.py::test_recovery_skill_descriptor_extension_keeps_action_authority"
       ],
       "observed_result": null,
-      "remaining_blocker": "Second descriptor and forged binding not tested through actual policy/approval lane"
+      "remaining_blocker": null
     },
     {
       "id": "BASE-10",
@@ -301,12 +306,12 @@
         "E13"
       ],
       "status": "BLOCKED",
-      "tested_scope": "Worker approval HTTP 200, RESOLVED, PAID, one PASSED verification",
+      "tested_scope": "Current worker still publishes exact scoped proposal and the isolated recovered root closes only on independent PASSED verification; variant exercised.",
       "evidence_refs": [
-        "EXECUTION_PROOFS.md"
+        "tests/test_adaptive_base.py::test_registered_recovery_variant_reaches_independent_verification"
       ],
       "observed_result": null,
-      "remaining_blocker": "Full lost-response, unknown and exhausted-budget recovery across new lifecycle not attested"
+      "remaining_blocker": "Complete unknown/lost response and depleted model budget across new cooperative lifecycle remain open."
     },
     {
       "id": "BASE-11",
@@ -322,12 +327,12 @@
         "F06"
       ],
       "status": "BLOCKED",
-      "tested_scope": "Additive migration and legacy row filtering; flag off by default",
+      "tested_scope": "Original approval job stays separate; flag off retains the legacy route, queued cooperative reads require both flags, no new migration.",
       "evidence_refs": [
-        "EXECUTION_PROOFS.md"
+        "tests/test_adaptive_base.py::test_cooperative_claim_restart_keeps_ambiguous_dispatch_unknown"
       ],
       "observed_result": null,
-      "remaining_blocker": "Mixed workers and rollback with UNKNOWN pending work incomplete"
+      "remaining_blocker": "Explicit mixed-worker drain/rollback and all concurrent action UNKNOWN scenarios remain open."
     },
     {
       "id": "BASE-12",
@@ -345,12 +350,12 @@
         "X08"
       ],
       "status": "BLOCKED",
-      "tested_scope": "Manifest, Graphify, Chromium and public benchmark schema tests",
+      "tested_scope": "G7 evidence includes exact-sha workflows and isolated Coordinator flags; prior public schema probes retained.",
       "evidence_refs": [
-        "EXECUTION_PROOFS.md"
+        "TEST_RESULTS.md"
       ],
       "observed_result": null,
-      "remaining_blocker": "V3 full snapshot adapter and Coordinator-on Compose acceptance incomplete"
+      "remaining_blocker": "A V3 runtime/snapshot adapter and its paired development acceptance remain open."
     }
   ],
   "master_conditions": [

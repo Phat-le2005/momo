@@ -2,14 +2,27 @@
 
 from __future__ import annotations
 
+import json
+
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.ai_core.shared_reads import digest
 from app.ai_core.task_graph import ValidatedTaskGraph
 from app.ai_core.telemetry import RuntimeExecutionContext, assert_execution_fencing_in_txn
-from app.models import AgentTask, Case, IncidentCase
+from app.models import (
+    AgentTask,
+    Case,
+    IncidentCase,
+    SharedReadAttempt,
+    SharedReadConsumer,
+    SimOrder,
+    SimPayment,
+    SimPaymentEvent,
+    SimRefund,
+)
 from app.models.enums import AgentTaskState
 
 
@@ -24,6 +37,8 @@ class InvestigationContract(BaseModel):
     link_id: str = Field(min_length=1, max_length=64)
     job_id: str = Field(min_length=1, max_length=64)
     material_identity: str = Field(pattern=r"^[a-f0-9]{64}$")
+    source_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    dispatch_claim: str | None = Field(default=None, max_length=64)
 
 
 def objective_input_digest(case: Case, link: IncidentCase) -> str:
@@ -36,6 +51,84 @@ def objective_input_digest(case: Case, link: IncidentCase) -> str:
             targets.get("order_id"),
             targets.get("payment_id"),
             targets.get("error_code") == "ERR_DROPPED_WEBHOOK_SYNC",
+        )
+    )
+
+
+def source_revision(db: Session, case: Case, link: IncidentCase) -> str:
+    """Fingerprint trusted simulator state for wakeup only. Never supplies facts or tool results."""
+    targets = link.causal_factors_json
+    order_id, payment_id = targets.get("order_id"), targets.get("payment_id")
+    order = db.execute(
+        select(
+            SimOrder.version,
+            SimOrder.status,
+            SimOrder.payment_status,
+            SimOrder.grand_total,
+            SimOrder.currency,
+        ).where(
+            SimOrder.session_id == case.session_id,
+            SimOrder.id == order_id,
+            SimOrder.source_mode == "MOCK",
+        )
+    ).one_or_none()
+    payment = db.execute(
+        select(
+            SimPayment.status, SimPayment.amount, SimPayment.currency, SimPayment.verified_at
+        ).where(
+            SimPayment.session_id == case.session_id,
+            SimPayment.id == payment_id,
+            SimPayment.order_id == order_id,
+            SimPayment.source_mode == "MOCK",
+            SimPayment.provider == "LOCAL_MOCK",
+        )
+    ).one_or_none()
+    candidates = (
+        db.execute(
+            select(SimPayment.id, SimPayment.status)
+            .where(SimPayment.session_id == case.session_id, SimPayment.order_id == order_id)
+            .order_by(SimPayment.id)
+            .limit(2)
+        ).all()
+        if payment_id is None
+        else []
+    )
+    refund_scope = SimRefund.order_id == order_id
+    if payment_id is not None:
+        refund_scope = or_(refund_scope, SimRefund.payment_id == payment_id)
+    refund_summary = db.execute(
+        select(SimRefund.status, func.count(), func.sum(SimRefund.amount))
+        .where(
+            SimRefund.session_id == case.session_id,
+            refund_scope,
+        )
+        .group_by(SimRefund.status)
+        .order_by(SimRefund.status)
+    ).all()
+    delivery_exists = (
+        payment_id is not None
+        and db.scalar(
+            select(SimPaymentEvent.id)
+            .where(
+                SimPaymentEvent.session_id == case.session_id,
+                SimPaymentEvent.payment_id == payment_id,
+                SimPaymentEvent.event_type == "WEBHOOK_RECEIVED",
+                SimPaymentEvent.source_mode == "MOCK",
+                SimPaymentEvent.provider == "LOCAL_MOCK",
+            )
+            .limit(1)
+        )
+        is not None
+    )
+    return digest(
+        (
+            tuple(order) if order else None,
+            (*payment[:3], payment.verified_at.isoformat() if payment.verified_at else None)
+            if payment
+            else None,
+            [tuple(row) for row in candidates],
+            [(row[0], row[1], int(row[2] or 0)) for row in refund_summary],
+            delivery_exists,
         )
     )
 
@@ -57,6 +150,7 @@ def claim_investigation(
             contract.objective_code,
             contract.objective_revision,
             contract.material_identity,
+            contract.source_revision,
         )
     )
     task_id = "ADP-" + key[:56]
@@ -78,6 +172,18 @@ def claim_investigation(
         .on_conflict_do_nothing(index_elements=[AgentTask.id])
         .returning(AgentTask.id)
     )
+    if result is None:
+        prior = db.get(AgentTask, task_id, with_for_update=True)
+        if (
+            prior is not None
+            and prior.state == AgentTaskState.IN_PROGRESS.value
+            and prior.adaptive_contract is not None
+            and not prior.handoff_json.get("children")
+            and prior.adaptive_contract.get("job_id") == ctx.job_id
+            and prior.adaptive_contract.get("dispatch_claim") != ctx.claim_token
+        ):
+            prior.state = AgentTaskState.BLOCKED.value
+            prior.adaptive_receipt = {"stop_reason": "DISPATCH_UNKNOWN"}
     # No implicit replay after a crash with an uncertain dispatch. Existing
     # attempts remain charged and the prior task remains available for review.
     return result
@@ -124,4 +230,161 @@ def complete_investigation(
     task = _lock_investigation(db, task_id, ctx)
     task.adaptive_receipt = receipt
     task.evidence_refs = evidence_refs
-    task.state = AgentTaskState.COMPLETED.value
+    task.state = (
+        AgentTaskState.COMPLETED.value
+        if receipt.get("stop_reason") in {"NO_ACTION", "WATCH_ONLY"}
+        else AgentTaskState.BLOCKED.value
+    )
+
+
+def record_verified_recovery(db: Session, session_id: str, case_id: str, proposal_id: str) -> None:
+    tasks = db.scalars(
+        select(AgentTask)
+        .where(
+            AgentTask.session_id == session_id,
+            AgentTask.case_id == case_id,
+            AgentTask.role == "COORDINATOR",
+            AgentTask.state == AgentTaskState.BLOCKED,
+            AgentTask.adaptive_receipt["proposal_id"].as_string() == proposal_id,
+            AgentTask.adaptive_receipt["stop_reason"].as_string() == "WAITING_APPROVAL",
+        )
+        .with_for_update()
+    )
+    for task in tasks:
+        task.state = AgentTaskState.COMPLETED
+        task.adaptive_receipt = {
+            **(task.adaptive_receipt or {}),
+            "stop_reason": "VERIFIED_RECOVERY",
+        }
+
+
+class CooperativeRead(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")
+    role: str = Field(min_length=1, max_length=32)
+    tool: str = Field(min_length=1, max_length=64)
+    depends_on: tuple[str, ...] = ()
+
+
+def plan_order(nodes: tuple[CooperativeRead, ...]) -> tuple[CooperativeRead, ...]:
+    indexed = {node.name: node for node in nodes}
+    if not nodes or len(nodes) > 6 or len(indexed) != len(nodes):
+        raise ValueError("ADAPTIVE_TASK_PLAN_SIZE")
+    todo = dict(indexed)
+    ordered: list[CooperativeRead] = []
+    done: set[str] = set()
+    while todo:
+        ready = [node for node in todo.values() if set(node.depends_on) <= done]
+        if not ready:
+            raise ValueError("ADAPTIVE_TASK_DEPENDENCY_INVALID")
+        for node in ready:
+            ordered.append(node)
+            done.add(node.name)
+            del todo[node.name]
+    return tuple(ordered)
+
+
+def child_tasks(db: Session, root: AgentTask) -> dict[str, AgentTask]:
+    ids = root.handoff_json.get("children", {})
+    if not isinstance(ids, dict) or len(ids) > 6:
+        raise PermissionError("ADAPTIVE_TASK_GRAPH_INVALID")
+    children: dict[str, AgentTask] = {}
+    for name, task_id in ids.items():
+        child = db.get(AgentTask, task_id, with_for_update=True, populate_existing=True)
+        if (
+            child is None
+            or child.session_id != root.session_id
+            or child.case_id != root.case_id
+            or child.incident_id != root.incident_id
+            or (child.adaptive_contract or {}).get("root_id") != root.id
+        ):
+            raise PermissionError("ADAPTIVE_TASK_GRAPH_CHILD_INVALID")
+        children[name] = child
+    return children
+
+
+def has_current_child_receipt(db: Session, child: AgentTask, epoch: int) -> bool:
+    """Reuse canonical physical links only for the authorized task's own Case/run."""
+    receipt = child.adaptive_receipt or {}
+    run_id = receipt.get("run_id")
+    if child.state != AgentTaskState.COMPLETED or not run_id or len(child.evidence_refs) != 1:
+        return False
+    subject = digest(("g2-read-v1", child.session_id, epoch, child.incident_id))
+    return (
+        db.scalar(
+            select(SharedReadAttempt.id)
+            .join(SharedReadConsumer, SharedReadConsumer.attempt_id == SharedReadAttempt.id)
+            .where(
+                SharedReadAttempt.id == child.evidence_refs[0],
+                SharedReadAttempt.subject_key == subject,
+                SharedReadAttempt.session_id == child.session_id,
+                SharedReadAttempt.state == "COMPLETE",
+                SharedReadAttempt.result_json["observation_kind"].as_string() == "OBSERVED_FACT",
+                SharedReadAttempt.result_json["tool_name"].as_string() == child.allowed_tools[0],
+                SharedReadConsumer.case_id == child.case_id,
+                SharedReadConsumer.subject_key == subject,
+                SharedReadConsumer.use_kind == "PHYSICAL",
+                SharedReadConsumer.run_id == run_id,
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
+def queue_ready_children(db: Session, root: AgentTask, children: dict[str, AgentTask]) -> None:
+    from app.supervisor.service import enqueue_adaptive_task_job
+
+    for child in children.values():
+        record = child.adaptive_contract or {}
+        if child.state != AgentTaskState.ASSIGNED.value or record.get("job_id") is not None:
+            continue
+        deps = CooperativeRead.model_validate_json(json.dumps(record["node"])).depends_on
+        if any(children[dep].state == AgentTaskState.BLOCKED.value for dep in deps):
+            child.state = AgentTaskState.BLOCKED.value
+            child.adaptive_receipt = {"stop_reason": "DEPENDENCY_UNAVAILABLE"}
+            continue
+        if all(children[dep].state == AgentTaskState.COMPLETED.value for dep in deps):
+            job = enqueue_adaptive_task_job(db, root.session_id, root.case_id or "", child.id)
+            child.adaptive_contract = {**record, "job_id": job.id}
+
+
+def checkpoint_tasks(
+    db: Session, task_id: str, ctx: RuntimeExecutionContext, nodes: tuple[CooperativeRead, ...]
+) -> None:
+    from app.ai_core.shadow_safety import ShadowRead, ShadowRole, permits_shadow_read
+
+    root_task = _lock_investigation(db, task_id, ctx)
+    if any(not permits_shadow_read(ShadowRole(node.role), ShadowRead(node.tool)) for node in nodes):
+        raise PermissionError("ADAPTIVE_TASK_GRANT_INVALID")
+    children = {}
+    for node in plan_order(nodes):
+        node_id = "ADN-" + digest((task_id, node.name))[:56]
+        child = AgentTask(
+            id=node_id,
+            session_id=root_task.session_id,
+            case_id=root_task.case_id,
+            incident_id=root_task.incident_id,
+            role=node.role,
+            objective=root_task.objective,
+            state=AgentTaskState.ASSIGNED.value,
+            allowed_tools=[node.tool],
+            evidence_refs=[],
+            handoff_json={},
+            adaptive_contract={
+                "kind": "COOPERATIVE_READ",
+                "root_id": task_id,
+                "job_id": None,
+                "node": node.model_dump(),
+                "dispatch_claim": None,
+            },
+        )
+        db.add(child)
+        children[node.name] = child
+    root_task.handoff_json = {
+        "kind": "COOPERATIVE_READ_GRAPH",
+        "children": {name: child.id for name, child in children.items()},
+    }
+    db.flush()
+    queue_ready_children(db, root_task, children)

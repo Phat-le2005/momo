@@ -11,14 +11,11 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.ai_core.adaptive_objectives import ObjectiveWorkflow, workflow_for_detector
 from app.ai_core.adaptive_tasks import InvestigationContract
-from app.ai_core.agents.budget import BudgetLimits, BudgetNode, DeadlineController
-from app.ai_core.agents.finance.evidence import extract_financial_bundle
-from app.ai_core.agents.finance.reconciliation import reconcile_financial_state
-from app.ai_core.agents.finance.schemas import FinancialDiagnosisType
+from app.ai_core.agents.budget import DeadlineController
 from app.ai_core.agents.registry import AgentRegistry, build_default_agent_registry
 from app.ai_core.agents.runtime import AgentPlannerAdapter, RetryableProviderError
-from app.ai_core.agents.state import AgentEvidenceKind, AuthoritativeObservation
 from app.ai_core.context_packet import DecisionObligation
 from app.ai_core.gemini_types import GatewayError
 from app.ai_core.shadow_safety import ShadowAccess, ShadowRead, ShadowRole
@@ -62,8 +59,10 @@ class AdaptiveShadowCoordinator:
     def __init__(
         self, planner: AgentPlannerAdapter | None = None, *, agents: AgentRegistry | None = None
     ) -> None:
-        self._planner = planner
-        self._agents = agents or build_default_agent_registry()
+        self.planner = planner
+        self.agents = agents or build_default_agent_registry()
+
+    recovery_receipt = staticmethod(RecoveryReceipt)
 
     def run(
         self,
@@ -76,6 +75,7 @@ class AdaptiveShadowCoordinator:
         planner_agent: str | None = None,
         checkpoint: InvestigationContract | None = None,
         on_read_plan: Callable[[ValidatedTaskGraph], None] | None = None,
+        workflow: ObjectiveWorkflow | None = None,
     ) -> ShadowReport:
         start = time.perf_counter()
         access = ShadowAccess(case_id, incident_id, DeadlineController(20))
@@ -102,6 +102,7 @@ class AdaptiveShadowCoordinator:
                 report,
                 planner_agent,
                 on_read_plan,
+                workflow or workflow_for_detector(anomaly.detector_code),
             )
             access.guard("shadow_result")
         except BudgetExhaustedError:
@@ -173,18 +174,18 @@ class AdaptiveShadowCoordinator:
         return report
 
     @staticmethod
-    def _acquire(
+    def acquire(
         access: ShadowAccess,
         report: ShadowReport,
         role: ShadowRole,
         *reads: ShadowRead,
     ) -> dict[ShadowRead, ToolResult]:
-        return AdaptiveShadowCoordinator._record_batch(
+        return AdaptiveShadowCoordinator.record_batch(
             access, report, role, access.read(role, *reads)
         )
 
     @staticmethod
-    def _record_batch(
+    def record_batch(
         access: ShadowAccess,
         report: ShadowReport,
         role: ShadowRole,
@@ -221,6 +222,7 @@ class AdaptiveShadowCoordinator:
         report: ShadowReport,
         planner_agent: str | None,
         on_read_plan: Callable[[ValidatedTaskGraph], None] | None,
+        workflow: ObjectiveWorkflow,
     ) -> None:
         triage = triage_anomaly(
             detector_code=anomaly.detector_code,
@@ -236,178 +238,12 @@ class AdaptiveShadowCoordinator:
         if triage.route in {"NORMAL_ACTIVITY", "WATCH_ONLY"}:
             report.outcome = "WATCH_ONLY"
             return
-        if access.scope.payment_id is None:
-            report.obligations.append(DecisionObligation("exact_payment", "MISSING"))
-            return
-
-        pair = self._acquire(access, report, ShadowRole.LEAD, ShadowRead.ORDER, ShadowRead.PAYMENT)
-        order, payment = pair.get(ShadowRead.ORDER), pair.get(ShadowRead.PAYMENT)
-        if order is None or payment is None:
-            report.obligations.append(DecisionObligation("exact_payment_and_order", "UNAVAILABLE"))
-            return
-
-        state = self._agents.create_isolated_state(
-            "finance_agent",
-            session_id=access.scope.session_id,
-            merchant_id="MERCHANT_MOCK_01",
-            world_epoch=access.scope.world_epoch,
-            assigned_objective="Check simulator payment",
-            target_entities={
-                "order_id": access.scope.order_id,
-                "payment_id": access.scope.payment_id,
-            },
+        workflow(
+            self,
+            access,
+            report,
+            triage.requires_llm,
+            delegate_operations,
+            planner_agent,
+            on_read_plan,
         )
-        for result in (order, payment):
-            state.authoritative_observations.append(
-                AuthoritativeObservation(
-                    evidence_id=result.shared_attempt_id or "",
-                    source=result.source,
-                    source_ref=result.source_ref,
-                    tool_name=result.tool_name,
-                    status=result.status,
-                    observed_at_iso=result.observed_at.isoformat(),
-                    payload=result.data,
-                    evidence_kind=AgentEvidenceKind.OBSERVED_FACT,
-                    scope_attested=True,
-                )
-            )
-        finance = reconcile_financial_state(state, extract_financial_bundle(state))
-        same_identity_and_amount = (
-            payment.data.get("order_id") == order.data.get("order_id")
-            and finance.summary.confirmed_paid_amount_minor is not None
-            and payment.data.get("amount") == order.data.get("grand_total")
-            and payment.data.get("currency") == order.data.get("currency")
-            and payment.data.get("authoritative_success") is True
-        )
-        if not same_identity_and_amount or not access.current_pair(order, payment):
-            report.obligations.append(DecisionObligation("exact_payment_and_order", "UNAVAILABLE"))
-            return
-        refs = tuple(ref for ref in (order.shared_attempt_id, payment.shared_attempt_id) if ref)
-        report.obligations.append(DecisionObligation("exact_payment_and_order", "SATISFIED", refs))
-        if finance.diagnosis.diagnosis_type == FinancialDiagnosisType.NO_FINANCIAL_ANOMALY:
-            report.outcome = "NO_ACTION"
-            return
-
-        if (
-            triage.requires_llm
-            and self._planner is None
-            and anomaly.detector_code not in {"D02", "D08"}
-        ):
-            report.obligations.append(DecisionObligation("reasoning_capability", "UNAVAILABLE"))
-            return
-        if triage.requires_llm and self._planner is not None and anomaly.detector_code != "D02":
-            role = (
-                ShadowRole.FINANCE
-                if anomaly.detector_code in {"D01", "D02", "D08"}
-                else ShadowRole.LEAD
-            )
-            offered = ShadowRead.REFUNDS if role is ShadowRole.FINANCE else ShadowRead.PAYMENT
-            began = time.perf_counter()
-            try:
-                decision = access.reason(
-                    role=role,
-                    offered=offered,
-                    alternative=ShadowRead.PAYMENT
-                    if role is ShadowRole.FINANCE
-                    else ShadowRead.ORDER,
-                    payment_verified=True,
-                    planner=self._planner,
-                    registry=self._agents,
-                    agent_id=planner_agent,
-                    budget=BudgetNode(
-                        scope_name="shadow-incident", limits=BudgetLimits(max_llm_requests=1)
-                    ),
-                )
-            finally:
-                report.trace.append(
-                    {
-                        "stage": "reason",
-                        "role": role.value,
-                        "duration_ms": round((time.perf_counter() - began) * 1000, 3),
-                    }
-                )
-            if not access.current_pair(order, payment):
-                raise PermissionError("SHADOW_STALE_AFTER_REASONING")
-            alternative = ShadowRead.PAYMENT if role is ShadowRole.FINANCE else ShadowRead.ORDER
-            if decision.read_tasks:
-                batch = access.read_model_graph(
-                    decision, offered=frozenset({offered, alternative}), on_plan=on_read_plan
-                )
-                self._record_batch(access, report, role, batch)
-                report.outcome = "REVIEW_REQUIRED"
-                report.obligations.append(
-                    DecisionObligation("dependent_read_review", "UNAVAILABLE")
-                )
-                return
-            if access.accepts(decision, alternative):
-                self._acquire(access, report, role, alternative)
-                report.outcome = "REVIEW_REQUIRED"
-                report.obligations.append(DecisionObligation("additional_review", "UNAVAILABLE"))
-                return
-            if not access.accepts(decision, offered):
-                report.obligations.append(DecisionObligation("validated_next_read", "UNAVAILABLE"))
-                return
-            if role is ShadowRole.LEAD:
-                self._acquire(access, report, role, offered)
-                report.outcome = "REVIEW_REQUIRED"
-                return
-
-        refund_role = ShadowRole.RISK if anomaly.detector_code == "D02" else ShadowRole.FINANCE
-        refunds = self._acquire(access, report, refund_role, ShadowRead.REFUNDS).get(
-            ShadowRead.REFUNDS
-        )
-        if (
-            refunds is None
-            or refunds.data.get("payment_found") is not True
-            or refunds.data.get("refunds") != []
-        ):
-            report.obligations.append(DecisionObligation("clear_refund_exposure", "UNAVAILABLE"))
-            return
-        refund_ref = (refunds.shared_attempt_id,) if refunds.shared_attempt_id else ()
-        report.obligations.append(
-            DecisionObligation("clear_refund_exposure", "SATISFIED", refund_ref)
-        )
-
-        webhook = None
-        if anomaly.detector_code == "D08":
-            if not delegate_operations:
-                report.obligations.append(DecisionObligation("operational_delivery", "UNAVAILABLE"))
-                return
-            ops = self._acquire(access, report, ShadowRole.OPERATIONS, ShadowRead.OPERATIONS).get(
-                ShadowRead.OPERATIONS
-            )
-            if ops is not None:
-                webhook = next(
-                    (
-                        e["id"]
-                        for e in ops.data.get("payment_events", [])
-                        if isinstance(e, dict)
-                        and isinstance(e.get("id"), str)
-                        and e.get("event_type") == "WEBHOOK_RECEIVED"
-                        and e.get("payment_id") == access.scope.payment_id
-                    ),
-                    None,
-                )
-            if webhook is None or ops is None:
-                report.obligations.append(DecisionObligation("operational_delivery", "MISSING"))
-                return
-            ops_ref = (ops.shared_attempt_id,) if ops.shared_attempt_id else ()
-            report.obligations.append(
-                DecisionObligation("operational_delivery", "SATISFIED", ops_ref)
-            )
-
-        if not access.current_pair(
-            order, payment, require_empty_refunds=True, webhook_event=webhook
-        ):
-            report.outcome = "FENCED_OR_UNAVAILABLE"
-            report.obligations.clear()
-            return
-        report.outcome = "REVIEW_REQUIRED"
-        if (
-            finance.diagnosis.diagnosis_type == FinancialDiagnosisType.PAYMENT_SYNC_MISMATCH
-            and order.data.get("status") == "PENDING"
-            and order.data.get("payment_status") == "UNPAID"
-            and anomaly.detector_code in {"D01", "D08"}
-        ):
-            report.recommendation = "REVIEW_ORDER_SYNC"
-            report.recovery = RecoveryReceipt(access, order, payment, refunds, webhook)

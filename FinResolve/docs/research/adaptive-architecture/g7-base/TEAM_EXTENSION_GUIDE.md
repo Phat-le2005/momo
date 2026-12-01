@@ -1,8 +1,8 @@
 # Extending the candidate
 
-Executable examples are in [test_adaptive_base.py](../../../../backend/tests/test_adaptive_base.py).
+Use the tested patterns in [test_adaptive_base.py](../../../../backend/tests/test_adaptive_base.py).
 
-- **Objective.** Construct ObjectiveRule(Objective(code, version, detector, kind, severity), supports) and inject an ObjectiveRegistry into adaptive_integration.investigate. Keep matches unambiguous and treat detector hints as routing. This example changes the selected objective for supported intake. Adding a new production intake type also needs server-side routing registration.
-- **Specialist.** Register an enabled, read-only AgentDefinition, assign its ID to the objective planner_agent and pass the AgentRegistry to investigate. The worker intersects offered tools with the role definition and gives the planner a sanitized fixed projection. The fixture bypasses prompt loading only for the synthetic definition. Keep prompt validation on for server-defined deployments.
-- **Skill.** Register a RecoverySkill descriptor with a unique version, existing action, MOCK source and declared action preconditions. The registry validates eligibility but cannot approve or execute. Keep records, exact scope, approval and independent verification on the action path.
-- **Extensions.** Do not pass private evidence or free-form claims to the provider. Keep new task/role versions and grants under backend control. Keep newly proposed handoff/wakeup paths closed until independent worker, restart and budget behavior are characterized.
+- A server-defined ObjectiveRule can register an exact or order-only workflow, or a bounded task_generator paired with evaluate_tasks. A CooperativeRead declares node name, authorized role, tool and dependency names. Hook output is checked before scheduling. The evaluator receives only child dispositions; fresh authoritative records remain in the current B1/evidence lane.
+- A registered AgentDefinition can supply a read-limited planner with explicit activation. Model suggestions use server aliases and typed B1 refs. Distinct managed Gateway task labels are assigned by role boundary. Cross-agent model nodes remain pending.
+- Register other simulator ORDER_SYNC variants with the existing action preconditions. Bind the variant in Objective.recovery_skill. The existing action/mutation permission remains in Policy and Approval. An unregistered binding is denied.
+- Retry and recovery use the existing Supervisor queue. Do not add budget resets or translate UNKNOWN dispatch into successful evidence. New source wake triggers require explicit provenance, material-version and scope checks.

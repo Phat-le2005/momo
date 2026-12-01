@@ -1,5 +1,5 @@
 # Filesystem and Graphify
 
-The isolated checkout was verified canonical and non-reparse. All 54 protected sentinel hashes and both package manifests verified. Each source write and explicit 13-file formatter call used approved paths. There was no recursive formatter, broad cleanup or restore. Unresolved incident inventory remains separate.
+The isolated checkout verified canonical path, no reparse ancestors and all 54 protected sentinel hashes before writes and staging. Format/lint used an explicit changed-Python-file list. The containment boundaries and incident artifacts were retained.
 
-Graphify queried the accepted source baseline and incrementally extracted 13 changed AST sources. It merged 8,781 nodes and 26,065 edges. Any inferred relationship requires source and test confirmation. Graph artifacts remain local.
+Graphify queried the reviewed G7 commit and regenerated only changed AST files. The final local code graph is pinned to the pushed source by blob hash. Cross-module graph edges were checked against source and PostgreSQL execution. The graph is excluded from Git.
