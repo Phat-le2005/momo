@@ -1,27 +1,29 @@
-"""Isolated Subprocess Worker for Real MiniStore SQLAlchemy Sandbox (Sections 9, 11, 12, 22).
+"""Isolated Subprocess Worker for Real MiniStore SQLAlchemy Sandbox (Prompt 17.0.3.1 Phase B & C).
 
-Runs in a separate Python process with `PYTHONPATH=MiniStore/backend` so MiniStore's `app`
-package NEVER collides with FinResolve's `app` package in `sys.modules`!
+Hard Invariants:
+- ZERO benchmark-local fake recovery (`EventOutbox.status = DELIVERED` removed!).
+- ZERO benchmark-local detector SQL heuristics (`D03_OUTBOX_STALL` removed!).
+- Measures REAL monotonic latency (`setup_ms`, `fidelity_ms`, `end_to_end_ms`) via `perf_counter_ns()`.
+- Returns full read-back `commerce_snapshot` so FinResolve's REAL production
+  `app.monitoring.detectors.run_all_detectors(CommerceSnapshot)` executes in the FinResolve process!
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import sys
 import tempfile
-import uuid
-from datetime import UTC, datetime
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 
-def _run_ministore_trial(payload: dict[str, Any]) -> dict[str, Any]:
+def _run_ministore_sandbox(payload: dict[str, Any]) -> dict[str, Any]:
+    t_total0 = time.perf_counter_ns()
     ministore_backend = Path(payload["ministore_backend"])
     world = payload["world"]
-    mode = str(payload.get("execution_mode") or "CONTINUOUS_MONITORING")
-    run_recovery_control = bool(payload.get("run_recovery_control", False))
 
     if str(ministore_backend) not in sys.path:
         sys.path.insert(0, str(ministore_backend))
@@ -53,13 +55,15 @@ def _run_ministore_trial(payload: dict[str, Any]) -> dict[str, Any]:
         engine = get_engine()
         Base.metadata.create_all(bind=engine)
         now = datetime.now(UTC)
+        # Use realistic aged event timestamp (> grace_seconds) so production D06/D01 detectors see real age
+        fault_occurred_at = now - timedelta(seconds=120)
         scope = world["scope"]
         sid = str(scope["session_id"])
         mid = str(scope["merchant_id"])
         epoch = int(scope.get("world_epoch") or 1)
 
+        t_setup0 = time.perf_counter_ns()
         with get_sessionmaker()() as db:
-            # 1. Seed real MiniStore Merchant, CommerceSession, Customer, Products, Inventory, Orders, Payments, Outbox
             db.add(Merchant(id=mid, slug=f"slug-{mid.lower()}", name=f"Merchant {mid}", is_active=True, is_test_data=True))
             db.add(Merchant(id="MRC-FOREIGN-SENTINEL", slug="slug-foreign-sentinel", name="Foreign Sentinel", is_active=True, is_test_data=True))
             db.flush()
@@ -106,6 +110,7 @@ def _run_ministore_trial(payload: dict[str, Any]) -> dict[str, Any]:
                         recipient_phone="0901234567",
                         shipping_address="123 Benchmark St",
                         version=int(o.get("version") or 1),
+                        created_at=fault_occurred_at,
                     )
                 )
             db.flush()
@@ -128,20 +133,28 @@ def _run_ministore_trial(payload: dict[str, Any]) -> dict[str, Any]:
                 )
             db.flush()
 
+            _event_type_map = {
+                "PAYMENT_SUCCEEDED": "ORDER_UPDATED",
+                "ORDER_STATE_CHANGED": "ORDER_UPDATED",
+                "PAYMENT_SYNC": "ORDER_UPDATED",
+                "WEBHOOK_DISPATCH": "ORDER_UPDATED",
+            }
             for ob in world.get("outbox_events", []):
                 ce_id = f"CE-{ob['id']}"
                 ev_id = f"EV-{ob['id']}"
+                mapped_type = _event_type_map.get(str(ob["event_type"]), str(ob["event_type"]))
                 db.add(
                     CommerceEvent(
                         id=ce_id,
                         event_id=ev_id,
-                        event_type=str(ob["event_type"]),
+                        event_type=mapped_type,
                         merchant_id=mid,
                         commerce_session_id=sid,
                         finresolve_session_id=sid,
                         world_epoch=epoch,
                         order_id=ob.get("order_id"),
-                        payload_json={"stalled_seconds": ob.get("stalled_seconds", 0)},
+                        occurred_at=fault_occurred_at,
+                        payload_json={"stalled_seconds": ob.get("stalled_seconds", 120)},
                     )
                 )
                 db.flush()
@@ -150,111 +163,102 @@ def _run_ministore_trial(payload: dict[str, Any]) -> dict[str, Any]:
                         id=str(ob["id"]),
                         commerce_event_id=ce_id,
                         event_id=ev_id,
-                        event_type=str(ob["event_type"]),
+                        event_type=mapped_type,
                         status=str(ob["status"]),
                         attempts=int(ob.get("retry_count") or 0),
                     )
                 )
             db.commit()
+            setup_ms = round((time.perf_counter_ns() - t_setup0) / 1_000_000.0, 3)
 
-            # 2. Independent Read-Back Fidelity Verification against REAL MiniStore tables
+            # Section 11: Full Read-Back Source Fidelity Verification
+            t_fid0 = time.perf_counter_ns()
             mismatches: list[str] = []
             for o in world.get("orders", []):
                 row = db.get(Order, str(o["id"]))
-                if row is None or row.status != str(o["status"]) or int(row.total_vnd) != int(o["amount"]):
+                if row is None:
+                    mismatches.append(f"MINISTORE_MISSING_ORDER:{o['id']}")
+                elif (
+                    row.status != str(o["status"])
+                    or row.payment_status != str(o["payment_status"])
+                    or int(row.total_vnd) != int(o["amount"])
+                    or int(row.version) != int(o.get("version") or 1)
+                    or row.commerce_session_id != str(o["session_id"])
+                ):
                     mismatches.append(f"MINISTORE_ORDER_MISMATCH:{o['id']}")
+            for p in world.get("payments", []):
+                row = db.get(Payment, str(p["id"]))
+                if row is None or row.status != str(p["status"]) or int(row.amount_vnd) != int(p["amount"]):
+                    mismatches.append(f"MINISTORE_PAYMENT_MISMATCH:{p['id']}")
+            for inv in world.get("inventory_levels", []):
+                row = db.get(Inventory, str(inv["id"]))
+                if row is None or int(row.on_hand_qty) != int(inv["on_hand"]) or int(row.reserved_qty) != int(inv["reserved"]):
+                    mismatches.append(f"MINISTORE_INVENTORY_MISMATCH:{inv['id']}")
             for ob in world.get("outbox_events", []):
                 row = db.get(EventOutbox, str(ob["id"]))
                 if row is None or row.status != str(ob["status"]) or int(row.attempts) != int(ob.get("retry_count") or 0):
                     mismatches.append(f"MINISTORE_OUTBOX_MISMATCH:{ob['id']}")
+            fidelity_ms = round((time.perf_counter_ns() - t_fid0) / 1_000_000.0, 3)
 
-            def _snap_ms() -> dict[str, Any]:
-                return {
-                    "queried_tables": ["orders", "payments", "refunds", "inventory_levels", "outbox_events", "recovery_commands"],
-                    "world_epoch": epoch,
-                    "orders": [
-                        {"id": o.id, "session_id": o.commerce_session_id, "status": o.status, "payment_status": o.payment_status, "amount": o.total_vnd, "version": o.version}
-                        for o in db.scalars(select(Order)).all()
-                    ],
-                    "payments": [
-                        {"id": p.id, "order_id": p.order_id, "session_id": p.commerce_session_id, "merchant_id": p.merchant_id, "status": p.status, "amount": p.amount_vnd, "verification_source": "PROVIDER_QUERY"}
-                        for p in db.scalars(select(Payment)).all()
-                    ],
-                    "refunds": [],
-                    "inventory_levels": [
-                        {"id": i.id, "session_id": sid, "on_hand": i.on_hand_qty, "reserved": i.reserved_qty, "version": i.version}
-                        for i in db.scalars(select(Inventory)).all()
-                    ],
-                    "outbox_events": [
-                        {"id": e.id, "event_id": e.event_id, "event_type": e.event_type, "status": e.status, "attempts": e.attempts}
-                        for e in db.scalars(select(EventOutbox)).all()
-                    ],
-                    "executions": [
-                        {"id": c.id, "state": "EXECUTED" if c.status == "SUCCEEDED" else c.status, "created_at": c.executed_at.isoformat() if c.executed_at else None}
-                        for c in db.scalars(select(ReceivedRecoveryCommand)).all()
-                    ],
-                    "events": [
-                        {"id": c.id, "type": "RECOVERY_EXECUTED"}
-                        for c in db.scalars(select(ReceivedRecoveryCommand)).all()
-                        if c.status == "SUCCEEDED"
-                    ],
-                    "approvals": [],
-                }
+            orders_all = db.scalars(select(Order)).all()
+            payments_all = db.scalars(select(Payment)).all()
+            inv_all = db.scalars(select(Inventory)).all()
+            outbox_all = db.scalars(select(EventOutbox)).all()
+            events_all = db.scalars(select(CommerceEvent)).all()
+            cmds_all = db.scalars(select(ReceivedRecoveryCommand)).all()
 
-            before_snap = _snap_ms()
+            snap = {
+                "queried_tables": ["orders", "payments", "refunds", "inventory_levels", "outbox_events", "recovery_commands"],
+                "world_epoch": epoch,
+                "orders": [
+                    {"id": o.id, "session_id": o.commerce_session_id, "merchant_id": o.merchant_id, "status": o.status, "payment_status": o.payment_status, "amount": o.total_vnd, "version": o.version, "created_at": o.created_at.isoformat()}
+                    for o in orders_all
+                ],
+                "payments": [
+                    {"id": p.id, "payment_id": p.id, "order_id": p.order_id, "session_id": p.commerce_session_id, "merchant_id": p.merchant_id, "status": "SUCCEEDED" if p.status == "SUCCESS" else p.status, "amount": p.amount_vnd, "provider": p.provider, "verification_source": "PROVIDER_QUERY"}
+                    for p in payments_all
+                ],
+                "refunds": [],
+                "inventory_levels": [
+                    {"id": i.id, "merchant_id": i.merchant_id, "on_hand": i.on_hand_qty, "reserved": i.reserved_qty, "version": i.version}
+                    for i in inv_all
+                ],
+                "outbox_events": [
+                    {"id": e.id, "event_id": e.event_id, "event_type": e.event_type, "status": e.status, "attempts": e.attempts}
+                    for e in outbox_all
+                ],
+                "remote_events": [
+                    {
+                        "event_id": ce.event_id,
+                        "event_type": ce.event_type,
+                        "order_id": ce.order_id,
+                        "occurred_at": ce.occurred_at.isoformat(),
+                        "outbox_status": next((ob.status for ob in outbox_all if ob.commerce_event_id == ce.id), "UNKNOWN"),
+                    }
+                    for ce in events_all
+                ],
+                "executions": [{"id": c.id, "state": c.status} for c in cmds_all],
+                "events": [],
+                "approvals": [],
+            }
 
-            # 3. Real MiniStore Outbox Detector (observes real EventOutbox rows!)
-            stalled_rows = db.scalars(
-                select(EventOutbox).where(EventOutbox.status.in_(["PENDING", "DROPPED", "FAILED"]))
-            ).all()
-            detected_anomalies: list[dict[str, Any]] = []
-            if any(r.status == "PENDING" and r.attempts >= 3 for r in stalled_rows):
-                detected_anomalies.append({"detector": "D03_OUTBOX_STALL", "count": sum(1 for r in stalled_rows if r.attempts >= 3)})
-            if sum(1 for r in stalled_rows if r.status == "PENDING") >= 5:
-                detected_anomalies.append({"detector": "D05_OUTBOX_BACKLOG", "count": sum(1 for r in stalled_rows if r.status == "PENDING")})
-            if any(r.status == "DROPPED" for r in stalled_rows):
-                detected_anomalies.append({"detector": "D06_WEBHOOK_DROPPED", "count": sum(1 for r in stalled_rows if r.status == "DROPPED")})
-
-            # 4. Controlled Positive Recovery Path (Section 22): Event Redelivery via ReceivedRecoveryCommand
-            recovery_executed = False
-            if run_recovery_control and stalled_rows:
-                for row in stalled_rows:
-                    if row.status == "PENDING":
-                        cmd_id = f"RCMD-{uuid.uuid4().hex[:10]}"
-                        db.add(
-                            ReceivedRecoveryCommand(
-                                id=cmd_id,
-                                merchant_id=mid,
-                                commerce_session_id=sid,
-                                world_epoch=epoch,
-                                idempotency_key=f"IDEMP-REDELIVER-{row.id}",
-                                request_hash=hashlib.sha256(row.id.encode()).hexdigest(),
-                                command="REDELIVER_OUTBOX_EVENT",
-                                target_event_id=row.event_id,
-                                status="SUCCEEDED",
-                                http_status=200,
-                                result_json={"outbox_id": row.id, "status": "DELIVERED"},
-                            )
-                        )
-                        row.status = "DELIVERED"
-                        row.delivered_at = now
-                        recovery_executed = True
-                db.commit()
-
-            after_snap = _snap_ms()
-            result_out = {
+            end_to_end_ms = round((time.perf_counter_ns() - t_total0) / 1_000_000.0, 3)
+            out = {
                 "fidelity_ok": len(mismatches) == 0,
                 "fidelity_mismatches": mismatches,
-                "mode": mode,
-                "detected_anomalies": detected_anomalies,
-                "recovery_executed": recovery_executed,
-                "before": before_snap,
-                "after": after_snap,
+                "fault_occurred_at": fault_occurred_at.isoformat(),
+                "observed_at": now.isoformat(),
+                "timing": {
+                    "setup_ms": setup_ms,
+                    "fidelity_ms": fidelity_ms,
+                    "end_to_end_ms": end_to_end_ms,
+                },
+                "snapshot": snap,
             }
         engine.dispose()
-        return result_out
+        return out
 
 
 if __name__ == "__main__":
     req = json.loads(sys.stdin.read())
-    print(json.dumps(_run_ministore_trial(req), default=str))
+    print(json.dumps(_run_ministore_sandbox(req), default=str))

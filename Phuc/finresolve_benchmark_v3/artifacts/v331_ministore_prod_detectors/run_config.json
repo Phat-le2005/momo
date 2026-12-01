@@ -1,0 +1,20 @@
+{
+  "adapter_version": "v3.3.1-deterministic-finresolve",
+  "architecture_commit_sha": "1af4de3cd0d727ce6d9b4d57853ad2024013c847",
+  "architecture_id": "deterministic",
+  "concurrency": 1,
+  "contract_version": "3.3.0",
+  "cost_budget_usd": null,
+  "dataset_hash": "0c64164d47b5bb27d0cb0b92ec3250f4fdf3c53b789c5b848ab7d2c001ef7a4c",
+  "dataset_version": "finresolve_benchmark_v3.2.0",
+  "environment_type": "E2_MINISTORE_SANDBOX",
+  "execution_mode": "CONTINUOUS_MONITORING",
+  "model_name": "DeterministicDemoAdapter",
+  "provider_name": "OFFLINE_DETERMINISTIC",
+  "repetitions": 1,
+  "seed": 20261201,
+  "selected_split": "development",
+  "selected_suite": null,
+  "time_budget_seconds": 30.0,
+  "token_budget": 16000
+}

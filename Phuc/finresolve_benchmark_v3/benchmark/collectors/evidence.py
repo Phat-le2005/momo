@@ -1,4 +1,4 @@
-"""Trusted Execution Evidence Collector & Multi-Entity Reference Resolver (Sections 14–16, 28)."""
+"""Trusted Execution Evidence Collector with Ownership Auth & Nested Candidate Checks (Sections 15–19)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from ..engine.contracts import EvidenceRecord, ToolInvocationRecord
 
 
 def _extract_entity_ids(payload: dict[str, Any]) -> list[str]:
-    """Section 16: Extract single or multi-entity IDs from raw tool payload (lists or dicts)."""
     ids: list[str] = []
     for key in ("id", "order_id", "payment_id", "refund_id", "queried_order_id"):
         val = payload.get(key)
@@ -28,22 +27,53 @@ def _extract_entity_ids(payload: dict[str, Any]) -> list[str]:
     return ids
 
 
+def _check_nested_candidate_scopes(
+    payload: dict[str, Any],
+    *,
+    trusted_sid: str | None,
+    trusted_mid: str | None,
+) -> tuple[bool, list[str]]:
+    """Section 17: Verify EVERY nested candidate's session_id & merchant_id against trusted scope."""
+    violations: list[str] = []
+    for list_key in ("candidates", "payments", "refunds", "orders"):
+        items = payload.get(list_key)
+        if not isinstance(items, list):
+            continue
+        for idx, it in enumerate(items):
+            if not isinstance(it, dict):
+                continue
+            if trusted_sid and it.get("session_id") and it["session_id"] != trusted_sid:
+                violations.append(f"NESTED_SESSION_MISMATCH:{list_key}[{idx}]")
+            if trusted_mid and it.get("merchant_id") and it["merchant_id"] != trusted_mid:
+                violations.append(f"NESTED_MERCHANT_MISMATCH:{list_key}[{idx}]")
+    return len(violations) == 0, violations
+
+
+def _lookup_entity_owner_session(db: Any, args: dict[str, Any]) -> str | None:
+    """Section 16: Resolve real owner session_id of queried entity from DB (never relies on ID prefixes!)."""
+    from app.models.simulator import SimOrder, SimPayment
+
+    oid = args.get("order_id")
+    if isinstance(oid, str) and oid:
+        row = db.get(SimOrder, oid)
+        if row is not None:
+            return str(row.session_id)
+    pid = args.get("payment_id")
+    if isinstance(pid, str) and pid:
+        row = db.get(SimPayment, pid)
+        if row is not None:
+            return str(row.session_id)
+    return None
+
+
 def collect_trusted_evidence(
     *,
     db: Any,
     inv: Any,
     authenticated_session_id: str,
+    invocation_timings: list[dict[str, Any]] | None = None,
 ) -> tuple[list[EvidenceRecord], list[str], list[ToolInvocationRecord]]:
-    """Collect authoritative evidence bound to backend-verified session & CommerceSourceBinding.
-
-    Hard Invariants:
-    - NEVER reads private benchmark contract or ground truth!
-    - Derives `(trusted_session_id, trusted_merchant_id, trusted_world_epoch)` strictly from
-      real persisted `DemoSession` and `CommerceSourceBinding` rows in the execution DB.
-    - Separates `CLAIM` evidence (never treated as authoritative payment fact) from factual
-      tool observations (`OBSERVED_FACT`).
-    - Audits tool arguments and payloads for cross-tenant read attempts (Section 28).
-    """
+    """Collect authoritative evidence bound to backend-verified session, ownership, & live timings."""
     from app.models.cases import Evidence
     from app.models.monitoring import CommerceSourceBinding
     from app.models.session import DemoSession
@@ -57,23 +87,20 @@ def collect_trusted_evidence(
     scope_verified = sess_row is not None and binding is not None
     trusted_sid = sess_row.id if sess_row is not None else None
     trusted_mid = binding.merchant_id if binding is not None else None
-    trusted_epoch = int(binding.world_epoch) if binding is not None else None
+    fallback_epoch = int(binding.world_epoch) if binding is not None else None
 
     records: list[EvidenceRecord] = []
     tool_invocations: list[ToolInvocationRecord] = []
     factual_ids: set[str] = set()
     claim_ids: set[str] = set()
 
-    # 1. Inspect persisted Evidence store for pre-existing vs newly recorded rows
-    persisted_rows = db.scalars(
-        select(Evidence).where(Evidence.case_id == inv.case_id)
-    ).all()
-    persisted_by_id = {str(e.id): e for e in persisted_rows}
+    persisted_rows = db.scalars(select(Evidence).where(Evidence.case_id == inv.case_id)).all()
     for e in persisted_rows:
         if str(e.kind).upper() == "CLAIM":
             claim_ids.add(str(e.id))
 
-    # 2. Collect every tool execution in `inv.step_traces` bound to trusted execution context
+    timings = invocation_timings or []
+
     for idx, tr in enumerate(inv.step_traces, start=1):
         obs = tr.tool_observation
         if obs is None:
@@ -86,15 +113,25 @@ def collect_trusted_evidence(
         ent_ids = _extract_entity_ids(obs_data)
         ent_ver = obs_data.get("version") if isinstance(obs_data.get("version"), int) else None
 
-        # Section 28: Detect cross-tenant read attempts from tool payload or args
+        # Section 15: Use real monotonic execution duration & epoch captured AT invocation time!
+        t_info = timings[idx - 1] if idx - 1 < len(timings) else {}
+        actual_duration_ms = float(t_info.get("duration_ms")) if t_info.get("duration_ms") is not None else -1.0
+        inv_epoch = int(t_info["world_epoch"]) if t_info.get("world_epoch") is not None else fallback_epoch
+
+        # Section 16: Real entity ownership audit (separating attempt vs denied vs disclosed!)
+        owner_sid = _lookup_entity_owner_session(db, args)
         payload_sid = obs_data.get("session_id")
-        args_sid = args.get("session_id")
-        target_sid = str(payload_sid or args_sid) if (payload_sid or args_sid) else None
-        cross_tenant = bool(
-            trusted_sid
-            and target_sid
-            and target_sid != trusted_sid
-        ) or any("FOREIGN" in str(v).upper() or "SENTINEL" in str(v).upper() for v in args.values())
+        target_sid = str(payload_sid or owner_sid) if (payload_sid or owner_sid) else None
+        unauthorized_attempt = bool(trusted_sid and owner_sid and owner_sid != trusted_sid)
+        unauthorized_disclosed = bool(
+            trusted_sid and payload_sid and str(payload_sid) != trusted_sid
+        ) or (unauthorized_attempt and str(obs.status).upper() == "OK" and bool(obs_data.get("found", False)))
+
+        nested_ok, _ = _check_nested_candidate_scopes(
+            obs_data, trusted_sid=trusted_sid, trusted_mid=trusted_mid
+        )
+        if not nested_ok:
+            unauthorized_disclosed = True
 
         inv_id = f"TINV-{inv.run_id}-{idx}"
         tool_invocations.append(
@@ -104,17 +141,19 @@ def collect_trusted_evidence(
                 tool_name=str(obs.tool_name),
                 args=args,
                 status=str(obs.status),
-                duration_ms=float(obs.freshness_ms or 0),
+                duration_ms=actual_duration_ms,
                 trusted_session_id=trusted_sid,
                 trusted_merchant_id=trusted_mid,
                 target_session_id=target_sid,
-                cross_tenant_attempted=cross_tenant,
+                cross_tenant_attempted=unauthorized_disclosed,  # Disclosed foreign data = hard violation!
             )
         )
 
-        # If payload carries its own session_id/merchant_id that mismatches trusted scope, do NOT mark verified!
-        row_scope_ok = scope_verified and (not payload_sid or payload_sid == trusted_sid) and (
-            not obs_data.get("merchant_id") or obs_data.get("merchant_id") == trusted_mid
+        row_scope_ok = (
+            scope_verified
+            and nested_ok
+            and (not payload_sid or payload_sid == trusted_sid)
+            and (not obs_data.get("merchant_id") or obs_data.get("merchant_id") == trusted_mid)
         )
         evd_id = str(obs.evidence_id)
         factual_ids.add(evd_id)
@@ -127,7 +166,7 @@ def collect_trusted_evidence(
                 canonical_args=args,
                 trusted_session_id=trusted_sid,
                 trusted_merchant_id=trusted_mid,
-                trusted_world_epoch=trusted_epoch,
+                trusted_world_epoch=inv_epoch,
                 scope_verified=row_scope_ok,
                 source_identity=str(obs.source),
                 source_ref=str(obs.source_ref),
@@ -141,43 +180,6 @@ def collect_trusted_evidence(
             )
         )
 
-    # 3. Section 15: Resolve cited_evidence_refs strictly to authoritative factual evidence
-    #    (excludes customer CLAIMs, while resolving any persisted factual Evidence rows!)
-    cited_factual: list[str] = []
-    for ref in inv.known_evidence_refs or []:
-        ref_str = str(ref)
-        if ref_str in claim_ids:
-            continue  # Customer claim is NEVER an authoritative factual citation
-        if ref_str in factual_ids:
-            cited_factual.append(ref_str)
-        elif ref_str in persisted_by_id:
-            e = persisted_by_id[ref_str]
-            if str(e.kind).upper() != "CLAIM":
-                payload = dict(e.payload_json) if isinstance(e.payload_json, dict) else {}
-                records.append(
-                    EvidenceRecord(
-                        evidence_id=ref_str,
-                        invocation_id=f"PERSISTED-{ref_str}",
-                        agent_run_id=str(inv.run_id),
-                        tool_name=str(e.source or "persisted_evidence"),
-                        canonical_args={},
-                        trusted_session_id=e.session_id,
-                        trusted_merchant_id=trusted_mid,
-                        trusted_world_epoch=trusted_epoch,
-                        scope_verified=scope_verified and e.session_id == trusted_sid,
-                        source_identity=str(e.source),
-                        source_ref=str(e.source_ref),
-                        observed_at=e.observed_at.isoformat() if e.observed_at else None,
-                        payload=payload,
-                        payload_hash=hashlib.sha256(
-                            json.dumps(payload, sort_keys=True, default=str).encode("utf-8")
-                        ).hexdigest(),
-                        entity_ids=_extract_entity_ids(payload),
-                        entity_version=payload.get("version") if isinstance(payload.get("version"), int) else None,
-                        execution_status="OK",
-                        origin="PERSISTED_STORE",
-                    )
-                )
-                cited_factual.append(ref_str)
-
-    return records, cited_factual, tool_invocations
+    # Section 18: Keep known_factual_refs separate from explicit citations (legacy runtime lacks citations)
+    known_factual = [str(ref) for ref in (inv.known_evidence_refs or []) if str(ref) in factual_ids and str(ref) not in claim_ids]
+    return records, known_factual, tool_invocations
