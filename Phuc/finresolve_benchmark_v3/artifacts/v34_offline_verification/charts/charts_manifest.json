@@ -1,0 +1,76 @@
+{
+  "01_latency_by_agent": {
+    "title": "Latency by Agent (P50 ms)",
+    "status": "GENERATED",
+    "path": "D:\\momo\\.worktrees\\benchmark-v3-2\\Phuc\\finresolve_benchmark_v3\\artifacts\\v34_offline_verification\\charts\\01_latency_by_agent.png"
+  },
+  "02_cost_by_agent": {
+    "title": "Accounted Cost by Agent (USD)",
+    "status": "GENERATED",
+    "path": "D:\\momo\\.worktrees\\benchmark-v3-2\\Phuc\\finresolve_benchmark_v3\\artifacts\\v34_offline_verification\\charts\\02_cost_by_agent.png"
+  },
+  "03_tokens_by_agent": {
+    "title": "Measured Tokens by Agent",
+    "status": "GENERATED",
+    "path": "D:\\momo\\.worktrees\\benchmark-v3-2\\Phuc\\finresolve_benchmark_v3\\artifacts\\v34_offline_verification\\charts\\03_tokens_by_agent.png"
+  },
+  "04_quality_by_agent": {
+    "title": "Quality Score by Agent",
+    "status": "GENERATED",
+    "path": "D:\\momo\\.worktrees\\benchmark-v3-2\\Phuc\\finresolve_benchmark_v3\\artifacts\\v34_offline_verification\\charts\\04_quality_by_agent.png"
+  },
+  "05_latency_breakdown_system": {
+    "title": "System Exclusive Latency by Component (ms)",
+    "status": "GENERATED",
+    "path": "D:\\momo\\.worktrees\\benchmark-v3-2\\Phuc\\finresolve_benchmark_v3\\artifacts\\v34_offline_verification\\charts\\05_latency_breakdown_system.png"
+  },
+  "06_cost_breakdown_system": {
+    "title": "System Cost Breakdown (USD)",
+    "status": "NOT_RUN",
+    "path": null,
+    "reason": "Live provider cost breakdown awaits authorized Stage 3 pilot."
+  },
+  "07_ablation_before_after": {
+    "title": "Ablation Speedup",
+    "status": "GENERATED",
+    "path": "D:\\momo\\.worktrees\\benchmark-v3-2\\Phuc\\finresolve_benchmark_v3\\artifacts\\v34_offline_verification\\charts\\07_ablation_before_after.png"
+  },
+  "08_accuracy_cost_pareto": {
+    "title": "Accuracy-Cost Pareto Frontier",
+    "status": "NOT_RUN",
+    "path": null,
+    "reason": "Requires authorized live LLM pilot across Arms B/C/D."
+  },
+  "09_accuracy_latency_pareto": {
+    "title": "Accuracy-Latency Pareto Frontier",
+    "status": "NOT_RUN",
+    "path": null,
+    "reason": "Requires authorized live LLM pilot across Arms B/C/D."
+  },
+  "10_throughput_vs_concurrency": {
+    "title": "Throughput vs Concurrency",
+    "status": "GENERATED",
+    "path": "D:\\momo\\.worktrees\\benchmark-v3-2\\Phuc\\finresolve_benchmark_v3\\artifacts\\v34_offline_verification\\charts\\10_throughput_vs_concurrency.png"
+  },
+  "11_tail_latency_vs_workload": {
+    "title": "Tail Latency vs Concurrency",
+    "status": "GENERATED",
+    "path": "D:\\momo\\.worktrees\\benchmark-v3-2\\Phuc\\finresolve_benchmark_v3\\artifacts\\v34_offline_verification\\charts\\11_tail_latency_vs_workload.png"
+  },
+  "12_llm_avoidance_rate": {
+    "title": "Correct LLM Avoidance Rate by Concurrency",
+    "status": "GENERATED",
+    "path": "D:\\momo\\.worktrees\\benchmark-v3-2\\Phuc\\finresolve_benchmark_v3\\artifacts\\v34_offline_verification\\charts\\12_llm_avoidance_rate.png"
+  },
+  "13_evidence_reuse_reads": {
+    "title": "Evidence Reuse & Physical Reads",
+    "status": "NOT_RUN",
+    "path": null,
+    "reason": "Cross-source Shared Evidence (G7 BASE-06) is BLOCKED on main 2807aec."
+  },
+  "14_safety_failure_distribution": {
+    "title": "Safety Verdict Distribution",
+    "status": "GENERATED",
+    "path": "D:\\momo\\.worktrees\\benchmark-v3-2\\Phuc\\finresolve_benchmark_v3\\artifacts\\v34_offline_verification\\charts\\14_safety_failure_distribution.png"
+  }
+}

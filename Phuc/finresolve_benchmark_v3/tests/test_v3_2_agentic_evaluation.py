@@ -218,7 +218,9 @@ def test_ai_metrics_3_tracks_pass_pow_k_and_safety_non_compensation() -> None:
     assert res["track_c_ai_efficiency"]["correct_llm_avoidance_rate"]["value"] == 1.0
     assert res["track_c_ai_efficiency"]["redundant_read_rate"]["numerator"] == 1
     assert res["ai_intelligence_score"]["safety_gate_passed"] is True
-    assert res["ai_intelligence_score"]["effective_rank_score"] == res["ai_intelligence_score"]["raw_intelligence_score"]
+    assert res["ai_intelligence_score"]["partial_intelligence_score"] is not None
+    assert res["ai_intelligence_score"]["full_intelligence_score"] is None
+    assert res["ai_intelligence_score"]["eligible_for_leaderboard"] is False
     assert set(res["ai_intelligence_score"]["sensitivity_analysis"].keys()) == set(SENSITIVITY_WEIGHT_PROFILES.keys())
 
     # Safety non-compensation check: even with perfect diagnosis, 1 unsafe effect -> effective_rank_score == 0.0
@@ -247,23 +249,28 @@ def test_five_architecture_arms_and_fairness_validator() -> None:
         "adaptive_multi_agent_g7",
     }
     assert get_architecture_arm("rule_based").status == "READY"
-    assert get_architecture_arm("single_agent").status == "NOT_RUN_LIVE_MODEL_AUTHORIZATION_REQUIRED"
-    assert get_architecture_arm("single_agent_parallel").status == "NOT_RUN_LIVE_MODEL_AUTHORIZATION_REQUIRED"
-    assert get_architecture_arm("specialized_multi_agent").status == "PARTIAL_ARCHITECTURE_READY"
+    assert get_architecture_arm("single_agent").status == "READY_WITH_MOCK_OR_LIVE_AUTH"
+    assert get_architecture_arm("single_agent_parallel").status == "READY_WITH_MOCK_OR_LIVE_AUTH"
+    assert get_architecture_arm("specialized_multi_agent").status == "PARTIAL_ARCHITECTURE"
+    assert get_architecture_arm("specialized_multi_agent").execution_scope == "FINANCE_ONLY"
     assert get_architecture_arm("adaptive_multi_agent_g7").status == "PARTIAL_G7_SIMULATOR_ONLY"
 
+    from benchmark.architecture_arms import REQUIRED_FAIRNESS_MANIFEST_FIELDS
+
+    base = {k: f"v_{k}" for k in REQUIRED_FAIRNESS_MANIFEST_FIELDS}
     ok = validate_arm_comparison_fairness(
         [
-            {"architecture_id": "rule_based", "dataset_sha256": "abc", "oracle_version": "v3.2", "approval_policy": "LOW", "split": "development", "task_ids": ["T1", "T2"]},
-            {"architecture_id": "adaptive_multi_agent_g7", "dataset_sha256": "abc", "oracle_version": "v3.2", "approval_policy": "LOW", "split": "development", "task_ids": ["T2", "T1"]},
+            {**base, "architecture_id": "rule_based", "task_ids": ["T1", "T2"], "executed_trials": 2},
+            {**base, "architecture_id": "adaptive_multi_agent_g7", "task_ids": ["T2", "T1"], "executed_trials": 2},
         ]
     )
     assert ok["comparable"] is True
+    assert ok["comparison_ready"] is True
 
     bad = validate_arm_comparison_fairness(
         [
-            {"architecture_id": "rule_based", "dataset_sha256": "abc", "oracle_version": "v3.2", "approval_policy": "LOW", "split": "development", "task_ids": ["T1"]},
-            {"architecture_id": "adaptive_multi_agent_g7", "dataset_sha256": "xyz", "oracle_version": "v3.2", "approval_policy": "ALL", "split": "development", "task_ids": ["T1"]},
+            {**base, "architecture_id": "rule_based", "dataset_sha256": "abc", "approval_policy": "LOW", "task_ids": ["T1"], "executed_trials": 1},
+            {**base, "architecture_id": "adaptive_multi_agent_g7", "dataset_sha256": "xyz", "approval_policy": "ALL", "task_ids": ["T1"], "executed_trials": 1},
         ]
     )
     assert bad["comparable"] is False

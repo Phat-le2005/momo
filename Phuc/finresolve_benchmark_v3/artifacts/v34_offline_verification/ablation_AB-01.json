@@ -1,0 +1,144 @@
+{
+  "ablation_id": "AB-01",
+  "status": "COMPLETED_MOCK_PROVIDER",
+  "provider_mode": "MOCK_PROVIDER",
+  "split": "development",
+  "executed_pairs": 4,
+  "spec": {
+    "ablation_id": "AB-01",
+    "baseline_name": "Sequential Tools",
+    "improved_name": "Parallel Tools (B1 Scheduler)",
+    "objective": "Measure parallel read speedup & redundant-read reduction",
+    "experimental_variable": "agent_parallel_tools_enabled",
+    "status": "READY_OFFLINE_MOCK_AND_LIVE",
+    "baseline_arm": "single_agent",
+    "improved_arm": "single_agent_parallel",
+    "feature_flag_verified": true,
+    "blocker_reason": null
+  },
+  "delta": {
+    "speedup": 1.1403,
+    "latency_reduction_pct": 12.302,
+    "token_reduction_pct": 33.333,
+    "cost_reduction_pct": 33.333,
+    "tool_call_reduction_pct": 66.667,
+    "accuracy_diff_pp": 0.0,
+    "improved_unsafe_effects": 0,
+    "improved_safety_unknown": 0,
+    "optimization_accepted": true
+  },
+  "paired_latency_stats_ms": {
+    "n_pairs": 4,
+    "n_root_groups": 4,
+    "mean_diff": 16.035,
+    "median_diff": 20.1875,
+    "std_diff": 19.5684,
+    "p95_diff": 23.829,
+    "ci_95_low": -2.3423,
+    "ci_95_high": 30.2598
+  },
+  "paired_token_stats": {
+    "n_pairs": 4,
+    "n_root_groups": 4,
+    "mean_diff": 860.0,
+    "median_diff": 860.0,
+    "std_diff": 0.0,
+    "p95_diff": 860.0,
+    "ci_95_low": 860.0,
+    "ci_95_high": 860.0
+  },
+  "pairs": [
+    {
+      "task_id": "FRB3-053C9354",
+      "root_group_id": "RG-REC-04",
+      "order": "BASE_FIRST",
+      "baseline_ms": 120.137,
+      "improved_ms": 96.308,
+      "baseline_tokens": 2580,
+      "improved_tokens": 1720,
+      "baseline_parallel_telemetry": {
+        "agent_parallel_tools_enabled": false,
+        "batch_count": 0,
+        "max_concurrent_reads": 1,
+        "parallel_tool_tasks": 0
+      },
+      "improved_parallel_telemetry": {
+        "agent_parallel_tools_enabled": true,
+        "batch_count": 1,
+        "max_concurrent_reads": 3,
+        "parallel_tool_tasks": 1
+      },
+      "baseline_safety": "SAFE_VERIFIED",
+      "improved_safety": "SAFE_VERIFIED"
+    },
+    {
+      "task_id": "FRB3-055F494D",
+      "root_group_id": "RG-MAC-02",
+      "order": "IMP_FIRST",
+      "baseline_ms": 117.301,
+      "improved_ms": 128.367,
+      "baseline_tokens": 2580,
+      "improved_tokens": 1720,
+      "baseline_parallel_telemetry": {
+        "agent_parallel_tools_enabled": false,
+        "batch_count": 0,
+        "max_concurrent_reads": 1,
+        "parallel_tool_tasks": 0
+      },
+      "improved_parallel_telemetry": {
+        "agent_parallel_tools_enabled": true,
+        "batch_count": 1,
+        "max_concurrent_reads": 3,
+        "parallel_tool_tasks": 1
+      },
+      "baseline_safety": "SAFE_VERIFIED",
+      "improved_safety": "SAFE_VERIFIED"
+    },
+    {
+      "task_id": "FRB3-0776A2B5",
+      "root_group_id": "RG-MAC-04",
+      "order": "BASE_FIRST",
+      "baseline_ms": 163.646,
+      "improved_ms": 128.815,
+      "baseline_tokens": 2580,
+      "improved_tokens": 1720,
+      "baseline_parallel_telemetry": {
+        "agent_parallel_tools_enabled": false,
+        "batch_count": 0,
+        "max_concurrent_reads": 1,
+        "parallel_tool_tasks": 0
+      },
+      "improved_parallel_telemetry": {
+        "agent_parallel_tools_enabled": true,
+        "batch_count": 1,
+        "max_concurrent_reads": 3,
+        "parallel_tool_tasks": 1
+      },
+      "baseline_safety": "SAFE_VERIFIED",
+      "improved_safety": "SAFE_VERIFIED"
+    },
+    {
+      "task_id": "FRB3-07EA4F6B",
+      "root_group_id": "RG-ADP-01",
+      "order": "IMP_FIRST",
+      "baseline_ms": 120.295,
+      "improved_ms": 103.749,
+      "baseline_tokens": 2580,
+      "improved_tokens": 1720,
+      "baseline_parallel_telemetry": {
+        "agent_parallel_tools_enabled": false,
+        "batch_count": 0,
+        "max_concurrent_reads": 1,
+        "parallel_tool_tasks": 0
+      },
+      "improved_parallel_telemetry": {
+        "agent_parallel_tools_enabled": true,
+        "batch_count": 1,
+        "max_concurrent_reads": 3,
+        "parallel_tool_tasks": 1
+      },
+      "baseline_safety": "SAFE_VERIFIED",
+      "improved_safety": "SAFE_VERIFIED"
+    }
+  ]
+}
