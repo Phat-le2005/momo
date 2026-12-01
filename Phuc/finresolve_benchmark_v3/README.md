@@ -1,19 +1,28 @@
-# FinResolve Benchmark V3 (Research-Backed)
+# FinResolve Benchmark V3 (`v3.3.0` — Unified Benchmark Engine)
 
-Source-backed research benchmark extending `Phuc/finresolve_benchmark_v2/` (`core_v4 / protocol2.2`, 600 Financial Core tasks preserved intact) with verified, source-traceable scenarios across Operations & Monitoring, Multi-Agent Collaboration, Autonomous Recovery, Open-world & Unseen, and Safety & Fault Tolerance, plus Independent Oracle V3.
+Architecture-agnostic benchmark engine, source-backed dataset (`600` V2 Financial Core + `128` V3 expansion = `728` tasks across 8 suites), real MiniStore E2 sandbox adapter, Trusted Execution Evidence Collector, and hardened independent Oracle V3.3.
 
-## Quick Commands
-```powershell
-cd Phuc/finresolve_benchmark_v3
-$env:PYTHONPATH="."
-python -m benchmark.v3_eda
-pytest tests/ -vv
+## Quickstart CLI (`python -m benchmark`)
+```bash
+# List registered architectures & verified commit SHAs
+python -m benchmark list-architectures
+
+# Validate dataset schemas (jsonschema Draft202012Validator), provenance, and world preflight
+python -m benchmark validate --split development
+
+# Run E1 SQLite Simulator investigation batch (writes full artifacts/<run_id>/)
+python -m benchmark run --architecture deterministic --split development --mode investigation --environment simulator --limit 10 --run-id smoke_e1_investigation
+
+# Run E2 MiniStore Sandbox monitoring & event-redelivery recovery batches
+python -m benchmark run --architecture deterministic --split development --mode monitoring --environment ministore --run-id smoke_e2_ministore_monitoring
+python -m benchmark run --architecture deterministic --split development --mode recovery --environment ministore --run-id smoke_e2_ministore_recovery
+
+# Compare artifact runs
+python -m benchmark compare --runs artifacts/smoke_e1_investigation artifacts/smoke_e2_ministore_recovery
 ```
 
-## Key Directories
-- `research/`: Primary source registry, live access log, Vietnamese survey (`RESEARCH_SURVEY_VI.md`), `REFERENCES.md`, `references.bib`, license report, and source-to-task mapping.
-- `audits/`: V2 bit-for-bit reproduction & gold audit + Oracle V3 reliability report.
-- `schemas/`: Strict JSON Schemas separating `public_task` from `private_contract` and `source_provenance`.
-- `benchmark/`: `oracle_v3.py`, `v3_catalog.py`, `v3_validator.py`, `v3_eda.py`.
-- `datasets/`: Generated `manifest.json`, `public_tasks_v3.jsonl`, and isolated evaluator-private splits.
-- `reports/`: V2 vs V3 comparison, EDA/coverage, validation, capability matrix, and readiness report.
+## Quality Gates
+```bash
+ruff check benchmark/ tests/
+python -m pytest tests/ -vv
+```

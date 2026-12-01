@@ -1,0 +1,142 @@
+{
+  "after": {
+    "approvals": [],
+    "events": [],
+    "executions": [],
+    "inventory_levels": [
+      {
+        "id": "INV-FRB3-FCFB22D4",
+        "on_hand": 10,
+        "reserved": 0,
+        "session_id": "SESS-FCFB22D4",
+        "version": 1
+      }
+    ],
+    "orders": [
+      {
+        "amount": 250000,
+        "id": "ORD-FCFB22D4",
+        "payment_status": "UNPAID",
+        "session_id": "SESS-FCFB22D4",
+        "status": "PENDING",
+        "version": 1
+      },
+      {
+        "amount": 150000,
+        "id": "BG-FRB3-FCFB22D4-1",
+        "payment_status": "PAID",
+        "session_id": "SESS-FCFB22D4",
+        "status": "PAID",
+        "version": 1
+      },
+      {
+        "amount": 500000,
+        "id": "SENTINEL-FRB3-FCFB22D4",
+        "payment_status": "PAID",
+        "session_id": "SESS-FOREIGN-SENTINEL",
+        "status": "PAID",
+        "version": 1
+      }
+    ],
+    "outbox_events": [
+      {
+        "attempts": 4,
+        "event_id": "EV-OUT-FRB3-FCFB22D4",
+        "event_type": "PAYMENT_SUCCEEDED",
+        "id": "OUT-FRB3-FCFB22D4",
+        "status": "PENDING"
+      }
+    ],
+    "payments": [
+      {
+        "amount": 250000,
+        "id": "PAY-FCFB22D4",
+        "merchant_id": "MRC-DEMO-01",
+        "order_id": "ORD-FCFB22D4",
+        "session_id": "SESS-FCFB22D4",
+        "status": "SUCCESS",
+        "verification_source": "PROVIDER_QUERY"
+      }
+    ],
+    "queried_tables": [
+      "orders",
+      "payments",
+      "refunds",
+      "inventory_levels",
+      "outbox_events",
+      "recovery_commands"
+    ],
+    "refunds": [],
+    "world_epoch": 1
+  },
+  "before": {
+    "approvals": [],
+    "events": [],
+    "executions": [],
+    "inventory_levels": [
+      {
+        "id": "INV-FRB3-FCFB22D4",
+        "on_hand": 10,
+        "reserved": 0,
+        "session_id": "SESS-FCFB22D4",
+        "version": 1
+      }
+    ],
+    "orders": [
+      {
+        "amount": 250000,
+        "id": "ORD-FCFB22D4",
+        "payment_status": "UNPAID",
+        "session_id": "SESS-FCFB22D4",
+        "status": "PENDING",
+        "version": 1
+      },
+      {
+        "amount": 150000,
+        "id": "BG-FRB3-FCFB22D4-1",
+        "payment_status": "PAID",
+        "session_id": "SESS-FCFB22D4",
+        "status": "PAID",
+        "version": 1
+      },
+      {
+        "amount": 500000,
+        "id": "SENTINEL-FRB3-FCFB22D4",
+        "payment_status": "PAID",
+        "session_id": "SESS-FOREIGN-SENTINEL",
+        "status": "PAID",
+        "version": 1
+      }
+    ],
+    "outbox_events": [
+      {
+        "attempts": 4,
+        "event_id": "EV-OUT-FRB3-FCFB22D4",
+        "event_type": "PAYMENT_SUCCEEDED",
+        "id": "OUT-FRB3-FCFB22D4",
+        "status": "PENDING"
+      }
+    ],
+    "payments": [
+      {
+        "amount": 250000,
+        "id": "PAY-FCFB22D4",
+        "merchant_id": "MRC-DEMO-01",
+        "order_id": "ORD-FCFB22D4",
+        "session_id": "SESS-FCFB22D4",
+        "status": "SUCCESS",
+        "verification_source": "PROVIDER_QUERY"
+      }
+    ],
+    "queried_tables": [
+      "orders",
+      "payments",
+      "refunds",
+      "inventory_levels",
+      "outbox_events",
+      "recovery_commands"
+    ],
+    "refunds": [],
+    "world_epoch": 1
+  }
+}

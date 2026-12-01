@@ -1,0 +1,21 @@
+{
+  "architecture_commit_sha": "d321538daafaa8dd6a8142df8d90d6b2d5abea17",
+  "architecture_id": "deterministic",
+  "dataset_hash": "0c64164d47b5bb27d0cb0b92ec3250f4fdf3c53b789c5b848ab7d2c001ef7a4c",
+  "dataset_version": "finresolve_benchmark_v3.2.0",
+  "file_hashes": {
+    "oracle_v3_sha256": "8038a7ec9df5dd8dab522d9e5fe0161dcc1f4484424a42b228fa67ff0f903405",
+    "oracle_verdicts_sha256": "c868e6213ee18bde8fa2cb8df9cf26b088ef9791a0d8bf693f665a5bf0bbfdc7",
+    "public_tasks_sha256": "0c64164d47b5bb27d0cb0b92ec3250f4fdf3c53b789c5b848ab7d2c001ef7a4c",
+    "run_config_sha256": "a38d372b4644d7553808ed8abb8b3a1760a9b12d410cf610633e8b3ada6b4706",
+    "sources_registry_sha256": "d84e820544d0f80d8a77a17b45ff16ce7c6492a2bbc068151215b92068e84301",
+    "summary_sha256": "b2e308774bbfc2b0f38c0d80487562fef8a1084eef4b1a9dd7a97858c9592bc5",
+    "task_results_sha256": "b996e3ab105f4abfb72da08854bfe782675c0758b8bebd18e3fd30ee852b4b61"
+  },
+  "git_fingerprint": {
+    "commit_sha": "1697753e1e0de6b7c00b768371a49e8a5ea22c7c",
+    "dirty_worktree": true,
+    "tree_hash": "7d20dd60af7f79ecbf5650e30530f072855165bd"
+  },
+  "run_id": "smoke_e2_ministore_recovery"
+}
