@@ -1,0 +1,3 @@
+component_name,invocations,mean_ms,p50_ms,p95_ms,total_ms,measurement_mode
+ac01_cooperative_executor,32,216.5639,194.094,374.2855,6930.0443,MEASURED_REAL_BOUNDARY
+egcr_canonical_projection,14,0.2052,0.0842,0.6006,2.8728,MEASURED_REAL_BOUNDARY

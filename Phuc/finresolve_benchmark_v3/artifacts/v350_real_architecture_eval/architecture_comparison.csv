@@ -1,0 +1,5 @@
+arm_letter,architecture_id,display_name,execution_scope,supported_tasks_total,scenarios_evaluated,oracle_pass_rate,positive_controls_passed,managed_generations,total_tokens,verified_findings,accounted_cost_usd,mean_latency_ms,status
+A,rule_based,Rule-Based Deterministic Runtime (No LLM),FULL_DETERMINISTIC,678,2,1.0,1,0,0,0,0.0,12.5,READY_DETERMINISTIC_BASELINE
+D,finance_only,Independent Finance Agent (FINANCE_ONLY),FINANCE_ONLY,600,0,,0,0,0,0,0.0,,PARTIAL_ARCHITECTURE_FINANCE_ONLY
+E,adaptive_ac01,AC-01 Obligation-Driven Adaptive Coordinator,LOCAL_MOCK_POSTGRES_SUPERVISOR,348,4,1.0,1,2,536,0,0.0,1241.47,COMPLETED_REAL_POSTGRES
+F,adaptive_egcr,AC-01 + EGCR Evidence-Grounded Collaborative Reasoning,LOCAL_MOCK_EXACT_PAYMENT_POSTGRES_SUPERVISOR,348,5,1.0,1,6,1608,3,0.0,1394.21,COMPLETED_REAL_POSTGRES

@@ -1,0 +1,9 @@
+{
+  "valid": true,
+  "run_dir": "D:\\momo\\.worktrees\\benchmark-v3-2\\Phuc\\finresolve_benchmark_v3\\artifacts\\v350_real_architecture_eval",
+  "run_id": "V350-REAL-6D905824",
+  "checks_passed": 8,
+  "physical_attempts_checked": 16,
+  "spans_checked": 46,
+  "errors": []
+}

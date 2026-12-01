@@ -1,0 +1,4 @@
+agent_role,managed_generations,total_tokens,distinct_scenarios,accounted_cost_usd,cost_status
+critic_agent,3,804,2,0.0,FREE_ONLY_MOCK_WIRE
+lead,3,804,3,0.0,FREE_ONLY_MOCK_WIRE
+operations_agent,2,536,2,0.0,FREE_ONLY_MOCK_WIRE

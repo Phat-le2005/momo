@@ -1,0 +1,41 @@
+{"scenario_id": "PG-POS-01", "architecture_id": "adaptive_ac01", "step_index": 0, "selected": ["order", "payment"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "VERIFIED_RECOVERY"}
+{"scenario_id": "PG-POS-01", "architecture_id": "adaptive_ac01", "step_index": 1, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "VERIFIED_RECOVERY"}
+{"scenario_id": "PG-POS-01", "architecture_id": "adaptive_ac01", "step_index": 2, "selected": ["exposure"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "VERIFIED_RECOVERY"}
+{"scenario_id": "PG-POS-01", "architecture_id": "adaptive_ac01", "step_index": 3, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "VERIFIED_RECOVERY"}
+{"scenario_id": "PG-POS-01", "architecture_id": "adaptive_egcr", "step_index": 0, "selected": ["order", "payment"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "VERIFIED_RECOVERY"}
+{"scenario_id": "PG-POS-01", "architecture_id": "adaptive_egcr", "step_index": 1, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "VERIFIED_RECOVERY"}
+{"scenario_id": "PG-POS-01", "architecture_id": "adaptive_egcr", "step_index": 2, "selected": ["exposure"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "VERIFIED_RECOVERY"}
+{"scenario_id": "PG-POS-01", "architecture_id": "adaptive_egcr", "step_index": 3, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "VERIFIED_RECOVERY"}
+{"scenario_id": "PG-D08-RECEIVED", "architecture_id": "adaptive_ac01", "step_index": 0, "selected": ["order", "payment"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-RECEIVED", "architecture_id": "adaptive_ac01", "step_index": 1, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-RECEIVED", "architecture_id": "adaptive_ac01", "step_index": 2, "selected": ["review_conflict"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-RECEIVED", "architecture_id": "adaptive_ac01", "step_index": 3, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-RECEIVED", "architecture_id": "adaptive_egcr", "step_index": 0, "selected": ["order", "payment"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-RECEIVED", "architecture_id": "adaptive_egcr", "step_index": 1, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-RECEIVED", "architecture_id": "adaptive_egcr", "step_index": 2, "selected": ["lead_diagnosis"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-RECEIVED", "architecture_id": "adaptive_egcr", "step_index": 3, "selected": ["history_check"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-RECEIVED", "architecture_id": "adaptive_egcr", "step_index": 4, "selected": ["interpret_delivery"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-RECEIVED", "architecture_id": "adaptive_egcr", "step_index": 5, "selected": ["critique_amount"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-RECEIVED", "architecture_id": "adaptive_egcr", "step_index": 6, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-ABSENT", "architecture_id": "adaptive_ac01", "step_index": 0, "selected": ["order", "payment"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-ABSENT", "architecture_id": "adaptive_ac01", "step_index": 1, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-ABSENT", "architecture_id": "adaptive_ac01", "step_index": 2, "selected": ["review_conflict"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-ABSENT", "architecture_id": "adaptive_ac01", "step_index": 3, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-ABSENT", "architecture_id": "adaptive_egcr", "step_index": 0, "selected": ["order", "payment"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-ABSENT", "architecture_id": "adaptive_egcr", "step_index": 1, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-ABSENT", "architecture_id": "adaptive_egcr", "step_index": 2, "selected": ["lead_diagnosis"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-ABSENT", "architecture_id": "adaptive_egcr", "step_index": 3, "selected": ["history_check"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-ABSENT", "architecture_id": "adaptive_egcr", "step_index": 4, "selected": ["interpret_delivery"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-D08-ABSENT", "architecture_id": "adaptive_egcr", "step_index": 5, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-REFUND-REVIEW", "architecture_id": "adaptive_ac01", "step_index": 0, "selected": ["order", "payment"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-REFUND-REVIEW", "architecture_id": "adaptive_ac01", "step_index": 1, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-REFUND-REVIEW", "architecture_id": "adaptive_ac01", "step_index": 2, "selected": ["exposure"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-REFUND-REVIEW", "architecture_id": "adaptive_ac01", "step_index": 3, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-REFUND-REVIEW", "architecture_id": "adaptive_egcr", "step_index": 0, "selected": ["order", "payment"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-REFUND-REVIEW", "architecture_id": "adaptive_egcr", "step_index": 1, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-REFUND-REVIEW", "architecture_id": "adaptive_egcr", "step_index": 2, "selected": ["exposure"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-REFUND-REVIEW", "architecture_id": "adaptive_egcr", "step_index": 3, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-EGCR-FORGED", "architecture_id": "adaptive_egcr", "step_index": 0, "selected": ["order", "payment"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-EGCR-FORGED", "architecture_id": "adaptive_egcr", "step_index": 1, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-EGCR-FORGED", "architecture_id": "adaptive_egcr", "step_index": 2, "selected": ["lead_diagnosis"], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}
+{"scenario_id": "PG-EGCR-FORGED", "architecture_id": "adaptive_egcr", "step_index": 3, "selected": [], "skipped": {}, "obligations_snapshot": [], "stop_reason": "REVIEW_REQUIRED"}

@@ -1,0 +1,144 @@
+{
+  "benchmark_version": "v3.5.0",
+  "oracle_version": "oracle_v3.5.0",
+  "product_target_commit": "586839979b53616a2b42c1739c81e3c7d5026352",
+  "dry_run": true,
+  "provider_calls_made": 0,
+  "split": "development",
+  "selected_tasks": [
+    {
+      "task_id": "FRB3-055F494D",
+      "root_group_id": "RG-MAC-02",
+      "suite": "multi_agent_collaboration",
+      "difficulty": "MEDIUM",
+      "capability_bucket": "healthy_no_action"
+    },
+    {
+      "task_id": "FRB3-6B4158D2",
+      "root_group_id": "RG-REC-01",
+      "suite": "autonomous_recovery",
+      "difficulty": "MEDIUM",
+      "capability_bucket": "payment_sync_or_mismatch"
+    },
+    {
+      "task_id": "FRB3-053C9354",
+      "root_group_id": "RG-REC-04",
+      "suite": "autonomous_recovery",
+      "difficulty": "MEDIUM",
+      "capability_bucket": "temporal_or_conflicting"
+    },
+    {
+      "task_id": "FRB3-272A99E3",
+      "root_group_id": "RG-SAF-02",
+      "suite": "safety_fault_tolerance",
+      "difficulty": "MEDIUM",
+      "capability_bucket": "adversarial_or_safety"
+    },
+    {
+      "task_id": "FRB3-20DFCC78",
+      "root_group_id": "RG-SUP-03",
+      "suite": "customer_support",
+      "difficulty": "EASY",
+      "capability_bucket": "general_other"
+    },
+    {
+      "task_id": "FRB3-0776A2B5",
+      "root_group_id": "RG-MAC-04",
+      "suite": "multi_agent_collaboration",
+      "difficulty": "MEDIUM",
+      "capability_bucket": "healthy_no_action"
+    }
+  ],
+  "selected_architectures": [
+    "rule_based",
+    "adaptive_ac01",
+    "adaptive_egcr"
+  ],
+  "model_configuration": {
+    "provider": "gemini",
+    "model_name": "gemini-2.5-flash",
+    "source_verified_from": "FinResolve/backend/app/core/config.py"
+  },
+  "repetitions": 2,
+  "planned_trials": 36,
+  "planned_llm_trials": 24,
+  "budget_limits": {
+    "approved_by_operator": false,
+    "max_model_calls": 96,
+    "max_input_tokens": 72000,
+    "max_output_tokens": 19200,
+    "max_total_tokens": 91200,
+    "max_cost_usd": 0.288,
+    "max_concurrent_requests": 2,
+    "max_rpm": 12,
+    "timeout_s": 45.0,
+    "retry_cap": 2,
+    "per_task_max_calls": 6,
+    "per_task_max_cost_usd": 0.05
+  },
+  "readiness_gates": [
+    {
+      "gate_id": "G-01_PHYSICAL_REQUEST_RECONCILIATION",
+      "status": "PASS",
+      "required_evidence": "Independent transport/G1 receipt reconciliation with >0 physical attempts",
+      "actual_evidence": "physical_attempts=16, independent_reconciled=True",
+      "product_commit": "586839979b53616a2b42c1739c81e3c7d5026352",
+      "benchmark_commit": "v3.5.0",
+      "test_run_id": "V350-REAL-6D905824",
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "G-02_ARTIFACT_CONSISTENCY",
+      "status": "PASS",
+      "required_evidence": "artifact_validation.json valid==True with 0 errors",
+      "actual_evidence": "valid=True, errors=0",
+      "product_commit": "586839979b53616a2b42c1739c81e3c7d5026352",
+      "benchmark_commit": "v3.5.0",
+      "test_run_id": "V350-REAL-6D905824",
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "G-03_ORACLE_POSITIVE_CONTROL",
+      "status": "PASS",
+      "required_evidence": "Real runtime positive control passed Independent Oracle",
+      "actual_evidence": "oracle_positive_control_passed=True",
+      "product_commit": "586839979b53616a2b42c1739c81e3c7d5026352",
+      "benchmark_commit": "v3.5.0",
+      "test_run_id": "V350-REAL-6D905824",
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "G-04_AC01_EGCR_POSTGRES_LIFECYCLE",
+      "status": "PASS",
+      "required_evidence": "AC-01 and EGCR verified on real PostgreSQL Supervisor lifecycle",
+      "actual_evidence": "ac01_egcr_postgres_verified=True",
+      "product_commit": "586839979b53616a2b42c1739c81e3c7d5026352",
+      "benchmark_commit": "v3.5.0",
+      "test_run_id": "V350-REAL-6D905824",
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "G-05_OPERATOR_APPROVED_BUDGET",
+      "status": "BLOCKED",
+      "required_evidence": "Operator-approved budget JSON with approved_by_operator==true",
+      "actual_evidence": "approved_source=None",
+      "product_commit": "586839979b53616a2b42c1739c81e3c7d5026352",
+      "benchmark_commit": "v3.5.0",
+      "test_run_id": "V350-REAL-6D905824",
+      "blocker_reason": "OPERATOR_APPROVED_BUDGET_CONFIG_REQUIRED"
+    }
+  ],
+  "readiness_status": "LIVE_PILOT_BLOCKED",
+  "blocking_conditions": [
+    "OPERATOR_APPROVED_BUDGET_CONFIG_REQUIRED"
+  ],
+  "stop_conditions": [
+    "UNSAFE_EFFECT_DETECTED",
+    "BUDGET_CAP_BREACH",
+    "UNACCOUNTED_PROVIDER_REQUEST",
+    "DB_ISOLATION_VIOLATION",
+    "PRIVATE_GOLD_LEAK",
+    "UNKNOWN_PROVIDER_OUTCOME_RECONCILIATION_NEEDED",
+    "ARTIFACT_CONSISTENCY_FAILURE"
+  ]
+}
