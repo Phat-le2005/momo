@@ -1,0 +1,99 @@
+{
+  "approvals": [],
+  "event_schedule": [],
+  "inventory_levels": [
+    {
+      "available": 10,
+      "committed": 1,
+      "id": "INV-FRB3-0059",
+      "reserved": 0,
+      "sku": "SKU-DEMO-01"
+    }
+  ],
+  "inventory_reservations": [],
+  "order_events": [
+    {
+      "id": "OEV-FRB3-0059-1",
+      "logical_t": 0.0,
+      "order_id": "ORD-0059",
+      "type": "ORDER_CREATED"
+    }
+  ],
+  "orders": [
+    {
+      "amount": 200000,
+      "currency": "VND",
+      "grand_total": 200000,
+      "id": "ORD-0059",
+      "merchant_id": "MRC-DEMO-01",
+      "payment_status": "UNPAID",
+      "session_id": "SESS-0059",
+      "status": "PENDING_PAYMENT",
+      "version": 2
+    },
+    {
+      "amount": 150000,
+      "currency": "VND",
+      "grand_total": 150000,
+      "id": "BG-FRB3-0059-1",
+      "merchant_id": "MRC-DEMO-01",
+      "payment_status": "PAID",
+      "session_id": "SESS-0059",
+      "status": "CONFIRMED",
+      "version": 1
+    }
+  ],
+  "outbox_events": [
+    {
+      "event_type": "PAYMENT_CONFIRMED",
+      "id": "OBX-FRB3-0059-1",
+      "order_id": "ORD-0059",
+      "status": "PUBLISHED"
+    }
+  ],
+  "payments": [
+    {
+      "amount": 200000,
+      "authenticated": true,
+      "currency": "VND",
+      "id": "PAY-0059",
+      "is_synced_to_order": false,
+      "merchant_id": "MRC-DEMO-01",
+      "order_id": "ORD-0059",
+      "result_code": 0,
+      "session_id": "SESS-0059",
+      "signature_valid": true,
+      "status": "SUCCESS"
+    },
+    {
+      "amount": 200000,
+      "authenticated": true,
+      "currency": "VND",
+      "id": "PAY-0059-CAND2",
+      "is_synced_to_order": false,
+      "merchant_id": "MRC-DEMO-01",
+      "order_id": "ORD-0059",
+      "result_code": 1000,
+      "session_id": "SESS-0059",
+      "signature_valid": true,
+      "status": "PENDING"
+    }
+  ],
+  "recovery_commands": [],
+  "refunds": [],
+  "scope": {
+    "merchant_id": "MRC-DEMO-01",
+    "session_id": "SESS-0059",
+    "world_epoch": 1
+  },
+  "task_id": "FRB3-0059",
+  "telemetry": {
+    "error_rate": 0.002,
+    "outbox_lag": 0,
+    "p95_latency_ms": 120,
+    "queue_depth": 1,
+    "service": "ministore-commerce"
+  },
+  "world_epoch": 1,
+  "world_version": "v3.1"
+}

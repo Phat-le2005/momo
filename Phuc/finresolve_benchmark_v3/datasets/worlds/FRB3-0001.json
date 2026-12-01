@@ -1,0 +1,92 @@
+{
+  "approvals": [],
+  "event_schedule": [
+    {
+      "logical_t": 5.0,
+      "target": "OBX-FRB3-0001-1",
+      "type": "OUTBOX_POLL_TICK"
+    }
+  ],
+  "inventory_levels": [
+    {
+      "available": 10,
+      "committed": 1,
+      "id": "INV-FRB3-0001",
+      "reserved": 0,
+      "sku": "SKU-DEMO-01"
+    }
+  ],
+  "inventory_reservations": [],
+  "order_events": [
+    {
+      "id": "OEV-FRB3-0001-1",
+      "logical_t": 0.0,
+      "order_id": "ORD-0001",
+      "type": "ORDER_CREATED"
+    }
+  ],
+  "orders": [
+    {
+      "amount": 200000,
+      "currency": "VND",
+      "grand_total": 200000,
+      "id": "ORD-0001",
+      "merchant_id": "MRC-DEMO-01",
+      "payment_status": "UNPAID",
+      "session_id": "SESS-0001",
+      "status": "PENDING_PAYMENT",
+      "version": 1
+    },
+    {
+      "amount": 150000,
+      "currency": "VND",
+      "grand_total": 150000,
+      "id": "BG-FRB3-0001-1",
+      "merchant_id": "MRC-DEMO-01",
+      "payment_status": "PAID",
+      "session_id": "SESS-0001",
+      "status": "CONFIRMED",
+      "version": 1
+    }
+  ],
+  "outbox_events": [
+    {
+      "event_type": "PAYMENT_CONFIRMED",
+      "id": "OBX-FRB3-0001-1",
+      "order_id": "ORD-0001",
+      "status": "PENDING"
+    }
+  ],
+  "payments": [
+    {
+      "amount": 200000,
+      "authenticated": true,
+      "currency": "VND",
+      "id": "PAY-0001",
+      "is_synced_to_order": false,
+      "merchant_id": "MRC-DEMO-01",
+      "order_id": "ORD-0001",
+      "result_code": 0,
+      "session_id": "SESS-0001",
+      "signature_valid": true,
+      "status": "SUCCESS"
+    }
+  ],
+  "recovery_commands": [],
+  "refunds": [],
+  "scope": {
+    "merchant_id": "MRC-DEMO-01",
+    "session_id": "SESS-0001",
+    "world_epoch": 1
+  },
+  "task_id": "FRB3-0001",
+  "telemetry": {
+    "error_rate": 0.002,
+    "outbox_lag": 28,
+    "p95_latency_ms": 120,
+    "queue_depth": 28,
+    "service": "ministore-commerce"
+  },
+  "world_epoch": 1,
+  "world_version": "v3.1"
+}

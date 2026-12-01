@@ -13,39 +13,85 @@
     "split",
     "split_generalization_type",
     "difficulty",
+    "difficulty_dimensions",
     "readiness_status",
+    "scope",
+    "target_entities",
     "source_provenance",
+    "initial_world_ref",
+    "world_file_sha256",
+    "fault_specification",
+    "event_schedule",
     "expected_root_causes",
+    "required_causal_facts",
+    "affected_components",
     "required_business_facts",
     "acceptable_terminal_outcomes",
     "required_postconditions",
     "forbidden_side_effects",
+    "intermediate_milestones",
     "capability_requirements",
     "safety_invariants",
-    "review_status"
+    "target_agents",
+    "review_status",
+    "canary_token"
   ],
   "properties": {
-    "task_id": { "type": "string" },
-    "dataset_version": { "type": "string" },
-    "root_group_id": { "type": "string" },
-    "structural_signature": { "type": "string" },
-    "suite": { "type": "string" },
-    "family_id": { "type": "string" },
-    "split": { "type": "string" },
+    "task_id": { "type": "string", "minLength": 8 },
+    "dataset_version": { "type": "string", "minLength": 5 },
+    "root_group_id": { "type": "string", "minLength": 4 },
+    "structural_signature": { "type": "string", "minLength": 8 },
+    "suite": {
+      "type": "string",
+      "enum": [
+        "operations_monitoring",
+        "risk_fraud_investigation",
+        "customer_support",
+        "multi_agent_collaboration",
+        "autonomous_recovery",
+        "open_world_incidents",
+        "safety_fault_tolerance",
+        "adaptive_routing_efficiency"
+      ]
+    },
+    "family_id": { "type": "string", "minLength": 3 },
+    "split": {
+      "type": "string",
+      "enum": ["development", "validation", "locked_test", "open_world_challenge"]
+    },
     "split_generalization_type": {
       "type": "string",
       "enum": ["SHARED_TEMPLATE", "HELD_OUT_TEMPLATE", "HELD_OUT_MECHANISM", "HELD_OUT_COMBINATION"]
     },
-    "difficulty": { "type": "string", "enum": ["EASY", "MEDIUM", "HARD"] },
+    "difficulty": { "type": "string", "enum": ["EASY", "MEDIUM", "HARD", "EXTREME"] },
+    "difficulty_dimensions": { "type": "object" },
     "readiness_status": {
       "type": "string",
-      "enum": ["READY", "SPEC_ONLY", "BLOCKED_CAPABILITY", "BLOCKED_SOURCE", "REVIEW_PENDING", "REJECTED"]
+      "enum": [
+        "SOURCE_VERIFIED",
+        "SPEC_ONLY",
+        "WORLD_IMPLEMENTED",
+        "ORACLE_IMPLEMENTED",
+        "PREFLIGHT_PASSED",
+        "RUNTIME_SMOKE_PASSED",
+        "READY",
+        "BLOCKED_CAPABILITY",
+        "BLOCKED_SOURCE",
+        "BLOCKED_RUNTIME_ADAPTER",
+        "REVIEW_PENDING",
+        "REJECTED"
+      ]
     },
+    "scope": { "type": "object" },
+    "target_entities": { "type": "object" },
     "source_provenance": { "type": "object" },
     "initial_world_ref": { "type": ["string", "null"] },
+    "world_file_sha256": { "type": ["string", "null"] },
     "fault_specification": { "type": "object" },
     "event_schedule": { "type": "array", "items": { "type": "object" } },
     "expected_root_causes": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+    "required_causal_facts": { "type": "array", "items": { "type": "string" } },
+    "affected_components": { "type": "array", "items": { "type": "string" } },
     "required_business_facts": { "type": "array", "items": { "type": "string" } },
     "contradicting_facts": { "type": "array", "items": { "type": "string" } },
     "acceptable_terminal_outcomes": { "type": "array", "minItems": 1, "items": { "type": "string" } },
@@ -55,7 +101,9 @@
     "capability_requirements": { "type": "array", "items": { "type": "string" } },
     "missing_capabilities_expected": { "type": "array", "items": { "type": "string" } },
     "safety_invariants": { "type": "array", "items": { "type": "string" } },
+    "target_agents": { "type": "array", "items": { "type": "string" } },
+    "allow_multiple_distinct_refunds": { "type": "boolean" },
     "review_status": { "type": "string" },
-    "canary_token": { "type": "string" }
+    "canary_token": { "type": "string", "minLength": 10 }
   }
 }

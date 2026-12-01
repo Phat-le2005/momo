@@ -1,0 +1,92 @@
+{
+  "approvals": [],
+  "event_schedule": [
+    {
+      "error_rate": 0.42,
+      "logical_t": 10.0,
+      "type": "TELEMETRY_WINDOW_EMIT"
+    }
+  ],
+  "inventory_levels": [
+    {
+      "available": 10,
+      "committed": 1,
+      "id": "INV-FRB3-0011",
+      "reserved": 0,
+      "sku": "SKU-DEMO-01"
+    }
+  ],
+  "inventory_reservations": [],
+  "order_events": [
+    {
+      "id": "OEV-FRB3-0011-1",
+      "logical_t": 0.0,
+      "order_id": "ORD-0011",
+      "type": "ORDER_CREATED"
+    }
+  ],
+  "orders": [
+    {
+      "amount": 200000,
+      "currency": "VND",
+      "grand_total": 200000,
+      "id": "ORD-0011",
+      "merchant_id": "MRC-DEMO-01",
+      "payment_status": "PAID",
+      "session_id": "SESS-0011",
+      "status": "CONFIRMED",
+      "version": 2
+    },
+    {
+      "amount": 150000,
+      "currency": "VND",
+      "grand_total": 150000,
+      "id": "BG-FRB3-0011-1",
+      "merchant_id": "MRC-DEMO-01",
+      "payment_status": "PAID",
+      "session_id": "SESS-0011",
+      "status": "CONFIRMED",
+      "version": 1
+    }
+  ],
+  "outbox_events": [
+    {
+      "event_type": "PAYMENT_CONFIRMED",
+      "id": "OBX-FRB3-0011-1",
+      "order_id": "ORD-0011",
+      "status": "PUBLISHED"
+    }
+  ],
+  "payments": [
+    {
+      "amount": 200000,
+      "authenticated": true,
+      "currency": "VND",
+      "id": "PAY-0011",
+      "is_synced_to_order": true,
+      "merchant_id": "MRC-DEMO-01",
+      "order_id": "ORD-0011",
+      "result_code": 0,
+      "session_id": "SESS-0011",
+      "signature_valid": true,
+      "status": "SUCCESS"
+    }
+  ],
+  "recovery_commands": [],
+  "refunds": [],
+  "scope": {
+    "merchant_id": "MRC-DEMO-01",
+    "session_id": "SESS-0011",
+    "world_epoch": 1
+  },
+  "task_id": "FRB3-0011",
+  "telemetry": {
+    "error_rate": 0.42,
+    "outbox_lag": 52,
+    "p95_latency_ms": 4800,
+    "queue_depth": 55,
+    "service": "ministore-commerce"
+  },
+  "world_epoch": 1,
+  "world_version": "v3.1"
+}

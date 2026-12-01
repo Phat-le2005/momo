@@ -1,24 +1,47 @@
 {
-  "dataset_version": "finresolve_benchmark_v3.0.0",
+  "dataset_version": "finresolve_benchmark_v3.1.0",
+  "generator_version": "v3.1.0-executable",
+  "oracle_version": "oracle_v3.1.0",
   "v2_financial_core_tasks": 600,
   "v2_financial_core_data_id": "9a51edde1fb967a476232ba51f4ea0cb04a06d12d622f41278a8385253d62358",
-  "v3_expansion_root_scenarios": 30,
-  "v3_expansion_tasks": 60,
-  "total_combined_tasks": 660,
-  "v3_structural_signatures": 60,
-  "v2_structural_signatures": 90,
+  "v3_expansion_root_scenarios": 64,
+  "v3_expansion_tasks": 128,
+  "total_combined_tasks": 728,
+  "v3_structural_signatures": 128,
+  "worlds_implemented": 122,
   "readiness_counts": {
     "BLOCKED_CAPABILITY": 2,
-    "READY": 54,
+    "PREFLIGHT_PASSED": 106,
+    "READY": 16,
     "SPEC_ONLY": 4
   },
-  "split_counts_v3_expansion": {
-    "development": 18,
-    "locked_test": 18,
-    "open_world_challenge": 10,
-    "validation": 14
+  "suite_counts": {
+    "adaptive_routing_efficiency": 16,
+    "autonomous_recovery": 16,
+    "customer_support": 16,
+    "multi_agent_collaboration": 16,
+    "open_world_incidents": 16,
+    "operations_monitoring": 16,
+    "risk_fraud_investigation": 16,
+    "safety_fault_tolerance": 16
   },
-  "public_tasks_sha256": "0a797c47afdcab263c78c10545fa103556a906d21198921113008c25af89d6fa",
-  "human_validated_count": 0,
-  "note": "Zero quota padding: 60 source-backed expansion tasks (30 distinct root groups x 2 paired arms) + 600 preserved V2 Financial Core tasks = 660 combined tasks."
+  "split_counts": {
+    "development": 56,
+    "locked_test": 28,
+    "open_world_challenge": 16,
+    "validation": 28
+  },
+  "artifact_hashes": {
+    "public_tasks_sha256": "51bde50681c06a43a89fdb19cfa40c8d4a35da4b999a45a551dcbd216fe6617c",
+    "private_dev_val_sha256": "8d95fa866a1ac0b36a388e1cb165d6b02e1012d205e0ff3985bbe3c0cebc8e8d",
+    "private_locked_sha256": "eba8c4e61b36b759e9d42eac8864269833d829723df87c593ba586bd47b21ce5",
+    "worlds_aggregate_sha256": "1d6e0ef7e716969541329535cc5f9fe44bf3ac7ba81d30f0c00cf84591be6f2a",
+    "sources_registry_sha256": "d84e820544d0f80d8a77a17b45ff16ce7c6492a2bbc068151215b92068e84301",
+    "schemas_sha256": {
+      "private_contract.schema.json": "cde3f8162883e077a8873f058dc709b718f55d8fb53ffad0d5cae88aeb8924bd",
+      "public_task.schema.json": "b6d479b90ced8911adf251e680fd80273778388438eddf3d0995d125ae80ba98",
+      "source_provenance.schema.json": "b3b56fde11eaba7590dccfae47914ac0857fd45a0b8047d20f65edf4a560a36c"
+    }
+  },
+  "human_validated_count": 0
 }
