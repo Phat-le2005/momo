@@ -635,6 +635,20 @@ def test_g2_b1_reads_keep_g1_job_claim_and_attempt_receipts(active_session, monk
     assert result.outcome.value == ("INCOMPLETE" if cancel_at is None else "CANCELLED")
     expected_attempts = 1 if cancel_at == "read" else 2
     assert len(wire_calls) == expected_attempts
+    if cancel_at == "read":
+        # Scheduler cancellation fences the result immediately. The physical
+        # reader retains its permit and settles the audit after the controller returns.
+        deadline = time.monotonic() + 5
+        while True:
+            with maker() as db:
+                settled = db.scalar(
+                    select(SharedReadAttempt.id)
+                    .where(SharedReadAttempt.session_id == sid, SharedReadAttempt.state == "LATE")
+                    .limit(1)
+                )
+            if settled is not None or time.monotonic() >= deadline:
+                break
+            time.sleep(0.02)
     with maker() as db:
         attempts = db.scalars(
             select(GeminiAttempt).where(GeminiAttempt.budget_session_id == sid)
