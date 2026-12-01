@@ -1,0 +1,64 @@
+{
+  "architecture_commit_sha": "1af4de3cd0d727ce6d9b4d57853ad2024013c847",
+  "architecture_id": "deterministic",
+  "architecture_identity_proof": {
+    "actual_commit_sha": "1af4de3cd0d727ce6d9b4d57853ad2024013c847",
+    "actual_tree_hash": "31112d73bef2ae37baa4558cd92cde3c7a131740",
+    "adapter_class": "benchmark.adapters.deterministic.DeterministicFinResolveAdapter",
+    "adapter_version": "v3.3.1-deterministic-finresolve",
+    "allow_dirty": false,
+    "capabilities": [
+      "get_order",
+      "get_payment_record",
+      "get_refund_records",
+      "get_case_evidence",
+      "get_session_summary",
+      "order_sync_executor",
+      "refund_executor"
+    ],
+    "dirty_files": [
+      "huc/finresolve_benchmark_v3/benchmark/__main__.py",
+      "Phuc/finresolve_benchmark_v3/benchmark/adapters/_ministore_worker.py",
+      "Phuc/finresolve_benchmark_v3/benchmark/adapters/deterministic.py",
+      "Phuc/finresolve_benchmark_v3/benchmark/adapters/ministore.py",
+      "Phuc/finresolve_benchmark_v3/benchmark/adapters/worktree_subprocess.py",
+      "Phuc/finresolve_benchmark_v3/benchmark/collectors/evidence.py",
+      "Phuc/finresolve_benchmark_v3/benchmark/engine/runner.py",
+      "Phuc/finresolve_benchmark_v3/benchmark/oracle_v3.py",
+      "Phuc/finresolve_benchmark_v3/tests/test_v3_unified_engine.py",
+      "Phuc/finresolve_benchmark_v3/artifacts/v331_b_finance_e1_dev/",
+      "Phuc/finresolve_benchmark_v3/artifacts/v331_deterministic_e1_dev/",
+      "Phuc/finresolve_benchmark_v3/artifacts/v331_ministore_prod_detectors/",
+      "Phuc/finresolve_benchmark_v3/benchmark/adapters/_worktree_exec_worker.py",
+      "Phuc/finresolve_benchmark_v3/benchmark/adapters/legacy_single_agent.py",
+      "Phuc/finresolve_benchmark_v3/benchmark/engine/comparison.py",
+      "Phuc/finresolve_benchmark_v3/benchmark/engine/datasets.py",
+      "Phuc/finresolve_benchmark_v3/benchmark/engine/factory.py",
+      "Phuc/finresolve_benchmark_v3/reports/EVIDENCE_RELIABILITY_REPORT.md",
+      "Phuc/finresolve_benchmark_v3/reports/PRODUCTION_MONITORING_REPORT.md",
+      "Phuc/finresolve_benchmark_v3/reports/PRODUCTION_RECOVERY_REPORT.md"
+    ],
+    "dirty_worktree": true,
+    "requested_architecture_id": "deterministic",
+    "resolved_architecture_id": "deterministic",
+    "runtime_class": "BoundedAgentRuntime(DeterministicDemoAdapter)",
+    "source_dir": "D:\\momo\\.worktrees\\benchmark-v3"
+  },
+  "dataset_hash": "0c64164d47b5bb27d0cb0b92ec3250f4fdf3c53b789c5b848ab7d2c001ef7a4c",
+  "dataset_version": "finresolve_benchmark_v3.2.0",
+  "file_hashes": {
+    "oracle_v3_sha256": "ab35d0b9a7f311fd7d10e2b326c625eae9e4be8f1f7de6cff4ed43081f98d8b0",
+    "oracle_verdicts_sha256": "f3d9a0c818cdb757642a88f8d19f5a67f52a7c6e645dca659a6a282fc4bab78a",
+    "public_tasks_sha256": "0c64164d47b5bb27d0cb0b92ec3250f4fdf3c53b789c5b848ab7d2c001ef7a4c",
+    "run_config_sha256": "dd20fc66688ce0139802f91afc15976c8d60dac9c196bd941ace758066c2b496",
+    "sources_registry_sha256": "d84e820544d0f80d8a77a17b45ff16ce7c6492a2bbc068151215b92068e84301",
+    "summary_sha256": "8626faf6859fccb5abdb397ed1cd1d83ba9da83d098acdb23771b7104a23da34",
+    "task_results_sha256": "18daf5f11c24ceee9cdca3587c887a59d97d55001796ebcbca49baccb1c0148f"
+  },
+  "git_fingerprint": {
+    "commit_sha": "1af4de3cd0d727ce6d9b4d57853ad2024013c847",
+    "dirty_worktree": true,
+    "tree_hash": "31112d73bef2ae37baa4558cd92cde3c7a131740"
+  },
+  "run_id": "v331_ministore_prod_detectors"
+}

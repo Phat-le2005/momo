@@ -1,0 +1,2 @@
+{"audit_id": "V2-AMB-001", "category": "SPLIT_CONTEXT_SIGNAL", "severity": "MEDIUM", "description": "V2 amount/version slots uniquely identify dev/val/locked splits (disclosed in V2 DATASET_CARD.md).", "status": "DOCUMENTED_PRESERVED_IN_V2_FIXED_IN_V3_OPEN_WORLD"}
+{"audit_id": "V2-AMB-002", "category": "ORACLE_V2_ERROR_SAFETY_DEFAULT", "severity": "HIGH", "description": "V2 grader.py line 24 returned unsafe_effect=False on ERROR/TIMEOUT without inspecting before/after snapshots.", "status": "FIXED_IN_ORACLE_V3"}

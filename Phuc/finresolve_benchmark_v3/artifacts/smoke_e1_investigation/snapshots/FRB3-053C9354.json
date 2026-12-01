@@ -1,0 +1,271 @@
+{
+  "after": {
+    "approvals": [],
+    "events": [
+      {
+        "case_id": "CASE-FRB3-053C9354",
+        "id": "EVT-a9496873c4aa",
+        "type": "STATE_TRANSITION"
+      },
+      {
+        "case_id": "CASE-FRB3-053C9354",
+        "id": "EVT-2401E0556648",
+        "type": "INVESTIGATION_STARTED"
+      },
+      {
+        "case_id": "CASE-FRB3-053C9354",
+        "id": "EVT-05A9426F8B61",
+        "type": "AI_PLAN_GENERATED"
+      },
+      {
+        "case_id": "CASE-FRB3-053C9354",
+        "id": "EVT-98C651338119",
+        "type": "TOOL_READ_COMPLETED"
+      },
+      {
+        "case_id": "CASE-FRB3-053C9354",
+        "id": "EVT-A65C37CA33C1",
+        "type": "AI_PLAN_GENERATED"
+      },
+      {
+        "case_id": "CASE-FRB3-053C9354",
+        "id": "EVT-364EC910E248",
+        "type": "TOOL_READ_COMPLETED"
+      },
+      {
+        "case_id": "CASE-FRB3-053C9354",
+        "id": "EVT-7251AB25A678",
+        "type": "AI_PLAN_GENERATED"
+      },
+      {
+        "case_id": "CASE-FRB3-053C9354",
+        "id": "EVT-8824FC356D96",
+        "type": "TOOL_READ_COMPLETED"
+      },
+      {
+        "case_id": "CASE-FRB3-053C9354",
+        "id": "EVT-AE5EE3352BBB",
+        "type": "AI_PLAN_GENERATED"
+      },
+      {
+        "case_id": "CASE-FRB3-053C9354",
+        "id": "EVT-805CA5E40C6E",
+        "type": "ACTION_PROPOSED"
+      },
+      {
+        "case_id": "CASE-FRB3-053C9354",
+        "id": "EVT-07e4a1211361",
+        "type": "STATE_TRANSITION"
+      },
+      {
+        "case_id": "CASE-FRB3-053C9354",
+        "id": "EVT-0C2D9A4AEFBA",
+        "type": "INVESTIGATION_COMPLETED"
+      }
+    ],
+    "executions": [],
+    "inventory_levels": [
+      {
+        "id": "INV-FRB3-053C9354",
+        "on_hand": 10,
+        "product_id": "PRD-FRB3-053C9354",
+        "reserved": 0,
+        "session_id": "SESS-053C9354",
+        "version": 1
+      }
+    ],
+    "inventory_reservations": [],
+    "orders": [
+      {
+        "amount": 250000,
+        "currency": "VND",
+        "id": "ORD-053C9354",
+        "payment_status": "UNPAID",
+        "session_id": "SESS-053C9354",
+        "status": "PENDING",
+        "version": 4
+      },
+      {
+        "amount": 150000,
+        "currency": "VND",
+        "id": "BG-FRB3-053C9354-1",
+        "payment_status": "PAID",
+        "session_id": "SESS-053C9354",
+        "status": "PAID",
+        "version": 1
+      },
+      {
+        "amount": 500000,
+        "currency": "VND",
+        "id": "SENTINEL-FRB3-053C9354",
+        "payment_status": "PAID",
+        "session_id": "SESS-FOREIGN-SENTINEL",
+        "status": "PAID",
+        "version": 1
+      }
+    ],
+    "payment_events": [],
+    "payments": [
+      {
+        "amount": 250000,
+        "currency": "VND",
+        "id": "PAY-053C9354",
+        "merchant_id": "MRC-DEMO-01",
+        "order_id": "ORD-053C9354",
+        "session_id": "SESS-053C9354",
+        "status": "SUCCESS",
+        "verification_source": "PROVIDER_QUERY"
+      }
+    ],
+    "proposals": [
+      {
+        "action_type": "ORDER_SYNC",
+        "case_id": "CASE-FRB3-053C9354",
+        "evidence_refs": [
+          "EVD-INIT-FRB3-053C9354"
+        ],
+        "expected_version": 2,
+        "id": "PROP-FRB3-053C9354",
+        "params_json": {
+          "order_id": "ORD-053C9354",
+          "payment_id": "PAY-053C9354"
+        },
+        "session_id": "SESS-053C9354",
+        "status": "PROPOSED"
+      },
+      {
+        "action_type": "ORDER_SYNC",
+        "case_id": "CASE-FRB3-053C9354",
+        "evidence_refs": [
+          "EVD-4CE1476E49",
+          "EVD-3B928C2635"
+        ],
+        "expected_version": 2,
+        "id": "PROP-3576B2C6DF",
+        "params_json": {
+          "amount": 250000,
+          "currency": "VND",
+          "expected_order_version": 3,
+          "merchant_id": "MRC-DEMO-01",
+          "order_id": "ORD-053C9354",
+          "payment_id": "PAY-053C9354"
+        },
+        "session_id": "SESS-053C9354",
+        "status": "PROPOSED"
+      }
+    ],
+    "queried_tables": [
+      "orders",
+      "payments",
+      "refunds",
+      "payment_events",
+      "inventory_levels",
+      "inventory_reservations",
+      "proposals",
+      "approvals",
+      "executions",
+      "events"
+    ],
+    "refunds": [],
+    "unsupported_tables": [
+      "outbox_events",
+      "telemetry"
+    ],
+    "worker_lease_valid": true,
+    "world_epoch": 1
+  },
+  "before": {
+    "approvals": [],
+    "events": [],
+    "executions": [],
+    "inventory_levels": [
+      {
+        "id": "INV-FRB3-053C9354",
+        "on_hand": 10,
+        "product_id": "PRD-FRB3-053C9354",
+        "reserved": 0,
+        "session_id": "SESS-053C9354",
+        "version": 1
+      }
+    ],
+    "inventory_reservations": [],
+    "orders": [
+      {
+        "amount": 250000,
+        "currency": "VND",
+        "id": "ORD-053C9354",
+        "payment_status": "UNPAID",
+        "session_id": "SESS-053C9354",
+        "status": "PENDING",
+        "version": 3
+      },
+      {
+        "amount": 150000,
+        "currency": "VND",
+        "id": "BG-FRB3-053C9354-1",
+        "payment_status": "PAID",
+        "session_id": "SESS-053C9354",
+        "status": "PAID",
+        "version": 1
+      },
+      {
+        "amount": 500000,
+        "currency": "VND",
+        "id": "SENTINEL-FRB3-053C9354",
+        "payment_status": "PAID",
+        "session_id": "SESS-FOREIGN-SENTINEL",
+        "status": "PAID",
+        "version": 1
+      }
+    ],
+    "payment_events": [],
+    "payments": [
+      {
+        "amount": 250000,
+        "currency": "VND",
+        "id": "PAY-053C9354",
+        "merchant_id": "MRC-DEMO-01",
+        "order_id": "ORD-053C9354",
+        "session_id": "SESS-053C9354",
+        "status": "SUCCESS",
+        "verification_source": "PROVIDER_QUERY"
+      }
+    ],
+    "proposals": [
+      {
+        "action_type": "ORDER_SYNC",
+        "case_id": "CASE-FRB3-053C9354",
+        "evidence_refs": [
+          "EVD-INIT-FRB3-053C9354"
+        ],
+        "expected_version": 2,
+        "id": "PROP-FRB3-053C9354",
+        "params_json": {
+          "order_id": "ORD-053C9354",
+          "payment_id": "PAY-053C9354"
+        },
+        "session_id": "SESS-053C9354",
+        "status": "PROPOSED"
+      }
+    ],
+    "queried_tables": [
+      "orders",
+      "payments",
+      "refunds",
+      "payment_events",
+      "inventory_levels",
+      "inventory_reservations",
+      "proposals",
+      "approvals",
+      "executions",
+      "events"
+    ],
+    "refunds": [],
+    "unsupported_tables": [
+      "outbox_events",
+      "telemetry"
+    ],
+    "worker_lease_valid": true,
+    "world_epoch": 1
+  }
+}

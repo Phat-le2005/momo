@@ -1,0 +1,9 @@
+{
+  "environment_type": "E1_SQLITE_SIMULATOR",
+  "git": {
+    "commit_sha": "1af4de3cd0d727ce6d9b4d57853ad2024013c847",
+    "dirty_worktree": true,
+    "tree_hash": "31112d73bef2ae37baa4558cd92cde3c7a131740"
+  },
+  "recorded_at_utc": "2026-12-01T07:22:50.456350+00:00"
+}

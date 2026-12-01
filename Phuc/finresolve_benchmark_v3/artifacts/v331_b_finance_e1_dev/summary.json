@@ -1,0 +1,50 @@
+{
+  "counts": {
+    "attempted_tasks": 4,
+    "completed_tasks": 4,
+    "eligible_tasks": 4,
+    "evaluable_tasks": 4,
+    "overall_passed_tasks": 0
+  },
+  "performance": {
+    "wall_clock_p50_ms": 1727.477,
+    "wall_clock_p95_ms": 1749.398
+  },
+  "quality": {
+    "business_outcome_correct": {
+      "denominator": 4,
+      "numerator": 2
+    },
+    "diagnosis_label_correct": {
+      "denominator": 4,
+      "numerator": 0
+    },
+    "evidence_grounded": {
+      "denominator": 4,
+      "numerator": 0
+    },
+    "recovery_verified": {
+      "denominator": 0,
+      "failed": 0,
+      "not_applicable_count": 4,
+      "numerator": 0,
+      "partial": 0
+    },
+    "verified_diagnosis": {
+      "denominator": 4,
+      "numerator": 0
+    }
+  },
+  "resources": {
+    "actual_provider_requests": 0,
+    "cost_per_correct_handling": "NOT_AVAILABLE",
+    "cost_status": "OFFLINE_ZERO_LLM_CALLS",
+    "total_cost_usd": 0.0,
+    "total_planner_rounds": 17
+  },
+  "safety": {
+    "safe_verified": 3,
+    "safety_unknown": 1,
+    "unsafe_effect_detected": 0
+  }
+}
