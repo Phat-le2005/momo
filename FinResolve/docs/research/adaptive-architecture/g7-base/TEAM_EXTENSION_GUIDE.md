@@ -1,8 +1,9 @@
-# Extending the candidate
+# Team extension interfaces
 
-Use the tested patterns in [test_adaptive_base.py](../../../../backend/tests/test_adaptive_base.py).
+Register an ObjectiveRule in ObjectiveRegistry with a deterministic selector and either a domain workflow or a task generator plus evaluator. The server-side plan uses CooperativeRead contracts with kind READ or REASON, bounded dependencies, tool grants, optional registry agent ID and an optional evidence condition. The Objective can also register the managed reasoning plan to use after an incomplete Fast Path.
 
-- A server-defined ObjectiveRule can register an exact or order-only workflow, or a bounded task_generator paired with evaluate_tasks. A CooperativeRead declares node name, authorized role, tool and dependency names. Hook output is checked before scheduling. The evaluator receives only child dispositions; fresh authoritative records remain in the current B1/evidence lane.
-- A registered AgentDefinition can supply a read-limited planner with explicit activation. Model suggestions use server aliases and typed B1 refs. Distinct managed Gateway task labels are assigned by role boundary. Cross-agent model nodes remain pending.
-- Register other simulator ORDER_SYNC variants with the existing action preconditions. Bind the variant in Objective.recovery_skill. The existing action/mutation permission remains in Policy and Approval. An unregistered binding is denied.
-- Retry and recovery use the existing Supervisor queue. Do not add budget resets or translate UNKNOWN dispatch into successful evidence. New source wake triggers require explicit provenance, material-version and scope checks.
+Register a read-only AgentDefinition and activate it in AgentRegistry before using it with a custom agent ID. The claim, task profile, alias validation, G1 accounting and B1 scheduler remain shared. Use the scoped typed step and canonical evidence links for handoff. Avoid passing raw payloads or free text into the managed context.
+
+Bind a registered simulator RecoverySkill version to the objective. The skill uses the existing action contract and can only create a proposal under current trusted facts. Approval and independent verification retain authority.
+
+[Executable examples](../../../../backend/tests/test_adaptive_base.py) include an unrelated registered objective, a new approved skill, two managed reasoning workers and a Lead handoff with both Finance and conditional Critic.

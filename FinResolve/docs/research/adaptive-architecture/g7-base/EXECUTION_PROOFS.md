@@ -1,15 +1,15 @@
-# Execution proofs
+# Focused execution evidence
 
-Use the PostgreSQL tests in [test_adaptive_base.py](../../../../backend/tests/test_adaptive_base.py).
+Real PostgreSQL and Supervisor jobs, mock model transport and synthetic sources.
 
-| Scenario | Expected and observed controls |
+| Scenario | Observed |
 |---|---|
-| Actual two-process read barrier | Lead and Finance workers reached the tool call concurrently. Two physical receipts shared one Incident budget. Risk waited for Finance, then stopped at the read cap. |
-| Last-slot barrier | Two distinct workers reached admission together. One got a physical receipt and one stopped at the cap. The active Supervisor pointer cleared after the queue completed. |
-| Lease recovery | A deterministic interruption after checkpoint left a running child. The replacement Supervisor claim recorded DISPATCH_UNKNOWN, without adding a read or repeating the prior dispatch. |
-| Material change | The normal idle Supervisor poll queued a single continuation after the normalized scoped payment changed. No explicit caller wake was needed and unchanged input created no further work. |
-| Typed evidence dependency | A substituted consumer from another Case was rejected before the Risk read. Receipt links require the same Case and physical run. |
-| Registry and verifier | An unrelated registered evaluator ran through a queued child. A second registered ORDER_SYNC variant was denied with a forged binding and verified with its actual binding and explicit approval. |
-| Identity discovery | B1 followed a single candidate with a payment record read. For an ambiguous candidate set, exactly one tool read ran and the dependent read was skipped. |
+| Fast Path | Exact simulator payment recovery waits for explicit approval. Existing executor and independent read-back produce one verified result. |
+| Lead to Finance | Two separately claimed jobs. The Lead creates a typed B1 payment-to-order dependency and publishes scoped physical evidence. Finance receives bounded flags, reads refund history, and returns to a review disposition. |
+| Lead to Critic | Amount contradiction selects Critic only. The scoped read completes and returns review without a proposal. |
+| G1 and B1 across two processes | Both worker processes enter mocked G1 dispatch together. With a one-call shared budget only one generation and one subsequent read dispatch. Durable usage settles with zero outstanding reservations. Separate B1 barrier and last-slot tests also pass. |
+| Restart and cancellation | A replacement claim resumes the persisted plan using the settled G1 receipt without another model call. In the unknown-dispatch control it declines replay. Explicit cancellation retires pending children. |
+| Stale and wrong scope | A payment change while the model reply is in flight blocks B1 and the handoff. A different Case consumer cannot authorize a dependent read. |
+| Extension | Test-only objective generates work in the actual queue. Alternate recovery skill binding is selected by the registry and verified through Policy, approval and read-back. |
 
-Existing MiniStore HTTP, browser traces and schema smoke at the reviewed parent remain historical evidence. Current exact workflow and local integration results are recorded independently in the checkout attestation and GitHub Actions.
+Related test nodes and remaining compound requirements are in [ACCEPTANCE.json](ACCEPTANCE.json).

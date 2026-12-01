@@ -1,7 +1,7 @@
-# Verification index
+# Verification
 
-The reviewed predecessor 19603ae had 557 FinResolve PostgreSQL tests, 47 offline provider regressions and exact CI/Runtime Acceptance. This iteration uses the same isolated setup and adds focused tests for cooperative dispatch, physical overlap and final-slot budget admission, typed source dependencies, material wakeup, lease recovery, order-only ambiguity and the registered skill variant.
+The targeted PostgreSQL suite passed 42 tests before the last typed Lead reference adjustment. The five managed handoff scenarios passed again after that adjustment. Ruff and mypy were checked in the isolated worktree. Transport was deterministic or G1 with HTTPX MockTransport, and all records were synthetic.
 
-Final local proof records separate Coordinator+B1 on and off runs with existing provider integrations disabled. The standard GitHub workflow keeps Coordinator default off and runs both B1 arms. Review the exact candidate SHA for job conclusions.
+The exact candidate CI and Docker Runtime Acceptance jobs are visible under the branch [Actions](https://github.com/Phat-le2005/momo/actions?query=branch%3Aresearch%2Fadaptive-agent-g7-base). Default-stack workflows cover regression compatibility. The focused tests explicitly enable Coordinator/B1 and managed reasoning to cover the new path.
 
-[FinResolve CI](https://github.com/Phat-le2005/momo/actions/workflows/ci.yml?query=branch%3Aresearch%2Fadaptive-agent-g7-base) and [Runtime Acceptance](https://github.com/Phat-le2005/momo/actions/workflows/runtime-acceptance.yml?query=branch%3Aresearch%2Fadaptive-agent-g7-base)
+No provider, frontend or held-out benchmark suite was repeated locally. The prior V3 development smoke remains historical evidence. No model or payment API received real calls.

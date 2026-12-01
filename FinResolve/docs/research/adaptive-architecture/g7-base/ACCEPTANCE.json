@@ -117,13 +117,12 @@
         "B14"
       ],
       "status": "BLOCKED",
-      "tested_scope": "Worker runs typed dependent B1 reads; deterministic candidate search reads the unique payment only and skips dependent read on ambiguity.",
+      "tested_scope": "A real Lead node emitted a typed order lookup bound to a B1 payment receipt. Deterministic B1 discovery checks single/ambiguous cases.",
       "evidence_refs": [
-        "tests/test_adaptive_base.py::test_model_typed_dag_uses_worker_admission",
-        "tests/test_adaptive_base.py::test_order_only_discovery_uses_typed_b1_candidate_link"
+        "tests/test_adaptive_base.py::test_managed_reasoning_handoff_runs_through_supervisor"
       ],
       "observed_result": null,
-      "remaining_blocker": "A Lead model choosing the same discovery graph and complete parity of invalid/cycle paths are not attested."
+      "remaining_blocker": "Full flat/cycle/error parity and Lead-produced order-only discovery remain open."
     },
     {
       "id": "BASE-04",
@@ -137,13 +136,12 @@
         "A15"
       ],
       "status": "BLOCKED",
-      "tested_scope": "AgentTask child checkpoint, typed read dependency, actual distinct Supervisor worker claims, canonical handoff and lease recovery with UNKNOWN preserved.",
+      "tested_scope": "Cooperative REASON and READ use the same claim and task lifecycle. After lease loss a replacement job applies a saved B1 plan only with an exact settled G1 receipt and no prior B1 admission. Cancellation and UNKNOWN paths are separate.",
       "evidence_refs": [
-        "tests/test_adaptive_base.py::test_cooperative_claim_restart_keeps_ambiguous_dispatch_unknown",
-        "tests/test_adaptive_base.py::test_cooperative_refund_workers_overlap_and_share_read_cap"
+        "tests/test_adaptive_base.py::test_managed_reasoning_handoff_runs_through_supervisor"
       ],
       "observed_result": null,
-      "remaining_blocker": "Inter-agent reasoning handoff/resumable model quantum and the complete post-receipt crash/apply matrix remain open."
+      "remaining_blocker": "Full process crash/apply matrix and arbitrary handoff paths remain open."
     },
     {
       "id": "BASE-05",
@@ -159,13 +157,14 @@
         "C10",
         "C11"
       ],
-      "status": "BLOCKED",
-      "tested_scope": "Two spawned Supervisor workers reach a barrier inside physical reads. Last-slot race admits one read. The dependent job consumes no read after the shared cap. Active session reflects queue settlement.",
+      "status": "PASS",
+      "tested_scope": "Two separate Supervisor processes overlap at the real mocked G1 request and real B1 read boundaries. Model and read last-slot races admit exactly one; per-incident receipts and session counters agree.",
       "evidence_refs": [
+        "tests/test_adaptive_base.py::test_two_supervisor_processes_share_g1_and_b1_admission",
         "tests/test_adaptive_base.py::test_cooperative_refund_workers_overlap_and_share_read_cap"
       ],
       "observed_result": null,
-      "remaining_blocker": "Independent model task overlap and last-slot G1 settlement in the durable graph are not implemented."
+      "remaining_blocker": null
     },
     {
       "id": "BASE-06",
@@ -190,12 +189,12 @@
         "F05"
       ],
       "status": "BLOCKED",
-      "tested_scope": "Same-case physical canonical evidence reference required before dispatch; foreign Case receipt denied without a physical read. Existing MiniStore HTTP path retained.",
+      "tested_scope": "Same-case canonical scoped G2 receipts gate handoff. Stale material invalidates in-flight model decisions before B1 dispatch; foreign receipt denies dependent I/O.",
       "evidence_refs": [
         "tests/test_adaptive_base.py::test_dependency_rejects_cross_case_receipt_without_dispatch"
       ],
       "observed_result": null,
-      "remaining_blocker": "General shared evidence API, grant revocation/relink and all source/authority combinations still open."
+      "remaining_blocker": "Cross-source provenance sharing, grant revocation and conflict history matrix remain open."
     },
     {
       "id": "BASE-07",
@@ -212,13 +211,12 @@
         "D17"
       ],
       "status": "BLOCKED",
-      "tested_scope": "Supervisor idle poll wakes once after material payment change. Unchanged evidence does not enqueue. Obsolete read result is not applied and interrupted dispatch is kept UNKNOWN.",
+      "tested_scope": "Material wakeup, duplicate suppression, recovery from an unconsumed typed receipt and mid-reasoning revision fence tested.",
       "evidence_refs": [
-        "tests/test_adaptive_base.py::test_supervisor_poll_wakes_once_after_scoped_material_change",
-        "tests/test_adaptive_base.py::test_material_update_reopens_wait_and_duplicate_input_is_deduplicated"
+        "tests/test_adaptive_base.py::test_supervisor_poll_wakes_once_after_scoped_material_change"
       ],
       "observed_result": null,
-      "remaining_blocker": "Read-set-sensitive material generations, sibling exception rules, WAITING_CAPACITY and semantic event resume still required."
+      "remaining_blocker": "Fine-grained read-set generations and provider-capacity wakeup remain open."
     },
     {
       "id": "BASE-08",
@@ -262,12 +260,12 @@
         "D14"
       ],
       "status": "BLOCKED",
-      "tested_scope": "Server chooses PLANNER versus ROLE_SELECTION and keeps fixed origin/tool/alias-only model payload.",
+      "tested_scope": "Mock provider wire was inspected for raw identities. Lead, Finance and Critic use G1 Gateway task profiles and shared durable accounting.",
       "evidence_refs": [
-        "tests/test_adaptive_base.py::test_model_typed_dag_uses_worker_admission"
+        "tests/test_adaptive_base.py::test_managed_reasoning_handoff_runs_through_supervisor"
       ],
       "observed_result": null,
-      "remaining_blocker": "Both managed profiles, context overflow and full active-path trust matrix lack end-to-end proof."
+      "remaining_blocker": "Complete whole-wire overflow and active scope trust matrix remains open."
     },
     {
       "id": "BASE-09",

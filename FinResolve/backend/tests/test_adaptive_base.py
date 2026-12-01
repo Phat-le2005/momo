@@ -19,11 +19,13 @@ from app.models import AgentTask, Case
 from app.policy.recovery_skills import LOCAL_ORDER_SYNC, RecoverySkillRegistry
 from app.supervisor.service import process_next_supervisor_job
 from tests import test_g2_shared_reads as g2
+from tests import test_gemini_gateway as gateway_fixtures
 from tests.test_adaptive_integration import enqueue, finish
 from tests.test_g0_characterization import adapter_for, gemini_fixture
 from tests.test_shadow_safety import claim
 
 subject = g2.subject
+gateway_env = gateway_fixtures.gateway_env
 
 
 def test_objective_extension_persists_worker_receipt(subject, monkeypatch):
@@ -535,3 +537,263 @@ def test_dependency_rejects_cross_case_receipt_without_dispatch(subject, monkeyp
         assert risk.adaptive_receipt["stop_reason"] == "DEPENDENCY_UNAVAILABLE"
         assert not risk.evidence_refs
         assert len(list(db.scalars(select(SharedReadConsumer)))) == 2
+
+
+@pytest.mark.parametrize("scenario", ["finance", "conflict", "resume", "stale", "cancel"])
+def test_managed_reasoning_handoff_runs_through_supervisor(
+    client, gateway_env, subject, monkeypatch, scenario
+):
+    conflict = scenario == "conflict"
+    from app.ai_core.gemini_gateway import ManagedGeminiAdapter
+    from app.models import ActionProposal, GeminiAttempt, SimPayment, SimPaymentEvent, SupervisorJob
+    from tests.test_gemini_gateway import FAST, KEY_A, PROJECT, add, enable, quota
+
+    monkeypatch.setattr(get_settings(), "adaptive_coordinator_enabled", True)
+    monkeypatch.setattr(get_settings(), "agent_specialist_b1_enabled", True)
+    account = add(client, PROJECT, KEY_A, [FAST])
+    assert quota(client, PROJECT, FAST).is_success
+    assert enable(client, account).is_success
+    enqueue(subject, cross_domain=True)
+    with get_sessionmaker().begin() as db:
+        db.delete(db.get(SimPaymentEvent, "EV-SYNTH"))
+        if conflict:
+            db.get(SimPayment, g2.PAYMENT_ID).amount += 100
+
+    seen = []
+
+    def handler(request):
+        if request.url.path.endswith(":countTokens"):
+            return httpx.Response(200, json={"totalTokens": 90})
+        assert request.url.path.endswith(":generateContent")
+        for marker in (subject, g2.ORDER_ID, g2.PAYMENT_ID, "CASE-G2", "INC-G2"):
+            assert marker.encode() not in request.content
+        projection = json.loads(json.loads(request.content)["contents"][0]["parts"][0]["text"])
+        seen.append(projection)
+        if scenario == "stale":
+            with get_sessionmaker().begin() as db:
+                db.get(SimPayment, g2.PAYMENT_ID).amount += 50
+        if scenario == "cancel":
+            from datetime import UTC, datetime
+
+            with get_sessionmaker().begin() as db:
+                job = db.scalar(select(SupervisorJob).where(SupervisorJob.status == "RUNNING"))
+                job.cancel_requested_at = datetime.now(UTC)
+        if projection["role"] == "lead":
+            plan = {
+                "action_kind": "PARALLEL_READ_TOOLS",
+                "read_tasks": [
+                    {
+                        "task_id": "payment",
+                        "tool_name": "get_payment_record",
+                        "args": {"payment_id": "payment"},
+                    },
+                    {
+                        "task_id": "order",
+                        "tool_name": "get_order",
+                        "arg_refs": {
+                            "order_id": {"from_task_id": "payment", "output_field": "order_id"}
+                        },
+                    },
+                ],
+            }
+        else:
+            plan = {"action_kind": "READ_TOOL", "tool_calls": projection["offered_tool_calls"][:1]}
+        return gemini_fixture(
+            json.dumps(plan),
+            usage={"promptTokenCount": 90, "candidatesTokenCount": 10, "totalTokenCount": 100},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        adapter = ManagedGeminiAdapter(gateway_env, http)
+        monkeypatch.setattr(adaptive_integration, "get_model_adapter", lambda: adapter)
+        assert process_next_supervisor_job(session_id=subject)["status"] == "COMPLETED"
+        assert not seen
+        if scenario == "resume":
+            from datetime import UTC, datetime, timedelta
+
+            from app.ai_core.task_graph import validate_read_task_graph
+            from app.supervisor.service import recover_stale_supervisor_jobs
+
+            original = ShadowAccess._execute_tasks
+
+            def interrupt_after_checkpoint(self, tasks, *, on_plan=None):
+                if on_plan is not None:
+                    on_plan(validate_read_task_graph(tasks))
+                    raise SystemExit("synthetic interruption after validated reasoning")
+                return original(self, tasks, on_plan=on_plan)
+
+            with monkeypatch.context() as mp:
+                mp.setattr(ShadowAccess, "_execute_tasks", interrupt_after_checkpoint)
+                with pytest.raises(SystemExit, match="after validated reasoning"):
+                    process_next_supervisor_job(session_id=subject, worker_id="g7-before")
+            with get_sessionmaker().begin() as db:
+                job = db.scalar(select(SupervisorJob).where(SupervisorJob.status == "RUNNING"))
+                job_id = job.id
+                job.locked_until = datetime.now(UTC) - timedelta(seconds=1)
+            with get_sessionmaker()() as db:
+                assert recover_stale_supervisor_jobs(db, session_id=subject) == [job_id]
+            with get_sessionmaker().begin() as db:
+                db.get(SupervisorJob, job_id).next_retry_at = None
+            assert [item["role"] for item in seen] == ["lead"]
+        lead = process_next_supervisor_job(session_id=subject, worker_id="g7-lead")
+        if scenario == "cancel":
+            assert lead["status"] == "CANCELLED"
+            assert process_next_supervisor_job(session_id=subject) is None
+            with get_sessionmaker()() as db:
+                root = db.scalar(select(AgentTask).where(AgentTask.role == "COORDINATOR"))
+                assert root.adaptive_receipt["stop_reason"] == "CANCELLED"
+                assert not db.scalars(select(ActionProposal)).all()
+            assert [item["role"] for item in seen] == ["lead"]
+            return
+        assert lead["status"] == "COMPLETED"
+        if scenario == "stale":
+            report = finish(subject).payload_json
+            assert [item["role"] for item in seen] == ["lead"]
+            assert report["stop_reason"] == "WAITING_EVIDENCE"
+            assert report["physical_reads"] == 4 and report["llm_calls"] == 1
+            return
+        assert (
+            process_next_supervisor_job(session_id=subject, worker_id="g7-handoff")["status"]
+            == "COMPLETED"
+        )
+    assert [row["role"] for row in seen] == [
+        "lead",
+        "critic_agent" if conflict else "finance_agent",
+    ]
+    assert seen[1]["conflicting_evidence"] is conflict
+    assert seen[1]["payment_verified"] is True
+    report = finish(subject).payload_json
+    assert report["stop_reason"] == "REVIEW_REQUIRED"
+    assert report["llm_calls"] == 2 and report["proposal_id"] is None
+    with get_sessionmaker()() as db:
+        settled = list(db.scalars(select(GeminiAttempt).where(GeminiAttempt.kind == "GENERATE")))
+        assert {row.task for row in settled} == {
+            "PLANNER",
+            "ROLE_SYNTHESIS" if conflict else "ROLE_SELECTION",
+        }
+        assert len({row.job_id for row in settled}) == 2
+        assert {row.budget_subject for row in settled} == {"INC-G2"}
+        assert not db.scalars(select(ActionProposal)).all()
+
+
+def _managed_task_worker(session_id, worker_id, barrier, output, last_slot):
+    from app.ai_core.gemini_gateway import ManagedGeminiAdapter
+
+    calls = 0
+
+    def handler(request):
+        nonlocal calls
+        if request.url.path.endswith(":countTokens"):
+            return httpx.Response(200, json={"totalTokens": 90})
+        calls += 1
+        if not last_slot:
+            barrier.wait(timeout=15)
+        projection = json.loads(json.loads(request.content)["contents"][0]["parts"][0]["text"])
+        return gemini_fixture(
+            json.dumps(
+                {"action_kind": "READ_TOOL", "tool_calls": projection["offered_tool_calls"]}
+            ),
+            usage={"promptTokenCount": 90, "candidatesTokenCount": 10, "totalTokenCount": 100},
+        )
+
+    if last_slot:
+        original_reason = ShadowAccess.reason
+
+        def enter(self, **kwargs):
+            barrier.wait(timeout=15)
+            return original_reason(self, **kwargs)
+
+        ShadowAccess.reason = enter
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        adapter = ManagedGeminiAdapter(get_settings(), http)
+        adaptive_integration.get_model_adapter = lambda: adapter
+        output.put((process_next_supervisor_job(session_id=session_id, worker_id=worker_id), calls))
+
+
+@pytest.mark.parametrize("limit", [2, 1], ids=["model-overlap", "model-last-slot"])
+def test_two_supervisor_processes_share_g1_and_b1_admission(
+    client, gateway_env, subject, monkeypatch, limit
+):
+    import multiprocessing
+
+    from app.ai_core.adaptive_tasks import CooperativeRead
+    from app.models import GeminiAttempt, SharedReadConsumer, SupervisorState
+    from tests.test_gemini_gateway import FAST, KEY_A, PROJECT, add, enable, quota
+
+    assert gateway_env.gemini_gateway_enabled
+    account = add(client, PROJECT, KEY_A, [FAST])
+    assert quota(client, PROJECT, FAST).is_success
+    assert enable(client, account).is_success
+    monkeypatch.setenv("ADAPTIVE_COORDINATOR_ENABLED", "true")
+    monkeypatch.setenv("AGENT_SPECIALIST_B1_ENABLED", "true")
+    monkeypatch.setattr(get_settings(), "adaptive_coordinator_enabled", True)
+    monkeypatch.setattr(get_settings(), "agent_specialist_b1_enabled", True)
+    objective = Objective(
+        "REFUND_REVIEW",
+        1,
+        "D02",
+        "REFUND_REVIEW",
+        "HIGH",
+        recovery_skill=None,
+        task_generator=lambda *_: (
+            CooperativeRead(name="lead", role="lead", kind="REASON", tool="get_order"),
+            CooperativeRead(
+                name="finance", role="finance_agent", kind="REASON", tool="get_payment_record"
+            ),
+        ),
+        evaluate_tasks=lambda _: "REVIEW_REQUIRED",
+    )
+    monkeypatch.setattr(
+        adaptive_integration,
+        "DEFAULT_OBJECTIVES",
+        ObjectiveRegistry(
+            (ObjectiveRule(objective, lambda case, _: case.type == "REFUND_REQUEST"),)
+        ),
+    )
+    enqueue(subject)
+    with get_sessionmaker().begin() as db:
+        db.get(Case, "CASE-G2").type = "REFUND_REQUEST"
+        db.get(SupervisorState, subject).llm_budget_calls = limit
+    assert process_next_supervisor_job(session_id=subject)["status"] == "COMPLETED"
+    spawn = multiprocessing.get_context("spawn")
+    barrier = spawn.Barrier(2)
+    output = spawn.Queue()
+    workers = [
+        spawn.Process(
+            target=_managed_task_worker,
+            args=(subject, f"g7-model-{i}", barrier, output, limit == 1),
+        )
+        for i in range(2)
+    ]
+    try:
+        for worker in workers:
+            worker.start()
+        results = [output.get(timeout=35), output.get(timeout=35)]
+        assert all(job and job["status"] == "COMPLETED" for job, _ in results), results
+        assert sum(calls for _, calls in results) == limit
+        assert len({job["job_id"] for job, _ in results}) == 2
+        for worker in workers:
+            worker.join(timeout=5)
+            assert worker.exitcode == 0
+    finally:
+        for worker in workers:
+            if worker.is_alive():
+                worker.terminate()
+                worker.join(timeout=5)
+        output.close()
+    with get_sessionmaker()() as db:
+        settled = list(
+            db.scalars(
+                select(GeminiAttempt).where(
+                    GeminiAttempt.kind == "GENERATE", GeminiAttempt.status == "SUCCESS"
+                )
+            )
+        )
+        assert len(settled) == limit and {row.budget_subject for row in settled} == {"INC-G2"}
+        reads = list(
+            db.scalars(select(SharedReadConsumer).where(SharedReadConsumer.use_kind == "PHYSICAL"))
+        )
+        assert len(reads) == limit and len({row.subject_key for row in reads}) == 1
+        state = db.get(SupervisorState, subject)
+        assert state.llm_attempts_count == limit and state.llm_reserved_calls == 0
+        assert state.active_job_id is None

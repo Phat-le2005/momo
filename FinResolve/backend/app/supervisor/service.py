@@ -2225,8 +2225,10 @@ def process_next_supervisor_job(
                 task_id = claimed_payload.get("adaptive_task_id")
                 if not isinstance(task_id, str) or claimed_case_id is None:
                     raise PermissionError("ADAPTIVE_TASK_JOB_PAYLOAD")
-                run_id, decision_summary = run_cooperative_task(exec_db, task_id, claimed_case_id)
-                model_mode_val = "DEMO_RULES"
+                run_id, decision_summary, task_model_calls = run_cooperative_task(
+                    exec_db, task_id, claimed_case_id
+                )
+                model_mode_val = "LLM_API" if task_model_calls else "DEMO_RULES"
                 is_fallback = False
             elif claimed_case_id and enabled_for_case(exec_db, claimed_case_id, claimed_session_id):
                 adaptive = investigate(exec_db, claimed_case_id, claimed_session_id)
@@ -2386,6 +2388,14 @@ def process_next_supervisor_job(
             return {"job_id": job.id, "status": "FENCED_STALE_WORKER"}
 
         now = datetime.now(UTC)
+        adaptive_task_id = claimed_payload.get("adaptive_task_id")
+
+        def retire_graph(reason: str) -> None:
+            if claimed_job_type == ADAPTIVE_TASK_JOB and isinstance(adaptive_task_id, str):
+                from app.ai_core.adaptive_tasks import retire_adaptive_job
+
+                retire_adaptive_job(fin_db, adaptive_task_id, job.id, claimed_session_id, reason)
+
         if (
             terminal_outcome == "SUPERSEDED"
             or sess is None
@@ -2395,6 +2405,7 @@ def process_next_supervisor_job(
         ):
             job.status = SupervisorJobStatus.SUPERSEDED.value
             job.claim_token = None
+            retire_graph("SUPERSEDED")
             job.error_message = exec_error or "Superseded by session reset or expiry"
             job.completed_at = now
             job.updated_at = now
@@ -2408,6 +2419,7 @@ def process_next_supervisor_job(
             in (SupervisorJobStatus.CANCELLING.value, SupervisorJobStatus.CANCELLED.value)
             or job.cancel_requested_at is not None
         ):
+            retire_graph("CANCELLED")
             job.status = SupervisorJobStatus.CANCELLED.value
             job.claim_token = None
             job.error_message = exec_error or "Cancelled cooperatively"
@@ -2453,6 +2465,7 @@ def process_next_supervisor_job(
             return {"job_id": job.id, "status": "CANCELLED"}
 
         if terminal_outcome in ("FAILED", "BUDGET_EXHAUSTED"):
+            retire_graph("DISPATCH_UNKNOWN" if terminal_outcome == "FAILED" else terminal_outcome)
             job.status = SupervisorJobStatus.FAILED.value
             job.claim_token = None
             job.error_message = (exec_error or terminal_outcome)[:1000]

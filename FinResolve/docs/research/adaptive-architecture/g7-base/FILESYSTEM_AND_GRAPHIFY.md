@@ -1,5 +1,5 @@
-# Filesystem and Graphify
+# Filesystem safety and graph
 
-The isolated checkout verified canonical path, no reparse ancestors and all 54 protected sentinel hashes before writes and staging. Format/lint used an explicit changed-Python-file list. The containment boundaries and incident artifacts were retained.
+Changes were made in the existing isolated checkout with canonical path and reparse checks, explicit write allowlist, and 54 protected sentinel hashes. Ruff used only explicit changed-Python-file lists. No recovery operations or recursive formatter were used.
 
-Graphify queried the reviewed G7 commit and regenerated only changed AST files. The final local code graph is pinned to the pushed source by blob hash. Cross-module graph edges were checked against source and PostgreSQL execution. The graph is excluded from Git.
+Graphify followed the worker to reason_once from the reviewed candidate, then incrementally refreshed the changed AST sources. Graph data stays local. Source and focused tests validate the exercised paths.

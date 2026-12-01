@@ -12,7 +12,7 @@ from uuid import uuid4
 from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 
-from app.ai_core.adaptive_tasks import objective_input_digest
+from app.ai_core.adaptive_tasks import objective_input_digest, source_revision
 from app.ai_core.agents.budget import BudgetNode, DeadlineController
 from app.ai_core.agents.definitions import AgentActivationState
 from app.ai_core.agents.registry import AgentRegistry
@@ -53,6 +53,7 @@ class ShadowRole(StrEnum):
     FINANCE = "finance_agent"
     OPERATIONS = "operations_agent"
     RISK = "risk_agent"
+    CRITIC = "critic_agent"
 
 
 _READ_GRANTS = {
@@ -60,6 +61,7 @@ _READ_GRANTS = {
     ShadowRole.FINANCE: frozenset({ShadowRead.ORDER, ShadowRead.PAYMENT, ShadowRead.REFUNDS}),
     ShadowRole.OPERATIONS: frozenset({ShadowRead.ORDER, ShadowRead.OPERATIONS}),
     ShadowRole.RISK: frozenset({ShadowRead.REFUNDS}),
+    ShadowRole.CRITIC: frozenset({ShadowRead.ORDER, ShadowRead.PAYMENT, ShadowRead.REFUNDS}),
 }
 
 
@@ -85,6 +87,7 @@ class PinnedShadowScope(SharedReadScope):
     order_id: str = ""
     payment_id: str | None = None
     objective_input: str = ""
+    material_revision: str | None = None
 
     def validate(self, db: Session, *, lock: bool = False) -> str:
         mode = {"read": True} if lock else None
@@ -114,6 +117,10 @@ class PinnedShadowScope(SharedReadScope):
             or link.causal_factors_json.get("order_id") != self.order_id
             or link.causal_factors_json.get("payment_id") != self.payment_id
             or objective_input_digest(case, link) != self.objective_input
+            or (
+                self.material_revision is not None
+                and source_revision(db, case, link) != self.material_revision
+            )
         ):
             raise PermissionError("SHADOW_CASE_CHANGED")
         if subject != digest(("g2-read-v1", self.session_id, self.world_epoch, self.incident_id)):
@@ -132,7 +139,15 @@ class PinnedShadowScope(SharedReadScope):
 class ShadowAccess:
     """Internal research entry point. Source, targets and role grants never come from a prompt."""
 
-    def __init__(self, case_id: str, incident_id: str, deadline: DeadlineController) -> None:
+    def __init__(
+        self,
+        case_id: str,
+        incident_id: str,
+        deadline: DeadlineController,
+        *,
+        material_revision: str | None = None,
+        resume_run_id: str | None = None,
+    ) -> None:
         ctx = get_execution_context()
         if (
             (get_settings().app_env != "test" and not get_settings().adaptive_coordinator_enabled)
@@ -170,7 +185,7 @@ class ShadowAccess:
                 ctx.session_id,
                 case_id,
                 ctx.world_epoch,
-                f"SHADOW-{uuid4().hex}",
+                resume_run_id or f"SHADOW-{uuid4().hex}",
                 frozenset(),
                 incident_id=incident_id,
                 case_version=case.version,
@@ -180,6 +195,7 @@ class ShadowAccess:
                 order_id=order,
                 payment_id=payment,
                 objective_input=objective_input_digest(case, link),
+                material_revision=material_revision,
             )
             self.scope.validate(db)
 
@@ -251,14 +267,16 @@ class ShadowAccess:
             if node.arg_refs:
                 ref = node.arg_refs.get(field)
                 parent = by_id.get(ref.from_task_id) if ref is not None else None
-                source = ShadowRead.PAYMENT if payment else ShadowRead.ORDER
+                sources = (
+                    {ShadowRead.PAYMENT} if payment else {ShadowRead.ORDER, ShadowRead.PAYMENT}
+                )
                 if (
                     len(node.arg_refs) != 1
                     or node.args
                     or ref is None
                     or ref.output_field != field
                     or parent is None
-                    or parent.tool_name != source
+                    or parent.tool_name not in sources
                 ):
                     raise PermissionError("ADAPTIVE_DAG_REFERENCE_NOT_BOUND")
                 tasks.append(node)
@@ -443,6 +461,7 @@ class ShadowAccess:
         registry: AgentRegistry,
         budget: BudgetNode,
         agent_id: str | None = None,
+        conflict: bool = False,
     ) -> AgentStepDecision:
         self.guard("shadow_model")
         if offered not in _READ_GRANTS[role]:
@@ -460,6 +479,7 @@ class ShadowAccess:
             {
                 "role": role.value,
                 "payment_verified": payment_verified,
+                "conflicting_evidence": conflict,
                 "offered_tool_calls": offers,
             }
         )
@@ -484,7 +504,10 @@ class ShadowAccess:
             fencing_checker=lambda: self._fence(),
         )
         state.agent_run_id = self.scope.run_id
-        profile = GeminiTask.PLANNER if role is ShadowRole.LEAD else GeminiTask.ROLE_SELECTION
+        profile = {
+            ShadowRole.LEAD: GeminiTask.PLANNER,
+            ShadowRole.CRITIC: GeminiTask.ROLE_SYNTHESIS,
+        }.get(role, GeminiTask.ROLE_SELECTION)
         profile_token = GEMINI_TASK.set((profile, 1))
         try:
             turn = reason_once(

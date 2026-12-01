@@ -50,6 +50,7 @@ class Objective:
     task_generator: Callable[[Case, dict[str, Any]], tuple[CooperativeRead, ...]] | None = None
     evaluate_tasks: Callable[[dict[str, str]], str] | None = None
     allow_order_only: bool = False
+    reasoning_tasks: tuple[CooperativeRead, ...] = ()
 
     def signal(self, order_id: str, payment_id: str | None) -> DetectedAnomaly:
         return DetectedAnomaly(
@@ -308,6 +309,35 @@ def _payment_workflow(
         report.recovery = runtime.recovery_receipt(access, order, payment, refunds, webhook)
 
 
+DELIVERY_REVIEW_TASKS = (
+    CooperativeRead(
+        name="lead",
+        role=ShadowRole.LEAD,
+        kind="REASON",
+        tool=ShadowRead.PAYMENT,
+        alternative=ShadowRead.ORDER,
+    ),
+    CooperativeRead(
+        name="finance",
+        role=ShadowRole.FINANCE,
+        kind="REASON",
+        tool=ShadowRead.REFUNDS,
+        alternative=ShadowRead.PAYMENT,
+        depends_on=("lead",),
+        when="CONSISTENT",
+    ),
+    CooperativeRead(
+        name="critic",
+        role=ShadowRole.CRITIC,
+        kind="REASON",
+        tool=ShadowRead.PAYMENT,
+        alternative=ShadowRead.ORDER,
+        depends_on=("lead",),
+        when="CONFLICT",
+    ),
+)
+
+
 def refund_review_tasks(_case: Case, _targets: dict[str, Any]) -> tuple[CooperativeRead, ...]:
     return (
         CooperativeRead(name="order", role=ShadowRole.LEAD.value, tool=ShadowRead.ORDER.value),
@@ -355,6 +385,7 @@ DEFAULT_OBJECTIVES = ObjectiveRegistry(
                 "OPERATIONAL_DEGRADATION",
                 "CRITICAL",
                 workflow=workflow_for_detector("D08"),
+                reasoning_tasks=DELIVERY_REVIEW_TASKS,
             ),
             lambda case, targets: _payment_case(case) and _delivery(targets),
         ),

@@ -1,13 +1,9 @@
-# G7-BASE team handoff
+# G7 development base
 
-**G7_BASE_PARTIAL**. Three BASE roll-ups passed. Nine still require implementation or verification. [Acceptance matrix](ACCEPTANCE.json)
+**DEV_BASE_READY** for team development in the isolated simulator. **G7_BASE_PARTIAL** against the original acceptance matrix. Four of 12 BASE roll-ups are complete. The 112 Master conditions and 40 G2 gates remain in [ACCEPTANCE.json](ACCEPTANCE.json).
 
-The candidate continues 19603ae6e9ae6f0cdffa9b0236542653af5fba82 on research/adaptive-agent-g7-base. The fixed Coordinator flag default is off. When Coordinator and specialist B1 are enabled, refund review uses the registered durable read graph, delegates to Lead, Finance and Risk and waits without proposing a refund. Exact payment recovery still uses its registered Finance workflow. Order-only intake uses typed B1 discovery and requires a confirmed Case payment binding before any recovery.
+The branch continues reviewed commit 1c81f58f1d8b6bf7fb300ae55c02c8e47534f46f. Coordinator remains off by default. The enabled simulator supports a deterministic Fast Path through existing recovery Policy, approval, executor and independent verification. When evidence is incomplete and managed reasoning is enabled, the same AgentTask lifecycle dispatches Lead, B1 and a scoped Finance or Critic continuation. Successful model output alone cannot issue a proposal or establish business truth.
 
-Existing SupervisorJob owns lease, retry and work scheduling. AgentTask stores root, children, dependencies and canonical receipt links. Two process-level tests show physical overlap and competition for the last shared read slot. Current task/Case revision fences preserve uncertain dispatch and the existing Supervisor poll wakes a waiting Case once for changed simulator facts. Registered skill selection passes through Policy, Approval, Executor and Independent Verifier.
+[Architecture](ARCHITECTURE_CONTRACT.md) ? [Extension guide](TEAM_EXTENSION_GUIDE.md) ? [Execution proof](EXECUTION_PROOFS.md) ? [GitHub Actions](https://github.com/Phat-le2005/momo/actions?query=branch%3Aresearch%2Fadaptive-agent-g7-base)
 
-Open items include durable reasoning and full inter-agent handoff, shared model-cap races, read-set/WAITING_CAPACITY resume, authorized evidence across additional sources and the Benchmark V3 runtime adapter. The 112 Master conditions and all 40 G2 gates remain in the matrix.
-
-[Execution proof](EXECUTION_PROOFS.md) ? [Architecture](ARCHITECTURE_CONTRACT.md) ? [Actions](https://github.com/Phat-le2005/momo/actions?query=branch%3Aresearch%2Fadaptive-agent-g7-base)
-
-**STOP_FOR_TEAM_BASE_REVIEW**
+Remaining limits include cross-source evidence reuse/revocation, provider-capacity wakeup, fine-grained material generations, full crash-matrix proof and broader Benchmark V3 runs. No live transport, provider actions or release activation were used in acceptance.

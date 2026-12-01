@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -263,8 +264,24 @@ class CooperativeRead(BaseModel):
 
     name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")
     role: str = Field(min_length=1, max_length=32)
+    kind: Literal["READ", "REASON"] = "READ"
     tool: str = Field(min_length=1, max_length=64)
+    alternative: str | None = None
+    agent_id: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{2,63}$")
     depends_on: tuple[str, ...] = ()
+    when: Literal["ALWAYS", "CONFLICT", "CONSISTENT"] = "ALWAYS"
+
+    @model_validator(mode="after")
+    def validate_reasoning(self) -> CooperativeRead:
+        if self.kind == "READ" and (self.alternative is not None or self.agent_id is not None):
+            raise ValueError("READ_TASK_HAS_REASONING_OPTIONS")
+        if self.alternative == self.tool or (self.when != "ALWAYS" and not self.depends_on):
+            raise ValueError("INVALID_TASK_CONDITION")
+        return self
+
+    @property
+    def tools(self) -> tuple[str, ...]:
+        return (self.tool, self.alternative) if self.alternative else (self.tool,)
 
 
 def plan_order(nodes: tuple[CooperativeRead, ...]) -> tuple[CooperativeRead, ...]:
@@ -308,29 +325,32 @@ def has_current_child_receipt(db: Session, child: AgentTask, epoch: int) -> bool
     """Reuse canonical physical links only for the authorized task's own Case/run."""
     receipt = child.adaptive_receipt or {}
     run_id = receipt.get("run_id")
-    if child.state != AgentTaskState.COMPLETED or not run_id or len(child.evidence_refs) != 1:
+    if child.state != AgentTaskState.COMPLETED or not run_id or not child.evidence_refs:
+        return False
+    if len(child.evidence_refs) != len(set(child.evidence_refs)):
         return False
     subject = digest(("g2-read-v1", child.session_id, epoch, child.incident_id))
-    return (
-        db.scalar(
-            select(SharedReadAttempt.id)
-            .join(SharedReadConsumer, SharedReadConsumer.attempt_id == SharedReadAttempt.id)
-            .where(
-                SharedReadAttempt.id == child.evidence_refs[0],
-                SharedReadAttempt.subject_key == subject,
-                SharedReadAttempt.session_id == child.session_id,
-                SharedReadAttempt.state == "COMPLETE",
-                SharedReadAttempt.result_json["observation_kind"].as_string() == "OBSERVED_FACT",
-                SharedReadAttempt.result_json["tool_name"].as_string() == child.allowed_tools[0],
-                SharedReadConsumer.case_id == child.case_id,
-                SharedReadConsumer.subject_key == subject,
-                SharedReadConsumer.use_kind == "PHYSICAL",
-                SharedReadConsumer.run_id == run_id,
+    return len(
+        set(
+            db.scalars(
+                select(SharedReadAttempt.id)
+                .join(SharedReadConsumer, SharedReadConsumer.attempt_id == SharedReadAttempt.id)
+                .where(
+                    SharedReadAttempt.id.in_(child.evidence_refs),
+                    SharedReadAttempt.subject_key == subject,
+                    SharedReadAttempt.session_id == child.session_id,
+                    SharedReadAttempt.state == "COMPLETE",
+                    SharedReadAttempt.result_json["observation_kind"].as_string()
+                    == "OBSERVED_FACT",
+                    SharedReadAttempt.result_json["tool_name"].as_string().in_(child.allowed_tools),
+                    SharedReadConsumer.case_id == child.case_id,
+                    SharedReadConsumer.subject_key == subject,
+                    SharedReadConsumer.use_kind == "PHYSICAL",
+                    SharedReadConsumer.run_id == run_id,
+                )
             )
-            .limit(1)
         )
-        is not None
-    )
+    ) == len(child.evidence_refs)
 
 
 def queue_ready_children(db: Session, root: AgentTask, children: dict[str, AgentTask]) -> None:
@@ -340,14 +360,58 @@ def queue_ready_children(db: Session, root: AgentTask, children: dict[str, Agent
         record = child.adaptive_contract or {}
         if child.state != AgentTaskState.ASSIGNED.value or record.get("job_id") is not None:
             continue
-        deps = CooperativeRead.model_validate_json(json.dumps(record["node"])).depends_on
+        node = CooperativeRead.model_validate_json(json.dumps(record["node"]))
+        deps = node.depends_on
         if any(children[dep].state == AgentTaskState.BLOCKED.value for dep in deps):
             child.state = AgentTaskState.BLOCKED.value
             child.adaptive_receipt = {"stop_reason": "DEPENDENCY_UNAVAILABLE"}
             continue
         if all(children[dep].state == AgentTaskState.COMPLETED.value for dep in deps):
+            if any(
+                (children[dep].adaptive_receipt or {}).get("stop_reason") == "NOT_APPLICABLE"
+                for dep in deps
+            ):
+                child.state = AgentTaskState.COMPLETED
+                child.adaptive_receipt = {"stop_reason": "NOT_APPLICABLE"}
+                continue
+            if node.when != "ALWAYS":
+                conflict = any(
+                    (children[dep].adaptive_receipt or {}).get("conflict") is True for dep in deps
+                )
+                if conflict != (node.when == "CONFLICT"):
+                    child.state = AgentTaskState.COMPLETED
+                    child.adaptive_receipt = {"stop_reason": "NOT_APPLICABLE"}
+                    continue
             job = enqueue_adaptive_task_job(db, root.session_id, root.case_id or "", child.id)
             child.adaptive_contract = {**record, "job_id": job.id}
+
+
+def retire_adaptive_job(
+    db: Session, task_id: str, job_id: str, session_id: str, reason: str
+) -> None:
+    child = db.get(AgentTask, task_id)
+    record = child.adaptive_contract if child is not None else None
+    if (
+        not record
+        or record.get("job_id") != job_id
+        or child is None
+        or child.session_id != session_id
+    ):
+        return
+    root = db.get(AgentTask, record.get("root_id"), with_for_update=True, populate_existing=True)
+    if root is None or root.session_id != session_id or root.state != AgentTaskState.IN_PROGRESS:
+        return
+    children = child_tasks(db, root)
+    if task_id not in {item.id for item in children.values()}:
+        return
+    for item in children.values():
+        if item.state == AgentTaskState.ASSIGNED or item.id == task_id:
+            if item.state != AgentTaskState.COMPLETED:
+                item.state = AgentTaskState.BLOCKED
+                item.adaptive_receipt = {"stop_reason": reason}
+                item.evidence_refs = []
+    root.state = AgentTaskState.BLOCKED
+    root.adaptive_receipt = {**(root.adaptive_receipt or {}), "stop_reason": reason}
 
 
 def checkpoint_tasks(
@@ -356,7 +420,11 @@ def checkpoint_tasks(
     from app.ai_core.shadow_safety import ShadowRead, ShadowRole, permits_shadow_read
 
     root_task = _lock_investigation(db, task_id, ctx)
-    if any(not permits_shadow_read(ShadowRole(node.role), ShadowRead(node.tool)) for node in nodes):
+    if any(
+        not permits_shadow_read(ShadowRole(node.role), ShadowRead(tool))
+        for node in nodes
+        for tool in node.tools
+    ):
         raise PermissionError("ADAPTIVE_TASK_GRANT_INVALID")
     children = {}
     for node in plan_order(nodes):
@@ -369,11 +437,11 @@ def checkpoint_tasks(
             role=node.role,
             objective=root_task.objective,
             state=AgentTaskState.ASSIGNED.value,
-            allowed_tools=[node.tool],
+            allowed_tools=list(node.tools),
             evidence_refs=[],
             handoff_json={},
             adaptive_contract={
-                "kind": "COOPERATIVE_READ",
+                "kind": "COOPERATIVE_TASK",
                 "root_id": task_id,
                 "job_id": None,
                 "node": node.model_dump(),
