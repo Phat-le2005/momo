@@ -1,4 +1,4 @@
-"""FinResolve Benchmark V3.4.0 — Ablation Study Framework (AB-01..AB-10)."""
+"""FinResolve Benchmark V3.4.1 — Ablation Study Framework (AB-01..AB-10)."""
 
 from .framework import (
     ABLATION_REGISTRY,
@@ -7,6 +7,7 @@ from .framework import (
     compute_paired_bootstrap_ci,
     list_ablations,
     run_ablation_experiment,
+    run_controlled_b1_scheduler_ablation,
 )
 
 __all__ = [
@@ -16,4 +17,5 @@ __all__ = [
     "compute_paired_bootstrap_ci",
     "list_ablations",
     "run_ablation_experiment",
+    "run_controlled_b1_scheduler_ablation",
 ]
