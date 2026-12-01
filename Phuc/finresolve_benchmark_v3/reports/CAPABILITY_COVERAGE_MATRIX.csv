@@ -1,0 +1,7 @@
+agent_id,v3_expansion_tasks_covered,v2_core_applicable,notes
+finance_agent,30,Yes (600 Financial Core),Evaluated via architecture-agnostic Oracle V3
+operations_agent,40,No (V3 expansion only),Evaluated via architecture-agnostic Oracle V3
+recovery_agent,18,No (V3 expansion only),Evaluated via architecture-agnostic Oracle V3
+risk_agent,16,Yes (600 Financial Core),Evaluated via architecture-agnostic Oracle V3
+supervisor_agent,14,No (V3 expansion only),Evaluated via architecture-agnostic Oracle V3
+support_agent,10,Yes (600 Financial Core),Evaluated via architecture-agnostic Oracle V3

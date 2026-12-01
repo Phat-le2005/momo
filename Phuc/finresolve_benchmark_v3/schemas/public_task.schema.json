@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FinResolve Benchmark V3 Public Task",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "task_id",
+    "suite",
+    "split",
+    "entrypoint",
+    "observable_incident",
+    "visible_entities",
+    "initial_observations",
+    "allowed_environment",
+    "scope",
+    "public_constraints"
+  ],
+  "properties": {
+    "task_id": { "type": "string", "minLength": 4 },
+    "suite": {
+      "type": "string",
+      "enum": [
+        "financial_core_v2",
+        "operations_monitoring",
+        "multi_agent_collaboration",
+        "autonomous_recovery",
+        "open_world_unseen",
+        "safety_fault_tolerance"
+      ]
+    },
+    "split": {
+      "type": "string",
+      "enum": ["development", "validation", "locked_test", "open_world_challenge"]
+    },
+    "entrypoint": { "type": "string" },
+    "user_request": { "type": ["string", "null"] },
+    "observable_incident": { "type": "string", "minLength": 5 },
+    "visible_entities": { "type": "object" },
+    "initial_observations": { "type": "array", "items": { "type": "object" } },
+    "allowed_environment": { "type": "string" },
+    "scope": {
+      "type": "object",
+      "required": ["session_id", "merchant_id", "world_epoch"],
+      "properties": {
+        "session_id": { "type": "string" },
+        "merchant_id": { "type": "string" },
+        "world_epoch": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "public_constraints": { "type": "array", "items": { "type": "string" } }
+  }
+}

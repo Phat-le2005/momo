@@ -1,0 +1,24 @@
+{
+  "dataset_version": "finresolve_benchmark_v3.0.0",
+  "v2_financial_core_tasks": 600,
+  "v2_financial_core_data_id": "9a51edde1fb967a476232ba51f4ea0cb04a06d12d622f41278a8385253d62358",
+  "v3_expansion_root_scenarios": 30,
+  "v3_expansion_tasks": 60,
+  "total_combined_tasks": 660,
+  "v3_structural_signatures": 60,
+  "v2_structural_signatures": 90,
+  "readiness_counts": {
+    "BLOCKED_CAPABILITY": 2,
+    "READY": 54,
+    "SPEC_ONLY": 4
+  },
+  "split_counts_v3_expansion": {
+    "development": 18,
+    "locked_test": 18,
+    "open_world_challenge": 10,
+    "validation": 14
+  },
+  "public_tasks_sha256": "0a797c47afdcab263c78c10545fa103556a906d21198921113008c25af89d6fa",
+  "human_validated_count": 0,
+  "note": "Zero quota padding: 60 source-backed expansion tasks (30 distinct root groups x 2 paired arms) + 600 preserved V2 Financial Core tasks = 660 combined tasks."
+}

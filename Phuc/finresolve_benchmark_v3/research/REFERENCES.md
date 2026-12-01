@@ -1,0 +1,18 @@
+# REFERENCES — FINRESOLVE BENCHMARK V3
+
+1. Chen, Y., Shetty, M., Somashekar, G., Ma, M., Simmhan, Y., Mace, J., Bansal, C., Wang, R., & Rajmohan, S. (2025). *AIOpsLab: A Holistic Framework to Evaluate AI Agents for Enabling Autonomous Clouds*. arXiv:2501.06706. Repository: https://github.com/microsoft/AIOpsLab (commit `576c3f080c7ae2459a972afd4a2f8d5f01828430`, MIT License).
+2. Jha, S., Arora, R. R., Watanabe, Y., Yanagawa, T., Chen, Y., et al. (2025). *ITBench: Evaluating AI Agents across Diverse Real-World IT Automation Tasks*. ICML 2025 / arXiv:2502.05352. Repository: https://github.com/itbench-hub/ITBench (commit `114f17894f07fecd74a65f5ea45b547f0ac5c23c`, Apache-2.0 License).
+3. Yao, S., Shinn, N., Razavi, P., & Narasimhan, K. (2024). *τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains*. arXiv:2406.12045. Repository: https://github.com/sierra-research/tau-bench (commit `59a200c6d575d595120f1cb70fea53cef0632f6b`, MIT License).
+4. Barres, V., Dong, H., Ray, S., Si, X., & Narasimhan, K. (2025). *τ²-Bench: Evaluating Conversational Agents in a Dual-Control Environment*. arXiv:2506.07982. Repository: https://github.com/sierra-research/tau2-bench (commit `768f3d8fe8528b4f32a5096f9ed008ae50f48ead`, MIT License).
+5. Lu, J., Holleis, T., Zhang, Y., Aumayer, B., Nan, F., Bai, F., Ma, S., Ma, S., Li, M., Yin, G., Wang, Z., & Pang, R. (2024). *ToolSandbox: A Stateful, Conversational, Interactive Evaluation Benchmark for LLM Tool Use Capabilities*. arXiv:2408.04682. Repository: https://github.com/apple-aiml-research/ToolSandbox (commit `c8571d7854316d2e1c5f288e59fe1e34e53f6dd1`, Apple License).
+6. Liu, X., Yu, H., Zhang, H., Xu, Y., Lei, X., Lai, H., Gu, Y., Ding, H., Men, K., Yang, K., Zhang, S., Deng, X., Zeng, A., Du, Z., Zhang, C., Shen, S., Zhang, T., Su, Y., Sun, H., Huang, M., Dong, Y., & Tang, J. (2023). *AgentBench: Evaluating LLMs as Agents*. arXiv:2308.03688. Repository: https://github.com/THUDM/AgentBench (Apache-2.0 License).
+7. Stripe, Inc. (accessed 2026-12-01). *Stripe API Documentation: Webhooks, Idempotent Requests, Refunds, and PaymentIntents*. https://docs.stripe.com/webhooks ; https://docs.stripe.com/api/idempotent_requests ; https://docs.stripe.com/refunds ; https://docs.stripe.com/payments/payment-intents.
+8. Amazon Web Services (accessed 2026-12-01). *Transactional outbox pattern — AWS Prescriptive Guidance*. https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html.
+9. Shopify Inc. (accessed 2026-12-01). *Shopify Developer Documentation: Apps in Inventory Management*. https://shopify.dev/docs/apps/build/orders-fulfillment/inventory-management-apps.
+10. Amazon Web Services (accessed 2026-12-01). *AWS Post-Event Summaries*. https://aws.amazon.com/premiumsupport/technology/pes/.
+11. Cloudflare Engineering (accessed 2026-12-01). *Cloudflare Engineering Blog — Incident Post-Mortems*. https://blog.cloudflare.com/.
+12. Shopify Inc. (accessed 2026-12-01). *Shopify Status*. https://www.shopifystatus.com/.
+13. ZaloPay (accessed 2026-12-01). *ZaloPay Open Platform v2 Overview*. https://docs.zalopay.vn/v2/general/overview.html (PARTIALLY_VERIFIED).
+14. MoMo Payment API v3 (`https://developers.momo.vn/v3/docs/payment/api/wallet/onetime/`) — `SOURCE_UNAVAILABLE` (HTTP 403 Forbidden on 2026-12-01; excluded from normative ground truth).
+15. VNPAY Sandbox API (`https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html`) — `SOURCE_UNAVAILABLE` (SSL `CERTIFICATE_VERIFY_FAILED` on 2026-12-01; excluded from normative ground truth).
+16. Olist Brazilian E-Commerce Dataset (`https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce`) — `SOURCE_UNAVAILABLE` (not downloaded locally; excluded from calibration claims).

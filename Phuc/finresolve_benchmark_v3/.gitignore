@@ -1,0 +1,3 @@
+__pycache__/
+.pytest_cache/
+datasets/evaluator_private_locked.jsonl

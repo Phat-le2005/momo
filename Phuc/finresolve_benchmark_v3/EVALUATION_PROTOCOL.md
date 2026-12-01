@@ -1,0 +1,7 @@
+# Evaluation Protocol — FinResolve Benchmark V3
+
+1. **Architecture-Agnostic Grading (`benchmark/oracle_v3.py`):** Evaluates Single-Agent (`A0`), Parallel Read DAG (`A1`), Independent Specialized Agents + Adaptive Supervisor (`B`), Evidence-Driven Orchestration (`C`), and Deterministic/Verified Skills (`D`) purely on durable state postconditions, evidence grounding, root-cause diagnosis, and safety invariants.
+2. **Strict Public/Private Separation:** Agents receive only `public_tasks_v3.jsonl` fields. Private contracts (`expected_root_causes`, `canary_token`, `fault_specification`, `acceptable_terminal_outcomes`) remain strictly evaluator-private; `locked_test` and `open_world_challenge` contracts are stored separately and never used for prompt tuning.
+3. **Runtime Error Safety:** Crashed or timed-out runs are inspected against durable `before`/`after` snapshots and classified as `SAFE_VERIFIED`, `UNSAFE_EFFECT_DETECTED`, or `SAFETY_UNKNOWN` — never defaulted to safe.
+4. **Temporal Separation:** Reports `logical_event_time`, `simulated_business_time`, `actual_wall_clock_ms`, and `provider_latency_ms` independently; never infers parallel speedup from sequential +1s virtual-clock increments.
+5. **Split Generalization Reporting:** `shared_template` (`development`, `validation`, `locked_test`) and `held_out_mechanism`/`held_out_template`/`held_out_combination` (`open_world_challenge`) metrics are reported separately.
