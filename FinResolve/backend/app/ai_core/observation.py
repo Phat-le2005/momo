@@ -2,8 +2,11 @@
 
 from enum import StrEnum
 
+from sqlalchemy.orm import Session
+
 from app.ai_core.task_graph import ScopeExpectation, normalize_tool_output
 from app.connectors.read_tools import ToolResult
+from app.models import CommerceSourceBinding
 
 
 class ObservationKind(StrEnum):
@@ -14,6 +17,29 @@ class ObservationKind(StrEnum):
     UNKNOWN = "UNKNOWN"
     TOOL_ERROR = "TOOL_ERROR"
     TIMEOUT = "TIMEOUT"
+
+
+def commerce_scope_expectation(
+    db: Session, session_id: str, binding_id: str | None
+) -> ScopeExpectation | None:
+    if binding_id is None:
+        return None
+    binding = db.get(CommerceSourceBinding, binding_id, populate_existing=True)
+    if (
+        binding is None
+        or binding.session_id != session_id
+        or not binding.is_enabled
+        or binding.world_reset_required
+        or not binding.merchant_id
+        or not binding.commerce_session_id
+    ):
+        return None
+    return ScopeExpectation(
+        merchant_id=binding.merchant_id,
+        commerce_session_id=binding.commerce_session_id,
+        world_epoch=binding.commerce_world_epoch,
+        source_binding_id=binding.id,
+    )
 
 
 def classify_observation(
@@ -43,18 +69,39 @@ def classify_observation(
     ):
         return ObservationKind.UNKNOWN
     if attestation is not None and attestation.source_system == "COMMERCE_HTTP":
-        scope = scope or ScopeExpectation(
-            merchant_id=attestation.merchant_id,
-            commerce_session_id=attestation.commerce_session_id,
-            world_epoch=attestation.commerce_world_epoch,
-            source_binding_id=attestation.source_binding_id,
-        )
+        if (
+            expected_session is None
+            or scope is None
+            or not scope.merchant_id
+            or not scope.commerce_session_id
+            or scope.world_epoch is None
+            or not scope.source_binding_id
+            or (
+                attestation.merchant_id,
+                attestation.commerce_session_id,
+                attestation.commerce_world_epoch,
+                attestation.source_binding_id,
+            )
+            != (
+                scope.merchant_id,
+                scope.commerce_session_id,
+                scope.world_epoch,
+                scope.source_binding_id,
+            )
+        ):
+            return ObservationKind.UNKNOWN
     refs = normalize_tool_output(tool_name, result, scope=scope)
+    # A complete history can include multiple distinct refunds. This blocks
+    # resolving one refund ID for a DAG edge, not using the collection as evidence.
+    unresolved = refs.field_errors.keys() - (
+        {"refund_id"} if tool_name == "get_refund_history" else set()
+    )
     if (
         refs.scope_mismatch
         or refs.is_ambiguous
         or refs.requires_identifier
         or refs.truncated
+        or unresolved
         or any(
             result.data.get(key) is True
             for key in ("is_ambiguous", "requires_identifier", "truncated", "has_more")

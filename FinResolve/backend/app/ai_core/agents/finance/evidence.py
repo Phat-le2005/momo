@@ -8,7 +8,7 @@ Hard Invariants:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from app.ai_core.agents.state import AgentEvidenceKind, AgentRunState
@@ -77,6 +77,23 @@ class ExtractedFinancialBundle:
     has_order_observation: bool = False
     has_payment_observation: bool = False
     payment_conflicts: dict[str, set[str]] = field(default_factory=dict)
+
+    def record_refund(self, fact: ExtractedRefundFact) -> None:
+        prior = self.refunds.get(fact.refund_id)
+        if prior is None:
+            self.refunds[fact.refund_id] = fact
+            return
+        prior_identity = (prior.order_id, prior.payment_id, prior.currency, prior.amount_minor)
+        fact_identity = (fact.order_id, fact.payment_id, fact.currency, fact.amount_minor)
+        if prior.status != fact.status or prior_identity != fact_identity:
+            # These sources do not supply an authoritative revision for refund rows.
+            # Preserve exposure on contradiction until an independent current read.
+            amount = (
+                max(prior.amount_minor, fact.amount_minor)
+                if prior.amount_minor is not None and fact.amount_minor is not None
+                else None
+            )
+            self.refunds[fact.refund_id] = replace(prior, status="UNKNOWN", amount_minor=amount)
 
     def record_payment(self, fact: ExtractedPaymentFact) -> None:
         prior = self.payments.get(fact.payment_id)
@@ -278,8 +295,15 @@ def extract_financial_bundle(state: AgentRunState) -> ExtractedFinancialBundle:
             AgentEvidenceKind.OBSERVED_FACT,
             AgentEvidenceKind.OBSERVED_ABSENCE,
         ):
-            bundle.has_refund_history_observation = True
-            items = payload.get("refunds") or []
+            items = payload.get("refunds")
+            complete = (
+                isinstance(items, list)
+                and (not obs.scope_attested or payload.get("payment_found") is True)
+                and obs.status == "OK"
+            )
+            bundle.has_refund_history_observation |= complete
+            # Compute limits only from complete history. Even incomplete history
+            # may contain exposure that must be retained, never promoted to absence.
             if isinstance(items, list):
                 for item in items:
                     if not isinstance(item, dict):
@@ -292,16 +316,17 @@ def extract_financial_bundle(state: AgentRunState) -> ExtractedFinancialBundle:
                         if item.get("amount_vnd") is not None
                         else item.get("amount")
                     )
-                    # Deduplicate by refund_id (latest status wins, never double-counted)
-                    bundle.refunds[rid] = ExtractedRefundFact(
-                        refund_id=rid,
-                        payment_id=str(item["payment_id"]) if item.get("payment_id") else None,
-                        order_id=str(item["order_id"]) if item.get("order_id") else None,
-                        status=str(item.get("status") or "UNKNOWN").upper(),
-                        amount_minor=amt,
-                        currency=str(item.get("currency") or "VND").upper(),
-                        evidence_id=obs.evidence_id,
-                        source=obs.source,
+                    bundle.record_refund(
+                        ExtractedRefundFact(
+                            refund_id=rid,
+                            payment_id=str(item["payment_id"]) if item.get("payment_id") else None,
+                            order_id=str(item["order_id"]) if item.get("order_id") else None,
+                            status=str(item.get("status") or "UNKNOWN").upper(),
+                            amount_minor=amt,
+                            currency=str(item.get("currency") or "VND").upper(),
+                            evidence_id=obs.evidence_id,
+                            source=obs.source,
+                        )
                     )
 
     return bundle

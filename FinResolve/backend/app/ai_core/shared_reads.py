@@ -20,7 +20,11 @@ from functools import lru_cache
 from sqlalchemy import Connection, Engine, create_engine, func, select, text, update
 from sqlalchemy.orm import Session
 
-from app.ai_core.observation import ObservationKind, classify_observation
+from app.ai_core.observation import (
+    ObservationKind,
+    classify_observation,
+    commerce_scope_expectation,
+)
 from app.connectors.read_tools import ReadScopeAttestation, ToolResult
 from app.connectors.tool_contracts import argument_errors
 from app.core.config import get_settings
@@ -28,6 +32,7 @@ from app.models import (
     Case,
     CommerceSourceBinding,
     DemoSession,
+    IncidentCase,
     SharedReadAttempt,
     SharedReadConsumer,
     SharedReadRefresh,
@@ -97,6 +102,7 @@ class SharedReadScope:
     merchant_id: str | None = None
     commerce_session_id: str | None = None
     order_projection: str | None = None
+    incident_id: str | None = None
 
     def validate(self, db: Session, *, lock: bool = False) -> str:
         from app.supervisor.service import model_budget_subject
@@ -116,6 +122,16 @@ class SharedReadScope:
             or epoch != self.world_epoch
         ):
             raise PermissionError("SHARED_READ_SCOPE_UNAVAILABLE")
+        if self.incident_id is not None:
+            membership = select(IncidentCase.id).where(
+                IncidentCase.session_id == self.session_id,
+                IncidentCase.case_id == self.case_id,
+                IncidentCase.incident_id == self.incident_id,
+            )
+            if lock:
+                membership = membership.with_for_update(read=True)
+            if db.scalar(membership) is None:
+                raise PermissionError("SHARED_READ_INCIDENT_MEMBERSHIP_UNAVAILABLE")
         source: tuple[str | int, ...]
         if self.source_system == "SIMULATOR" and self.source_binding_id is None:
             source = ("SIMULATOR",)
@@ -479,16 +495,18 @@ class SharedReadAdmission:
                 or self._order_version(db, tool, args, lock=True) != version
             ):
                 raise PermissionError("SHARED_READ_CAUSAL_CHANGE")
-            # The backend holding the flight lock has ended. An unrecorded
-            # result is unknown, even though the simulator read may have run.
-            db.execute(
-                update(SharedReadAttempt)
-                .where(
-                    SharedReadAttempt.read_key == key,
-                    SharedReadAttempt.state == "RUNNING",
-                )
-                .values(state="UNKNOWN", completed_at=now)
+            # An advisory connection can disappear while the old caller is
+            # still in I/O. Acquiring its lock does not prove the caller exited.
+            orphan = db.scalar(
+                select(SharedReadAttempt)
+                .where(SharedReadAttempt.read_key == key, SharedReadAttempt.state == "RUNNING")
+                .with_for_update()
             )
+            if orphan is not None:
+                if orphan.started_at >= now - timedelta(seconds=30):
+                    raise PermissionError("SHARED_READ_PRIOR_OWNER_UNCERTAIN")
+                orphan.state = "UNKNOWN"
+                orphan.completed_at = now
             self._reconcile_abandoned(db, subject, key)
             cached = db.scalar(
                 select(SharedReadAttempt)
@@ -527,6 +545,7 @@ class SharedReadAdmission:
                 raise PermissionError("SHARED_PHYSICAL_READ_LIMIT")
             self._check(deadline, guard)
             return self._perform(
+                conn,
                 subject,
                 key,
                 request_id,
@@ -556,6 +575,7 @@ class SharedReadAdmission:
 
     def _perform(
         self,
+        owner: Connection,
         subject: str,
         key: str,
         request_id: str,
@@ -594,6 +614,8 @@ class SharedReadAdmission:
             result = perform()
             outcome = "LATE"
             self._check(deadline, guard)
+            if owner.invalidated or owner.scalar(text("SELECT 1")) != 1:
+                raise PermissionError("SHARED_READ_OWNER_LOST")
             if refresh_ticket is not None and (
                 result.status != "OK"
                 or result.data.get("version") != version
@@ -605,6 +627,7 @@ class SharedReadAdmission:
             with Session(self._engine) as db, db.begin():
                 db.execute(text("SET LOCAL lock_timeout = '1s'"))
                 stale = False
+                scope = None
                 if outcome == "COMPLETE":
                     try:
                         stale = (
@@ -615,17 +638,32 @@ class SharedReadAdmission:
                         stale = True
                     if stale:
                         outcome = "LATE"
+                    elif self._scope.source_system == "COMMERCE_HTTP":
+                        scope = commerce_scope_expectation(
+                            db, self._scope.session_id, self._scope.source_binding_id
+                        )
+                observation_kind = (
+                    classify_observation(
+                        tool,
+                        result,
+                        scope=scope,
+                        expected_session=self._scope.session_id,
+                        expected_source=self._scope.source_system,
+                    )
+                    if result is not None and outcome != "LATE"
+                    else ObservationKind.UNKNOWN
+                )
                 reusable = (
                     outcome == "COMPLETE"
                     and version is not None
                     and result is not None
-                    and classify_observation(tool, result) == ObservationKind.OBSERVED_FACT
+                    and observation_kind == ObservationKind.OBSERVED_FACT
                     and result.source == "SIM_ORDERS_DB"
                     and result.source_mode == "MOCK"
                     and result.data.get("order_id") == args.get("order_id")
                     and result.data.get("version") == version
                 )
-                db.execute(
+                published = db.scalar(
                     update(SharedReadAttempt)
                     .where(SharedReadAttempt.id == attempt_id, SharedReadAttempt.state == "RUNNING")
                     .values(
@@ -634,11 +672,16 @@ class SharedReadAdmission:
                         expires_at=result.observed_at + timedelta(seconds=30)
                         if reusable and result is not None
                         else None,
-                        result_json=_record_observation(result, reusable=reusable)
-                        if result is not None and outcome != "LATE"
+                        result_json=_record_observation(
+                            result, kind=observation_kind, reusable=reusable
+                        )
+                        if result is not None
                         else None,
                     )
+                    .returning(SharedReadAttempt.id)
                 )
+            if published is None:
+                raise PermissionError("SHARED_READ_OWNER_LOST")
             if stale:
                 raise PermissionError("SHARED_READ_CAUSAL_CHANGE")
         if result is None:
@@ -648,7 +691,9 @@ class SharedReadAdmission:
         return result
 
 
-def _record_observation(result: ToolResult, *, reusable: bool) -> dict[str, object]:
+def _record_observation(
+    result: ToolResult, *, kind: ObservationKind, reusable: bool
+) -> dict[str, object]:
     # Only typed simulator order fields are replayable. No notes or contact data.
     allowed = {
         "order_id",
@@ -666,8 +711,10 @@ def _record_observation(result: ToolResult, *, reusable: bool) -> dict[str, obje
         "version",
     }
     payload = result.model_dump(mode="json", exclude={"data"})
+    if not reusable:
+        payload["source_ref"] = "sha256:" + digest(result.source_ref)
     payload["read_scope"] = result.read_scope.model_dump(mode="json") if result.read_scope else None
-    payload["observation_kind"] = classify_observation(result.tool_name, result).value
+    payload["observation_kind"] = kind.value
     payload["data"] = {
         key: value
         for key, value in result.data.items()

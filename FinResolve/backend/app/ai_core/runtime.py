@@ -37,7 +37,11 @@ from sqlalchemy.orm import Session
 from app.ai_core.case_parallel import ParallelCaseReview
 from app.ai_core.context import ContextBuilder
 from app.ai_core.model_adapter import ModelAdapter, get_model_adapter
-from app.ai_core.observation import ObservationKind, classify_observation
+from app.ai_core.observation import (
+    ObservationKind,
+    classify_observation,
+    commerce_scope_expectation,
+)
 from app.ai_core.schemas import (
     ALLOWED_READ_TOOLS,
     Hypothesis,
@@ -469,8 +473,17 @@ class BoundedAgentRuntime:
         tool_name: str | None = None,
     ) -> tuple[ToolObservationRecord, str]:
         tool_name = tool_name or result.tool_name
+        scope = (
+            commerce_scope_expectation(self._db, case.session_id, case.source_binding_id)
+            if case.source_system == "COMMERCE_HTTP"
+            else None
+        )
         semantic_kind = classify_observation(
-            tool_name, result, expected_session=case.session_id, expected_source=case.source_system
+            tool_name,
+            result,
+            scope=scope,
+            expected_session=case.session_id,
+            expected_source=case.source_system,
         )
         kind = _case_evidence_kind(semantic_kind)
         evidence_id = f"EVD-{uuid.uuid4().hex[:10].upper()}"
@@ -487,6 +500,8 @@ class BoundedAgentRuntime:
                     "status": result.status,
                     "observation_kind": semantic_kind.value,
                     "origin_observation_id": result.shared_attempt_id,
+                    "scope_attested": result.scope_attested
+                    and semantic_kind == ObservationKind.OBSERVED_FACT,
                     "read_use": result.shared_use,
                     "source_mode": result.source_mode,
                     "freshness_ms": result.freshness_ms,
@@ -1751,10 +1766,15 @@ class BoundedAgentRuntime:
                     executed_tool_signatures.add(
                         make_tool_signature(outcome.tool_name, outcome.resolved_args)
                     )
+                    current_scope = (
+                        commerce_scope_expectation(self._db, session_id, case.source_binding_id)
+                        if case.source_system == "COMMERCE_HTTP"
+                        else None
+                    )
                     semantic_kind = classify_observation(
                         outcome.tool_name,
                         t_res,
-                        scope=scope,
+                        scope=current_scope,
                         expected_session=session_id,
                         expected_source=case.source_system,
                     )
@@ -1788,6 +1808,8 @@ class BoundedAgentRuntime:
                             "status": t_res.status,
                             "observation_kind": semantic_kind.value,
                             "origin_observation_id": t_res.shared_attempt_id,
+                            "scope_attested": t_res.scope_attested
+                            and semantic_kind == ObservationKind.OBSERVED_FACT,
                             "read_use": t_res.shared_use,
                             "source_mode": t_res.source_mode,
                             "freshness_ms": t_res.freshness_ms,

@@ -150,7 +150,7 @@ def reconcile_financial_state(
     blocked_uncertainty: int | None = None
     remaining_refundable: int | None = None
 
-    if bundle.has_refund_history_observation:
+    if bundle.has_refund_history_observation or bundle.refunds:
         comp_sum = 0
         pend_sum = 0
         unk_sum = 0
@@ -175,7 +175,12 @@ def reconcile_financial_state(
         pending_refund = pend_sum
         unknown_refund = unk_sum
         blocked_uncertainty = pend_sum + unk_sum
-        if confirmed_paid is not None and unk_sum == 0 and not has_unk_without_amt:
+        if (
+            bundle.has_refund_history_observation
+            and confirmed_paid is not None
+            and unk_sum == 0
+            and not has_unk_without_amt
+        ):
             remaining_refundable = max(0, confirmed_paid - comp_sum - pend_sum)
         elif unk_sum > 0 or has_unk_without_amt:
             remaining_refundable = None

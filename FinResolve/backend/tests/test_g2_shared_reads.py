@@ -2,6 +2,7 @@
 
 import multiprocessing
 import time
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -11,7 +12,11 @@ from app.ai_core.agents.registry import build_default_agent_registry
 from app.ai_core.agents.runtime import PlannerTurnResult
 from app.ai_core.agents.schemas import AgentStepDecision
 from app.ai_core.context_packet import ContextPacketOverflowError, compile_packet, packet_fact
-from app.ai_core.observation import ObservationKind, classify_observation
+from app.ai_core.observation import (
+    ObservationKind,
+    classify_observation,
+    commerce_scope_expectation,
+)
 from app.ai_core.shared_reads import SharedReadAdmission, SharedReadScope
 from app.connectors.read_tools import ReadToolRegistry, ToolResult
 from app.core.config import get_settings
@@ -529,7 +534,9 @@ def test_grant_partition_and_causal_change_reject_inflight_observation(subject):
     assert current.data["version"] == 2
     with get_sessionmaker()() as db:
         late = db.scalar(select(SharedReadAttempt).where(SharedReadAttempt.state == "LATE"))
-        assert late is not None and late.result_json is None
+        assert late is not None and late.expires_at is None
+        assert late.result_json["observation_kind"] == "UNKNOWN"
+        assert late.result_json["data"] == {}
 
 
 @pytest.mark.parametrize("reuse", ["CACHE_HIT", "FLIGHT_FOLLOWER"])
@@ -688,7 +695,34 @@ def test_commerce_attestation_depends_on_persisted_binding_and_response_identity
         read = registry.execute("get_order", {"order_id": ORDER_ID})
         assert read.read_scope is not None
         assert read.read_scope.commerce_world_epoch == 7
-        assert classify_observation("get_order", read) == ObservationKind.OBSERVED_FACT
+        scope = commerce_scope_expectation(db, subject, "BIND-G2-H")
+        assert scope is not None
+        assert classify_observation("get_order", read) == ObservationKind.UNKNOWN
+        assert (
+            classify_observation("get_order", read, scope=scope, expected_session=subject)
+            == ObservationKind.OBSERVED_FACT
+        )
+        for axis, value in (
+            ("source_binding_id", "other-binding"),
+            ("merchant_id", "other-merchant"),
+            ("commerce_session_id", "other-session"),
+            ("world_epoch", 8),
+        ):
+            assert (
+                classify_observation(
+                    "get_order",
+                    read,
+                    scope=replace(scope, **{axis: value}),
+                    expected_session=subject,
+                )
+                == ObservationKind.UNKNOWN
+            )
+        assert (
+            classify_observation(
+                "get_order", read, scope=scope, expected_session="other-finresolve-session"
+            )
+            == ObservationKind.UNKNOWN
+        )
         copy = ToolResult.model_validate(read.model_dump())
         assert classify_observation("get_order", copy) == ObservationKind.UNKNOWN
         mismatched = ReadToolRegistry(
@@ -828,7 +862,10 @@ def test_epoch_change_after_dispatch_keeps_attempt_without_current_evidence(subj
     with get_sessionmaker()() as db:
         (attempt,) = db.scalars(select(SharedReadAttempt)).all()
         (consumer,) = db.scalars(select(SharedReadConsumer)).all()
-        assert attempt.state == "LATE" and attempt.result_json is None
+        assert attempt.state == "LATE"
+        assert attempt.expires_at is None and attempt.result_json["data"] == {}
+        assert attempt.result_json["observation_kind"] == "UNKNOWN"
+        assert attempt.result_json["source_ref"].startswith("sha256:")
         assert consumer.use_kind == "PHYSICAL" and consumer.attempt_id == attempt.id
 
 
@@ -858,3 +895,267 @@ def test_migrated_simulator_budget_keeps_its_subject_identity(subject):
             deadline=None,
             guard=None,
         )
+
+
+def test_expired_and_negative_results_are_read_again(subject):
+    from datetime import timedelta
+
+    admission = SharedReadAdmission(
+        get_engine(),
+        SharedReadScope(subject, "CASE-G2", 1, "expiry", frozenset({"get_order"})),
+    )
+    calls = []
+
+    def read(order_id, *, timeout=False):
+        def physical():
+            calls.append(order_id)
+            if timeout:
+                return ToolResult(
+                    tool_name="get_order",
+                    status="TIMEOUT",
+                    source="SYNTHETIC_TRANSPORT_TIMEOUT",
+                    source_ref="timeout-fixture",
+                    observed_at=datetime.now(UTC),
+                )
+            with get_sessionmaker()() as db:
+                return ReadToolRegistry(db, subject, case_id="CASE-G2").execute(
+                    "get_order", {"order_id": order_id}
+                )
+
+        return admission.read(
+            "get_order", {"order_id": order_id}, physical, deadline=None, guard=None
+        )
+
+    initial = read(ORDER_ID)
+    assert read(ORDER_ID).shared_use == "CACHE_HIT"
+    with get_sessionmaker().begin() as db:
+        db.get(SharedReadAttempt, initial.shared_attempt_id).expires_at = datetime.now(
+            UTC
+        ) - timedelta(seconds=1)
+    timed_out = read(ORDER_ID, timeout=True)
+    assert timed_out.status == "TIMEOUT"
+    fresh = read(ORDER_ID)
+    assert fresh.shared_use == "PHYSICAL" and fresh.shared_attempt_id != initial.shared_attempt_id
+    absent_id = "ORD-G2-INSERT"
+    absent = read(absent_id)
+    assert absent.status == "NOT_FOUND"
+    assert read(absent_id).shared_use == "PHYSICAL"
+    with get_sessionmaker().begin() as db:
+        db.add(
+            SimOrder(
+                id=absent_id,
+                session_id=subject,
+                customer_name="Synthetic Customer",
+                customer_phone="0000000001",
+                amount=1000,
+                grand_total=1000,
+            )
+        )
+    inserted = read(absent_id)
+    assert inserted.status == "OK" and inserted.shared_use == "PHYSICAL"
+    with get_sessionmaker()() as db:
+        assert db.get(SharedReadAttempt, absent.shared_attempt_id).expires_at is None
+        timeout_record = db.get(SharedReadAttempt, timed_out.shared_attempt_id)
+        assert timeout_record.expires_at is None
+        assert timeout_record.result_json["observation_kind"] == "TIMEOUT"
+    assert calls == [ORDER_ID] * 3 + [absent_id] * 3
+
+
+def test_scheduler_distinguishes_worker_start_from_physical_dispatch(subject):
+    from app.ai_core.schemas import ReadTaskSpec
+    from app.ai_core.task_graph import validate_read_task_graph
+    from app.ai_core.task_scheduler import ReadTaskScheduler
+
+    case_id = "CASE-G2"
+    admission = SharedReadAdmission(
+        get_engine(), SharedReadScope(subject, case_id, 1, "count", frozenset({"get_order"}))
+    )
+    scheduler = ReadTaskScheduler(shared_admission=admission, session_id=subject, case_id=case_id)
+    graph = validate_read_task_graph(
+        [ReadTaskSpec(task_id="order", tool_name="get_order", args={"order_id": ORDER_ID})]
+    )
+    physical = scheduler.execute_graph(graph)
+    cached = scheduler.execute_graph(graph)
+    assert physical.started_count == cached.started_count == 1
+    assert physical.physical_dispatch_count == 1 and physical.cache_hit_count == 0
+    assert cached.physical_dispatch_count == 0 and cached.cache_hit_count == 1
+    assert cached.flight_follower_count == physical.flight_follower_count == 0
+    with get_sessionmaker()() as db:
+        uses = sorted(db.scalars(select(SharedReadConsumer.use_kind)))
+        assert uses == ["CACHE_HIT", "PHYSICAL"]
+        (attempt,) = db.scalars(select(SharedReadAttempt)).all()
+        assert attempt.state == "COMPLETE"
+
+
+def test_managed_taskforce_uses_case_membership_and_canonical_admission(subject, monkeypatch):
+    from app.incidents.capabilities import ScopedRoleToolExecutor
+    from app.incidents.taskforce import TaskforceManager
+    from app.models.enums import TaskforceRole
+
+    monkeypatch.setenv("AGENT_SHARED_READS_ENABLED", "true")
+    get_settings.cache_clear()
+    with get_sessionmaker()() as db:
+        taskforce = TaskforceManager(db, subject)
+        reader = ScopedRoleToolExecutor(
+            role=TaskforceRole.OPERATIONS.value,
+            tool_registry=ReadToolRegistry(db, subject),
+        )
+        detached_link = IncidentCase(
+            id="link-CASE-G2",
+            case_id="CASE-G2",
+            incident_id="INC-G2",
+            session_id=subject,
+            link_reason="Fixture",
+        )
+        got = taskforce._role_read(reader, "get_order", {"order_id": ORDER_ID}, detached_link)
+        assert got.status == "OK" and got.shared_attempt_id and got.shared_use == "PHYSICAL"
+        with get_sessionmaker().begin() as mutator:
+            mutator.delete(mutator.get(IncidentCase, detached_link.id))
+        denied = taskforce._role_read(reader, "get_order", {"order_id": ORDER_ID}, detached_link)
+        assert denied.status == "ERROR"
+        assert denied.data["error_code"] == "SHARED_READ_INCIDENT_MEMBERSHIP_UNAVAILABLE"
+        (consumer,) = db.scalars(select(SharedReadConsumer)).all()
+        assert consumer.case_id == "CASE-G2" and consumer.attempt_id == got.shared_attempt_id
+
+
+def _crash_during_shared_read(sid, after_dispatch):
+    import os
+
+    count = 0
+
+    def guard(_stage):
+        nonlocal count
+        count += 1
+        if count == 2 and not after_dispatch:
+            os._exit(71)
+
+    def dispatched():
+        os._exit(72)
+
+    admission = SharedReadAdmission(
+        get_engine(), SharedReadScope(sid, "CASE-G2", 1, "crash", frozenset({"get_order"}))
+    )
+    admission.read("get_order", {"order_id": ORDER_ID}, dispatched, deadline=None, guard=guard)
+
+
+@pytest.mark.parametrize("after_dispatch", [False, True])
+def test_process_loss_reconciles_reservation_and_never_reuses_abandoned_result(
+    subject, after_dispatch
+):
+    from datetime import timedelta
+
+    ctx = multiprocessing.get_context("spawn")
+    worker = ctx.Process(target=_crash_during_shared_read, args=(subject, after_dispatch))
+    worker.start()
+    try:
+        worker.join(15)
+        assert worker.exitcode == (72 if after_dispatch else 71)
+    finally:
+        if worker.is_alive():
+            worker.terminate()
+            worker.join(5)
+
+    service = SharedReadAdmission(
+        get_engine(),
+        SharedReadScope(subject, "CASE-G2", 1, "retry", frozenset({"get_order"})),
+        logical_limit=2 if after_dispatch else 1,
+    )
+    args = {"order_id": ORDER_ID}
+    calls = []
+
+    def perform():
+        calls.append(ORDER_ID)
+        return _read_order(subject)
+
+    if after_dispatch:
+        with pytest.raises(PermissionError, match="SHARED_READ_PRIOR_OWNER_UNCERTAIN"):
+            service.read("get_order", args, perform, deadline=None, guard=None)
+    assert calls == []
+
+    with get_sessionmaker().begin() as db:
+        original = db.scalar(select(SharedReadConsumer).where(SharedReadConsumer.run_id == "crash"))
+        assert original is not None
+        if after_dispatch:
+            assert original.use_kind == "PHYSICAL"
+            prior = db.get(SharedReadAttempt, original.attempt_id)
+            assert prior.state == "RUNNING" and prior.result_json is None
+            prior.started_at = datetime.now(UTC) - timedelta(seconds=31)
+        else:
+            assert original.use_kind == "REQUESTED"
+            assert original.attempt_id is None
+            original.reserved_until = datetime.now(UTC) - timedelta(seconds=1)
+
+    result = service.read("get_order", args, perform, deadline=None, guard=None)
+    assert calls == [ORDER_ID] and result.shared_use == "PHYSICAL"
+    with pytest.raises(PermissionError, match="SHARED_LOGICAL_READ_LIMIT"):
+        service.read("get_order", args, perform, deadline=None, guard=None)
+    with get_sessionmaker()() as db:
+        rows = db.scalars(select(SharedReadConsumer)).all()
+        spent = [row for row in rows if row.use_kind == "PHYSICAL"]
+        refunded = [row for row in rows if row.use_kind == "REFUNDED_NOT_STARTED"]
+        assert len(spent) == (2 if after_dispatch else 1)
+        assert len(refunded) == 1
+        if after_dispatch:
+            old = db.scalar(select(SharedReadAttempt).where(SharedReadAttempt.state == "UNKNOWN"))
+            assert old is not None and old.result_json is None
+
+
+@pytest.mark.parametrize(
+    ("scope_attested", "read_use", "credential_scope", "expected"),
+    [
+        (False, "PHYSICAL", "OWNED_SANDBOX", False),
+        (True, "CACHE_HIT", "OWNED_SANDBOX", False),
+        (True, "FLIGHT_FOLLOWER", "OWNED_SANDBOX", False),
+        (True, "PHYSICAL", "SHARED_SANDBOX", False),
+        (True, "PHYSICAL", "OWNED_SANDBOX", True),
+    ],
+)
+def test_packet_provenance_never_promotes_reused_missing_or_shared_authority(
+    scope_attested, read_use, credential_scope, expected
+):
+    fact = packet_fact(
+        evidence_id="OBS-G2",
+        kind="OBSERVED_FACT",
+        tool="get_payment_record",
+        source="FIXTURE",
+        observed_at="2026-12-01T00:00:00Z",
+        scope_attested=scope_attested,
+        read_use=read_use,
+        payload={
+            "credential_scope": credential_scope,
+            "payment": {
+                "payment_id": PAYMENT_ID,
+                "authority_verified": True,
+                "authoritative_success": True,
+                "private_notes": "synthetic test marker",
+            },
+        },
+    )
+    assert fact["data"]["payment"] == {
+        "payment_id": PAYMENT_ID,
+        "authority_verified": expected,
+        "authoritative_success": expected,
+    }
+
+
+def test_finance_keeps_refund_exposure_on_conflicting_unversioned_history():
+    from app.ai_core.agents.finance.evidence import ExtractedFinancialBundle, ExtractedRefundFact
+
+    initial = ExtractedRefundFact(
+        refund_id="REFUND-G2",
+        payment_id=PAYMENT_ID,
+        order_id=ORDER_ID,
+        status="PENDING",
+        amount_minor=1000,
+        currency="VND",
+        evidence_id="OBS-PENDING",
+        source="SIM_REFUNDS_DB",
+    )
+    state = ExtractedFinancialBundle()
+    state.record_refund(initial)
+    state.record_refund(replace(initial, status="FAILED", amount_minor=900, evidence_id="OBS-FAIL"))
+    state.record_refund(replace(initial, status="SUCCEEDED", evidence_id="OBS-SUCCESS"))
+    projection = state.refunds[initial.refund_id]
+    assert projection.status == "UNKNOWN"
+    assert projection.amount_minor == 1000
+    assert projection.evidence_id == "OBS-PENDING"

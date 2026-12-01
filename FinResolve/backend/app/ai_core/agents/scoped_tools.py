@@ -29,7 +29,7 @@ from app.ai_core.agents.state import (
     AuthoritativeObservation,
     ExecutedToolCallRecord,
 )
-from app.ai_core.observation import classify_observation
+from app.ai_core.observation import classify_observation, commerce_scope_expectation
 from app.ai_core.schemas import ALLOWED_READ_TOOLS, FORBIDDEN_PRIVILEGE_KEYS, ReadTaskSpec
 from app.ai_core.shared_reads import SharedReadAdmission, SharedReadScope
 from app.ai_core.task_graph import validate_read_task_graph
@@ -505,10 +505,17 @@ class ScopedAgentToolExecutor:
     ) -> ScopedToolOutcome:
         tool_name = req.tool_name
         canonical_key = canonicalize_tool_args(tool_name, req.args)
+        scope = None
+        if self._state.source_system == "COMMERCE_HTTP":
+            with get_sessionmaker()() as db:
+                scope = commerce_scope_expectation(
+                    db, self._state.session_id, self._state.source_binding_id
+                )
         evd_kind = AgentEvidenceKind(
             classify_observation(
                 tool_name,
                 result,
+                scope=scope,
                 allow_synthetic=not isinstance(self._backend, ReadToolRegistry),
                 expected_session=self._state.session_id,
                 expected_source=self._state.source_system,

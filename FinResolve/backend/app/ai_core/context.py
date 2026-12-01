@@ -347,6 +347,7 @@ class ContextBuilder:
                     if isinstance(row.payload.get("data"), dict)
                     else {},
                     read_use=row.payload.get("read_use"),
+                    scope_attested=row.payload.get("scope_attested") is True,
                 )
                 for row in context.authoritative_facts
             )

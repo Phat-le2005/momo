@@ -323,6 +323,9 @@ class BatchExecutionResult:
     total_queue_wait_ms: int = 0
     scheduling_mode: SchedulingMode = "dependency_ready"
     replan_notes: tuple[str, ...] = field(default_factory=tuple)
+    physical_dispatch_count: int = 0
+    cache_hit_count: int = 0
+    flight_follower_count: int = 0
 
 
 class ReadTaskScheduler:
@@ -439,6 +442,7 @@ class ReadTaskScheduler:
         inflight_lock = threading.Lock()
         inflight_count = 0
         started_tasks: dict[str, datetime] = {}
+        physical_dispatches: set[str] = set()
 
         def _remaining_seconds() -> float | None:
             if deadline_monotonic is None:
@@ -671,17 +675,26 @@ class ReadTaskScheduler:
 
                 t_start = datetime.now(UTC)
                 t0_ns = time.perf_counter_ns()
+
+                def dispatch() -> ToolResult:
+                    with inflight_lock:
+                        physical_dispatches.add(task.task_id)
+                    return self._run_isolated_read(
+                        task.tool_name,
+                        resolved_args,
+                        timeout_seconds=_remaining_seconds(),
+                        simulate_timeout=simulate_timeout,
+                    )
+
                 try:
+                    if self._shared_admission is None:
+                        with inflight_lock:
+                            physical_dispatches.add(task.task_id)
                     if self._shared_admission is not None:
                         res = self._shared_admission.execute(
                             task.tool_name,
                             resolved_args,
-                            lambda: self._run_isolated_read(
-                                task.tool_name,
-                                resolved_args,
-                                timeout_seconds=_remaining_seconds(),
-                                simulate_timeout=simulate_timeout,
-                            ),
+                            dispatch,
                             deadline_monotonic,
                             shared_guard,
                             refresh_ticket=tickets.get(task.task_id),
@@ -1039,6 +1052,11 @@ class ReadTaskScheduler:
         skipped_count = len(ordered_outcomes) - started_count
         wall_ms = max(0, int((time.perf_counter_ns() - batch_start_ns) / 1_000_000))
 
+        with inflight_lock:
+            physical_dispatch_count = len(physical_dispatches)
+        shared_uses = [
+            o.tool_result.shared_use for o in ordered_outcomes if o.tool_result is not None
+        ]
         batch_result = BatchExecutionResult(
             batch_id=batch_id,
             graph_depth=graph.depth,
@@ -1061,6 +1079,9 @@ class ReadTaskScheduler:
             total_queue_wait_ms=total_queue_wait_ms,
             scheduling_mode=self._scheduling_mode,
             replan_notes=tuple(replan_notes),
+            physical_dispatch_count=physical_dispatch_count,
+            cache_hit_count=shared_uses.count("CACHE_HIT"),
+            flight_follower_count=shared_uses.count("FLIGHT_FOLLOWER"),
         )
 
         if abort_error is not None:
@@ -1071,7 +1092,8 @@ class ReadTaskScheduler:
                 json.dumps(
                     {
                         "batch_id": batch_result.batch_id,
-                        "started_reads": started_count,
+                        "started_tasks": started_count,
+                        "physical_dispatches": physical_dispatch_count,
                         "completed_reads": completed_count,
                         "tasks": [
                             {

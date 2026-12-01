@@ -122,7 +122,8 @@ def _project(raw: dict[str, Any], *, depth: int = 0, attested: bool = False) -> 
     payload = {
         key: value for key, value in raw.items() if key in _FIELDS and _valid_value(key, value)
     }
-    if not attested or payload.get("credential_scope") == "SHARED_SANDBOX":
+    attested = attested and payload.get("credential_scope") != "SHARED_SANDBOX"
+    if not attested:
         for flag in ("authoritative_success", "authority_verified"):
             if flag in payload:
                 payload[flag] = False
@@ -147,8 +148,14 @@ def packet_fact(
     payload: dict[str, Any],
     version: int | None = None,
     read_use: str | None = None,
+    scope_attested: bool = False,
 ) -> dict[str, Any]:
-    projected = {} if kind in _ADVISORY else _project(payload, attested=kind == "OBSERVED_FACT")
+    fresh_authority = (
+        kind == "OBSERVED_FACT"
+        and scope_attested
+        and read_use not in {"CACHE_HIT", "FLIGHT_FOLLOWER"}
+    )
+    projected = {} if kind in _ADVISORY else _project(payload, attested=fresh_authority)
     return {
         "evidence_id": evidence_id,
         "kind": kind,
@@ -218,6 +225,7 @@ def specialist_packet(
                 payload=obs.payload_copy(),
                 version=obs.data_version,
                 read_use=obs.read_use,
+                scope_attested=obs.scope_attested,
             )
             for obs in observations
         ),
