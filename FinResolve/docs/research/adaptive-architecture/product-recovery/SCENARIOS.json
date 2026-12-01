@@ -1,0 +1,156 @@
+{
+  "source": "Synthetic simulator on PostgreSQL with a standalone worker; model via HTTPX MockTransport",
+  "measurement_caveat": "One matched fixture per arm. Reference cost is a G1 pricebook estimate from scripted usage.",
+  "browser": {
+    "engine": "Chromium headless",
+    "adapt": true,
+    "tool": true,
+    "title": "Agent Console — FinResolve Observability",
+    "buttons": 36,
+    "alerts": [],
+    "runInURL": true,
+    "consoleHttpStatuses": [
+      [
+        "/api/v1/agent-console/runs",
+        200
+      ],
+      [
+        "/api/v1/agent-console/overview",
+        200
+      ],
+      [
+        "/api/v1/agent-console/runs",
+        200
+      ],
+      [
+        "/api/v1/agent-console/overview",
+        200
+      ],
+      [
+        "/api/v1/agent-console/runs/RUN",
+        200
+      ],
+      [
+        "/api/v1/agent-console/runs/RUN",
+        200
+      ],
+      [
+        "/api/v1/agent-console/runs/RUN/events",
+        200
+      ],
+      [
+        "/api/v1/agent-console/runs/RUN/events",
+        200
+      ]
+    ]
+  },
+  "standalone_worker": {
+    "standalone_worker": true,
+    "http_explicit_demo_approval": true,
+    "investigation_event_kinds": [
+      "JOB_QUEUED",
+      "JOB_CLAIMED",
+      "STATE_TRANSITION",
+      "ACTION_PROPOSED",
+      "STATE_TRANSITION",
+      "ADAPTIVE_PLAN_STEP",
+      "ADAPTIVE_TOOL_RESULT",
+      "ADAPTIVE_TOOL_RESULT",
+      "ADAPTIVE_INVESTIGATION_FINISHED",
+      "ADAPTIVE_TOOL_RESULT",
+      "ACTION_PROPOSED",
+      "INVESTIGATION_COMPLETED"
+    ],
+    "verification_events": [
+      [
+        "VERIFICATION_PASSED",
+        "PASSED"
+      ],
+      [
+        "VERIFICATION_COMPLETED",
+        "PASSED"
+      ]
+    ],
+    "independent_verdict": "PASSED"
+  },
+  "integrated_recovery": {
+    "console_status": 200,
+    "explicit_approval": 200,
+    "independent_verdict": "PASSED",
+    "final_case": "RESOLVED"
+  },
+  "cross_domain_profiles": [
+    {
+      "profile": "deterministic",
+      "selected": null,
+      "request": [],
+      "logical_reads": 4,
+      "physical_reads": 4,
+      "llm_calls": 0,
+      "accounted_tokens": 0,
+      "reference_cost_usd": 0.0,
+      "elapsed_ms": 590.494,
+      "stop": "WAITING_APPROVAL"
+    },
+    {
+      "profile": "single_agent",
+      "selected": "get_refund_history",
+      "request": [
+        {
+          "bytes": 672,
+          "local_input_bound": 928
+        }
+      ],
+      "logical_reads": 3,
+      "physical_reads": 3,
+      "llm_calls": 1,
+      "accounted_tokens": 40,
+      "reference_cost_usd": 6e-05,
+      "elapsed_ms": 537.797,
+      "stop": "WAITING_EVIDENCE"
+    },
+    {
+      "profile": "adaptive",
+      "selected": "get_refund_history",
+      "request": [
+        {
+          "bytes": 672,
+          "local_input_bound": 928
+        }
+      ],
+      "logical_reads": 4,
+      "physical_reads": 4,
+      "llm_calls": 1,
+      "accounted_tokens": 40,
+      "reference_cost_usd": 6e-05,
+      "elapsed_ms": 614.113,
+      "stop": "WAITING_APPROVAL"
+    },
+    {
+      "profile": "adaptive_reread",
+      "selected": "get_payment_record",
+      "request": [
+        {
+          "bytes": 672,
+          "local_input_bound": 928
+        }
+      ],
+      "logical_reads": 3,
+      "physical_reads": 3,
+      "llm_calls": 1,
+      "accounted_tokens": 40,
+      "reference_cost_usd": 6e-05,
+      "elapsed_ms": 518.24,
+      "stop": "REVIEW_REQUIRED"
+    }
+  ],
+  "real_model_requests": 0,
+  "live_financial_mutations": 0,
+  "additional_guards": [
+    "uncertain refund routes deterministic Risk without a proposal",
+    "new refund exposure after approval blocks execution",
+    "stale model receipt blocks publication",
+    "incident cap stops admission",
+    "weak signal uses zero model calls"
+  ]
+}

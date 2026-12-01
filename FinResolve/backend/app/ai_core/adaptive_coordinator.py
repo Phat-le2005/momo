@@ -31,14 +31,27 @@ from app.monitoring.detectors import DetectedAnomaly
 class ShadowReport:
     outcome: str = "WAITING_EVIDENCE"
     triage: str = ""
+    run_id: str = ""
     obligations: list[DecisionObligation] = field(default_factory=list)
     trace: list[dict[str, Any]] = field(default_factory=list)
     logical_reads: int = 0
     physical_reads: int = 0
     llm_calls: int = 0
+    accounted_tokens: int = 0
+    reference_cost_usd: float | None = 0.0
     elapsed_ms: float = 0.0
     # An advisory code only. This type has no executable action, approval or mutation payload.
     recommendation: str | None = None
+    recovery: RecoveryReceipt | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class RecoveryReceipt:
+    access: ShadowAccess
+    order: ToolResult
+    payment: ToolResult
+    refunds: ToolResult
+    webhook_event: str | None
 
 
 class AdaptiveShadowCoordinator:
@@ -57,7 +70,7 @@ class AdaptiveShadowCoordinator:
     ) -> ShadowReport:
         start = time.perf_counter()
         access = ShadowAccess(case_id, incident_id, DeadlineController(20))
-        report = ShadowReport()
+        report = ShadowReport(run_id=access.scope.run_id)
         try:
             if anomaly.affected_order_id != access.scope.order_id or (
                 anomaly.affected_payment_id is not None
@@ -78,6 +91,7 @@ class AdaptiveShadowCoordinator:
         ):
             report.outcome = "FENCED_OR_UNAVAILABLE"
             report.recommendation = None
+            report.recovery = None
             report.obligations.clear()
         except (GatewayError, RetryableProviderError, ValueError):
             report.outcome = "WAITING_EVIDENCE"
@@ -110,17 +124,25 @@ class AdaptiveShadowCoordinator:
                 )
                 or 0
             )
-            report.llm_calls = (
-                db.scalar(
-                    select(func.count())
-                    .select_from(GeminiAttempt)
-                    .where(
+            attempts = list(
+                db.scalars(
+                    select(GeminiAttempt).where(
                         GeminiAttempt.budget_task_id == access.scope.run_id,
+                        GeminiAttempt.budget_session_id == access.scope.session_id,
                         GeminiAttempt.kind == "GENERATE",
                         GeminiAttempt.status.in_(("SUCCESS", "FAILED", "UNKNOWN")),
                     )
                 )
-                or 0
+            )
+            report.llm_calls = len(attempts)
+            report.accounted_tokens = sum(
+                (item.accounted_input or 0) + (item.accounted_output or 0) for item in attempts
+            )
+            costs = [item.paid_estimate_usd for item in attempts]
+            report.reference_cost_usd = (
+                None
+                if any(c is None for c in costs)
+                else float(sum(c for c in costs if c is not None))
             )
         report.elapsed_ms = round((time.perf_counter() - start) * 1000, 3)
         return report
@@ -142,6 +164,8 @@ class AdaptiveShadowCoordinator:
                     "stage": "read",
                     "role": role.value,
                     "tool": read.value,
+                    "task_id": node.task_id,
+                    "lifecycle": node.lifecycle_state,
                     "status": result.status if result else node.lifecycle_state,
                     "duration_ms": node.duration_ms,
                     "physical": bool(result and result.shared_use == "PHYSICAL"),
@@ -227,21 +251,28 @@ class AdaptiveShadowCoordinator:
             report.outcome = "NO_ACTION"
             return
 
-        if triage.requires_llm:
+        if (
+            triage.requires_llm
+            and self._planner is None
+            and anomaly.detector_code not in {"D02", "D08"}
+        ):
+            report.obligations.append(DecisionObligation("reasoning_capability", "UNAVAILABLE"))
+            return
+        if triage.requires_llm and self._planner is not None and anomaly.detector_code != "D02":
             role = (
                 ShadowRole.FINANCE
                 if anomaly.detector_code in {"D01", "D02", "D08"}
                 else ShadowRole.LEAD
             )
             offered = ShadowRead.REFUNDS if role is ShadowRole.FINANCE else ShadowRead.PAYMENT
-            if self._planner is None:
-                report.obligations.append(DecisionObligation("reasoning_capability", "UNAVAILABLE"))
-                return
             began = time.perf_counter()
             try:
                 decision = access.reason(
                     role=role,
                     offered=offered,
+                    alternative=ShadowRead.PAYMENT
+                    if role is ShadowRole.FINANCE
+                    else ShadowRead.ORDER,
                     payment_verified=True,
                     planner=self._planner,
                     registry=self._agents,
@@ -259,6 +290,12 @@ class AdaptiveShadowCoordinator:
                 )
             if not access.current_pair(order, payment):
                 raise PermissionError("SHADOW_STALE_AFTER_REASONING")
+            alternative = ShadowRead.PAYMENT if role is ShadowRole.FINANCE else ShadowRead.ORDER
+            if access.accepts(decision, alternative):
+                self._acquire(access, report, role, alternative)
+                report.outcome = "REVIEW_REQUIRED"
+                report.obligations.append(DecisionObligation("additional_review", "UNAVAILABLE"))
+                return
             if not access.accepts(decision, offered):
                 report.obligations.append(DecisionObligation("validated_next_read", "UNAVAILABLE"))
                 return
@@ -267,7 +304,8 @@ class AdaptiveShadowCoordinator:
                 report.outcome = "REVIEW_REQUIRED"
                 return
 
-        refunds = self._acquire(access, report, ShadowRole.FINANCE, ShadowRead.REFUNDS).get(
+        refund_role = ShadowRole.RISK if anomaly.detector_code == "D02" else ShadowRole.FINANCE
+        refunds = self._acquire(access, report, refund_role, ShadowRead.REFUNDS).get(
             ShadowRead.REFUNDS
         )
         if (
@@ -324,3 +362,4 @@ class AdaptiveShadowCoordinator:
             and anomaly.detector_code in {"D01", "D08"}
         ):
             report.recommendation = "REVIEW_ORDER_SYNC"
+            report.recovery = RecoveryReceipt(access, order, payment, refunds, webhook)

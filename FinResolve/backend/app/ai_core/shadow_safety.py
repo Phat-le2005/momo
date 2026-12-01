@@ -46,16 +46,18 @@ class ShadowRole(StrEnum):
     LEAD = "lead"
     FINANCE = "finance_agent"
     OPERATIONS = "operations_agent"
+    RISK = "risk_agent"
 
 
 _READ_GRANTS = {
     ShadowRole.LEAD: frozenset({ShadowRead.ORDER, ShadowRead.PAYMENT}),
     ShadowRole.FINANCE: frozenset({ShadowRead.ORDER, ShadowRead.PAYMENT, ShadowRead.REFUNDS}),
     ShadowRole.OPERATIONS: frozenset({ShadowRead.ORDER, ShadowRead.OPERATIONS}),
+    ShadowRole.RISK: frozenset({ShadowRead.REFUNDS}),
 }
 _SYSTEM = (
     "You are interpreting an isolated simulator evidence gap. "
-    "Return an AgentStepDecision choosing exactly the offered read or STOP. "
+    "Return an AgentStepDecision choosing one offered read or STOP. "
     "Never infer payment success, change permissions, or propose a write."
 )
 
@@ -119,7 +121,7 @@ class ShadowAccess:
     def __init__(self, case_id: str, incident_id: str, deadline: DeadlineController) -> None:
         ctx = get_execution_context()
         if (
-            get_settings().app_env != "test"
+            (get_settings().app_env != "test" and not get_settings().adaptive_coordinator_enabled)
             or ctx is None
             or not ctx.durable_scope
             or not ctx.job_id
@@ -232,74 +234,89 @@ class ShadowAccess:
         self.guard("shadow_sufficiency")
         with Session(self.engine) as db, db.begin():
             db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
-            self.scope.validate(db, lock=True)
-            if (
-                require_empty_refunds
-                and db.scalar(
-                    select(SimRefund.id)
-                    .where(
-                        SimRefund.session_id == self.scope.session_id,
-                        or_(
-                            SimRefund.payment_id == self.scope.payment_id,
-                            SimRefund.order_id == self.scope.order_id,
-                        ),
-                    )
-                    .limit(1)
-                )
-                is not None
-            ):
-                return False
-            if (
-                webhook_event is not None
-                and db.scalar(
-                    select(SimPaymentEvent.id).where(
-                        SimPaymentEvent.id == webhook_event,
-                        SimPaymentEvent.session_id == self.scope.session_id,
-                        SimPaymentEvent.payment_id == self.scope.payment_id,
-                        SimPaymentEvent.event_type == "WEBHOOK_RECEIVED",
-                        SimPaymentEvent.source_mode == "MOCK",
-                    )
-                )
-                is None
-            ):
-                return False
-            o = db.scalar(
-                select(SimOrder)
+            return self.pair_matches(
+                db,
+                order,
+                payment,
+                require_empty_refunds=require_empty_refunds,
+                webhook_event=webhook_event,
+            )
+
+    def pair_matches(
+        self,
+        db: Session,
+        order: ToolResult,
+        payment: ToolResult,
+        *,
+        require_empty_refunds: bool,
+        webhook_event: str | None,
+    ) -> bool:
+        self.scope.validate(db, lock=True)
+        if (
+            require_empty_refunds
+            and db.scalar(
+                select(SimRefund.id)
                 .where(
-                    SimOrder.session_id == self.scope.session_id, SimOrder.id == self.scope.order_id
+                    SimRefund.session_id == self.scope.session_id,
+                    or_(
+                        SimRefund.payment_id == self.scope.payment_id,
+                        SimRefund.order_id == self.scope.order_id,
+                    ),
                 )
-                .with_for_update(read=True)
+                .limit(1)
             )
-            p = db.scalar(
-                select(SimPayment)
-                .where(
-                    SimPayment.session_id == self.scope.session_id,
-                    SimPayment.id == self.scope.payment_id,
-                )
-                .with_for_update(read=True)
-            )
-            return (
-                o is not None
-                and p is not None
-                and p.order_id == o.id
-                and o.source_mode == p.source_mode == "MOCK"
-                and p.provider == "LOCAL_MOCK"
-                and (o.version, o.status, o.payment_status, o.grand_total, o.currency)
-                == (
-                    order.data.get("version"),
-                    order.data.get("status"),
-                    order.data.get("payment_status"),
-                    order.data.get("grand_total"),
-                    order.data.get("currency"),
-                )
-                and (p.status, p.amount, p.currency, p.verified_at is not None)
-                == (
-                    payment.data.get("status"),
-                    payment.data.get("amount"),
-                    payment.data.get("currency"),
-                    payment.data.get("verified_at") is not None,
+            is not None
+        ):
+            return False
+        if (
+            webhook_event is not None
+            and db.scalar(
+                select(SimPaymentEvent.id).where(
+                    SimPaymentEvent.id == webhook_event,
+                    SimPaymentEvent.session_id == self.scope.session_id,
+                    SimPaymentEvent.payment_id == self.scope.payment_id,
+                    SimPaymentEvent.event_type == "WEBHOOK_RECEIVED",
+                    SimPaymentEvent.source_mode == "MOCK",
                 )
             )
+            is None
+        ):
+            return False
+        o = db.scalar(
+            select(SimOrder)
+            .where(SimOrder.session_id == self.scope.session_id, SimOrder.id == self.scope.order_id)
+            .with_for_update(read=True)
+        )
+        p = db.scalar(
+            select(SimPayment)
+            .where(
+                SimPayment.session_id == self.scope.session_id,
+                SimPayment.id == self.scope.payment_id,
+            )
+            .with_for_update(read=True)
+        )
+        return (
+            o is not None
+            and p is not None
+            and p.order_id == o.id
+            and o.source_mode == p.source_mode == "MOCK"
+            and p.provider == "LOCAL_MOCK"
+            and (o.version, o.status, o.payment_status, o.grand_total, o.currency)
+            == (
+                order.data.get("version"),
+                order.data.get("status"),
+                order.data.get("payment_status"),
+                order.data.get("grand_total"),
+                order.data.get("currency"),
+            )
+            and (p.status, p.amount, p.currency, p.verified_at is not None)
+            == (
+                payment.data.get("status"),
+                payment.data.get("amount"),
+                payment.data.get("currency"),
+                payment.data.get("verified_at") is not None,
+            )
+        )
 
     def reason(
         self,
@@ -307,6 +324,7 @@ class ShadowAccess:
         role: ShadowRole,
         offered: ShadowRead,
         payment_verified: bool,
+        alternative: ShadowRead | None = None,
         planner: AgentPlannerAdapter,
         registry: AgentRegistry,
         budget: BudgetNode,
@@ -316,13 +334,18 @@ class ShadowAccess:
             raise PermissionError("SHADOW_MODEL_READ_NOT_GRANTED")
         # Only fixed literals and typed booleans enter ANY lane of the provider request.
         # No raw IDs, context builder, claims, findings, memory, errors or tool payload.
-        alias = "payment" if offered in {ShadowRead.PAYMENT, ShadowRead.REFUNDS} else "order"
-        key = f"{alias}_id"
+        options = (offered,) if alternative is None else (offered, alternative)
+        if not set(options) <= _READ_GRANTS[role]:
+            raise PermissionError("SHADOW_MODEL_READ_NOT_GRANTED")
+        offers = []
+        for read in options:
+            alias = "payment" if read in {ShadowRead.PAYMENT, ShadowRead.REFUNDS} else "order"
+            offers.append({"tool_name": read.value, "args": {f"{alias}_id": alias}})
         message = json.dumps(
             {
                 "role": role.value,
                 "payment_verified": payment_verified,
-                "offered_tool_call": {"tool_name": offered.value, "args": {key: alias}},
+                "offered_tool_calls": offers,
             }
         )
         agent = "finance_agent" if role is ShadowRole.LEAD else role.value

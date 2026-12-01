@@ -187,6 +187,20 @@ class PolicyEngine:
                     checked,
                 )
 
+            if (
+                isinstance(validated_params, OrderSyncActionParams)
+                and validated_params.recovery_skill is not None
+                and (
+                    case_obj.source_system != "SIMULATOR" or case_obj.source_binding_id is not None
+                )
+            ):
+                return self._deny(
+                    contract,
+                    "RECOVERY_SKILL_SOURCE_CHANGED",
+                    "Recovery skill requires a simulator-only Case",
+                    checked,
+                )
+
             # Check for any active (non-cleared) HOLD_ACTION RiskSignal on this Case
             hold_signals = list(
                 self._db.scalars(
@@ -249,11 +263,21 @@ class PolicyEngine:
 
         # 6. Action-specific live DB preconditions
         if isinstance(validated_params, OrderSyncActionParams):
+            if (proposal.investigation_run_id or "").startswith(
+                "SHADOW-"
+            ) and validated_params.recovery_skill is None:
+                return self._deny(
+                    contract,
+                    "RECOVERY_SKILL_BINDING_REQUIRED",
+                    "Coordinator proposals require their versioned recovery binding",
+                    checked,
+                )
             return self._evaluate_order_sync(
                 contract=contract,
                 params=validated_params,
                 checked=checked,
                 lock_rows=lock_rows,
+                case_id=proposal.case_id,
             )
         if isinstance(validated_params, RefundActionParams):
             return self._evaluate_refund(
@@ -283,6 +307,7 @@ class PolicyEngine:
         params: OrderSyncActionParams,
         checked: list[str],
         lock_rows: bool,
+        case_id: str | None,
     ) -> PolicyEvaluationResult:
         stmt_order = select(SimOrder).where(
             SimOrder.id == params.order_id,
@@ -408,6 +433,63 @@ class PolicyEngine:
                 checked,
             )
         checked.append("order_status_is_pending_and_unpaid")
+        if params.recovery_skill is not None:
+            from sqlalchemy import or_
+
+            from app.models import IncidentCase, SimPaymentEvent, SupervisorState
+
+            skill = params.recovery_skill
+            state = self._db.get(SupervisorState, self._session_id, populate_existing=True)
+            link = self._db.scalar(
+                select(IncidentCase)
+                .where(
+                    IncidentCase.case_id == case_id,
+                    IncidentCase.session_id == self._session_id,
+                    IncidentCase.incident_id == skill.incident_id,
+                )
+                .with_for_update(read=True)
+            )
+            any_refund = self._db.scalar(
+                select(SimRefund.id)
+                .where(
+                    SimRefund.session_id == self._session_id,
+                    or_(SimRefund.payment_id == payment.id, SimRefund.order_id == order.id),
+                )
+                .limit(1)
+            )
+            webhook_missing = (
+                skill.webhook_event_id is not None
+                and self._db.scalar(
+                    select(SimPaymentEvent.id).where(
+                        SimPaymentEvent.id == skill.webhook_event_id,
+                        SimPaymentEvent.session_id == self._session_id,
+                        SimPaymentEvent.payment_id == payment.id,
+                        SimPaymentEvent.event_type == "WEBHOOK_RECEIVED",
+                        SimPaymentEvent.source_mode == "MOCK",
+                    )
+                )
+                is None
+            )
+            if (
+                not self._settings.adaptive_coordinator_enabled
+                or case_id is None
+                or state is None
+                or state.world_epoch != skill.world_epoch
+                or link is None
+                or link.causal_factors_json.get("order_id") != order.id
+                or link.causal_factors_json.get("payment_id") != payment.id
+                or payment.provider != "LOCAL_MOCK"
+                or payment.verified_at.isoformat() != skill.payment_verified_at
+                or any_refund is not None
+                or webhook_missing
+            ):
+                return self._deny(
+                    contract,
+                    "RECOVERY_SKILL_PRECONDITION_CHANGED",
+                    "Scoped LOCAL_MOCK recovery conditions changed",
+                    checked,
+                )
+            checked.append("local_mock_order_sync_v1_current")
 
         return PolicyEvaluationResult(
             allowed=True,

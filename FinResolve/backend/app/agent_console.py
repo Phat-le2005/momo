@@ -266,7 +266,9 @@ def load_runs(db: Session, session: DemoSession) -> tuple[int, dict[str, Run]]:
                         ce.type,
                         ce.created_at,
                         f"Hồ sơ: {ce.type}",
-                        payload.get("decision_summary") or payload.get("reason"),
+                        payload.get("decision_summary")
+                        or payload.get("reason")
+                        or payload.get("stop_reason"),
                         payload,
                     )
                 )
@@ -529,6 +531,13 @@ def envelopes(
             "execution": ("ACTION_EXECUTOR", "execution"),
             "verification": ("VERIFIER", "verifier"),
         }[event_stage(event.kind)]
+        if event.kind.startswith("ADAPTIVE_") and p.get("role") in {
+            "lead",
+            "finance_agent",
+            "operations_agent",
+            "risk_agent",
+        }:
+            actor = p["role"].upper()
         status = str(p.get("status") or p.get("verdict") or "INFO")
         if "FAILED" in event.kind or "TIMEOUT" in event.kind:
             status = "FAILED" if "FAILED" in event.kind else "UNKNOWN"
@@ -554,7 +563,8 @@ def envelopes(
                 status=status,
                 title_vi=sanitize(event.title),
                 decision_summary=sanitize(event.detail),
-                tool_name=p.get("tool_name"),
+                tool_name=p.get("tool_name")
+                or (p.get("tool") if event.kind == "ADAPTIVE_TOOL_RESULT" else None),
                 sanitized_arguments=arguments if isinstance(arguments, dict) else None,
                 sanitized_result=p.get("result") if isinstance(p.get("result"), dict) else observed,
                 evidence_refs=[p["evidence_id"]] if p.get("evidence_id") else [],

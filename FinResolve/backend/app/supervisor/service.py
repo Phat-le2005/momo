@@ -1883,6 +1883,8 @@ def process_next_supervisor_job(
     eff_worker = worker_id or f"sup-{uuid.uuid4().hex[:8]}"
     maker = get_sessionmaker()
 
+    from app.ai_core.adaptive_integration import enabled_for_case, investigate
+
     claimed_job_id: str | None = None
     claimed_session_id = ""
     claimed_world_epoch = 1
@@ -2064,7 +2066,17 @@ def process_next_supervisor_job(
                     "VERIFICATION_COMPLETED",
                     f"Verifier hoàn tất kiểm chứng hậu điều kiện: {verdict_val}",
                     f"Trạng thái hồ sơ sau kiểm chứng: {case_state_val}",
-                    {"verdict": verdict_val, "case_state": case_state_val},
+                    {
+                        "verdict": verdict_val,
+                        "case_state": case_state_val,
+                        **(
+                            {"recovery": "VERIFIED_RECOVERY"}
+                            if verdict_val == "PASSED"
+                            and case_state_val == CaseState.RESOLVED.value
+                            and outcome.proposal.params_json.get("recovery_skill")
+                            else {}
+                        ),
+                    },
                 )
                 if outcome.proposal.case_id and verdict_val == "PASSED":
                     # Update linked ChallengeRun ONLY for this Case (never close Incidents!)
@@ -2163,6 +2175,14 @@ def process_next_supervisor_job(
                         f"Đã gom nhóm {len(incident_ids)} sự cố chung theo bằng chứng nhân quả "
                         "và phân công Taskforce điều tra."
                     )
+            elif claimed_case_id and enabled_for_case(exec_db, claimed_case_id, claimed_session_id):
+                adaptive = investigate(exec_db, claimed_case_id, claimed_session_id)
+                run_id = adaptive.run_id
+                steps_executed = len(adaptive.trace)
+                total_tokens_used = adaptive.accounted_tokens
+                model_mode_val = "LLM_API" if adaptive.llm_calls else "DEMO_RULES"
+                is_fallback = False
+                decision_summary = f"?i?u tra Coordinator: {adaptive.outcome}"
             elif claimed_case_id:
                 inv_started_at = datetime.now(UTC)
                 triage_route = str(claimed_payload.get("triage_route") or "")
