@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from benchmark.ai_metrics import (
     DEFAULT_INTELLIGENCE_WEIGHTS,
     SENSITIVITY_WEIGHT_PROFILES,
@@ -238,22 +237,35 @@ def test_ai_metrics_3_tracks_pass_pow_k_and_safety_non_compensation() -> None:
 
 
 def test_five_architecture_arms_and_fairness_validator() -> None:
-    """Phase 5: Verify Arms A-E definitions, honest gating & fairness validation."""
-    arms = list_architecture_arms()
-    assert len(arms) == 5
-    assert set(ARCHITECTURE_ARMS.keys()) == {
+    """Phase 5 / V3.5.0: Verify 4 official arms (A/D/E/F) + 2 technical ablation arms (B/C) & fairness validation."""
+    from benchmark.architecture_arms import (
+        OFFICIAL_ARCHITECTURE_ARMS,
+        TECHNICAL_ABLATION_ARMS,
+    )
+
+    official = list_architecture_arms(official_only=True)
+    assert len(official) == 4
+    assert set(OFFICIAL_ARCHITECTURE_ARMS.keys()) == {
         "rule_based",
-        "single_agent",
-        "single_agent_parallel",
-        "specialized_multi_agent",
-        "adaptive_multi_agent_g7",
+        "finance_only",
+        "adaptive_ac01",
+        "adaptive_egcr",
     }
+    arms = list_architecture_arms(official_only=False)
+    assert len(arms) == 6
+    assert set(TECHNICAL_ABLATION_ARMS.keys()) == {"single_agent", "single_agent_parallel"}
+    assert set(ARCHITECTURE_ARMS.keys()) == set(OFFICIAL_ARCHITECTURE_ARMS.keys()) | set(
+        TECHNICAL_ABLATION_ARMS.keys()
+    )
     assert get_architecture_arm("rule_based").status == "READY"
     assert get_architecture_arm("single_agent").status == "READY_WITH_MOCK_OR_LIVE_AUTH"
     assert get_architecture_arm("single_agent_parallel").status == "READY_WITH_MOCK_OR_LIVE_AUTH"
-    assert get_architecture_arm("specialized_multi_agent").status == "PARTIAL_ARCHITECTURE"
-    assert get_architecture_arm("specialized_multi_agent").execution_scope == "FINANCE_ONLY"
-    assert get_architecture_arm("adaptive_multi_agent_g7").status == "PARTIAL_G7_SIMULATOR_ONLY"
+    # Legacy alias compatibility
+    assert get_architecture_arm("specialized_multi_agent").architecture_id == "finance_only"
+    assert get_architecture_arm("finance_only").status == "PARTIAL_ARCHITECTURE"
+    assert get_architecture_arm("finance_only").execution_scope == "FINANCE_ONLY"
+    assert get_architecture_arm("adaptive_ac01").status == "ADAPTIVE_COORDINATOR_DEV_READY"
+    assert get_architecture_arm("adaptive_egcr").status == "EGCR_DEV_READY"
 
     from benchmark.architecture_arms import REQUIRED_FAIRNESS_MANIFEST_FIELDS
 

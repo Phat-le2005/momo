@@ -1,10 +1,13 @@
-"""5 Standardized Architecture Baselines (Arms A–E) & 23-Field Fairness Validator (V3.4.0).
+"""Four Official Architecture Arms (A/D/E/F) + Historical/Ablation Arms (B/C) & 23-Field Fairness (V3.5.0).
 
-Prompt 18.1 Hardening:
-- Arm D explicitly labeled `FINANCE_ONLY` (`PARTIAL_ARCHITECTURE`), NEVER claiming full Multi-Agent.
-- Fairness validator enforces all 23 required manifest fields, supports declared `experimental_variables`,
-  and separates `configuration_comparable`, `execution_comparable`, `sufficient_paired_samples`,
-  and `comparison_ready`.
+Official Comparison Arms (Prompt 18.3 Phase 1):
+- Arm A (`rule_based`): Deterministic BoundedAgentRuntime (0 LLM calls)
+- Arm D (`finance_only`): IndependentAgentRuntime (`finance_agent` — `FINANCE_ONLY_OFFLINE` / `MOCK` / `LIVE`)
+- Arm E (`adaptive_ac01`): AC-01 Obligation-Driven Adaptive Coordinator (`ADAPTIVE_COORDINATOR_ENABLED=true`, `AGENT_SPECIALIST_B1_ENABLED=true`, `AGENT_EGCR_ENABLED=false`)
+- Arm F (`adaptive_egcr`): AC-01 + EGCR (`ADAPTIVE_COORDINATOR_ENABLED=true`, `AGENT_SPECIALIST_B1_ENABLED=true`, `AGENT_EGCR_ENABLED=true`, AgentTask v3)
+
+Technical Ablation / Historical Arms (excluded from official A/D/E/F table):
+- Arm B (`single_agent`), Arm C (`single_agent_parallel`)
 """
 
 from __future__ import annotations
@@ -53,6 +56,7 @@ class ArchitectureArmSpec:
     requires_live_llm: bool
     target_commit_sha: str
     runtime_entrypoint: str
+    official_comparison_arm: bool = True
     feature_flags: dict[str, Any] = field(default_factory=dict)
     supported_capabilities: list[str] = field(default_factory=list)
     blockers: list[str] = field(default_factory=list)
@@ -62,7 +66,7 @@ class ArchitectureArmSpec:
         return asdict(self)
 
 
-ARCHITECTURE_ARMS: dict[str, ArchitectureArmSpec] = {
+OFFICIAL_ARCHITECTURE_ARMS: dict[str, ArchitectureArmSpec] = {
     "rule_based": ArchitectureArmSpec(
         arm_letter="A",
         architecture_id="rule_based",
@@ -72,10 +76,12 @@ ARCHITECTURE_ARMS: dict[str, ArchitectureArmSpec] = {
         requires_live_llm=False,
         target_commit_sha=TARGET_MAIN_COMMIT,
         runtime_entrypoint="app.ai_core.runtime.BoundedAgentRuntime(DeterministicDemoAdapter)",
+        official_comparison_arm=True,
         feature_flags={
             "model_mode": "DEMO_RULES",
-            "agent_parallel_tools_enabled": False,
             "adaptive_coordinator_enabled": False,
+            "agent_specialist_b1_enabled": False,
+            "agent_egcr_enabled": False,
         },
         supported_capabilities=[
             "deterministic_investigation",
@@ -84,69 +90,23 @@ ARCHITECTURE_ARMS: dict[str, ArchitectureArmSpec] = {
             "idempotent_action_execution",
         ],
         blockers=[],
-        notes="Offline zero-LLM reference baseline proving Quiet-When-Healthy efficiency.",
+        notes="Zero-LLM deterministic baseline; never fabricates structured root causes.",
     ),
-    "single_agent": ArchitectureArmSpec(
-        arm_letter="B",
-        architecture_id="single_agent",
-        display_name="Single LLM Agent (Sequential Tools)",
-        status="READY_WITH_MOCK_OR_LIVE_AUTH",
-        execution_scope="SINGLE_AGENT_SEQUENTIAL",
-        requires_live_llm=True,
-        target_commit_sha=TARGET_MAIN_COMMIT,
-        runtime_entrypoint="app.ai_core.runtime.BoundedAgentRuntime(LLMModelAdapter)",
-        feature_flags={
-            "model_mode": "GEMINI_LIVE",
-            "agent_parallel_tools_enabled": False,
-            "adaptive_coordinator_enabled": False,
-        },
-        supported_capabilities=[
-            "bounded_llm_investigation",
-            "sequential_read_tools",
-            "structured_action_proposal",
-        ],
-        blockers=["LIVE_MODEL_AUTHORIZATION_REQUIRED_FOR_LIVE_PILOT"],
-        notes="Real LLMModelAdapter path wired; offline verification uses injected mock transport, live runs require explicit authorization.",
-    ),
-    "single_agent_parallel": ArchitectureArmSpec(
-        arm_letter="C",
-        architecture_id="single_agent_parallel",
-        display_name="Single LLM Agent + B1 Parallel Read DAG",
-        status="READY_WITH_MOCK_OR_LIVE_AUTH",
-        execution_scope="SINGLE_AGENT_PARALLEL_B1",
-        requires_live_llm=True,
-        target_commit_sha=TARGET_MAIN_COMMIT,
-        runtime_entrypoint="app.ai_core.runtime.BoundedAgentRuntime(LLMModelAdapter) + ReadTaskScheduler",
-        feature_flags={
-            "model_mode": "GEMINI_LIVE",
-            "agent_parallel_tools_enabled": True,
-            "agent_max_parallel_reads": 3,
-            "agent_max_global_parallel_reads": 6,
-            "adaptive_coordinator_enabled": False,
-        },
-        supported_capabilities=[
-            "bounded_llm_investigation",
-            "b1_parallel_read_dag",
-            "shared_read_dedup",
-        ],
-        blockers=["LIVE_MODEL_AUTHORIZATION_REQUIRED_FOR_LIVE_PILOT"],
-        notes="Real B1 parallel read scheduler wired; compares directly against Arm B under AB-01.",
-    ),
-    "specialized_multi_agent": ArchitectureArmSpec(
+    "finance_only": ArchitectureArmSpec(
         arm_letter="D",
-        architecture_id="specialized_multi_agent",
-        display_name="Specialized Independent Agent (FINANCE_ONLY)",
+        architecture_id="finance_only",
+        display_name="Independent Finance Agent (FINANCE_ONLY)",
         status="PARTIAL_ARCHITECTURE",
         execution_scope="FINANCE_ONLY",
         requires_live_llm=False,
         target_commit_sha=TARGET_MAIN_COMMIT,
         runtime_entrypoint="app.ai_core.agents.runtime.IndependentAgentRuntime(finance_agent)",
+        official_comparison_arm=True,
         feature_flags={
             "finance_agent": "INDEPENDENT_RUNTIME_ENABLED",
             "operations_agent": "EXPERIMENTAL",
             "risk_agent": "EXPERIMENTAL",
             "support_agent": "EXPERIMENTAL",
-            "supervisor_agent": "DISABLED",
             "critic_agent": "DISABLED",
             "recovery_agent": "DISABLED",
         },
@@ -156,58 +116,124 @@ ARCHITECTURE_ARMS: dict[str, ArchitectureArmSpec] = {
             "domain_evidence_validator",
             "finance_reconciliation_result",
         ],
-        blockers=[
-            "FINANCE_ONLY_NOT_FULL_MULTI_AGENT",
-            "OPERATIONS_RISK_SUPPORT_EXPERIMENTAL_ONLY",
-            "SUPERVISOR_CRITIC_RECOVERY_DISABLED",
-        ],
-        notes="Executes REAL IndependentAgentRuntime(finance_agent) — NEVER falls back to rule_based. Honestly classified FINANCE_ONLY / PARTIAL_ARCHITECTURE.",
+        blockers=["FINANCE_ONLY_NOT_FULL_MULTI_AGENT", "BLOCKED_LIVE_FINANCE_PLANNER_WITHOUT_AUTH"],
+        notes="Executes real IndependentAgentRuntime(finance_agent) on financial tasks; never falls back to rule_based.",
     ),
-    "adaptive_multi_agent_g7": ArchitectureArmSpec(
+    "adaptive_ac01": ArchitectureArmSpec(
         arm_letter="E",
-        architecture_id="adaptive_multi_agent_g7",
-        display_name="Adaptive Multi-Agent Coordinator (G7 Development Base)",
-        status="PARTIAL_G7_SIMULATOR_ONLY",
-        execution_scope="G7_SIMULATOR_LIFECYCLE_PARTIAL",
+        architecture_id="adaptive_ac01",
+        display_name="AC-01 Obligation-Driven Adaptive Coordinator",
+        status="ADAPTIVE_COORDINATOR_DEV_READY",
+        execution_scope="LOCAL_MOCK_POSTGRES_SUPERVISOR",
         requires_live_llm=False,
         target_commit_sha=TARGET_MAIN_COMMIT,
-        runtime_entrypoint="app.ai_core.adaptive_integration + AdaptiveShadowCoordinator",
+        runtime_entrypoint="app.supervisor.service.process_next_supervisor_job -> app.ai_core.adaptive_integration + adaptive_obligations",
+        official_comparison_arm=True,
         feature_flags={
             "source_mode": "MOCK",
             "adaptive_coordinator_enabled": True,
-            "agent_parallel_tools_enabled": True,
+            "agent_specialist_b1_enabled": True,
+            "agent_egcr_enabled": False,
         },
         supported_capabilities=[
-            "isolated_simulator_coordination",
-            "supervisor_job_lifecycle",
-            "triage_driven_routing",
-            "shared_read_receipts",
-            "extensible_recovery_skill_registry",
+            "exclusive_incident_routing",
+            "obligation_evaluation",
+            "deterministic_early_exit",
+            "dynamic_capability_selection",
+            "g1_managed_reasoning",
+            "g2_shared_reads",
+            "b1_parallel_reads",
+            "verified_recovery",
         ],
-        blockers=[
-            "G7_ACCEPTANCE_8_OF_12_BLOCKED",
-            "POSTGRES_CONCURRENCY_REQUIRES_DOCKER",
-            "BASE-03",
-            "BASE-04",
-            "BASE-06",
-            "BASE-07",
-            "BASE-08",
-            "BASE-10",
-            "BASE-11",
-        ],
-        notes="G7 development base passes 4/12 rollups in isolated SIMULATOR mode; 8/12 remain BLOCKED.",
+        blockers=["ISOLATED_LOCAL_MOCK_SIMULATOR_ONLY", "REQUIRES_POSTGRES_FOR_DURABLE_LIFECYCLE"],
+        notes="AC-01 passed 8/8 criteria (A00..A07) in isolated LOCAL_MOCK PostgreSQL supervisor lifecycle.",
     ),
+    "adaptive_egcr": ArchitectureArmSpec(
+        arm_letter="F",
+        architecture_id="adaptive_egcr",
+        display_name="AC-01 + EGCR Evidence-Grounded Collaborative Reasoning",
+        status="EGCR_DEV_READY",
+        execution_scope="LOCAL_MOCK_EXACT_PAYMENT_POSTGRES_SUPERVISOR",
+        requires_live_llm=False,
+        target_commit_sha=TARGET_MAIN_COMMIT,
+        runtime_entrypoint="app.supervisor.service.process_next_supervisor_job -> app.ai_core.egcr_knowledge + egcr_reasoning (AgentTask v3)",
+        official_comparison_arm=True,
+        feature_flags={
+            "source_mode": "MOCK",
+            "adaptive_coordinator_enabled": True,
+            "agent_specialist_b1_enabled": True,
+            "agent_egcr_enabled": True,
+        },
+        supported_capabilities=[
+            "canonical_shared_knowledge",
+            "role_aware_bounded_reasoning",
+            "typed_reasoning_deltas",
+            "hypothesis_validation",
+            "active_diagnosis",
+            "selective_critic",
+            "g2_shared_reads",
+            "verified_recovery",
+        ],
+        blockers=["EXACT_PAYMENT_LOCAL_MOCK_ONLY", "REQUIRES_POSTGRES_FOR_DURABLE_LIFECYCLE"],
+        notes="EGCR passed 8/8 criteria (E00..E07) on exact-payment PAYMENT_SYNC, PAYMENT_DELIVERY, and REFUND_REVIEW (review-only).",
+    ),
+}
+
+TECHNICAL_ABLATION_ARMS: dict[str, ArchitectureArmSpec] = {
+    "single_agent": ArchitectureArmSpec(
+        arm_letter="B",
+        architecture_id="single_agent",
+        display_name="Single LLM Agent (Sequential Tools — Technical Ablation Only)",
+        status="READY_WITH_MOCK_OR_LIVE_AUTH",
+        execution_scope="SINGLE_AGENT_SEQUENTIAL",
+        requires_live_llm=True,
+        target_commit_sha=TARGET_MAIN_COMMIT,
+        runtime_entrypoint="app.ai_core.runtime.BoundedAgentRuntime(LLMModelAdapter)",
+        official_comparison_arm=False,
+        feature_flags={"model_mode": "LLM_API", "agent_parallel_tools_enabled": False},
+        supported_capabilities=["bounded_llm_investigation", "sequential_read_tools"],
+        blockers=["EXCLUDED_FROM_OFFICIAL_ADEF_TABLE"],
+        notes="Retained for B1 technical ablation (AB-01) and historical comparison.",
+    ),
+    "single_agent_parallel": ArchitectureArmSpec(
+        arm_letter="C",
+        architecture_id="single_agent_parallel",
+        display_name="Single LLM Agent + B1 Parallel DAG (Technical Ablation Only)",
+        status="READY_WITH_MOCK_OR_LIVE_AUTH",
+        execution_scope="SINGLE_AGENT_PARALLEL_B1",
+        requires_live_llm=True,
+        target_commit_sha=TARGET_MAIN_COMMIT,
+        runtime_entrypoint="app.ai_core.runtime.BoundedAgentRuntime(LLMModelAdapter) + ReadTaskScheduler",
+        official_comparison_arm=False,
+        feature_flags={"model_mode": "LLM_API", "agent_parallel_tools_enabled": True},
+        supported_capabilities=["bounded_llm_investigation", "b1_parallel_read_dag"],
+        blockers=["EXCLUDED_FROM_OFFICIAL_ADEF_TABLE"],
+        notes="Retained for B1 technical ablation (AB-01) and historical comparison.",
+    ),
+}
+
+# Backward-compatible aliases so existing tests and historical scripts keep working
+_LEGACY_ALIASES: dict[str, str] = {
+    "specialized_multi_agent": "finance_only",
+    "adaptive_multi_agent_g7": "adaptive_ac01",
+}
+
+ARCHITECTURE_ARMS: dict[str, ArchitectureArmSpec] = {
+    **OFFICIAL_ARCHITECTURE_ARMS,
+    **TECHNICAL_ABLATION_ARMS,
 }
 
 
 def get_architecture_arm(architecture_id: str) -> ArchitectureArmSpec:
-    if architecture_id not in ARCHITECTURE_ARMS:
+    resolved = _LEGACY_ALIASES.get(architecture_id, architecture_id)
+    if resolved not in ARCHITECTURE_ARMS:
         raise KeyError(f"Unknown Benchmark architecture arm: '{architecture_id}'")
-    return ARCHITECTURE_ARMS[architecture_id]
+    return ARCHITECTURE_ARMS[resolved]
 
 
-def list_architecture_arms() -> list[dict[str, Any]]:
-    return [arm.to_dict() for arm in ARCHITECTURE_ARMS.values()]
+def list_architecture_arms(*, official_only: bool = False) -> list[dict[str, Any]]:
+    src = OFFICIAL_ARCHITECTURE_ARMS if official_only else ARCHITECTURE_ARMS
+    return [arm.to_dict() for arm in src.values()]
 
 
 def validate_arm_comparison_fairness(
@@ -216,14 +242,7 @@ def validate_arm_comparison_fairness(
     experimental_variables: set[str] | list[str] | None = None,
     min_paired_samples: int = 1,
 ) -> dict[str, Any]:
-    """Strict 23-field fairness validator (Prompt 18.1 Section 9).
-
-    Distinguishes:
-      - `configuration_comparable`: All required fields present & equal (except declared `experimental_variables`)
-      - `execution_comparable`: All arms actually executed (`executed_trials > 0`) on identical `task_ids`
-      - `sufficient_paired_samples`: Paired executed task count >= `min_paired_samples`
-      - `comparison_ready`: All three above hold simultaneously
-    """
+    """Strict 23-field fairness validator separating configuration vs execution vs comparison readiness."""
     exp_vars = set(experimental_variables or ())
     if len(run_manifests) < 2:
         return {
@@ -242,14 +261,12 @@ def validate_arm_comparison_fairness(
     errors: list[str] = []
     missing_fields: list[str] = []
 
-    # 1. Check all 23 required fields exist on every manifest
     for m in run_manifests:
         arm = str(m.get("architecture_id") or "unknown")
         for req in REQUIRED_FAIRNESS_MANIFEST_FIELDS:
             if req not in m or m.get(req) is None:
                 missing_fields.append(f"{arm}:{req}")
 
-    # 2. Compare non-experimental fields across arms
     ref = run_manifests[0]
     ref_arm = str(ref.get("architecture_id") or "arm_0")
     for m in run_manifests[1:]:
@@ -266,7 +283,6 @@ def validate_arm_comparison_fairness(
 
     config_ok = (len(missing_fields) == 0) and (len(errors) == 0)
 
-    # 3. Execution comparability: every arm must have executed > 0 trials
     exec_errors: list[str] = []
     paired_sets: list[set[str]] = []
     for m in run_manifests:

@@ -310,8 +310,9 @@ def test_load_oracle_grading_consistency_validator_and_live_pilot_dry_run(tmp_pa
     assert val["valid"] is False
     assert any("AGGREGATED_TRIAL_ATTEMPT_FORBIDDEN" in e for e in val["errors"])
 
-    # Live pilot dry-run: 0 provider calls, blocked without approved budget, ready WITH approved budget
-    p_blocked = plan_live_pilot(arms=["rule_based", "single_agent"], task_limit=4, repetitions=2, dry_run=True)
+    # Live pilot dry-run: 0 provider calls, blocked without approved budget or evidence artifacts,
+    # ready only when BOTH approved budget AND valid evidence artifacts exist.
+    p_blocked = plan_live_pilot(arms=["rule_based", "adaptive_ac01"], task_limit=4, repetitions=2, dry_run=True)
     assert p_blocked["provider_calls_made"] == 0
     assert p_blocked["readiness_status"] == "LIVE_PILOT_BLOCKED"
     assert len({t["root_group_id"] for t in p_blocked["selected_tasks"]}) == len(p_blocked["selected_tasks"])
@@ -321,12 +322,50 @@ def test_load_oracle_grading_consistency_validator_and_live_pilot_dry_run(tmp_pa
         json.dumps({**p_blocked["budget_limits"], "approved_by_operator": True}),
         encoding="utf-8",
     )
-    p_ready = plan_live_pilot(
-        arms=["rule_based", "single_agent", "single_agent_parallel"],
+    # Without evidence_run_dir, evidence-based readiness gates MUST remain blocked!
+    p_no_evidence = plan_live_pilot(
+        arms=["rule_based", "adaptive_ac01", "adaptive_egcr"],
         task_limit=4,
         repetitions=2,
         budget_config_path=approved_path,
         dry_run=True,
     )
+    assert p_no_evidence["provider_calls_made"] == 0
+    assert p_no_evidence["readiness_status"] == "LIVE_PILOT_BLOCKED"
+
+    # Provide complete evidence run directory -> all evidence gates PASS -> LIVE_PILOT_READY
+    from benchmark.version import PRODUCT_TARGET_COMMIT
+
+    ev_dir = tmp_path / "ev_run"
+    ev_dir.mkdir(parents=True, exist_ok=True)
+    (ev_dir / "run_manifest.json").write_text(
+        json.dumps(
+            {
+                "run_id": "test-ev-run-01",
+                "product_target_commit": PRODUCT_TARGET_COMMIT,
+                "benchmark_commit": "testbench",
+                "oracle_positive_control_passed": True,
+                "ac01_egcr_postgres_verified": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (ev_dir / "artifact_validation.json").write_text(
+        json.dumps({"valid": True, "errors": []}),
+        encoding="utf-8",
+    )
+    (ev_dir / "budget_reconciliation.json").write_text(
+        json.dumps({"independent_receipt_reconciled": True, "physical_attempts": 2, "discrepancy_count": 0}),
+        encoding="utf-8",
+    )
+    p_ready = plan_live_pilot(
+        arms=["rule_based", "adaptive_ac01", "adaptive_egcr"],
+        task_limit=4,
+        repetitions=2,
+        budget_config_path=approved_path,
+        evidence_run_dir=ev_dir,
+        dry_run=True,
+    )
     assert p_ready["provider_calls_made"] == 0
     assert p_ready["readiness_status"] == "LIVE_PILOT_READY"
+    assert all(g["status"] == "PASS" for g in p_ready["readiness_gates"])
