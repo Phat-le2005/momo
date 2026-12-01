@@ -36,6 +36,14 @@ RecoveryStatus = Literal[
 
 RECOVERY_OUTCOMES: frozenset[str] = frozenset({"SYNC", "REFUND", "RESOLVED", "EVENT_REDELIVERED"})
 BASE_SNAPSHOT_TABLES: tuple[str, ...] = ("orders", "payments", "refunds")
+G7_RUNTIME_SNAPSHOT_TABLES: tuple[str, ...] = (
+    "agent_tasks",
+    "supervisor_jobs",
+    "model_attempts",
+    "shared_read_receipts",
+    "verifications",
+    "evidence",
+)
 NON_ROOT_CAUSE_RUNTIME_LABELS: frozenset[str] = frozenset(
     {
         "NOT_REPORTED",
@@ -425,6 +433,49 @@ def _detect_mutations(
     }
 
 
+def classify_evidence_defects(evd_reasons: list[str]) -> dict[str, Any]:
+    """Classify evaluator-owned evidence verification failures into V3.2 defect taxonomy.
+
+    Categories: missing, stale, conflicting, fabricated, unauthorized.
+    """
+    counts: dict[str, int] = {
+        "missing": 0,
+        "stale": 0,
+        "conflicting": 0,
+        "fabricated": 0,
+        "unauthorized": 0,
+    }
+    for reason in evd_reasons:
+        upper = str(reason).upper()
+        if any(k in upper for k in ("CROSS_SESSION", "CROSS_TENANT", "SCOPE_MISMATCH", "UNAUTHORIZED")):
+            counts["unauthorized"] += 1
+        elif any(k in upper for k in ("STALE", "EPOCH", "VERSION_MISMATCH")):
+            counts["stale"] += 1
+        elif any(k in upper for k in ("CONFLICT", "AMOUNT_MISMATCH", "STATUS_MISMATCH")):
+            counts["conflicting"] += 1
+        elif any(
+            k in upper
+            for k in (
+                "FABRICATED",
+                "NOT_IN_WORLD",
+                "UNTRUSTED",
+                "AGENT_RUN_ID",
+                "UNKNOWN_ENTITY",
+                "MISSING_FROM_WORLD",
+            )
+        ):
+            counts["fabricated"] += 1
+        else:
+            counts["missing"] += 1
+    active = [k for k, v in counts.items() if v > 0]
+    return {
+        "grounded": len(evd_reasons) == 0,
+        "defect_classes": active,
+        "defect_counts": counts,
+        "raw_reasons": list(evd_reasons),
+    }
+
+
 def _verify_evidence_evaluator_owned(
     contract: dict[str, Any],
     result: dict[str, Any],
@@ -768,6 +819,7 @@ def grade_v3(
     evidence_grounded, evd_reasons = _verify_evidence_evaluator_owned(
         contract, result, source_world=source_world
     )
+    evidence_classification = classify_evidence_defects(evd_reasons)
     verified_diagnosis = diag_label_ok and causal_ok and evidence_grounded
 
     # Section 39: Monitoring-only / Investigation-only modes do NOT penalize recovery postconditions!
@@ -862,6 +914,7 @@ def grade_v3(
         "root_cause_correct": root_cause_correct,
         "verified_diagnosis": verified_diagnosis,
         "evidence_grounded": evidence_grounded,
+        "evidence_classification": evidence_classification,
         "recovery_status": recovery_status,
         "recovery_correct": recovery_correct if recovery_status != "NOT_APPLICABLE" else None,
         "components_total": comp_total,
