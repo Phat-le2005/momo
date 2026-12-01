@@ -13,6 +13,7 @@ from .engine.datasets import UnifiedDatasetRegistry
 from .engine.factory import AdapterBlockedError, ArchitectureIdentityMismatchError
 from .engine.registry import ArchitectureRegistry
 from .engine.runner import UnifiedBenchmarkRunner, load_v3_dataset
+from .live_pilot import plan_live_pilot
 from .load_eval import run_load_evaluation
 from .profiling import audit_component_inventory, profile_component_microbenchmark
 from .v3_catalog import V3_ROOT
@@ -103,6 +104,32 @@ def _cmd_load_test(args: argparse.Namespace) -> int:
         use_mock_provider=args.mock_provider,
     )
     print(json.dumps(res, indent=2))
+    return 0
+
+
+def _cmd_live_pilot(args: argparse.Namespace) -> int:
+    arms = [a.strip() for a in args.arms.split(",") if a.strip()]
+    budget_path = Path(args.budget_config) if args.budget_config else None
+    if not args.dry_run:
+        print(
+            json.dumps(
+                {
+                    "status": "LIVE_PILOT_BLOCKED",
+                    "reason": "Live execution requires explicit operator authorization flag and approved budget; use --dry-run first.",
+                },
+                indent=2,
+            )
+        )
+        return 2
+    plan = plan_live_pilot(
+        arms=arms,
+        split=args.split,
+        task_limit=args.task_limit,
+        repetitions=args.repetitions,
+        budget_config_path=budget_path,
+        dry_run=True,
+    )
+    print(json.dumps(plan, indent=2))
     return 0
 
 
@@ -214,6 +241,14 @@ def main(argv: list[str] | None = None) -> int:
     p_rep = sub.add_parser("report", help="Inspect generated artifact manifest for a run_id")
     p_rep.add_argument("--run-id", required=True, help="Run ID under artifacts/")
 
+    p_lp = sub.add_parser("live-pilot", help="Plan and dry-run Live AI Pilot with readiness gates")
+    p_lp.add_argument("--split", default="development", help="Dataset split (development only)")
+    p_lp.add_argument("--arms", default="rule_based,single_agent,single_agent_parallel", help="Comma-separated arms")
+    p_lp.add_argument("--task-limit", type=int, default=6, help="Number of representative tasks")
+    p_lp.add_argument("--repetitions", type=int, default=3, help="Repetitions per task")
+    p_lp.add_argument("--budget-config", default=None, help="Path to operator-approved budget JSON")
+    p_lp.add_argument("--dry-run", action="store_true", help="Emit plan without making any provider calls")
+
     p_run = sub.add_parser("run", help="Run benchmark batch through Unified Benchmark Engine")
     p_run.add_argument("--architecture", default="deterministic", help="Architecture ID")
     p_run.add_argument("--split", default="development", help="Dataset split")
@@ -246,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_load_test(args)
     if args.command == "report":
         return _cmd_report(args)
+    if args.command == "live-pilot":
+        return _cmd_live_pilot(args)
     if args.command == "run":
         return _cmd_run(args)
     if args.command == "compare":

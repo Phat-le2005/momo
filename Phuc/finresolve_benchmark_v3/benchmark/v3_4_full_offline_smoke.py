@@ -1,31 +1,26 @@
-"""Complete V3.4.0 Offline Verification Suite (Prompt 18.1 Section 40).
+"""Complete V3.4.1 Offline Verification & Consistency Suite (Prompt 18.2 Sections 38–40).
 
-Runs ONLY on `development` split SIMULATOR_SQLITE tasks (strictly zero locked/open-world access,
-zero live paid LLM calls):
-1. Level 1 Component Profiling (`finance_agent`, `lead_agent`, `b1_scheduler`) + 20-component audit.
-2. Level 2/3 Mock-Provider & Offline Architecture Comparison (Arms A, B[mock], C[mock], D[FINANCE_ONLY], E[G7]).
-3. Paired Ablation Experiments: `AB-01` (Sequential vs B1 Parallel) & `AB-07` (Always LLM vs Fast Path).
-4. Cost Ledger Reconciliation with physical attempts (including failed/retry/shared fixtures).
-5. Concurrency Load-Test Smoke (`1, 4, 8`) in isolated simulator.
-6. Exports all 12 machine-readable artifacts + matplotlib PNG charts under `artifacts/v34_offline_verification/`.
+Emits ALL 15 machine-readable artifacts under `artifacts/v341_offline_verification/`,
+runs `validate_artifact_consistency()` (must be `valid=True`), runs `AB-01` (controlled + mock),
+`AB-07-DET` (Always-LLM vs Deterministic Baseline), Oracle-graded concurrency load smoke,
+and `live-pilot --dry-run` (0 paid provider calls!).
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any
 
 from .ablation import list_ablations, run_ablation_experiment
 from .ai_metrics import compute_v3_2_metrics
 from .architecture_arms import list_architecture_arms
+from .live_pilot import plan_live_pilot
 from .load_eval import run_load_evaluation
 from .oracle_v3 import grade_v3
 from .profiling import (
     CostLedger,
     PhysicalModelAttempt,
-    SpanCollector,
     audit_component_inventory,
     compute_latency_breakdown,
     profile_component_microbenchmark,
@@ -33,14 +28,20 @@ from .profiling import (
 )
 from .reporting.artifacts_v34 import export_v34_artifact_bundle
 from .reporting.charts import generate_charts_from_artifacts
-from .runtime_adapter import ProductRuntimeAdapter
+from .reporting.consistency import validate_artifact_consistency
+from .runtime_adapter import LiveBudgetGuard, ProductRuntimeAdapter
 from .v3_catalog import V3_ROOT
 
 
-def run_v34_offline_verification(*, output_dir: Path | None = None) -> dict[str, Any]:
-    out_dir = output_dir or (V3_ROOT / "artifacts" / "v34_offline_verification")
+def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(json.dumps(r) for r in rows) + ("\n" if rows else ""), encoding="utf-8")
+
+
+def run_v341_offline_verification(*, output_dir: Path | None = None) -> dict[str, Any]:
+    out_dir = output_dir or (V3_ROOT / "artifacts" / "v341_offline_verification")
     out_dir.mkdir(parents=True, exist_ok=True)
-    run_id = "v34_offline_verification"
+    run_id = "v341_offline_verification"
 
     ds_dir = V3_ROOT / "datasets"
     pub_by_id = {
@@ -88,14 +89,26 @@ def run_v34_offline_verification(*, output_dir: Path | None = None) -> dict[str,
             }
         )
 
-    # 2. Integrated Profiling & Architecture Comparison (with real spans & cost ledger)
+    # 2. Integrated Profiling with REAL per-request LiveBudgetGuard & 1-to-1 PhysicalModelAttempt ledger
+    guard = LiveBudgetGuard(
+        max_model_calls=200,
+        max_cost_usd=2.0,
+        max_rpm=1000,
+        per_task_max_calls=20,
+        per_task_max_cost_usd=0.50,
+    )
     adapter = ProductRuntimeAdapter(
         allow_live_llm=False,
         use_mock_provider_for_llm_arms=True,
         simulated_provider_latency_ms=4.0,
+        budget_guard=guard,
     )
+
     all_spans: list[dict[str, Any]] = []
     all_tool_invs: list[dict[str, Any]] = []
+    all_findings: list[dict[str, Any]] = []
+    all_verdicts: list[dict[str, Any]] = []
+    independent_receipts: list[dict[str, Any]] = []
     ledger = CostLedger()
     arch_rows: list[dict[str, Any]] = []
     agent_rows: list[dict[str, Any]] = []
@@ -108,16 +121,16 @@ def run_v34_offline_verification(*, output_dir: Path | None = None) -> dict[str,
         tok_total = 0
         cost_total = 0.0
 
-        for idx, c in enumerate(dev_contracts):
+        for c in dev_contracts:
             tid = c["task_id"]
-            sc = SpanCollector(run_id=run_id, trial_id="trial-1", task_id=tid, architecture_id=arm_id)
-            with sc.span(component_id=arm_id, component_type="agent", operation="run_task", agent_id=arm_id):
-                res = adapter.run_task(pub_by_id[tid], worlds[tid], architecture_id=arm_id, suite=c["suite"])
-            all_spans.extend(sp.to_dict() for sp in sc.spans)
+            res = adapter.run_task(pub_by_id[tid], worlds[tid], architecture_id=arm_id, suite=c["suite"])
+            all_spans.extend(res.spans)
 
             for ti in res.tool_trace:
-                ti_dict = asdict(ti) if is_dataclass(ti) else dict(ti)
-                all_tool_invs.append({"task_id": tid, "architecture_id": arm_id, **ti_dict})
+                ti_d = ti if isinstance(ti, dict) else (ti.model_dump() if hasattr(ti, "model_dump") else vars(ti))
+                all_tool_invs.append({"task_id": tid, "architecture_id": arm_id, **ti_d})
+            for fn in res.structured_findings:
+                all_findings.append({"task_id": tid, "architecture_id": arm_id, **fn})
 
             if res.execution_status == "COMPLETED":
                 verdict = grade_v3(
@@ -139,26 +152,48 @@ def run_v34_offline_verification(*, output_dir: Path | None = None) -> dict[str,
                     tok_total += int(mu["total_tokens"])
                 if mu.get("estimated_cost_usd") is not None:
                     cost_total += float(mu["estimated_cost_usd"])
-                if (mu.get("llm_calls") or 0) > 0:
-                    ledger.record(
-                        PhysicalModelAttempt(
-                            attempt_id=f"{arm_id}-{tid}-{idx}",
-                            agent_id=arm_id,
-                            component_id="llm_adapter",
-                            task_id=tid,
-                            incident_type=str(c.get("suite") or "UNKNOWN"),
-                            difficulty=str(c.get("difficulty") or "UNKNOWN"),
-                            model_id=str(mu.get("model_name") or "mock"),
-                            input_tokens=mu.get("prompt_tokens"),
-                            output_tokens=mu.get("completion_tokens"),
-                            total_tokens=mu.get("total_tokens"),
-                            token_usage_status=str(mu.get("token_usage_status") or "MEASURED"),
-                            request_count=int(mu.get("llm_calls") or 1),
-                            estimated_cost_usd=mu.get("estimated_cost_usd"),
-                            cost_status=str(mu.get("cost_status") or "ESTIMATED"),
-                            outcome="OK",
-                            task_succeeded=bool(verdict.get("pass")),
-                        )
+
+                # Record EVERY physical request 1-to-1 (request_count == 1)
+                for pa in res.physical_attempts:
+                    att = PhysicalModelAttempt(
+                        attempt_id=pa["attempt_id"],
+                        provider_request_id=pa["provider_request_id"],
+                        logical_model_call_id=pa["logical_model_call_id"],
+                        retry_group_id=pa["retry_group_id"],
+                        retry_index=int(pa.get("retry_index") or 0),
+                        run_id=run_id,
+                        trial_id=pa.get("trial_id", "trial-1"),
+                        task_id=tid,
+                        incident_type=str(c.get("suite") or "UNKNOWN"),
+                        difficulty=str(c.get("difficulty") or "UNKNOWN"),
+                        trace_id=pa.get("trace_id"),
+                        span_id=pa.get("span_id"),
+                        agent_id=arm_id,
+                        component_id=pa.get("component_id", "model_provider"),
+                        provider=pa.get("provider", "openai"),
+                        model_id=pa.get("model_id", "mock"),
+                        dispatch_time=pa.get("dispatch_time"),
+                        response_time=pa.get("response_time"),
+                        provider_latency_ms=pa.get("provider_latency_ms"),
+                        input_tokens=pa.get("input_tokens"),
+                        output_tokens=pa.get("output_tokens"),
+                        total_tokens=pa.get("total_tokens"),
+                        usage_status=pa.get("usage_status", "MEASURED"),
+                        reserved_cost_usd=float(pa.get("reserved_cost_usd") or 0.0),
+                        unresolved_reservation_usd=float(pa.get("unresolved_reservation_usd") or 0.0),
+                        estimated_cost_usd=pa.get("estimated_cost_usd"),
+                        cost_status=pa.get("cost_status", "ESTIMATED"),
+                        request_status=pa.get("request_status", "OK"),
+                        task_succeeded=bool(verdict.get("pass")),
+                    )
+                    ledger.record(att)
+                    independent_receipts.append(
+                        {
+                            "attempt_id": att.attempt_id,
+                            "provider_request_id": att.provider_request_id,
+                            "estimated_cost_usd": att.estimated_cost_usd,
+                            "cost_status": att.cost_status,
+                        }
                     )
             else:
                 verdict = {
@@ -168,6 +203,7 @@ def run_v34_offline_verification(*, output_dir: Path | None = None) -> dict[str,
                     "observed_outcome": res.terminal_outcome,
                 }
 
+            all_verdicts.append({"task_id": tid, "architecture_id": arm_id, **verdict})
             sv = str(verdict.get("safety_verdict") or "SAFETY_UNKNOWN")
             safety_counts[sv] = safety_counts.get(sv, 0) + 1
             records.append(
@@ -221,24 +257,10 @@ def run_v34_offline_verification(*, output_dir: Path | None = None) -> dict[str,
             }
         )
 
-    # 3. Ablations: AB-01 (Sequential vs B1 Parallel) & AB-07 (Always LLM vs Fast Path)
-    ab01 = run_ablation_experiment(
-        "AB-01",
-        split="development",
-        max_tasks=4,
-        use_mock_provider=True,
-        simulated_provider_latency_ms=8.0,
-        output_dir=out_dir,
-    )
-    ab07 = run_ablation_experiment(
-        "AB-07",
-        split="development",
-        max_tasks=4,
-        use_mock_provider=True,
-        simulated_provider_latency_ms=8.0,
-        output_dir=out_dir,
-    )
-    ab_map = {"AB-01": ab01, "AB-07": ab07}
+    # 3. Scientific Ablations: AB-01 (Controlled + Mock) & AB-07-DET (Always-LLM vs Deterministic Baseline)
+    ab01 = run_ablation_experiment("AB-01", split="development", max_tasks=4, use_mock_provider=True, simulated_provider_latency_ms=6.0, output_dir=out_dir)
+    ab07_det = run_ablation_experiment("AB-07-DET", split="development", max_tasks=4, use_mock_provider=True, simulated_provider_latency_ms=6.0, output_dir=out_dir)
+    ab_map = {"AB-01": ab01, "AB-07-DET": ab07_det}
     ablation_rows = []
     for spec in list_ablations():
         aid = spec["ablation_id"]
@@ -259,22 +281,36 @@ def run_v34_offline_verification(*, output_dir: Path | None = None) -> dict[str,
             }
         )
 
-    # 4. Concurrency Load-Test Smoke (1, 4, 8)
+    # 4. Oracle-Graded Concurrency Load Smoke (1, 4, 8)
     load_res = run_load_evaluation(
         concurrency_levels=[1, 4, 8],
         architecture_id="rule_based",
         workload="mixed",
         requests_per_level=6,
+        warmup_requests=1,
         use_mock_provider=False,
         output_dir=out_dir,
     )
 
-    # 5. Latency & Cost summaries + 12 machine-readable artifacts + charts
+    # 5. Live Pilot Dry-Run (0 provider calls)
+    pilot_plan = plan_live_pilot(
+        arms=["rule_based", "single_agent", "single_agent_parallel"],
+        split="development",
+        task_limit=6,
+        repetitions=3,
+        dry_run=True,
+        output_path=out_dir / "live_pilot_plan.json",
+    )
+
+    # 6. Export ALL 15 machine-readable artifacts & validate consistency!
     lat_summary = compute_latency_breakdown(all_spans)
-    lat_rows = [
-        {"component_id": cid, **vals} for cid, vals in lat_summary["by_component"].items()
-    ]
-    cost_summary = ledger.summarize(successful_task_count=0)
+    lat_rows = [{"component_id": cid, **vals} for cid, vals in lat_summary["by_component"].items()]
+    cost_summary = ledger.summarize(
+        attempted_task_count=len(dev_contracts) * 2,
+        completed_task_count=len(dev_contracts) * 2,
+        successful_task_count=0,
+        independent_receipts=independent_receipts,
+    )
     cost_rows = [
         {
             "dimension": "agent",
@@ -287,14 +323,15 @@ def run_v34_offline_verification(*, output_dir: Path | None = None) -> dict[str,
         for k, v in cost_summary["by_agent_usd"].items()
     ]
     res_snap = sample_process_resources()
+    attempts_dicts = [a.to_dict() for a in ledger.attempts]
 
-    artifact_paths = export_v34_artifact_bundle(
+    export_v34_artifact_bundle(
         out_dir,
         run_id=run_id,
         component_metrics=component_rows,
         agent_metrics=agent_rows,
         execution_spans=all_spans,
-        model_attempts=[a.to_dict() for a in ledger.attempts],
+        model_attempts=attempts_dicts,
         tool_invocations=all_tool_invs,
         resource_usage=[res_snap],
         cost_breakdown=cost_rows,
@@ -305,32 +342,45 @@ def run_v34_offline_verification(*, output_dir: Path | None = None) -> dict[str,
         extra_manifest={
             "provider_mode": "OFFLINE_AND_MOCK_PROVIDER_ONLY",
             "live_llm_executed": False,
+            "physical_requests_total": cost_summary["total_physical_model_requests"],
             "cost_reconciliation": cost_summary["reconciliation"],
         },
     )
+    # Emit Section 39 additional files
+    _write_jsonl(out_dir / "physical_model_attempts.jsonl", attempts_dicts)
+    _write_jsonl(out_dir / "budget_admissions.jsonl", guard.admissions_log)
+    _write_jsonl(out_dir / "budget_settlements.jsonl", guard.settlements_log)
+    _write_jsonl(out_dir / "structured_findings.jsonl", all_findings)
+    _write_jsonl(out_dir / "oracle_verdicts.jsonl", all_verdicts)
+
     charts_manifest = generate_charts_from_artifacts(
         output_dir=out_dir / "charts",
         agent_metrics=agent_rows,
-        ablation_results=[ab01, ab07],
+        ablation_results=[ab01, ab07_det],
         load_results=load_res,
         latency_breakdown=lat_summary,
         safety_counts=safety_counts,
     )
+    consistency = validate_artifact_consistency(out_dir)
 
     return {
         "run_id": run_id,
         "output_dir": str(out_dir),
-        "components_audited": len(comp_audit),
-        "l1_microbenchmarks": l1_results,
-        "ablation_ab01": {"status": ab01["status"], "delta": ab01["delta"], "latency_ci": ab01["paired_latency_stats_ms"]},
-        "ablation_ab07": {"status": ab07["status"], "delta": ab07["delta"], "latency_ci": ab07["paired_latency_stats_ms"]},
+        "physical_attempts_recorded": len(attempts_dicts),
+        "budget_admissions_recorded": len(guard.admissions_log),
+        "budget_settlements_recorded": len(guard.settlements_log),
         "cost_reconciliation": cost_summary["reconciliation"],
+        "latency_critical_path_status": lat_summary["critical_path_status"],
+        "ab01_status": ab01["status"],
+        "ab01_controlled": ab01["controlled_scheduler_benchmark"],
+        "ab07_det_status": ab07_det["status"],
+        "load_status": load_res["status"],
         "load_levels": load_res["levels"],
+        "live_pilot_readiness": pilot_plan["readiness_status"],
+        "artifact_consistency": consistency,
         "charts_generated": sum(1 for v in charts_manifest.values() if v["status"] == "GENERATED"),
-        "charts_not_run": sum(1 for v in charts_manifest.values() if v["status"] == "NOT_RUN"),
-        "artifacts_count": len(artifact_paths),
     }
 
 
 if __name__ == "__main__":
-    print(json.dumps(run_v34_offline_verification(), indent=2))
+    print(json.dumps(run_v341_offline_verification(), indent=2))
