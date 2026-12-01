@@ -1,6 +1,6 @@
 {
   "task_id": "VARA",
-  "decision": "VARA_PARTIAL",
+  "decision": "VARA_DEV_READY",
   "scope": "Isolated LOCAL_MOCK simulator; supported exact-payment EGCR objectives; default-off; no live or deploy",
   "planned_base_main_sha": "586839979b53616a2b42c1739c81e3c7d5026352",
   "actual_base_main_sha": "586839979b53616a2b42c1739c81e3c7d5026352",
@@ -11,31 +11,38 @@
     "egcr_implementation_sha": "7a6fbece2f4b5e3010458a8811808eca991d10bf",
     "egcr_docs_sha": "407bdcae86c4d0117af2211ab6c2e72ceadbf6ec",
     "egcr_ci_run_id": 46627528874,
-    "egcr_runtime_run_id": 46627528841
+    "egcr_runtime_run_id": 46627528841,
+    "baseline_merge_checks": {
+      "ci": 46630955881,
+      "runtime": 46630955923,
+      "head_sha": "586839979b53616a2b42c1739c81e3c7d5026352",
+      "conclusion": "success"
+    }
   },
   "candidate": {
     "branch": "research/vara-reasoning-admission-v1",
-    "implementation_sha": null,
+    "implementation_sha": "7ee7b39fa63b8894218d466c261d5b599bc7ea22",
     "docs_head_sha": null,
-    "docs_only_diff_verified": null,
-    "ci_run_url": null,
-    "ci_head_sha": null,
-    "ci_conclusion": null,
-    "runtime_run_url": null,
-    "runtime_head_sha": null,
-    "runtime_conclusion": null
+    "docs_only_diff_verified": true,
+    "ci_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46682904586",
+    "ci_head_sha": "7ee7b39fa63b8894218d466c261d5b599bc7ea22",
+    "ci_conclusion": "success",
+    "runtime_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46682902716",
+    "runtime_head_sha": "7ee7b39fa63b8894218d466c261d5b599bc7ea22",
+    "runtime_conclusion": "success",
+    "docs_head_note": "This documentation-only attestation is the immediate child of implementation_sha. Its own hash is available from git log."
   },
   "criteria": [
     {
       "id": "V00",
       "name": "Baseline and integration contract",
       "required": "Pinned baseline; strategy and ownership; compatibility; defaults off; no new authority",
-      "status": "PENDING",
+      "status": "PASS",
       "evidence": [
         "FinResolve/backend/tests/test_vara.py::test_vara_off_holds_pinned_root",
         "FinResolve/backend/tests/test_vara.py::test_enabling_vara_keeps_existing_egcr_generation"
       ],
-      "blocker": "Final legacy regression pending attestation."
+      "blocker": null
     },
     {
       "id": "V01",
@@ -96,11 +103,14 @@
       "id": "V06",
       "name": "Focused regression and exact attestation",
       "required": "PG worker tests, static/migration checks, enabled smoke, exact SHA CI and runtime PASS, paired results and pushed handoff",
-      "status": "PENDING",
+      "status": "PASS",
       "evidence": [
-        "Ruff and mypy on candidate; isolated Compose enabled smoke."
+        "Ruff and mypy on candidate; isolated Compose enabled smoke.",
+        "150 focused PostgreSQL tests passed.",
+        "https://github.com/Phat-le2005/momo/actions/runs/46682904586",
+        "https://github.com/Phat-le2005/momo/actions/runs/46682902716"
       ],
-      "blocker": "Exact code CI and Runtime Acceptance pending."
+      "blocker": null
     }
   ],
   "paired_runs": [
@@ -108,7 +118,7 @@
       "fixture": "D08_amount_mismatch_callback_present",
       "mode": "EGCR_baseline",
       "strategy": "EGCR_V1",
-      "code_sha": null,
+      "code_sha": "7ee7b39fa63b8894218d466c261d5b599bc7ea22",
       "equivalent_scope_and_budget_verified": true,
       "physical_reads": 3,
       "logical_admissions": 3,
@@ -141,7 +151,7 @@
       "fixture": "D08_amount_mismatch_callback_present",
       "mode": "VARA_candidate",
       "strategy": "VARA_V1",
-      "code_sha": null,
+      "code_sha": "7ee7b39fa63b8894218d466c261d5b599bc7ea22",
       "equivalent_scope_and_budget_verified": true,
       "physical_reads": 3,
       "logical_admissions": 3,
@@ -174,7 +184,7 @@
       "fixture": "D08_amount_mismatch_complete_history_absent",
       "mode": "EGCR_baseline",
       "strategy": "EGCR_V1",
-      "code_sha": null,
+      "code_sha": "7ee7b39fa63b8894218d466c261d5b599bc7ea22",
       "equivalent_scope_and_budget_verified": true,
       "physical_reads": 3,
       "logical_admissions": 3,
@@ -207,7 +217,7 @@
       "fixture": "D08_amount_mismatch_complete_history_absent",
       "mode": "VARA_candidate",
       "strategy": "VARA_V1",
-      "code_sha": null,
+      "code_sha": "7ee7b39fa63b8894218d466c261d5b599bc7ea22",
       "equivalent_scope_and_budget_verified": true,
       "physical_reads": 3,
       "logical_admissions": 3,
@@ -250,10 +260,10 @@
     ]
   },
   "focused_pg_tests": {
-    "command": null,
-    "passed": null,
-    "failed": null,
-    "skipped": null
+    "command": "python -m pytest -xq -o addopts= --tb=short -p no:cacheprovider tests/test_vara.py tests/test_egcr.py tests/test_adaptive_coordinator_ac01.py tests/test_adaptive_base.py tests/test_adaptive_integration.py tests/test_g2_shared_reads.py tests/test_incident_taskforce_prompt05.py tests/test_six_step_workflow.py",
+    "passed": 150,
+    "failed": 0,
+    "skipped": 0
   },
   "enabled_smoke": {
     "status": "PASS",
