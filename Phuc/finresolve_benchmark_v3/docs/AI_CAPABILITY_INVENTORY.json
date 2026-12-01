@@ -1,0 +1,121 @@
+{
+  "audit_version": "v3.2.0",
+  "audited_at": "2026-12-01T15:05:00+07:00",
+  "target_repo": "https://github.com/Phat-le2005/momo",
+  "target_commit_sha": "2807aeca8aa0449a6cf4c153bf86fffe432f9932",
+  "target_branch": "origin/main",
+  "g7_acceptance_summary": {
+    "pass_count": 4,
+    "blocked_count": 8,
+    "pass_ids": ["BASE-01", "BASE-02", "BASE-05", "BASE-09"],
+    "blocked_ids": ["BASE-03", "BASE-04", "BASE-06", "BASE-07", "BASE-08", "BASE-10", "BASE-11", "BASE-12"]
+  },
+  "feature_flags_default": {
+    "model_mode": "DEMO_RULES",
+    "source_mode": "MOCK",
+    "agent_parallel_tools_enabled": false,
+    "agent_max_parallel_reads": 3,
+    "agent_max_global_parallel_reads": 6,
+    "agent_max_source_parallel_reads": 4,
+    "adaptive_coordinator_enabled": false,
+    "memory_shared_enabled": false,
+    "memory_persistent_enabled": false,
+    "memory_execution_mode": "SEQUENTIAL"
+  },
+  "components": [
+    {
+      "id": "bounded_agent_runtime",
+      "name": "Bounded Single-Agent Runtime",
+      "path": "FinResolve/backend/app/ai_core/runtime.py",
+      "entrypoint": "BoundedAgentRuntime",
+      "status": "Verified",
+      "requires_live_llm": false,
+      "capabilities": ["bounded_investigation", "authoritative_payment_proof", "action_proposal_only", "step_and_budget_caps"]
+    },
+    {
+      "id": "b1_parallel_read_dag",
+      "name": "B1 Parallel Read DAG & Global Governor",
+      "path": "FinResolve/backend/app/ai_core/task_scheduler.py",
+      "entrypoint": "ReadTaskScheduler",
+      "status": "Verified",
+      "requires_live_llm": false,
+      "capabilities": ["parallel_read_dag", "shared_read_dedup", "global_read_cap"]
+    },
+    {
+      "id": "independent_agent_runtime",
+      "name": "Independent Specialized Agent Runtime",
+      "path": "FinResolve/backend/app/ai_core/agents/runtime.py",
+      "entrypoint": "IndependentAgentRuntime",
+      "status": "Implemented",
+      "requires_live_llm": false,
+      "capabilities": ["scoped_read_tools", "domain_validators", "per_agent_budget"]
+    },
+    {
+      "id": "finance_agent",
+      "name": "Specialized Finance Agent",
+      "path": "FinResolve/backend/app/ai_core/agents/finance/",
+      "entrypoint": "build_default_agent_registry().resolve('finance_agent')",
+      "status": "Verified",
+      "activation_state": "ENABLED",
+      "requires_live_llm": false,
+      "capabilities": ["financial_reconciliation", "refund_cap_verification", "structured_finance_findings"]
+    },
+    {
+      "id": "experimental_agents",
+      "name": "Operations / Risk / Support Agents",
+      "path": "FinResolve/backend/app/ai_core/agents/registry.py",
+      "entrypoint": "build_default_agent_registry()",
+      "status": "Experimental",
+      "activation_state": "EXPERIMENTAL",
+      "requires_live_llm": true,
+      "capabilities": ["order_state_read", "risk_policy_read", "support_triage_read"]
+    },
+    {
+      "id": "disabled_foundation_agents",
+      "name": "Supervisor / Critic / Recovery Foundation Agents",
+      "path": "FinResolve/backend/app/ai_core/agents/registry.py",
+      "entrypoint": "build_default_agent_registry()",
+      "status": "Unsupported",
+      "activation_state": "DISABLED",
+      "requires_live_llm": true,
+      "capabilities": ["reserved_foundation_only"]
+    },
+    {
+      "id": "adaptive_shadow_coordinator_g7",
+      "name": "Adaptive Shadow Coordinator (G7 Base)",
+      "path": "FinResolve/backend/app/ai_core/adaptive_coordinator.py",
+      "entrypoint": "AdaptiveShadowCoordinator",
+      "status": "Partial",
+      "requires_live_llm": false,
+      "capabilities": ["isolated_simulator_coordination", "shared_read_receipts", "recovery_skill_binding", "triage_routing"],
+      "blockers": ["BASE-03", "BASE-04", "BASE-06", "BASE-07", "BASE-08", "BASE-10", "BASE-11", "BASE-12"]
+    },
+    {
+      "id": "policy_approval_executor",
+      "name": "Policy Engine, Approval Gateway & Action Executor",
+      "path": "FinResolve/backend/app/policy/",
+      "entrypoint": "PolicyEngine / ApprovalGateway / ActionExecutor",
+      "status": "Verified",
+      "requires_live_llm": false,
+      "capabilities": ["v2_sha256_approval_digest", "idempotent_execution", "recovery_skill_registry"]
+    },
+    {
+      "id": "monitoring_detectors",
+      "name": "Production Anomaly Detectors & Recovery Planner",
+      "path": "FinResolve/backend/app/monitoring/detectors.py",
+      "entrypoint": "detect_anomalies",
+      "status": "Implemented",
+      "requires_live_llm": false,
+      "capabilities": ["payment_sync_anomaly_detection", "missing_webhook_detection", "fulfillment_sla_monitoring"]
+    },
+    {
+      "id": "knowledge_memory",
+      "name": "Policy RAG & Shared/Persistent Memory",
+      "path": "FinResolve/backend/app/knowledge/",
+      "entrypoint": "PolicyLookup / ExperienceMemory",
+      "status": "Experimental",
+      "requires_live_llm": false,
+      "capabilities": ["policy_lookup", "feature_flagged_memory"]
+    }
+  ]
+}
