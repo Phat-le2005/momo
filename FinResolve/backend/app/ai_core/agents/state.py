@@ -76,6 +76,7 @@ class AuthoritativeObservation:
     data_version: int | None = None
     payload_sha256: str = ""
     read_use: str | None = None
+    scope_attested: bool = False
 
     def __post_init__(self) -> None:
         frozen_payload = deepcopy(self.payload)

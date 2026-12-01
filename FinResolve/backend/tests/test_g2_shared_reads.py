@@ -341,6 +341,7 @@ def test_packet_preserves_early_payment_and_strips_noncontract_fields():
         ("get_policy", "OK", ObservationKind.POLICY_REFERENCE),
         ("get_incident_experience", "OK", ObservationKind.EXPERIENCE_REFERENCE),
         ("get_order", "NOT_FOUND", ObservationKind.UNKNOWN),
+        ("get_order", "OK", ObservationKind.UNKNOWN),
         ("get_order", "TIMEOUT", ObservationKind.TIMEOUT),
         ("get_order", "ERROR", ObservationKind.TOOL_ERROR),
     ],
@@ -352,7 +353,11 @@ def test_unattested_non_fact_classification(tool, status, expected):
         source="test",
         source_ref="fixture",
         observed_at=datetime.now(UTC),
-        data={} if status in ("ERROR", "TIMEOUT") else {"found": False},
+        data={"found": True, "order_id": ORDER_ID, "authority_verified": True}
+        if status == "OK"
+        else {}
+        if status in ("ERROR", "TIMEOUT")
+        else {"found": False},
     )
     assert classify_observation(tool, result) == expected
 
@@ -399,6 +404,8 @@ def test_scoped_refresh_requires_real_version_and_is_consumed_once(subject):
             guard=None,
             refresh_ticket=ticket,
         )
+    with pytest.raises(PermissionError, match="REFRESH_ALREADY_USED_OR_EXPIRED"):
+        service.issue_order_refresh(ORDER_ID, result.shared_attempt_id)
     current = service.read(
         "get_order", args, lambda: _read_order(subject), deadline=None, guard=None
     )
@@ -565,3 +572,261 @@ def test_policy_guard_rejects_reused_order_provenance(client, active_session, re
         blocked = policy.evaluate(proposal)
         assert not blocked.allowed
         assert blocked.violation_code == "INSUFFICIENT_OBSERVED_FACT_PROVENANCE"
+
+
+def test_unstarted_read_releases_budget_once(subject):
+    if get_engine().dialect.name != "postgresql":
+        pytest.skip("Requires PostgreSQL advisory locks")
+    admission = SharedReadAdmission(
+        get_engine(),
+        SharedReadScope(subject, "CASE-G2", 1, "cancel", frozenset({"get_order"})),
+        logical_limit=1,
+    )
+    count = 0
+
+    def guard(_stage):
+        nonlocal count
+        count += 1
+        if count > 1:
+            raise TimeoutError("cancel before acquiring the flight")
+
+    args = {"order_id": ORDER_ID}
+    with pytest.raises(TimeoutError, match="before acquiring"):
+        admission.read(
+            "get_order", args, lambda: pytest.fail("Must not dispatch"), deadline=None, guard=guard
+        )
+    result = admission.read(
+        "get_order", args, lambda: _read_order(subject), deadline=None, guard=None
+    )
+    assert result.shared_use == "PHYSICAL"
+    with get_sessionmaker()() as db:
+        uses = db.scalars(select(SharedReadConsumer.use_kind)).all()
+        assert sorted(uses) == ["PHYSICAL", "REFUNDED_NOT_STARTED"]
+        assert len(db.scalars(select(SharedReadAttempt.id)).all()) == 1
+
+
+def test_scheduler_delivers_server_owned_refresh_to_exact_task(subject):
+    if get_engine().dialect.name != "postgresql":
+        pytest.skip("Requires PostgreSQL advisory locks")
+    from app.ai_core.schemas import ReadTaskSpec
+    from app.ai_core.task_graph import make_tool_signature, validate_read_task_graph
+    from app.ai_core.task_scheduler import ReadTaskScheduler
+
+    admission = SharedReadAdmission(
+        get_engine(), SharedReadScope(subject, "CASE-G2", 1, "refresh", frozenset({"get_order"}))
+    )
+    args = {"order_id": ORDER_ID}
+    origin = admission.read(
+        "get_order", args, lambda: _read_order(subject), deadline=None, guard=None
+    )
+    assert origin.shared_attempt_id is not None
+    with get_sessionmaker().begin() as db:
+        order = db.get(SimOrder, ORDER_ID)
+        assert order is not None
+        order.version += 1
+    ticket = admission.issue_order_refresh(ORDER_ID, origin.shared_attempt_id)
+    graph = validate_read_task_graph(
+        [ReadTaskSpec(task_id="order", tool_name="get_order", args=args)]
+    )
+    run = ReadTaskScheduler(
+        session_id=subject, case_id="CASE-G2", shared_admission=admission, max_concurrency=1
+    ).execute_graph(
+        graph,
+        refresh_tickets={"order": ticket},
+        already_executed_signatures={make_tool_signature("get_order", args)},
+    )
+    (result,) = run.task_outcomes
+    assert result.tool_result is not None
+    assert result.tool_result.shared_use == "PHYSICAL"
+    assert result.tool_result.shared_attempt_id != origin.shared_attempt_id
+    assert result.tool_result.data["version"] == origin.data["version"] + 1
+
+
+def test_commerce_attestation_depends_on_persisted_binding_and_response_identity(subject):
+    import httpx
+
+    from app.connectors.commerce import CommerceReadConnector
+    from app.models import CommerceSourceBinding
+
+    def handler(request):
+        assert request.headers["x-commerce-service-key"] == "synthetic-service-key"
+        assert request.headers["x-merchant-id"] == "M1"
+        assert request.headers["x-commerce-session-id"] == "CS1"
+        assert request.headers["x-world-epoch"] == "7"
+        return httpx.Response(
+            200, json={"id": ORDER_ID, "version": 2, "grand_total": 1000, "currency": "VND"}
+        )
+
+    with get_sessionmaker().begin() as db:
+        db.add(
+            CommerceSourceBinding(
+                id="BIND-G2-H",
+                session_id=subject,
+                world_epoch=1,
+                merchant_id="M1",
+                commerce_session_id="CS1",
+                commerce_world_epoch=7,
+                base_url="http://127.0.0.1:8100",
+            )
+        )
+    connector = CommerceReadConnector(
+        base_url="http://127.0.0.1:8100",
+        service_key="synthetic-service-key",
+        merchant_id="M1",
+        commerce_session_id="CS1",
+        world_epoch=7,
+        transport=httpx.MockTransport(handler),
+    )
+    with get_sessionmaker()() as db:
+        registry = ReadToolRegistry(
+            db,
+            subject,
+            source_system="COMMERCE_HTTP",
+            source_binding_id="BIND-G2-H",
+            commerce_connector=connector,
+        )
+        read = registry.execute("get_order", {"order_id": ORDER_ID})
+        assert read.read_scope is not None
+        assert read.read_scope.commerce_world_epoch == 7
+        assert classify_observation("get_order", read) == ObservationKind.OBSERVED_FACT
+        copy = ToolResult.model_validate(read.model_dump())
+        assert classify_observation("get_order", copy) == ObservationKind.UNKNOWN
+        mismatched = ReadToolRegistry(
+            db,
+            "different-session",
+            source_system="COMMERCE_HTTP",
+            source_binding_id="BIND-G2-H",
+            commerce_connector=connector,
+        ).execute("get_order", {"order_id": ORDER_ID})
+        assert classify_observation("get_order", mismatched) == ObservationKind.UNKNOWN
+        unlinked = registry.execute("get_order", {"order_id": "different-order"})
+        assert unlinked.status == "ERROR"
+
+
+def test_packet_validates_typed_values_and_preserves_authority_controls():
+    fact = packet_fact(
+        evidence_id="OBS-ONE",
+        kind="OBSERVED_FACT",
+        tool="get_payment_record",
+        source="FIXTURE",
+        observed_at="2026-12-01T00:00:00Z",
+        payload={
+            "payment_id": "PAY-G2",
+            "amount": True,
+            "status": "unsupported text",
+            "credential_scope": "SHARED_SANDBOX",
+            "authority_verified": True,
+            "customer_phone": "synthetic-private",
+        },
+    )
+    assert fact["data"] == {
+        "payment_id": "PAY-G2",
+        "credential_scope": "SHARED_SANDBOX",
+        "authority_verified": False,
+    }
+
+
+def test_shared_flight_saturation_with_one_connection_and_cancelled_follower(subject):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, Event
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    if get_engine().dialect.name != "postgresql":
+        pytest.skip("Requires PostgreSQL advisory locks")
+    engine = create_engine(get_engine().url, pool_size=1, max_overflow=0, pool_timeout=2)
+    admission = SharedReadAdmission(
+        engine,
+        SharedReadScope(subject, "CASE-G2", 1, "contention", frozenset({"get_order"})),
+    )
+    entered, release, cancelled = Event(), Event(), Event()
+    followers_ready = Barrier(7)
+    args = {"order_id": ORDER_ID}
+
+    def read(tool_args):
+        with Session(engine) as db:
+            return ReadToolRegistry(db, subject, case_id="CASE-G2").execute("get_order", tool_args)
+
+    def owner():
+        entered.set()
+        assert release.wait(10)
+        return read(args)
+
+    def follower(i):
+        checks = 0
+
+        def guard(_stage):
+            nonlocal checks
+            checks += 1
+            if checks == 3:
+                followers_ready.wait(8)
+                if i == 0:
+                    cancelled.set()
+                    raise TimeoutError("Follower cancelled")
+
+        return admission.read(
+            "get_order",
+            args,
+            lambda: pytest.fail("Follower dispatched a physical read"),
+            deadline=time.monotonic() + 12,
+            guard=guard,
+        )
+
+    try:
+        with ThreadPoolExecutor(max_workers=7) as pool:
+            first = pool.submit(admission.read, "get_order", args, owner, deadline=None, guard=None)
+            assert entered.wait(5)
+            waiting = [pool.submit(follower, i) for i in range(6)]
+            try:
+                followers_ready.wait(8)
+                assert cancelled.wait(5)
+                other_args = {"order_id": "ORD-UNRELATED-MISSING"}
+                other = admission.read(
+                    "get_order", other_args, lambda: read(other_args), deadline=None, guard=None
+                )
+                assert other.shared_use == "PHYSICAL" and other.status == "NOT_FOUND"
+                assert not first.done()
+            finally:
+                release.set()
+            original = first.result(5)
+            with pytest.raises(TimeoutError, match="Follower cancelled"):
+                waiting[0].result(5)
+            for submitted in waiting[1:]:
+                result = submitted.result(5)
+                assert result.shared_use == "FLIGHT_FOLLOWER"
+                assert result.shared_attempt_id == original.shared_attempt_id
+        with Session(engine) as db:
+            uses = db.scalars(select(SharedReadConsumer.use_kind)).all()
+            assert sorted(uses) == ["FLIGHT_FOLLOWER"] * 5 + ["PHYSICAL"] * 2 + [
+                "REFUNDED_NOT_STARTED"
+            ]
+    finally:
+        engine.dispose()
+
+
+def test_epoch_change_after_dispatch_keeps_attempt_without_current_evidence(subject):
+    if get_engine().dialect.name != "postgresql":
+        pytest.skip("Requires PostgreSQL advisory locks")
+    from app.supervisor.service import ensure_supervisor_state
+
+    with get_sessionmaker().begin() as db:
+        ensure_supervisor_state(db, subject)
+    admission = SharedReadAdmission(
+        get_engine(), SharedReadScope(subject, "CASE-G2", 1, "epoch", frozenset({"get_order"}))
+    )
+
+    def change_epoch():
+        result = _read_order(subject)
+        with get_sessionmaker().begin() as db:
+            state = ensure_supervisor_state(db, subject)
+            state.world_epoch += 1
+        return result
+
+    with pytest.raises(PermissionError, match="SHARED_READ_CAUSAL_CHANGE"):
+        admission.read("get_order", {"order_id": ORDER_ID}, change_epoch, deadline=None, guard=None)
+    with get_sessionmaker()() as db:
+        (attempt,) = db.scalars(select(SharedReadAttempt)).all()
+        (consumer,) = db.scalars(select(SharedReadConsumer)).all()
+        assert attempt.state == "LATE" and attempt.result_json is None
+        assert consumer.use_kind == "PHYSICAL" and consumer.attempt_id == attempt.id

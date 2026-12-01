@@ -29,7 +29,10 @@ class SharedReadConsumer(Base):
     __tablename__ = "shared_read_consumers"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    case_id: Mapped[str] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
+    case_id: Mapped[str | None] = mapped_column(
+        ForeignKey("cases.id", ondelete="SET NULL"), index=True
+    )
+    reserved_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     subject_key: Mapped[str] = mapped_column(String(64), index=True)
     run_id: Mapped[str] = mapped_column(String(96))
     attempt_id: Mapped[str | None] = mapped_column(

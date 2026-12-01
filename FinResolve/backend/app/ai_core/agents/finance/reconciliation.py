@@ -140,6 +140,7 @@ def reconcile_financial_state(
         payment is not None
         and payment.status in CONFIRMED_PAYMENT_STATUSES
         and payment.payment_confirmation is not False
+        and payment.payment_id not in bundle.payment_conflicts
     ):
         confirmed_paid = payment.amount_minor
 

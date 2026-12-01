@@ -451,8 +451,7 @@ class BoundedAgentRuntime:
     ) -> ToolResult:
         factory = self._scheduler_session_factory or get_sessionmaker()
         with factory() as db:
-            registry = ReadToolRegistry(db, session_id, case_id=case_id)
-            registry.policy_context = original.policy_context
+            registry = original.for_worker(db, session_id=session_id, case_id=case_id)
             return registry.execute(
                 tool,
                 args,
@@ -470,7 +469,9 @@ class BoundedAgentRuntime:
         tool_name: str | None = None,
     ) -> tuple[ToolObservationRecord, str]:
         tool_name = tool_name or result.tool_name
-        semantic_kind = classify_observation(tool_name, result)
+        semantic_kind = classify_observation(
+            tool_name, result, expected_session=case.session_id, expected_source=case.source_system
+        )
         kind = _case_evidence_kind(semantic_kind)
         evidence_id = f"EVD-{uuid.uuid4().hex[:10].upper()}"
         self._db.add(
@@ -510,6 +511,7 @@ class BoundedAgentRuntime:
             data=result.data,
             observation_id=result.shared_attempt_id,
             read_use=result.shared_use,
+            semantic_kind=semantic_kind.value,
         ), kind
 
     def _maybe_commit(self) -> None:
@@ -892,8 +894,7 @@ class BoundedAgentRuntime:
         if (
             get_settings().agent_shared_reads_enabled
             and self._manage_transactions
-            and case.source_system == "SIMULATOR"
-            and case.source_binding_id is None
+            and case.source_system in ("SIMULATOR", "COMMERCE_HTTP")
         ):
             supervisor = self._db.get(SupervisorState, session_id)
             shared_admission = SharedReadAdmission(
@@ -904,6 +905,12 @@ class BoundedAgentRuntime:
                     supervisor.world_epoch if supervisor else 1,
                     effective_run_id,
                     frozenset(ALLOWED_READ_TOOLS),
+                    source_system=case.source_system,
+                    source_binding_id=case.source_binding_id,
+                    merchant_id=binding.merchant_id if binding is not None else None,
+                    commerce_session_id=binding.commerce_session_id
+                    if binding is not None
+                    else None,
                 ),
                 logical_limit=self._max_total_read_tools,
             )
@@ -1536,6 +1543,18 @@ class BoundedAgentRuntime:
                     self._maybe_commit()
                     break
 
+                if (
+                    tool_result.status == "ERROR"
+                    and tool_result.data.get("error_code") == "SOURCE_PAYMENT_IDENTITY_MISMATCH"
+                ):
+                    stop_reason = "UNVERIFIED_PAYMENT_BLOCKED"
+                    last_decision_summary = "Nguồn không trả về đúng giao dịch cần xác minh."
+                    case = self._safe_transition(
+                        case, CaseState.WAITING_EVIDENCE, reason=last_decision_summary
+                    )
+                    self._maybe_commit()
+                    break
+
                 if tool_result.status == "ERROR":
                     validation_feedback = (
                         f"Tool {tool_name} rejected its arguments: {tool_result.data}. "
@@ -1732,7 +1751,13 @@ class BoundedAgentRuntime:
                     executed_tool_signatures.add(
                         make_tool_signature(outcome.tool_name, outcome.resolved_args)
                     )
-                    semantic_kind = classify_observation(outcome.tool_name, t_res, scope=scope)
+                    semantic_kind = classify_observation(
+                        outcome.tool_name,
+                        t_res,
+                        scope=scope,
+                        expected_session=session_id,
+                        expected_source=case.source_system,
+                    )
                     ev_kind = _case_evidence_kind(semantic_kind)
                     new_ev = Evidence(
                         id=f"EVD-{uuid.uuid4().hex[:10].upper()}",
@@ -1788,6 +1813,7 @@ class BoundedAgentRuntime:
                         data=t_res.data,
                         observation_id=t_res.shared_attempt_id,
                         read_use=t_res.shared_use,
+                        semantic_kind=semantic_kind.value,
                         batch_id=batch_res.batch_id,
                         task_id=outcome.task_id,
                         duration_ms=outcome.duration_ms,
@@ -2196,6 +2222,7 @@ class BoundedAgentRuntime:
         for obs in tool_observations:
             if (
                 obs.status != "OK"
+                or obs.semantic_kind not in (None, ObservationKind.OBSERVED_FACT)
                 or obs.read_use in {"CACHE_HIT", "FLIGHT_FOLLOWER"}
                 or obs.tool_name in {"get_policy", "get_incident_experience"}
                 or obs.source == "EXPERIENCE_MEMORY"

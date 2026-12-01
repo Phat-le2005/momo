@@ -17,7 +17,13 @@ class ObservationKind(StrEnum):
 
 
 def classify_observation(
-    tool_name: str, result: ToolResult, *, scope: ScopeExpectation | None = None
+    tool_name: str,
+    result: ToolResult,
+    *,
+    scope: ScopeExpectation | None = None,
+    allow_synthetic: bool = False,
+    expected_session: str | None = None,
+    expected_source: str | None = None,
 ) -> ObservationKind:
     if result.status == "TIMEOUT":
         return ObservationKind.TIMEOUT
@@ -27,6 +33,22 @@ def classify_observation(
         return ObservationKind.POLICY_REFERENCE
     if tool_name == "get_incident_experience":
         return ObservationKind.EXPERIENCE_REFERENCE
+    attestation = result.read_scope
+    if attestation is None and not allow_synthetic:
+        return ObservationKind.UNKNOWN
+    if attestation is not None and (
+        (expected_session is not None and attestation.session_id != expected_session)
+        or (expected_source is not None and attestation.source_system != expected_source)
+        or (scope is not None and attestation.source_system != "COMMERCE_HTTP")
+    ):
+        return ObservationKind.UNKNOWN
+    if attestation is not None and attestation.source_system == "COMMERCE_HTTP":
+        scope = scope or ScopeExpectation(
+            merchant_id=attestation.merchant_id,
+            commerce_session_id=attestation.commerce_session_id,
+            world_epoch=attestation.commerce_world_epoch,
+            source_binding_id=attestation.source_binding_id,
+        )
     refs = normalize_tool_output(tool_name, result, scope=scope)
     if (
         refs.scope_mismatch
@@ -42,6 +64,11 @@ def classify_observation(
     if result.status == "NOT_FOUND":
         if result.scope_attested and result.data.get("found") is False:
             return ObservationKind.OBSERVED_ABSENCE
+        return ObservationKind.UNKNOWN
+    if attestation is not None and (
+        (tool_name == "get_order" and not refs.order_id)
+        or (tool_name == "get_payment_record" and not refs.payment_id)
+    ):
         return ObservationKind.UNKNOWN
     if result.data.get("found") is False:
         return ObservationKind.UNKNOWN

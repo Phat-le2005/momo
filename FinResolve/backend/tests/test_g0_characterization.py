@@ -510,3 +510,146 @@ def test_session_model_fallback_settles_each_physical_attempt(active_session):
         unknown = next(attempt for attempt in attempts if attempt.status == "UNKNOWN")
         assert row.llm_tokens_used == 50 + unknown.accounted_input + unknown.accounted_output
         assert row.llm_fallback_count == 0  # No deterministic fallback.
+
+
+@pytest.mark.parametrize("cancel_at", [None, "read", "model"])
+def test_g2_b1_reads_keep_g1_job_claim_and_attempt_receipts(active_session, monkeypatch, cancel_at):
+    from app.connectors.read_tools import ReadToolRegistry
+    from app.core.config import get_settings
+    from app.models import Case, SharedReadAttempt, SimOrder
+
+    sid = active_session["id"]
+    cid, oid, job_id = "G2-H-COMBINED", "ORD-G2-H", "G2-H-JOB"
+    maker = get_sessionmaker()
+    if maker.kw["bind"].dialect.name != "postgresql":
+        pytest.skip("Requires PostgreSQL shared admission")
+    with maker() as db, db.begin():
+        ensure_supervisor_state(db, sid)
+        db.add(Case(id=cid, session_id=sid, goal="Offline combined gate"))
+        db.add(
+            SimOrder(
+                id=oid,
+                session_id=sid,
+                customer_name="Fixture",
+                customer_phone="0",
+                amount=1000,
+                grand_total=1000,
+            )
+        )
+        db.add(
+            SupervisorJob(
+                id=job_id,
+                session_id=sid,
+                world_epoch=1,
+                job_type="INVESTIGATE_CASE",
+                dedupe_key=job_id,
+                status="RUNNING",
+                claim_token="synthetic-claim",
+            )
+        )
+    settings = get_settings()
+    monkeypatch.setattr(settings, "agent_specialist_b1_enabled", True)
+    monkeypatch.setattr(settings, "agent_shared_reads_enabled", True)
+    parent = _build_execution_context(
+        job_id=job_id,
+        session_id=sid,
+        claim_token="synthetic-claim",
+        world_epoch=1,
+        worker_id="offline-g2-fixture",
+        worker_mode="LOCAL",
+        challenge_id=None,
+        case_id=cid,
+    )
+
+    def cancel():
+        with maker() as db, db.begin():
+            row = db.get(SupervisorJob, job_id)
+            assert row is not None
+            row.cancel_requested_at = datetime.now(UTC)
+
+    wire_calls = []
+    usage = {
+        "promptTokenCount": 30,
+        "cachedContentTokenCount": 5,
+        "candidatesTokenCount": 7,
+        "thoughtsTokenCount": 2,
+        "totalTokenCount": 39,
+    }
+
+    def handler(request):
+        assert request.method == "POST"
+        ctx = get_execution_context()
+        assert ctx is not None and ctx.job_id == job_id
+        wire_calls.append(request.method)
+        if len(wire_calls) == 1:
+            plan = {
+                "action_kind": "PARALLEL_READ_TOOLS",
+                "read_tasks": [
+                    {"task_id": "ord", "tool_name": "get_order", "args": {"order_id": oid}},
+                    {
+                        "task_id": "pay",
+                        "tool_name": "find_payment_candidates",
+                        "args": {"order_id": oid},
+                    },
+                ],
+            }
+        else:
+            plan = {"action_kind": "STOP"}
+            if cancel_at == "model":
+                cancel()
+        return gemini_fixture(json.dumps(plan), usage=usage)
+
+    if cancel_at == "read":
+        real_execute = ReadToolRegistry.execute
+
+        def cancelling_read(backend, tool, args, **kwargs):
+            response = real_execute(backend, tool, args, **kwargs)
+            if tool == "get_order":
+                cancel()
+            return response
+
+        monkeypatch.setattr(ReadToolRegistry, "execute", cancelling_read)
+
+    backend = build_default_agent_registry()
+    state = backend.create_isolated_state(
+        "finance_agent",
+        session_id=sid,
+        merchant_id="MERCHANT_MOCK_01",
+        world_epoch=1,
+        case_id=cid,
+        assigned_objective="Assess the simulator's payment evidence",
+    )
+    token = set_execution_context(parent)
+    try:
+        with maker() as db, httpx.Client(transport=httpx.MockTransport(handler)) as http:
+            runtime = backend.create_runtime(
+                "finance_agent",
+                planner=ModelAgentPlannerAdapter(adapter_for(http)),
+                tool_backend=ReadToolRegistry(db, sid, case_id=cid),
+                allow_experimental=True,
+            )
+            result = runtime.run(state)
+    finally:
+        reset_execution_context(token)
+
+    assert result.outcome.value == ("INCOMPLETE" if cancel_at is None else "CANCELLED")
+    expected_attempts = 1 if cancel_at == "read" else 2
+    assert len(wire_calls) == expected_attempts
+    with maker() as db:
+        attempts = db.scalars(
+            select(GeminiAttempt).where(GeminiAttempt.budget_session_id == sid)
+        ).all()
+        reads = db.scalars(
+            select(SharedReadAttempt).where(SharedReadAttempt.session_id == sid)
+        ).all()
+        assert len(attempts) == expected_attempts
+        assert all(row.job_id == job_id and row.total_tokens == 39 for row in attempts)
+        assert all(row.cached_tokens == 5 and row.thinking_tokens == 2 for row in attempts)
+        accounting = db.get(SupervisorState, sid)
+        assert accounting.llm_reserved_calls == 0
+        assert accounting.llm_tokens_used == 39 * expected_attempts
+        if cancel_at == "read":
+            assert any(row.state == "LATE" for row in reads)
+            assert state.authoritative_observations == []
+        else:
+            assert len(reads) == 2 and all(row.state == "COMPLETE" for row in reads)

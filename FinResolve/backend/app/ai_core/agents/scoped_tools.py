@@ -38,6 +38,7 @@ from app.ai_core.task_scheduler import (
     bounded_read_permit,
     get_global_read_governor,
 )
+from app.ai_core.telemetry import JobSupersededError, get_execution_context
 from app.connectors.read_tools import ReadToolRegistry, ToolResult
 from app.connectors.tool_contracts import argument_errors
 from app.core.config import get_settings
@@ -215,6 +216,13 @@ class ScopedAgentToolExecutor:
         self._backend = tool_backend
         self._budget = budget
         self._deadline = deadline
+        self._parent_execution = get_execution_context()
+        if (
+            self._parent_execution is not None
+            and self._parent_execution.session_id is not None
+            and self._parent_execution.session_id != state.session_id
+        ):
+            raise JobSupersededError("Read scope does not match the parent execution session")
         self._cache: EvidenceCacheBackend = evidence_cache or InMemoryEvidenceCache()
         self._simulate_timeout = simulate_timeout
         self._scope_key = (
@@ -282,9 +290,7 @@ class ScopedAgentToolExecutor:
         if (
             not isinstance(self._backend, ReadToolRegistry)
             or not self._state.case_id
-            or self._state.source_system != "SIMULATOR"
-            or self._state.source_binding_id is not None
-            or self._state.merchant_id != "MERCHANT_MOCK_01"
+            or self._state.source_system not in ("SIMULATOR", "COMMERCE_HTTP")
         ):
             raise ValueError("SPECIALIST_SHARED_SCOPE_UNAVAILABLE")
         return SharedReadAdmission(
@@ -295,18 +301,26 @@ class ScopedAgentToolExecutor:
                 self._state.world_epoch,
                 self._state.agent_run_id,
                 frozenset(self._definition.allowed_read_tools),
+                source_system=self._state.source_system,
+                source_binding_id=self._state.source_binding_id,
+                merchant_id=self._state.merchant_id,
+                commerce_session_id=self._state.commerce_session_id,
+                order_projection="SIM_ORDER_SUMMARY_V1"
+                if self._definition.role.value in ("FINANCE", "OPERATIONS")
+                else None,
             ),
             logical_limit=settings.agent_max_total_read_tools,
         )
 
     def _guard(self, stage: str) -> None:
+        if self._parent_execution is not None:
+            self._parent_execution.check_guard(stage)
         self._state.assert_fencing()
         self._deadline.assert_can_continue()
 
     def execute_one(self, req: ToolCallRequest) -> ScopedToolOutcome:
         """Validate scope, schema, budget, deadline, fencing, and TTL cache before execution."""
-        self._state.assert_fencing()
-        self._deadline.assert_can_continue()
+        self._guard("before_read")
 
         tool_name = req.tool_name.strip()
         canonical_key = canonicalize_tool_args(tool_name, req.args)
@@ -456,7 +470,11 @@ class ScopedAgentToolExecutor:
             def physical_read() -> ToolResult:
                 with get_sessionmaker()() as db:
                     registry = ReadToolRegistry(
-                        db, self._state.session_id, case_id=self._state.case_id
+                        db,
+                        self._state.session_id,
+                        case_id=self._state.case_id,
+                        source_system=self._state.source_system,
+                        source_binding_id=self._state.source_binding_id,
                     )
                     registry.policy_context = backend.policy_context
                     return registry.execute(
@@ -466,9 +484,10 @@ class ScopedAgentToolExecutor:
                         timeout_seconds=self._deadline.remaining_seconds(),
                     )
 
+            source = self._state.source_binding_id or self._state.session_id
             with bounded_read_permit(
                 get_global_read_governor(),
-                f"SIMULATOR:{self._state.session_id}",
+                f"{self._state.source_system}:{source}",
                 deadline=deadline,
                 check_guard=self._guard,
             ):
@@ -477,9 +496,7 @@ class ScopedAgentToolExecutor:
                 )
         dur_ms = round((time.perf_counter_ns() - t0_ns) / 1_000_000.0, 3)
 
-        # Re-check fencing & deadline AFTER external/tool execution before recording evidence!
-        self._state.assert_fencing()
-        self._deadline.assert_can_continue()
+        self._guard("after_read")
 
         return self._record_result(req, result, duration_ms=dur_ms)
 
@@ -488,7 +505,15 @@ class ScopedAgentToolExecutor:
     ) -> ScopedToolOutcome:
         tool_name = req.tool_name
         canonical_key = canonicalize_tool_args(tool_name, req.args)
-        evd_kind = AgentEvidenceKind(classify_observation(tool_name, result).value)
+        evd_kind = AgentEvidenceKind(
+            classify_observation(
+                tool_name,
+                result,
+                allow_synthetic=not isinstance(self._backend, ReadToolRegistry),
+                expected_session=self._state.session_id,
+                expected_source=self._state.source_system,
+            ).value
+        )
         if evd_kind in (AgentEvidenceKind.OBSERVED_FACT, AgentEvidenceKind.OBSERVED_ABSENCE):
             self._verify_payload_scope(dict(result.data))
 
@@ -515,6 +540,7 @@ class ScopedAgentToolExecutor:
             scope_world_epoch=self._state.world_epoch,
             data_version=_extract_version(tool_name, result.data),
             read_use=result.shared_use,
+            scope_attested=result.scope_attested,
         )
         self._state.record_observation(obs)
         ttl = _default_ttl_for_kind(tool_name, evd_kind)
@@ -559,6 +585,7 @@ class ScopedAgentToolExecutor:
     def execute_graph(
         self, requests: list[ToolCallRequest], tasks: list[ReadTaskSpec] | None
     ) -> list[ScopedToolOutcome]:
+        self._guard("before_read_graph")
         if not get_settings().agent_specialist_b1_enabled:
             if tasks is not None:
                 raise ValueError("SPECIALIST_DAG_DISABLED")
@@ -579,8 +606,6 @@ class ScopedAgentToolExecutor:
             raise ValueError("REFRESH_REQUIRES_SERVER_AUTHORIZATION")
         if any(task.tool_name not in self._definition.allowed_read_tools for task in graph_tasks):
             raise ValueError("TOOL_PERMISSION_DENIED")
-        if self._state.source_system != "SIMULATOR":
-            raise ValueError("SPECIALIST_DAG_SOURCE_UNAVAILABLE")
         graph = validate_read_task_graph(graph_tasks, source_system=self._state.source_system)
         self._budget.consume_tool_call(len(graph_tasks))
         scheduler = ReadTaskScheduler(

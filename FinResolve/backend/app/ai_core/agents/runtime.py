@@ -15,6 +15,7 @@ Hard Domain Invariants (Prompt 17.2 Phase A):
 from __future__ import annotations
 
 import inspect
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Literal, Protocol
@@ -68,6 +69,7 @@ from app.ai_core.telemetry import (
     ModelTaskBudget,
     RuntimeExecutionContext,
     get_execution_context,
+    get_investigation_deadline,
     reset_execution_context,
     set_execution_context,
 )
@@ -557,10 +559,11 @@ class IndependentAgentRuntime:
             )
 
         budget = self._build_agent_budget(parent_budget)
-        deadline = DeadlineController(
-            max_wall_time_seconds=self._definition.max_wall_time_seconds,
-            parent=parent_deadline,
-        )
+        wall_time = self._definition.max_wall_time_seconds
+        inherited_deadline = get_investigation_deadline()
+        if inherited_deadline is not None:
+            wall_time = min(wall_time, max(0.0, inherited_deadline - time.monotonic()))
+        deadline = DeadlineController(max_wall_time_seconds=wall_time, parent=parent_deadline)
         # Synchronize AgentRunState.deadline with DeadlineController (single source of truth)
         state.deadline = deadline.deadline_utc
 

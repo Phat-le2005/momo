@@ -30,10 +30,18 @@ TEST_ONLY_HOSTS: frozenset[str] = frozenset({"commerce-mock.local", "testserver"
 class CommerceConnectorError(RuntimeError):
     """Raised when the MiniStore Commerce HTTP connector fails or times out."""
 
-    def __init__(self, message: str, *, status_code: int | None = None, retryable: bool = True):
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        retryable: bool = True,
+        reason_code: str | None = None,
+    ):
         super().__init__(message)
         self.status_code = status_code
         self.retryable = retryable
+        self.reason_code = reason_code
 
 
 class CommerceEventItem(BaseModel):
@@ -200,6 +208,10 @@ class CommerceReadConnector:
         self._deadline_monotonic: float | None = None
         self.max_retries = max(0, min(max_retries, 3))
         self._transport = transport
+
+    @property
+    def has_service_credential(self) -> bool:
+        return bool(self._service_key)
 
     def _scrub(self, text: str) -> str:
         if self._service_key and self._service_key in text:
@@ -407,7 +419,11 @@ class CommerceReadConnector:
         if not isinstance(raw, dict) or not (raw.get("id") or raw.get("payment_id")):
             raise CommerceConnectorError("Malformed payment source record", retryable=False)
         if payment_id not in (raw.get("id"), raw.get("payment_id")):
-            raise CommerceConnectorError("Source payment identity mismatch", retryable=False)
+            raise CommerceConnectorError(
+                "Source payment identity mismatch",
+                retryable=False,
+                reason_code="SOURCE_PAYMENT_IDENTITY_MISMATCH",
+            )
         for key, expected in (
             ("merchant_id", self.merchant_id),
             ("commerce_session_id", self.commerce_session_id),

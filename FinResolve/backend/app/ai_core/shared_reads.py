@@ -15,15 +15,18 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 
-from sqlalchemy import Connection, Engine, func, select, text, update
+from sqlalchemy import Connection, Engine, create_engine, func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.ai_core.observation import ObservationKind, classify_observation
-from app.connectors.read_tools import ToolResult
+from app.connectors.read_tools import ReadScopeAttestation, ToolResult
 from app.connectors.tool_contracts import argument_errors
+from app.core.config import get_settings
 from app.models import (
     Case,
+    CommerceSourceBinding,
     DemoSession,
     SharedReadAttempt,
     SharedReadConsumer,
@@ -41,6 +44,22 @@ def digest(value: object) -> str:
 
 def _lock_key(value: object) -> int:
     return int.from_bytes(bytes.fromhex(digest(value))[:8], "big", signed=True)
+
+
+@lru_cache(maxsize=8)
+def _flight_pool(engine: Engine) -> Engine:
+    # An advisory lock must survive until the read ends. Keeping those
+    # connections separate leaves the app pool available to the registry
+    # and to the settlement transaction, even under follower traffic.
+    return create_engine(
+        engine.url,
+        pool_size=8,
+        max_overflow=0,
+        pool_timeout=1,
+        pool_pre_ping=True,
+        hide_parameters=True,
+        connect_args={"connect_timeout": get_settings().db_connect_timeout_seconds},
+    )
 
 
 def _try_lock(conn: Connection, key: int) -> bool:
@@ -73,23 +92,59 @@ class SharedReadScope:
     world_epoch: int
     run_id: str
     grants: frozenset[str]
+    source_system: str = "SIMULATOR"
+    source_binding_id: str | None = None
+    merchant_id: str | None = None
+    commerce_session_id: str | None = None
+    order_projection: str | None = None
 
-    def validate(self, db: Session) -> str:
+    def validate(self, db: Session, *, lock: bool = False) -> str:
         from app.supervisor.service import model_budget_subject
 
-        case = db.get(Case, self.case_id)
-        session = db.get(DemoSession, self.session_id)
-        supervisor = db.get(SupervisorState, self.session_id)
+        mode = {"read": True} if lock else None
+        session = db.get(DemoSession, self.session_id, with_for_update=mode)
+        supervisor = db.get(SupervisorState, self.session_id, with_for_update=mode)
+        case = db.get(Case, self.case_id, with_for_update=mode)
         epoch = supervisor.world_epoch if supervisor is not None else 1
         if (
             case is None
             or case.session_id != self.session_id
-            or case.source_system != "SIMULATOR"
-            or case.source_binding_id is not None
+            or case.source_system != self.source_system
+            or case.source_binding_id != self.source_binding_id
             or session is None
             or not session.is_active
             or epoch != self.world_epoch
         ):
+            raise PermissionError("SHARED_READ_SCOPE_UNAVAILABLE")
+        source: tuple[str | int, ...]
+        if self.source_system == "SIMULATOR" and self.source_binding_id is None:
+            source = ("SIMULATOR",)
+        elif self.source_system == "COMMERCE_HTTP" and self.source_binding_id is not None:
+            binding = db.get(CommerceSourceBinding, self.source_binding_id, with_for_update=mode)
+            if (
+                binding is None
+                or binding.session_id != self.session_id
+                or binding.world_epoch != self.world_epoch
+                or not binding.is_enabled
+                or binding.world_reset_required
+                or not binding.base_url
+                or (self.merchant_id is not None and binding.merchant_id != self.merchant_id)
+                or (
+                    self.commerce_session_id is not None
+                    and binding.commerce_session_id != self.commerce_session_id
+                )
+            ):
+                raise PermissionError("SHARED_READ_SCOPE_UNAVAILABLE")
+            source = (
+                "COMMERCE_HTTP",
+                binding.id,
+                binding.merchant_id,
+                binding.commerce_session_id,
+                binding.commerce_world_epoch,
+                binding.connector_id,
+                binding.base_url,
+            )
+        else:
             raise PermissionError("SHARED_READ_SCOPE_UNAVAILABLE")
         return digest(
             (
@@ -97,6 +152,7 @@ class SharedReadScope:
                 self.session_id,
                 epoch,
                 model_budget_subject(db, self.session_id, case.id),
+                source,
             )
         )
 
@@ -111,14 +167,19 @@ class SharedReadAdmission:
         self._scope = scope
         self._logical_limit = logical_limit
 
-    def _order_version(self, db: Session, tool: str, args: dict[str, object]) -> int | None:
-        if tool != "get_order" or set(args) != {"order_id"}:
+    def _order_version(
+        self, db: Session, tool: str, args: dict[str, object], *, lock: bool = False
+    ) -> int | None:
+        if (
+            self._scope.source_system != "SIMULATOR"
+            or tool != "get_order"
+            or set(args) != {"order_id"}
+        ):
             return None
-        return db.scalar(
-            select(SimOrder.version).where(
-                SimOrder.id == args["order_id"], SimOrder.session_id == self._scope.session_id
-            )
+        query = select(SimOrder.version).where(
+            SimOrder.id == args["order_id"], SimOrder.session_id == self._scope.session_id
         )
+        return db.scalar(query.with_for_update(read=True) if lock else query)
 
     def issue_order_refresh(self, order_id: str, prior_observation_id: str) -> str:
         """Issue one-use authorization based on an actual simulator order version change."""
@@ -166,6 +227,8 @@ class SharedReadAdmission:
                 )
             )
             if existing is not None:
+                if existing.consumed_at is not None or existing.expires_at <= datetime.now(UTC):
+                    raise PermissionError("REFRESH_ALREADY_USED_OR_EXPIRED")
                 return existing.id
             ticket_id = uuid.uuid4().hex
             db.add(
@@ -220,10 +283,22 @@ class SharedReadAdmission:
             text("SELECT pg_advisory_xact_lock(:key)"),
             {"key": _lock_key(("g2-logical", subject))},
         )
+        db.execute(
+            update(SharedReadConsumer)
+            .where(
+                SharedReadConsumer.subject_key == subject,
+                SharedReadConsumer.use_kind == "REQUESTED",
+                SharedReadConsumer.reserved_until <= func.now(),
+            )
+            .values(use_kind="REFUNDED_NOT_STARTED")
+        )
         count = db.scalar(
             select(func.count())
             .select_from(SharedReadConsumer)
-            .where(SharedReadConsumer.subject_key == subject)
+            .where(
+                SharedReadConsumer.subject_key == subject,
+                SharedReadConsumer.use_kind != "REFUNDED_NOT_STARTED",
+            )
         )
         if count is None or count >= self._logical_limit:
             raise PermissionError("SHARED_LOGICAL_READ_LIMIT")
@@ -234,6 +309,7 @@ class SharedReadAdmission:
                 subject_key=subject,
                 run_id=self._scope.run_id,
                 use_kind="REQUESTED",
+                reserved_until=datetime.now(UTC) + timedelta(seconds=30),
             )
         )
         return subject, self._order_version(db, tool, args)
@@ -245,9 +321,13 @@ class SharedReadAdmission:
         perform: Callable[[], ToolResult],
         deadline: float | None,
         guard: Callable[[str], None] | None,
+        *,
+        refresh_ticket: str | None = None,
     ) -> ToolResult:
         try:
-            return self.read(tool, args, perform, deadline=deadline, guard=guard)
+            return self.read(
+                tool, args, perform, deadline=deadline, guard=guard, refresh_ticket=refresh_ticket
+            )
         except PermissionError as exc:
             return ToolResult(
                 tool_name=tool,
@@ -268,18 +348,22 @@ class SharedReadAdmission:
         guard: Callable[[str], None] | None,
         refresh_ticket: str | None = None,
     ) -> ToolResult:
-        if tool not in self._scope.grants or argument_errors(tool, args):
+        if tool not in self._scope.grants or argument_errors(
+            tool, args, source_system=self._scope.source_system
+        ):
             raise PermissionError("SHARED_READ_NOT_GRANTED")
+        deadline = min(deadline if deadline is not None else float("inf"), time.monotonic() + 30)
+        self._check(deadline, guard)
         request_id = uuid.uuid4().hex
         with Session(self._engine) as db, db.begin():
             subject, version = self._admit(db, tool, args, request_id)
-            if refresh_ticket is not None:
-                self._consume_refresh(db, refresh_ticket, subject, tool, args, version)
         key = digest(
             (
-                "g2-contract-v1",
+                "g2-contract-v2",
                 subject,
-                sorted(self._scope.grants),
+                self._scope.order_projection
+                if version is not None and self._scope.order_projection
+                else sorted(self._scope.grants),
                 tool,
                 args,
                 version,
@@ -288,34 +372,52 @@ class SharedReadAdmission:
         )
         lock_key = _lock_key(("g2-flight", key))
         followed = False
-        with self._engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        try:
             while True:
                 self._check(deadline, guard)
-                if _try_lock(conn, lock_key):
-                    break
+                with (
+                    _flight_pool(self._engine)
+                    .connect()
+                    .execution_options(isolation_level="AUTOCOMMIT") as conn
+                ):
+                    if _try_lock(conn, lock_key):
+                        try:
+                            return self._read_with_flight(
+                                conn,
+                                subject,
+                                key,
+                                request_id,
+                                tool,
+                                args,
+                                version,
+                                followed,
+                                perform,
+                                deadline,
+                                guard,
+                                refresh_ticket=refresh_ticket,
+                            )
+                        finally:
+                            try:
+                                conn.execute(
+                                    text("SELECT pg_advisory_unlock(:key)"), {"key": lock_key}
+                                )
+                            except Exception:
+                                conn.invalidate()
+                                raise
+                # Release the SQLAlchemy connection before polling again. The
+                # leader may need another pooled connection to publish.
                 followed = True
-                time.sleep(0.025)
-            try:
-                return self._read_with_flight(
-                    conn,
-                    subject,
-                    key,
-                    request_id,
-                    tool,
-                    args,
-                    version,
-                    followed,
-                    perform,
-                    deadline,
-                    guard,
-                    required_version=version if refresh_ticket is not None else None,
+                time.sleep(min(0.025, max(0, deadline - time.monotonic())))
+        finally:
+            with Session(self._engine) as db, db.begin():
+                db.execute(
+                    update(SharedReadConsumer)
+                    .where(
+                        SharedReadConsumer.id == request_id,
+                        SharedReadConsumer.use_kind == "REQUESTED",
+                    )
+                    .values(use_kind="REFUNDED_NOT_STARTED")
                 )
-            finally:
-                try:
-                    conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": lock_key})
-                except Exception:
-                    conn.invalidate()
-                    raise
 
     @staticmethod
     def _check(deadline: float | None, guard: Callable[[str], None] | None) -> None:
@@ -323,6 +425,35 @@ class SharedReadAdmission:
             raise TimeoutError("SHARED_READ_DEADLINE")
         if guard is not None:
             guard("shared_read")
+
+    def _reconcile_abandoned(self, db: Session, subject: str, current_key: str) -> None:
+        """Quarantine old starts only when their PostgreSQL owner lock is gone."""
+        now = datetime.now(UTC)
+        attempts = db.execute(
+            select(SharedReadAttempt.id, SharedReadAttempt.read_key)
+            .where(
+                SharedReadAttempt.subject_key == subject,
+                SharedReadAttempt.state == "RUNNING",
+                SharedReadAttempt.read_key != current_key,
+                SharedReadAttempt.started_at < now - timedelta(seconds=30),
+            )
+            .order_by(SharedReadAttempt.started_at)
+            .limit(8)
+        )
+        for attempt_id, read_key in attempts:
+            free = db.scalar(
+                text("SELECT pg_try_advisory_xact_lock(:key)"),
+                {"key": _lock_key(("g2-flight", read_key))},
+            )
+            if free:
+                db.execute(
+                    update(SharedReadAttempt)
+                    .where(
+                        SharedReadAttempt.id == attempt_id,
+                        SharedReadAttempt.state == "RUNNING",
+                    )
+                    .values(state="UNKNOWN", completed_at=now)
+                )
 
     def _read_with_flight(
         self,
@@ -338,13 +469,14 @@ class SharedReadAdmission:
         deadline: float | None,
         guard: Callable[[str], None] | None,
         *,
-        required_version: int | None,
+        refresh_ticket: str | None,
     ) -> ToolResult:
-        now = datetime.now(UTC)
         with Session(self._engine) as db, db.begin():
+            db.execute(text("SET LOCAL lock_timeout = '1s'"))
+            now = datetime.now(UTC)
             if (
-                self._scope.validate(db) != subject
-                or self._order_version(db, tool, args) != version
+                self._scope.validate(db, lock=True) != subject
+                or self._order_version(db, tool, args, lock=True) != version
             ):
                 raise PermissionError("SHARED_READ_CAUSAL_CHANGE")
             # The backend holding the flight lock has ended. An unrecorded
@@ -357,6 +489,7 @@ class SharedReadAdmission:
                 )
                 .values(state="UNKNOWN", completed_at=now)
             )
+            self._reconcile_abandoned(db, subject, key)
             cached = db.scalar(
                 select(SharedReadAttempt)
                 .where(
@@ -369,13 +502,27 @@ class SharedReadAdmission:
             )
             if cached is not None and cached.result_json is not None:
                 result = ToolResult.model_validate(cached.result_json)
+                attestation = ReadScopeAttestation.model_validate(
+                    cached.result_json.get("read_scope")
+                )
+                if (
+                    attestation.session_id != self._scope.session_id
+                    or attestation.source_system != "SIMULATOR"
+                    or result.tool_name != tool
+                    or result.data.get("order_id") != args.get("order_id")
+                    or result.data.get("version") != version
+                ):
+                    raise PermissionError("SHARED_CACHE_SCOPE_UNAVAILABLE")
+                self._check(deadline, guard)
+                result._scope = attestation
                 result._shared_attempt_id = cached.id
                 result._shared_use = "FLIGHT_FOLLOWER" if followed else "CACHE_HIT"
                 self._link(db, request_id, cached.id, result._shared_use)
                 return result
         if followed:
             raise PermissionError("SHARED_FLIGHT_NO_REUSABLE_RESULT")
-        with _physical_slots(conn, f"simulator:{self._scope.session_id}") as acquired:
+        slot_source = self._scope.source_binding_id or self._scope.session_id
+        with _physical_slots(conn, f"{self._scope.source_system}:{slot_source}") as acquired:
             if not acquired:
                 raise PermissionError("SHARED_PHYSICAL_READ_LIMIT")
             self._check(deadline, guard)
@@ -389,16 +536,23 @@ class SharedReadAdmission:
                 perform,
                 deadline,
                 guard,
-                required_version,
+                refresh_ticket,
             )
 
     @staticmethod
     def _link(db: Session, request_id: str, attempt_id: str, kind: str) -> None:
-        db.execute(
+        linked = db.scalar(
             update(SharedReadConsumer)
-            .where(SharedReadConsumer.id == request_id)
+            .where(
+                SharedReadConsumer.id == request_id,
+                SharedReadConsumer.use_kind == "REQUESTED",
+                SharedReadConsumer.reserved_until > func.now(),
+            )
             .values(attempt_id=attempt_id, use_kind=kind)
+            .returning(SharedReadConsumer.id)
         )
+        if linked is None:
+            raise PermissionError("SHARED_READ_RESERVATION_EXPIRED")
 
     def _perform(
         self,
@@ -411,10 +565,18 @@ class SharedReadAdmission:
         perform: Callable[[], ToolResult],
         deadline: float | None,
         guard: Callable[[str], None] | None,
-        required_version: int | None,
+        refresh_ticket: str | None,
     ) -> ToolResult:
         attempt_id = f"OBS-{uuid.uuid4().hex}"
         with Session(self._engine) as db, db.begin():
+            db.execute(text("SET LOCAL lock_timeout = '1s'"))
+            if (
+                self._scope.validate(db, lock=True) != subject
+                or self._order_version(db, tool, args, lock=True) != version
+            ):
+                raise PermissionError("SHARED_READ_CAUSAL_CHANGE")
+            if refresh_ticket is not None:
+                self._consume_refresh(db, refresh_ticket, subject, tool, args, version)
             db.add(
                 SharedReadAttempt(
                     id=attempt_id,
@@ -432,45 +594,53 @@ class SharedReadAdmission:
             result = perform()
             outcome = "LATE"
             self._check(deadline, guard)
-            with Session(self._engine) as db:
-                if (
-                    self._scope.validate(db) != subject
-                    or self._order_version(db, tool, args) != version
-                ):
-                    raise PermissionError("SHARED_READ_CAUSAL_CHANGE")
-            if required_version is not None and (
+            if refresh_ticket is not None and (
                 result.status != "OK"
-                or result.data.get("version") != required_version
+                or result.data.get("version") != version
                 or result.data.get("order_id") != args.get("order_id")
             ):
                 raise PermissionError("SHARED_READ_CAUSAL_BARRIER_UNVERIFIED")
             outcome = "COMPLETE" if result.status in ("OK", "NOT_FOUND") else result.status
         finally:
-            reusable = (
-                outcome == "COMPLETE"
-                and version is not None
-                and result is not None
-                and classify_observation(tool, result) == ObservationKind.OBSERVED_FACT
-                and result.source == "SIM_ORDERS_DB"
-                and result.source_mode == "MOCK"
-                and result.data.get("order_id") == args.get("order_id")
-                and result.data.get("version") == version
-            )
             with Session(self._engine) as db, db.begin():
+                db.execute(text("SET LOCAL lock_timeout = '1s'"))
+                stale = False
+                if outcome == "COMPLETE":
+                    try:
+                        stale = (
+                            self._scope.validate(db, lock=True) != subject
+                            or self._order_version(db, tool, args, lock=True) != version
+                        )
+                    except PermissionError:
+                        stale = True
+                    if stale:
+                        outcome = "LATE"
+                reusable = (
+                    outcome == "COMPLETE"
+                    and version is not None
+                    and result is not None
+                    and classify_observation(tool, result) == ObservationKind.OBSERVED_FACT
+                    and result.source == "SIM_ORDERS_DB"
+                    and result.source_mode == "MOCK"
+                    and result.data.get("order_id") == args.get("order_id")
+                    and result.data.get("version") == version
+                )
                 db.execute(
                     update(SharedReadAttempt)
-                    .where(SharedReadAttempt.id == attempt_id)
+                    .where(SharedReadAttempt.id == attempt_id, SharedReadAttempt.state == "RUNNING")
                     .values(
                         state=outcome,
                         completed_at=datetime.now(UTC),
                         expires_at=result.observed_at + timedelta(seconds=30)
                         if reusable and result is not None
                         else None,
-                        result_json=_order_projection(result)
-                        if reusable and result is not None
+                        result_json=_record_observation(result, reusable=reusable)
+                        if result is not None and outcome != "LATE"
                         else None,
                     )
                 )
+            if stale:
+                raise PermissionError("SHARED_READ_CAUSAL_CHANGE")
         if result is None:
             raise RuntimeError("Shared read completed without a result")
         result._shared_attempt_id = attempt_id
@@ -478,7 +648,7 @@ class SharedReadAdmission:
         return result
 
 
-def _order_projection(result: ToolResult) -> dict[str, object]:
+def _record_observation(result: ToolResult, *, reusable: bool) -> dict[str, object]:
     # Only typed simulator order fields are replayable. No notes or contact data.
     allowed = {
         "order_id",
@@ -496,9 +666,11 @@ def _order_projection(result: ToolResult) -> dict[str, object]:
         "version",
     }
     payload = result.model_dump(mode="json", exclude={"data"})
+    payload["read_scope"] = result.read_scope.model_dump(mode="json") if result.read_scope else None
+    payload["observation_kind"] = classify_observation(result.tool_name, result).value
     payload["data"] = {
         key: value
         for key, value in result.data.items()
-        if key in allowed and type(value) in (str, int, bool)
+        if reusable and key in allowed and type(value) in (str, int, bool)
     }
     return payload

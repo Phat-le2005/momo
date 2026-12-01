@@ -764,7 +764,7 @@ def test_llm_model_adapter_openai_and_gemini_transport(
         # 9b. Test Google Gemini generateContent JSON mode transport
         def gemini_handler(request: httpx.Request) -> httpx.Response:
             assert request.headers["x-goog-api-key"] == "gemini-test-key"
-            assert "gemini-2.5-flash:generateContent" in str(request.url)
+            assert "gemini-3.6-flash:generateContent" in str(request.url)
             req_body = json.loads(request.content.decode("utf-8"))
             assert req_body["generationConfig"]["responseMimeType"] == "application/json"
 
@@ -796,7 +796,7 @@ def test_llm_model_adapter_openai_and_gemini_transport(
 
         gemini_settings = Settings(
             model_provider="gemini",
-            model_name="gemini-2.5-flash",
+            model_name="gemini-3.6-flash",
             model_api_key="gemini-test-key",  # type: ignore[arg-type]
         )
         mock_http_gemini = httpx.Client(transport=httpx.MockTransport(gemini_handler))

@@ -25,7 +25,7 @@ import logging
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -43,6 +43,7 @@ from app.ai_core.task_graph import (
     normalize_tool_output,
     resolve_task_arguments,
 )
+from app.ai_core.telemetry import JobCancelledError
 from app.connectors.read_tools import ReadToolRegistry, ToolResult
 from app.db.session import get_sessionmaker
 from app.knowledge.policy_lookup import PolicyContext
@@ -402,8 +403,14 @@ class ReadTaskScheduler:
         check_guard: Callable[[str], None] | None = None,
         cancel_token: CancellationToken | None = None,
         simulate_timeout: bool = False,
+        refresh_tickets: Mapping[str, str] | None = None,
     ) -> BatchExecutionResult:
         """Execute `graph`, respecting dependencies, global permits, budget, and deadlines."""
+        tickets = dict(refresh_tickets or {})
+        if tickets and (
+            self._shared_admission is None or tickets.keys() - graph.tasks_by_id.keys()
+        ):
+            raise ValueError("INVALID_SERVER_REFRESH_TASKS")
         batch_id = f"BATCH-{uuid.uuid4().hex[:10].upper()}"
         batch_start_ns = time.perf_counter_ns()
         token = cancel_token or CancellationToken()
@@ -545,7 +552,11 @@ class ReadTaskScheduler:
                     reason="REFRESH_REQUIRES_SERVER_AUTHORIZATION",
                     resolved_args=resolved_args,
                 )
-            if sig in seen_sigs and (not task.fresh_read_reason or sig in refreshed_sigs):
+            if (
+                sig in seen_sigs
+                and tid not in tickets
+                and (not task.fresh_read_reason or sig in refreshed_sigs)
+            ):
                 reason = (
                     f"Task '{tid}' ({task.tool_name}) skipped: identical read already executed."
                 )
@@ -576,6 +587,12 @@ class ReadTaskScheduler:
                 refreshed_sigs.add(sig)
             seen_sigs.add(sig)
             return resolved_args, None
+
+        def shared_guard(stage: str) -> None:
+            if token.is_cancelled():
+                raise JobCancelledError(token.reason or "READ_CANCELLED")
+            if check_guard is not None:
+                check_guard(stage)
 
         def _exec_worker(
             task: ReadTaskSpec,
@@ -666,7 +683,8 @@ class ReadTaskScheduler:
                                 simulate_timeout=simulate_timeout,
                             ),
                             deadline_monotonic,
-                            check_guard,
+                            shared_guard,
+                            refresh_ticket=tickets.get(task.task_id),
                         )
                     elif use_sequential:
                         if self._tool_executor_factory is not None:

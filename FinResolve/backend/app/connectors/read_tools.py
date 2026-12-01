@@ -21,7 +21,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, PrivateAttr
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
@@ -92,6 +92,19 @@ def _matches_simulator_reference(payment: SimPayment, requested: str) -> bool:
     return bool(match and requested == f"MOMO_TXN_{match.group(1)}")
 
 
+class ReadScopeAttestation(BaseModel):
+    """Server-owned scope of a read returned by an authenticated registry."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    session_id: str
+    source_system: Literal["SIMULATOR", "COMMERCE_HTTP"]
+    source_binding_id: str | None = None
+    merchant_id: str | None = None
+    commerce_session_id: str | None = None
+    commerce_world_epoch: int | None = None
+
+
 class ToolResult(BaseModel):
     """Standardized read tool observation envelope with provenance metadata."""
 
@@ -103,7 +116,7 @@ class ToolResult(BaseModel):
     observed_at: datetime
     freshness_ms: int = 0
     data: dict[str, Any] = Field(default_factory=dict)
-    _scope_attested: bool = PrivateAttr(default=False)
+    _scope: ReadScopeAttestation | None = PrivateAttr(default=None)
     _shared_attempt_id: str | None = PrivateAttr(default=None)
     _shared_use: str | None = PrivateAttr(default=None)
 
@@ -117,7 +130,11 @@ class ToolResult(BaseModel):
 
     @property
     def scope_attested(self) -> bool:
-        return self._scope_attested
+        return self._scope is not None
+
+    @property
+    def read_scope(self) -> ReadScopeAttestation | None:
+        return self._scope
 
 
 class ReadToolRegistry:
@@ -143,6 +160,19 @@ class ReadToolRegistry:
             payment_provider="LOCAL_MOCK" if self._source_system == "SIMULATOR" else None,
             environment="LOCAL_MOCK" if self._source_system == "SIMULATOR" else None,
         )
+
+    def for_worker(self, db: Session, *, session_id: str, case_id: str) -> ReadToolRegistry:
+        if session_id != self._session_id or case_id != self._case_id:
+            raise ValueError("READ_TOOL_WORKER_SCOPE_MISMATCH")
+        worker = ReadToolRegistry(
+            db,
+            session_id,
+            case_id=case_id,
+            source_system=self._source_system,
+            source_binding_id=self._source_binding_id,
+        )
+        worker.policy_context = self.policy_context
+        return worker
 
     def get_tool_capabilities(self) -> list[dict[str, Any]]:
         """Machine-readable capability metadata for dynamic Agent tool selection (Prompt 14)."""
@@ -233,6 +263,39 @@ class ReadToolRegistry:
                 "atomic_batch_snapshot": False,
             }
         return capabilities
+
+    def _commerce_attestation(self, result: ToolResult) -> ReadScopeAttestation | None:
+        # The MiniStore service principal validates the key, merchant, session
+        # and epoch. Its collection and entity queries apply that scope.
+        if (
+            result.status not in ("OK", "NOT_FOUND")
+            or result.source != "MINI_STORE_COMMERCE_HTTP"
+            or not self._source_binding_id
+        ):
+            return None
+        binding = self._db.get(CommerceSourceBinding, self._source_binding_id)
+        connector = self._commerce_connector
+        if (
+            binding is None
+            or binding.session_id != self._session_id
+            or not binding.is_enabled
+            or binding.world_reset_required
+            or not isinstance(connector, CommerceReadConnector)
+            or connector.base_url != binding.base_url.rstrip("/")
+            or not connector.has_service_credential
+            or connector.merchant_id != binding.merchant_id
+            or connector.commerce_session_id != binding.commerce_session_id
+            or connector.world_epoch != binding.commerce_world_epoch
+        ):
+            return None
+        return ReadScopeAttestation(
+            session_id=self._session_id,
+            source_system="COMMERCE_HTTP",
+            source_binding_id=binding.id,
+            merchant_id=binding.merchant_id,
+            commerce_session_id=binding.commerce_session_id,
+            commerce_world_epoch=binding.commerce_world_epoch,
+        )
 
     def _resolve_commerce_connector(self) -> CommerceReadConnector | None:
         if self._commerce_connector is not None:
@@ -862,7 +925,12 @@ class ReadToolRegistry:
                 source_ref=conn.base_url,
                 source_mode="COMMERCE_HTTP",
                 observed_at=datetime.now(UTC),
-                data={**scope_meta, "error": str(exc), "retryable": exc.retryable},
+                data={
+                    **scope_meta,
+                    "error": str(exc),
+                    "retryable": exc.retryable,
+                    **({"error_code": exc.reason_code} if exc.reason_code else {}),
+                },
             )
 
     def execute(
@@ -904,6 +972,7 @@ class ReadToolRegistry:
                 simulate_timeout=simulate_timeout,
                 timeout_seconds=timeout_seconds,
             )
+            result._scope = self._commerce_attestation(result)
             result.freshness_ms = max(0, int((time.perf_counter_ns() - start_ns) / 1_000_000))
             return result
 
@@ -929,9 +998,10 @@ class ReadToolRegistry:
         }
         handler = dispatch_map[tool_name]
         result = handler(args, simulate_timeout=simulate_timeout)
-        # These handlers execute scoped local queries. External NOT_FOUND needs its
-        # own positively verified completeness contract before it can attest absence.
-        result._scope_attested = result.status == "NOT_FOUND" and result.data.get("found") is False
+        if self._source_system == "SIMULATOR" and result.status in ("OK", "NOT_FOUND"):
+            result._scope = ReadScopeAttestation(
+                session_id=self._session_id, source_system="SIMULATOR"
+            )
         elapsed_ms = max(0, int((time.perf_counter_ns() - start_ns) / 1_000_000))
         result.freshness_ms = elapsed_ms
         return result

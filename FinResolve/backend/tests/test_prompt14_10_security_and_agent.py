@@ -267,20 +267,20 @@ def test_llm_adapter_retries_transient_503_and_falls_back_to_configured_model() 
 
 
 def test_evidence_guided_replanning_recovers_missing_expected_order_version(
-    monkeypatch: pytest.MonkeyPatch,
+    install_commerce_record_transport,
 ) -> None:
     """When LLM proposes ORDER_SYNC without expected_order_version on COMMERCE_HTTP, runtime
     gives structured validation_feedback and allows replanning instead of terminating early."""
     db_session: Session = get_sessionmaker()()
     try:
-        _run_replanning_test(db_session, monkeypatch)
+        _run_replanning_test(db_session, install_commerce_record_transport)
     finally:
         db_session.close()
 
 
 def _run_replanning_test(
     db_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
+    install_commerce_record_transport,
 ) -> None:
     now = datetime.now(UTC)
     sess = DemoSession(
@@ -374,10 +374,7 @@ def _run_replanning_test(
                 "freshness_ms": 5,
             }
 
-    monkeypatch.setattr(
-        "app.monitoring.service.build_connector_for_binding",
-        lambda _b: FakeCommerceConnector(),
-    )
+    install_commerce_record_transport(FakeCommerceConnector())
 
     class ReplanningFakeAdapter:
         mode = ModelMode.LLM_API

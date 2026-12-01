@@ -427,7 +427,7 @@ class _ScriptedAdapter147:
 
 
 def test_fix3_matching_tool_args_but_missing_returned_record_rejected_without_permanent_hold(
-    monkeypatch: pytest.MonkeyPatch,
+    install_commerce_record_transport,
 ) -> None:
     """If get_payment_record returns an unrelated payment record, provenance MUST fail
     WITHOUT falling back to unrelated evidence AND without creating a permanent HOLD_ACTION!
@@ -501,10 +501,7 @@ def test_fix3_matching_tool_args_but_missing_returned_record_rejected_without_pe
                     },
                 }
 
-        monkeypatch.setattr(
-            "app.monitoring.service.build_connector_for_binding",
-            lambda _b, **_kw: _MismatchConn(),
-        )
+        install_commerce_record_transport(_MismatchConn())
         adapter = _ScriptedAdapter147(
             [
                 {

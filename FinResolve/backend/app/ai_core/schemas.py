@@ -469,6 +469,7 @@ class ToolObservationRecord(BaseModel):
     normalized_refs: dict[str, Any] | None = None
     observation_id: str | None = None
     read_use: str | None = None
+    semantic_kind: str | None = None
 
 
 class InvestigationStepTrace(BaseModel):

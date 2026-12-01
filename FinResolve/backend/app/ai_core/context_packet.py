@@ -1,5 +1,6 @@
 """Deterministic, bounded projection of scoped investigation observations."""
 
+import re
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
@@ -49,6 +50,9 @@ _FIELDS = frozenset(
         "verification_source",
         "payment_authority",
         "authority_class",
+        "authoritative_success",
+        "authority_verified",
+        "credential_scope",
         "candidate_count",
         "requires_identifier",
         "is_ambiguous",
@@ -62,20 +66,74 @@ _CONTAINERS = frozenset({"order", "payment", "orders", "candidates", "refunds"})
 _ADVISORY = frozenset({"POLICY_REFERENCE", "EXPERIENCE_REFERENCE"})
 
 
-def _project(raw: dict[str, Any], *, depth: int = 0) -> dict[str, Any]:
-    payload = {
-        key: value
-        for key, value in raw.items()
-        if key in _FIELDS and (value is None or type(value) in (int, str, bool))
+_IDENTIFIERS = frozenset({"id", "order_id", "payment_id", "refund_id", "product_id", "variant_id"})
+_NUMERIC = frozenset(
+    {
+        "version",
+        "amount",
+        "amount_vnd",
+        "amount_minor",
+        "grand_total",
+        "total_vnd",
+        "subtotal",
+        "discount",
+        "tax",
+        "shipping",
+        "completed_amount",
+        "candidate_count",
+        "remaining_refundable_amount",
+        "total_pending_or_unknown",
+        "total_completed_refunds",
     }
+)
+_FLAGS = frozenset(
+    {
+        "found",
+        "requires_identifier",
+        "is_ambiguous",
+        "truncated",
+        "authoritative_success",
+        "authority_verified",
+    }
+)
+
+
+def _valid_value(key: str, value: object) -> bool:
+    if value is None:
+        return True
+    if key in _NUMERIC:
+        return type(value) is int and value >= 0
+    if key in _FLAGS:
+        return type(value) is bool
+    if not isinstance(value, str):
+        return False
+    if key == "currency":
+        return re.fullmatch(r"[A-Z]{3}", value) is not None
+    if key == "verified_at":
+        return re.fullmatch(r"[0-9T:.+Z-]{10,40}", value) is not None
+    if key in _IDENTIFIERS:
+        return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", value) is not None
+    if key == "credential_scope":
+        return value in {"OWNED_SANDBOX", "SHARED_SANDBOX"}
+    return re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", value) is not None
+
+
+def _project(raw: dict[str, Any], *, depth: int = 0, attested: bool = False) -> dict[str, Any]:
+    payload = {
+        key: value for key, value in raw.items() if key in _FIELDS and _valid_value(key, value)
+    }
+    if not attested or payload.get("credential_scope") == "SHARED_SANDBOX":
+        for flag in ("authoritative_success", "authority_verified"):
+            if flag in payload:
+                payload[flag] = False
     if depth > 0:
         return payload
     for key in sorted(_CONTAINERS & raw.keys()):
         value = raw[key]
         if isinstance(value, dict):
-            payload[key] = _project(value, depth=1)
+            payload[key] = _project(value, depth=1, attested=attested)
         if isinstance(value, list) and all(isinstance(row, dict) for row in value):
-            payload[key] = [_project(row, depth=1) for row in value]
+            payload[key] = [_project(row, depth=1, attested=attested) for row in value]
     return payload
 
 
@@ -90,6 +148,7 @@ def packet_fact(
     version: int | None = None,
     read_use: str | None = None,
 ) -> dict[str, Any]:
+    projected = {} if kind in _ADVISORY else _project(payload, attested=kind == "OBSERVED_FACT")
     return {
         "evidence_id": evidence_id,
         "kind": kind,
@@ -98,7 +157,7 @@ def packet_fact(
         "observed_at": observed_at,
         "version": version,
         "read_use": read_use,
-        "data": {} if kind in _ADVISORY else _project(payload),
+        "data": projected,
     }
 
 
@@ -134,7 +193,12 @@ def compile_packet(
         "duplicate_refs_omitted": omitted,
     }
     if local_input_bound(packet) > input_limit:
-        raise ContextPacketOverflowError("CONTEXT_PACKET_OVERFLOW")
+        optional = {"TOOL_ERROR", "TIMEOUT", "SKIPPED"}
+        required = [row for row in factual if row["kind"] not in optional]
+        packet["facts_and_gaps"] = required
+        packet["optional_diagnostics_omitted"] = len(factual) - len(required)
+        if local_input_bound(packet) > input_limit:
+            raise ContextPacketOverflowError("CONTEXT_PACKET_OVERFLOW")
     return packet
 
 

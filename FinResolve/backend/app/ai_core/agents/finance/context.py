@@ -175,7 +175,9 @@ class FinanceContextBuilder:
                 obligations=(
                     DecisionObligation(
                         "exact_payment_confirmation",
-                        "AMBIGUOUS"
+                        "CONFLICT"
+                        if bundle.payment_conflicts
+                        else "AMBIGUOUS"
                         if rec.summary.ambiguous_candidate_count >= 2
                         else "MISSING"
                         if rec.summary.confirmed_paid_amount_minor is None

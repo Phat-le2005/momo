@@ -517,7 +517,7 @@ class _ScriptedAdapter:
 
 
 def test_fix1_fix2_fix5_commerce_http_exact_version_and_provenance(
-    monkeypatch: pytest.MonkeyPatch,
+    install_commerce_record_transport,
 ) -> None:
     """Verify stale version rejection, missing version rejection, alias contradiction,
     incomplete provenance rejection, and strict OrderSyncActionParams contract compliance.
@@ -577,10 +577,7 @@ def test_fix1_fix2_fix5_commerce_http_exact_version_and_provenance(
                     },
                 }
 
-        monkeypatch.setattr(
-            "app.monitoring.service.build_connector_for_binding",
-            lambda _b, **_kw: _FakeConn(),
-        )
+        install_commerce_record_transport(_FakeConn())
 
         # Case A: Stale version (Agent proposes version=1, authoritative=2) -> REJECTED!
         stale_adapter = _ScriptedAdapter(

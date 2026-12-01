@@ -76,6 +76,47 @@ class ExtractedFinancialBundle:
     has_refund_history_observation: bool = False
     has_order_observation: bool = False
     has_payment_observation: bool = False
+    payment_conflicts: dict[str, set[str]] = field(default_factory=dict)
+
+    def record_payment(self, fact: ExtractedPaymentFact) -> None:
+        prior = self.payments.get(fact.payment_id)
+        if prior is None:
+            self.payments[fact.payment_id] = fact
+            return
+        comparable = (
+            "order_id",
+            "amount_minor",
+            "currency",
+            "merchant_id",
+        )
+        identity_conflict = any(
+            getattr(prior, key) is not None
+            and getattr(fact, key) is not None
+            and getattr(prior, key) != getattr(fact, key)
+            for key in comparable
+        )
+        if identity_conflict or (
+            prior.payment_confirmation is True
+            and fact.payment_confirmation is True
+            and prior.status != fact.status
+        ):
+            self.payment_conflicts.setdefault(fact.payment_id, set()).update(
+                (prior.evidence_id, fact.evidence_id)
+            )
+            return
+        if prior.payment_confirmation is not True and fact.payment_confirmation is not False:
+            self.payments[fact.payment_id] = fact
+
+
+def _confirmation(record: dict[str, Any], *, scope_attested: bool) -> bool | None:
+    if record.get("credential_scope") == "SHARED_SANDBOX":
+        return False
+    flag = record.get("authoritative_success")
+    if type(flag) is bool:
+        return flag
+    # Historical offline adapters have descriptive fixtures without this
+    # marker. Real registry records require explicit source confirmation.
+    return False if scope_attested else None
 
 
 def extract_financial_bundle(state: AgentRunState) -> ExtractedFinancialBundle:
@@ -167,25 +208,31 @@ def extract_financial_bundle(state: AgentRunState) -> ExtractedFinancialBundle:
                     if raw_pay.get("amount_vnd") is not None
                     else raw_pay.get("amount")
                 )
-                bundle.payments[pid] = ExtractedPaymentFact(
-                    payment_id=pid,
-                    order_id=str(raw_pay["order_id"]) if raw_pay.get("order_id") else None,
-                    status=str(raw_pay.get("status") or "UNKNOWN").upper(),
-                    amount_minor=amt,
-                    currency=str(raw_pay.get("currency") or "VND").upper(),
-                    merchant_id=str(raw_pay["merchant_id"]) if raw_pay.get("merchant_id") else None,
-                    is_synced_to_order=(
-                        bool(raw_pay["is_synced_to_order"])
-                        if "is_synced_to_order" in raw_pay
-                        and raw_pay["is_synced_to_order"] is not None
-                        else None
-                    ),
-                    verified_at=str(raw_pay["verified_at"]) if raw_pay.get("verified_at") else None,
-                    payment_confirmation=raw_pay.get("authoritative_success")
-                    if type(raw_pay.get("authoritative_success")) is bool
-                    else None,
-                    evidence_id=obs.evidence_id,
-                    source=obs.source,
+                bundle.record_payment(
+                    ExtractedPaymentFact(
+                        payment_id=pid,
+                        order_id=str(raw_pay["order_id"]) if raw_pay.get("order_id") else None,
+                        status=str(raw_pay.get("status") or "UNKNOWN").upper(),
+                        amount_minor=amt,
+                        currency=str(raw_pay.get("currency") or "VND").upper(),
+                        merchant_id=str(raw_pay["merchant_id"])
+                        if raw_pay.get("merchant_id")
+                        else None,
+                        is_synced_to_order=(
+                            bool(raw_pay["is_synced_to_order"])
+                            if "is_synced_to_order" in raw_pay
+                            and raw_pay["is_synced_to_order"] is not None
+                            else None
+                        ),
+                        verified_at=str(raw_pay["verified_at"])
+                        if raw_pay.get("verified_at")
+                        else None,
+                        payment_confirmation=_confirmation(
+                            raw_pay, scope_attested=obs.scope_attested
+                        ),
+                        evidence_id=obs.evidence_id,
+                        source=obs.source,
+                    )
                 )
 
         elif (
@@ -220,15 +267,12 @@ def extract_financial_bundle(state: AgentRunState) -> ExtractedFinancialBundle:
                             else None
                         ),
                         verified_at=str(item["verified_at"]) if item.get("verified_at") else None,
-                        payment_confirmation=item.get("authoritative_success")
-                        if type(item.get("authoritative_success")) is bool
-                        else None,
+                        payment_confirmation=_confirmation(item, scope_attested=obs.scope_attested),
                         evidence_id=obs.evidence_id,
                         source=obs.source,
                     )
                     bundle.payment_candidates.append(fact)
-                    if pid not in bundle.payments:
-                        bundle.payments[pid] = fact
+                    bundle.record_payment(fact)
 
         elif obs.tool_name == "get_refund_history" and obs.evidence_kind in (
             AgentEvidenceKind.OBSERVED_FACT,
