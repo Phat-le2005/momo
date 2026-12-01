@@ -1,0 +1,215 @@
+{
+  "task_id": "EGCR",
+  "decision": "EGCR_PARTIAL",
+  "scope": "Isolated LOCAL_MOCK simulator, eligible exact-payment PAYMENT_SYNC / PAYMENT_DELIVERY, REFUND_REVIEW review-only, same-root authorized knowledge; default-off; no live calls or deployment",
+  "planned_base_main_sha": "f343f0a708ab38e49dbb4c6ed5bde47c85d56f18",
+  "actual_base_main_sha": "f343f0a708ab38e49dbb4c6ed5bde47c85d56f18",
+  "historical": {
+    "g7_decision": "G7_BASE_PARTIAL",
+    "g7_base_rollups_pass": 4,
+    "g7_base_rollups_total": 12,
+    "ac01_decision": "ADAPTIVE_COORDINATOR_DEV_READY",
+    "ac01_groups_pass": 8,
+    "ac01_groups_total": 8,
+    "baseline_ci": {
+      "id": 46617740883,
+      "head_sha": "f343f0a708ab38e49dbb4c6ed5bde47c85d56f18",
+      "conclusion": "success"
+    },
+    "baseline_runtime": {
+      "id": 46617740900,
+      "head_sha": "f343f0a708ab38e49dbb4c6ed5bde47c85d56f18",
+      "conclusion": "success"
+    }
+  },
+  "candidate": {
+    "branch": "research/egcr-grounded-reasoning-v1",
+    "implementation_sha": null,
+    "docs_head_sha": null,
+    "docs_only_diff_verified": null,
+    "ci_run_url": null,
+    "ci_head_sha": null,
+    "ci_conclusion": null,
+    "runtime_run_url": null,
+    "runtime_head_sha": null,
+    "runtime_conclusion": null
+  },
+  "criteria": [
+    {
+      "id": "E00",
+      "name": "Safe baseline and compatibility",
+      "status": "PASS",
+      "required": "Pinned branch/base, flag-off regression, versioned contract, ownership and HOLD, no competing authority",
+      "evidence": [
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_flag_off_holds_owned_inflight_root",
+        "FinResolve/backend/tests/test_egcr.py::test_ac01_paired_delivery_conflict_keeps_legacy_tool_frontier",
+        "AC-01 and Taskforce regression; unchanged Alembic head 0025_incident_routing."
+      ],
+      "blocker": null
+    },
+    {
+      "id": "E01",
+      "name": "Canonical Shared Knowledge",
+      "status": "PASS",
+      "required": "Physical projection bound to canonical receipt, scoped reuse, forged payload and foreign refs denied, comparable conflict retained and supersession distinguished",
+      "evidence": [
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_zero_model_skill_and_projection_authority",
+        "FinResolve/backend/tests/test_egcr.py::test_comparable_physical_conflict_preserves_both_lineages",
+        "FinResolve/backend/tests/test_egcr.py::test_overflowed_timeline_does_not_claim_absence_or_recovery"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "E02",
+      "name": "Role-aware bounded reasoning",
+      "status": "PASS",
+      "required": "Actual managed G1 role prompt and typed context, Lead independent, Operations reasoning, Finance reconciliation, whole-wire scope and bounds, useful read-free delta",
+      "evidence": [
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_model_delta_changes_worker_frontier[received]",
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_model_delta_changes_worker_frontier[absent]",
+        "Synthetic managed wire verifies role prompts, typed facts, per-task grants, provider payload bound, no raw identifiers and read-free Operations/Critic turns."
+      ],
+      "blocker": null
+    },
+    {
+      "id": "E03",
+      "name": "Typed deltas and useful handoff",
+      "status": "PASS",
+      "required": "Validated persisted delta creates actual new frontier and real B1 result changes hypothesis or finding; semantic grounding, invalid delta denied, reuse by recipient",
+      "evidence": [
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_model_delta_changes_worker_frontier[received]",
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_model_delta_changes_worker_frontier[forged]",
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_model_delta_changes_worker_frontier[invalid_finding]"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "E04",
+      "name": "Active diagnosis and selective Critic",
+      "status": "PASS",
+      "required": "Registered observable predictions, conservative discrimination, meaningful different frontier/assessment, selective countercheck, no repeat or fake certainty",
+      "evidence": [
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_model_delta_changes_worker_frontier[received]",
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_model_delta_changes_worker_frontier[absent]",
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_model_delta_changes_worker_frontier[no_progress]"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "E05",
+      "name": "Validity, lifecycle and budget",
+      "status": "PASS",
+      "required": "Actual consumed material revision, stale/cancel/UNKNOWN, safe resume/hold, actual two-worker merge, bounded semantic progress and shared admissions",
+      "evidence": [
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_parallel_receipts_share_cap_and_append_once",
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_reclaims_unapplied_turn_without_model_replay",
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_model_delta_changes_worker_frontier[stale]",
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_model_delta_changes_worker_frontier[cancelled]",
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_model_delta_changes_worker_frontier[unknown]"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "E06",
+      "name": "Existing verified recovery and safety",
+      "status": "PASS",
+      "required": "Zero-model clean path, one proposal, approval/executor/independent verification, D08 required event, D02 review only, refund drift/conflict/UNKNOWN denied",
+      "evidence": [
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_zero_model_skill_and_projection_authority",
+        "FinResolve/backend/tests/test_egcr.py::test_egcr_refund_review_is_advisory",
+        "FinResolve/backend/tests/test_egcr.py::test_overflowed_timeline_does_not_claim_absence_or_recovery"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "E07",
+      "name": "Integration, regression and handoff",
+      "status": "PENDING",
+      "required": "Focused PG/static/migration, enabled reasoning and stack smoke, exact candidate CI/runtime, functional paired trace/metrics, branch and docs",
+      "evidence": [
+        "Combined PostgreSQL regression: 121 passed. Final focused EGCR after lease checkpoint/accounting changes: 19 passed.",
+        "Ruff lint/format on changed Python files and mypy app.",
+        "Nine healthy isolated Compose services; real Supervisor version 3 root persisted three scoped facts and WAITING_APPROVAL."
+      ],
+      "blocker": "Wait for exact implementation SHA GitHub workflow receipts."
+    }
+  ],
+  "focused_pg_tests": {
+    "command": "pytest tests/test_egcr.py on disposable PostgreSQL; final local check",
+    "passed": 19,
+    "failed": 0,
+    "skipped": 0
+  },
+  "enabled_reasoning_proof": {
+    "environment": "PostgreSQL and real Supervisor/B1/G2",
+    "mock_provider": "httpx MockTransport via ManagedGeminiAdapter",
+    "trace_ref": "TEST_RESULTS.md"
+  },
+  "enabled_stack_smoke": {
+    "environment": "Isolated Docker Compose, local internal network, nine services",
+    "result": "ADAPTIVE v3 WAITING_APPROVAL, 3 canonical facts, 3 physical reads, 0 model calls",
+    "trace_ref": "TEST_RESULTS.md"
+  },
+  "fixture_comparison": [
+    {
+      "fixture": "D08 exact LOCAL_MOCK payment/order discrepancy, receipt present",
+      "mode": "AC-01",
+      "logical_reads": 3,
+      "physical_reads": 3,
+      "managed_generations": 1,
+      "provider_mock_total_tokens": 268,
+      "outcome": "REVIEW_REQUIRED",
+      "proposed": false
+    },
+    {
+      "fixture": "D08 exact LOCAL_MOCK payment/order discrepancy, receipt present",
+      "mode": "EGCR",
+      "logical_reads": 3,
+      "physical_reads": 3,
+      "managed_generations": 3,
+      "provider_mock_total_tokens": 804,
+      "outcome": "REVIEW_REQUIRED",
+      "canonical_facts": 3,
+      "findings": [
+        "CALLBACK_RECEIVED",
+        "AMOUNT_OR_CURRENCY_CONFLICT"
+      ],
+      "proposed": false
+    },
+    {
+      "fixture": "D08 exact LOCAL_MOCK payment/order discrepancy, complete history without receipt",
+      "mode": "EGCR",
+      "logical_reads": 3,
+      "physical_reads": 3,
+      "managed_generations": 2,
+      "provider_mock_total_tokens": 536,
+      "outcome": "REVIEW_REQUIRED",
+      "canonical_facts": 3,
+      "findings": [
+        "CALLBACK_ABSENT_IN_COVERED_HISTORY"
+      ],
+      "proposed": false
+    }
+  ],
+  "defaults_verified": {
+    "egcr_enabled": false,
+    "adaptive_coordinator_enabled": false,
+    "gemini_gateway_enabled": false,
+    "agent_specialist_b1_enabled": false,
+    "agent_shared_reads_enabled": false,
+    "live_calls": false,
+    "deployed": false,
+    "merged_main": false
+  },
+  "remaining_limitations": [
+    "Only same-root authorized knowledge for exact LOCAL_MOCK payments. Processing outcome stays UNKNOWN in the absence of an authorized processing record.",
+    "The material fingerprint covers fields consumed by bounded current projections. It does not establish monotonic ABA history.",
+    "An unsettled EGCR model turn is held as UNKNOWN on restart. No automatic retries or external wake signal."
+  ],
+  "design_decisions_and_deviations": [
+    "Version 3 of existing AgentTask JSON and one diagnostic projection in the existing SharedReadAttempt JSON. No schema migration or second evidence store.",
+    "Model requests are semantic capabilities rather than direct tool arguments. Coordinator maps the admitted request to a versioned durable task and B1 read DAG.",
+    "Whole generation invalidation is conservative. Coverage above 12 exact events is incomplete and cannot prove absence."
+  ],
+  "historical_acceptance_unchanged": true
+}

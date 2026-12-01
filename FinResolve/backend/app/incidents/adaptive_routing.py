@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.ai_core.adaptive_integration import enabled_for_case
@@ -54,7 +54,7 @@ def incident_route(
             AgentTask.session_id == session_id,
             AgentTask.incident_id != incident_id,
             AgentTask.role == "COORDINATOR",
-            AgentTask.adaptive_contract["version"].as_integer() == 2,
+            AgentTask.adaptive_contract["version"].as_integer().in_((2, 3)),
             AgentTask.adaptive_contract["world_epoch"].as_integer() == epoch,
         )
         .limit(1)
@@ -65,6 +65,20 @@ def incident_route(
         return IncidentRoute("LEGACY")
     settings = get_settings()
     enabled = settings.adaptive_coordinator_enabled and settings.source_mode is SourceMode.MOCK
+    if incident.routing_owner == "ADAPTIVE" and not settings.agent_egcr_enabled:
+        pinned = db.scalar(
+            select(AgentTask.id)
+            .where(
+                AgentTask.role == "COORDINATOR",
+                AgentTask.incident_id == incident_id,
+                AgentTask.session_id == session_id,
+                AgentTask.adaptive_contract["version"].as_integer() == 3,
+                AgentTask.adaptive_contract["world_epoch"].as_integer() == epoch,
+            )
+            .limit(1)
+        )
+        if pinned:
+            return IncidentRoute("HOLD")
     if not enabled and incident.routing_owner == "ADAPTIVE":
         return IncidentRoute("HOLD")
     if not enabled and not protect_legacy:
@@ -110,7 +124,20 @@ def incident_route(
     jobs = []
     if enqueue:
         for link, case in actionable:
-            revision = source_revision(db, case, link)
+            revision_clause = and_(
+                AgentTask.adaptive_contract["version"].as_integer() == 2,
+                AgentTask.adaptive_contract["source_revision"].as_string()
+                == source_revision(db, case, link),
+            )
+            if settings.agent_egcr_enabled:
+                revision_clause = or_(
+                    revision_clause,
+                    and_(
+                        AgentTask.adaptive_contract["version"].as_integer() == 3,
+                        AgentTask.adaptive_contract["source_revision"].as_string()
+                        == source_revision(db, case, link, version=3),
+                    ),
+                )
             prior = db.scalar(
                 select(AgentTask.id)
                 .where(
@@ -118,10 +145,9 @@ def incident_route(
                     AgentTask.case_id == case.id,
                     AgentTask.session_id == session_id,
                     AgentTask.role == "COORDINATOR",
-                    AgentTask.adaptive_contract["version"].as_integer() == 2,
                     AgentTask.adaptive_contract["world_epoch"].as_integer() == epoch,
                     AgentTask.adaptive_contract["case_revision"].as_integer() == case.version,
-                    AgentTask.adaptive_contract["source_revision"].as_string() == revision,
+                    revision_clause,
                 )
                 .limit(1)
             )
@@ -154,7 +180,7 @@ def case_incident_route(
         AgentTask.case_id == case_id,
         AgentTask.session_id == session_id,
         AgentTask.role == "COORDINATOR",
-        AgentTask.adaptive_contract["version"].as_integer() == 2,
+        AgentTask.adaptive_contract["version"].as_integer().in_((2, 3)),
         AgentTask.adaptive_contract["world_epoch"].as_integer() == epoch,
     )
     if len(ids) == 1:

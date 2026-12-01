@@ -109,6 +109,22 @@ def _build_capabilities_catalog() -> list[RoleCapabilityResponse]:
 
 
 def _to_task_response(task: AgentTask) -> AgentTaskItemResponse:
+    receipt = task.adaptive_receipt or {}
+    knowledge = receipt.get("knowledge")
+    summary = None
+    if isinstance(knowledge, dict):
+        summary = {
+            "revision": knowledge.get("revision"),
+            "validity": knowledge.get("validity", "CURRENT_AT_SETTLEMENT"),
+            "fact_count": len(knowledge.get("facts", [])),
+            "hypotheses": {
+                code: item["state"] for code, item in knowledge.get("hypotheses", {}).items()
+            },
+            "finding_codes": sorted(knowledge.get("findings", {})),
+            "delivery_outcome": knowledge.get("delivery_outcome"),
+            "processing": knowledge.get("processing"),
+            "stop_reason": receipt.get("stop_reason"),
+        }
     return AgentTaskItemResponse(
         id=task.id,
         incident_id=task.incident_id,
@@ -119,6 +135,7 @@ def _to_task_response(task: AgentTask) -> AgentTaskItemResponse:
         allowed_tools=list(task.allowed_tools or []),
         evidence_refs=list(task.evidence_refs or []),
         handoff_json=sanitize_no_oracle_leak(dict(task.handoff_json or {})),
+        diagnostic_summary=summary,
         created_at=task.created_at,
         updated_at=task.updated_at,
     )
@@ -168,6 +185,17 @@ def _to_incident_detail_response(db: Session, incident: Incident) -> IncidentDet
     rejected = list(safe_factors.get("rejected_lookalikes") or [])
     llm_validated = bool(safe_factors.get("llm_output_validated", False))
     tf_mode = str(safe_factors.get("taskforce_execution_mode") or "DETERMINISTIC_TASKFORCE_RULES")
+    active_tasks = _active_incident_tasks(incident.tasks)
+    egcr_roots = [
+        task
+        for task in active_tasks
+        if task.role == "COORDINATOR" and (task.adaptive_contract or {}).get("version") == 3
+    ]
+    if egcr_roots:
+        llm_validated = any(
+            (task.adaptive_receipt or {}).get("llm_calls", 0) > 0 for task in egcr_roots
+        )
+        tf_mode = "EGCR_MANAGED_REASONING" if llm_validated else "EGCR_DETERMINISTIC"
 
     return IncidentDetailResponse(
         id=incident.id,
@@ -186,7 +214,7 @@ def _to_incident_detail_response(db: Session, incident: Incident) -> IncidentDet
         shared_factors_json=safe_factors,
         evidence_refs=list(incident.evidence_refs or []),
         linked_cases=linked_items,
-        assigned_tasks=[_to_task_response(t) for t in _active_incident_tasks(incident.tasks)],
+        assigned_tasks=[_to_task_response(t) for t in active_tasks],
         rejected_lookalikes=rejected,
         created_at=incident.created_at,
         updated_at=incident.updated_at,

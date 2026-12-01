@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.ai_core.egcr_contracts import ReasoningDelta
 from app.ai_core.schemas import FORBIDDEN_PRIVILEGE_KEYS, ReadTaskSpec
 
 _URL_RE = re.compile(
@@ -163,6 +164,7 @@ class AgentStepDecision(BaseModel):
     recommended_next_steps: list[str] = Field(default_factory=list)
     requested_handoffs: list[AgentHandoffRequest] = Field(default_factory=list)
     rationale: str = Field(default="", max_length=1000)
+    egcr_delta: ReasoningDelta | None = None
 
     @model_validator(mode="after")
     def _validate_action_consistency(self) -> AgentStepDecision:
