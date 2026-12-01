@@ -104,6 +104,11 @@ class SharedReadScope:
     order_projection: str | None = None
     incident_id: str | None = None
 
+    def diagnostic_projection(
+        self, tool: str, args: dict[str, object], result: ToolResult
+    ) -> dict[str, object] | None:
+        return None
+
     def validate(self, db: Session, *, lock: bool = False) -> str:
         from app.supervisor.service import model_budget_subject
 
@@ -674,6 +679,20 @@ class SharedReadAdmission:
                     and result.data.get("order_id") == args.get("order_id")
                     and result.data.get("version") == version
                 )
+                record = (
+                    _record_observation(result, kind=observation_kind, reusable=reusable)
+                    if result is not None
+                    else None
+                )
+                if (
+                    record is not None
+                    and result is not None
+                    and outcome == "COMPLETE"
+                    and observation_kind == ObservationKind.OBSERVED_FACT
+                ):
+                    projection = self._scope.diagnostic_projection(tool, args, result)
+                    if projection is not None:
+                        record["diagnostic_projection"] = projection
                 published = db.scalar(
                     update(SharedReadAttempt)
                     .where(SharedReadAttempt.id == attempt_id, SharedReadAttempt.state == "RUNNING")
@@ -683,11 +702,7 @@ class SharedReadAdmission:
                         expires_at=result.observed_at + timedelta(seconds=30)
                         if reusable and result is not None
                         else None,
-                        result_json=_record_observation(
-                            result, kind=observation_kind, reusable=reusable
-                        )
-                        if result is not None
-                        else None,
+                        result_json=record,
                     )
                     .returning(SharedReadAttempt.id)
                 )

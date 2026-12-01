@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import func, select
@@ -16,24 +17,41 @@ from app.ai_core.adaptive_coordinator import (
     RecoveryReceipt,
     ShadowReport,
 )
-from app.ai_core.adaptive_objectives import DEFAULT_OBJECTIVES, ObjectiveRegistry
+from app.ai_core.adaptive_objectives import DEFAULT_OBJECTIVES, Objective, ObjectiveRegistry
+from app.ai_core.adaptive_obligations import current_observations, project_fact, select_frontier
 from app.ai_core.adaptive_tasks import (
     CooperativeRead,
     InvestigationContract,
+    append_tasks,
     checkpoint_read_plan,
     checkpoint_tasks,
     child_tasks,
     claim_investigation,
     complete_investigation,
+    graph_limit,
     has_current_child_receipt,
     objective_input_digest,
     queue_ready_children,
+    recorded_generations,
     source_revision,
 )
 from app.ai_core.agents.budget import BudgetLimits, BudgetNode, DeadlineController
 from app.ai_core.agents.registry import AgentRegistry, build_default_agent_registry
 from app.ai_core.agents.runtime import AgentPlannerAdapter, ModelAgentPlannerAdapter
 from app.ai_core.agents.schemas import AgentStepActionKind, AgentStepDecision
+from app.ai_core.context_packet import DecisionObligation
+from app.ai_core.egcr_knowledge import Knowledge, load_knowledge
+from app.ai_core.egcr_reasoning import (
+    RolePacket,
+    compile_packet,
+    egcr_frontier,
+    update_state,
+    uses_egcr,
+    validate_delta,
+)
+from app.ai_core.egcr_reasoning import (
+    reason as reason_egcr,
+)
 from app.ai_core.gemini_gateway import ManagedGeminiAdapter
 from app.ai_core.gemini_types import GatewayError
 from app.ai_core.model_adapter import get_model_adapter
@@ -50,7 +68,15 @@ from app.ai_core.telemetry import (
 from app.cases.state_machine import transition_case
 from app.connectors.read_tools import ToolResult
 from app.core.config import ModelMode, SourceMode, get_settings
-from app.models import ActionProposal, AgentTask, Case, CaseEvent, IncidentCase, SharedReadConsumer
+from app.models import (
+    ActionProposal,
+    AgentTask,
+    Case,
+    CaseEvent,
+    Incident,
+    IncidentCase,
+    SharedReadConsumer,
+)
 from app.models.enums import AgentTaskState, CaseState
 from app.models.gemini import GeminiAttempt
 from app.monitoring.recovery_planner import StructuredRecoveryPlan
@@ -217,6 +243,7 @@ def investigate(
     delegate_operations: bool = True,
     objectives: ObjectiveRegistry | None = None,
     agents: AgentRegistry | None = None,
+    obligation_route: bool = False,
 ) -> ShadowReport:
     """Run under the existing worker claim without starting a nested runtime loop."""
     ctx = get_execution_context()
@@ -252,7 +279,26 @@ def investigate(
         or (payment_id is not None and not isinstance(payment_id, str))
     ):
         raise PermissionError("ADAPTIVE_OBJECTIVE_UNAVAILABLE")
+    version = 2 if obligation_route else 1
+    if obligation_route and objective.evaluator and uses_egcr(objective.code, payment_id):
+        prior_v2 = db.scalar(
+            select(AgentTask.id)
+            .where(
+                AgentTask.role == "COORDINATOR",
+                AgentTask.case_id == case_id,
+                AgentTask.session_id == session_id,
+                AgentTask.adaptive_contract["world_epoch"].as_integer() == ctx.world_epoch,
+                AgentTask.adaptive_contract["case_revision"].as_integer() == case.version,
+                AgentTask.adaptive_contract["source_revision"].as_string()
+                == source_revision(db, case, linked),
+                AgentTask.adaptive_contract["version"].as_integer() == 2,
+            )
+            .limit(1)
+        )
+        if prior_v2 is None:
+            version = 3
     contract = InvestigationContract(
+        version=version,
         objective_code=objective.code,
         objective_revision=objective.version,
         case_revision=case.version,
@@ -261,20 +307,32 @@ def investigate(
         job_id=ctx.job_id,
         dispatch_claim=ctx.claim_token,
         material_identity=objective_input_digest(case, linked),
-        source_revision=source_revision(db, case, linked),
+        source_revision=source_revision(db, case, linked, version=version),
     )
     task_id = claim_investigation(db, ctx, case, linked, contract)
     if task_id is None:
         db.commit()
         return ShadowReport(run_id=f"ADAPTIVE-{uuid4().hex}", outcome="PRIOR_TASK_REVIEW_REQUIRED")
-    if get_settings().agent_specialist_b1_enabled and objective.task_generator is not None:
+    if obligation_route and objective.evaluator is not None and payment_id is not None:
+        root = db.get(AgentTask, task_id, with_for_update=True)
+        if root is None:
+            raise PermissionError("ADAPTIVE_TASK_ROOT_INVALID")
+        outcome = _advance_obligations(db, root, {}, objective, case, linked, None)
+        db.commit()
+        return ShadowReport(run_id=task_id, outcome=outcome)
+    if (
+        not obligation_route
+        and get_settings().agent_specialist_b1_enabled
+        and objective.task_generator is not None
+    ):
         checkpoint_tasks(db, task_id, ctx, objective.task_generator(case, targets))
         db.commit()
         return ShadowReport(run_id=task_id, outcome="COOPERATIVE_TASKS_QUEUED")
     db.commit()
     settings = get_settings()
     queued_reasoning = (
-        planner is None
+        not obligation_route
+        and planner is None
         and settings.gemini_gateway_enabled
         and settings.agent_specialist_b1_enabled
         and settings.model_mode == ModelMode.LLM_API
@@ -419,7 +477,9 @@ def enqueue_material_continuations(db: Session, session_id: str | None = None) -
             or objective_input_digest(case, link) != contract.material_identity
         ):
             continue
-        revision = source_revision(db, case, link)
+        if contract.version == 3 and not get_settings().agent_egcr_enabled:
+            continue
+        revision = source_revision(db, case, link, version=contract.version)
         saved = task.adaptive_receipt or {}
         if revision in {contract.source_revision, saved.get("continued_at_revision")}:
             continue
@@ -477,7 +537,8 @@ def run_cooperative_task(
             and case.source_system == "SIMULATOR"
             and case.source_binding_id is None
             and objective_input_digest(case, link) == contract.material_identity
-            and source_revision(db, case, link) == contract.source_revision
+            and source_revision(db, case, link, version=contract.version)
+            == contract.source_revision
         )
 
     def settle(
@@ -493,12 +554,16 @@ def run_cooperative_task(
         payment_verified: bool = False,
         model_calls: int = 0,
         physical_reads: int = 0,
+        observations: list[dict[str, object]] | None = None,
+        access: ShadowAccess | None = None,
+        egcr_delta: dict[str, Any] | None = None,
     ) -> None:
         read_succeeded = result in {
             "OBSERVED",
             "REFUND_OBSERVED_EMPTY",
             "REFUND_OBSERVED_PRESENT",
             "REASONED",
+            "EGCR_ACCEPTED",
         }
         child.state = AgentTaskState.COMPLETED if read_succeeded else AgentTaskState.BLOCKED
         child.adaptive_receipt = {
@@ -508,7 +573,10 @@ def run_cooperative_task(
             "payment_verified": payment_verified,
             "model_calls": model_calls,
             "physical_reads": physical_reads,
+            "observations": observations or [],
         }
+        if contract.version == 3:
+            child.adaptive_receipt["egcr_delta"] = egcr_delta
         child.evidence_refs = refs
         db.add(
             CaseEvent(
@@ -530,6 +598,36 @@ def run_cooperative_task(
             )
         )
         if root.state != AgentTaskState.IN_PROGRESS:
+            return
+        if contract.version >= 2:
+            case = db.get(Case, case_id)
+            link = db.get(IncidentCase, contract.link_id)
+            objective = registry.lookup(contract.objective_code, contract.objective_revision)
+            disabled = contract.version == 3 and not get_settings().agent_egcr_enabled
+            if (
+                disabled
+                or objective is None
+                or case is None
+                or link is None
+                or not current(root, contract)
+            ):
+                root.state = AgentTaskState.BLOCKED
+                previous = root.adaptive_receipt or {}
+                root.adaptive_receipt = {
+                    **previous,
+                    "stop_reason": "EGCR_DISABLED_HOLD" if disabled else "SUPERSEDED",
+                    "action_ready": False,
+                    **(
+                        {"knowledge": {**previous.get("knowledge", {}), "validity": "STALE"}}
+                        if contract.version == 3
+                        else {}
+                    ),
+                    "obligations": [
+                        {**item, "state": "STALE"} for item in previous.get("obligations", [])
+                    ],
+                }
+                return
+            _advance_obligations(db, root, siblings, objective, case, link, access)
             return
         queue_ready_children(db, root, siblings)
         if not all(
@@ -600,10 +698,13 @@ def run_cooperative_task(
         if child.state in {AgentTaskState.COMPLETED, AgentTaskState.BLOCKED}:
             return task_id, "ALREADY_SETTLED", 0
         objective = registry.lookup(contract.objective_code, contract.objective_revision)
+        if contract.version == 3 and not get_settings().agent_egcr_enabled:
+            settle(root, child, siblings, contract, "EGCR_DISABLED_HOLD", [])
+            return task_id, "EGCR_DISABLED_HOLD", 0
         if (
             objective is None
             or not get_settings().adaptive_coordinator_enabled
-            or not get_settings().agent_specialist_b1_enabled
+            or (contract.version == 1 and not get_settings().agent_specialist_b1_enabled)
             or get_settings().source_mode is not SourceMode.MOCK
             or not current(root, contract)
         ):
@@ -613,6 +714,12 @@ def run_cooperative_task(
         checkpoint = child.handoff_json
         prior_run_id = checkpoint.get("model_run_id")
         if child.state == AgentTaskState.IN_PROGRESS:
+            if contract.version == 3:
+                # EGCR commits accepted deltas with the frontier. An unsettled
+                # in-progress task has no durable result to replay.
+                calls = recorded_generations(db, ctx.session_id, prior_run_id)
+                settle(root, child, siblings, contract, "DISPATCH_UNKNOWN", [], model_calls=calls)
+                return task_id, "DISPATCH_UNKNOWN", calls
             settled_model = (
                 isinstance(prior_run_id, str)
                 and db.scalar(
@@ -666,7 +773,44 @@ def run_cooperative_task(
             (siblings[name].adaptive_receipt or {}).get("payment_verified") is True
             for name in spec.depends_on
         )
+        obligation_context: tuple[str, ...] = ()
+        if contract.version == 2:
+            obligations = (root.adaptive_receipt or {}).get("obligations", [])
+            known = {cap.predicate for cap in objective.capabilities}
+            obligation_context = tuple(
+                f"{item['predicate']}:{item['state']}"
+                for item in obligations
+                if item.get("predicate") in known
+                and item.get("state")
+                in {"SATISFIED", "MISSING", "UNAVAILABLE", "CONFLICT", "AMBIGUOUS"}
+            )[:8]
+            conflict = any(item.get("state") == "CONFLICT" for item in obligations)
+            payment_verified = any(
+                item.get("predicate") == "payment_consistency" and item.get("state") == "SATISFIED"
+                for item in obligations
+            )
         incident_id = root.incident_id or ""
+        root_id = root.id
+        packet: RolePacket | None = None
+        egcr_run_id: str | None = None
+        if contract.version == 3 and spec.kind == "REASON":
+            try:
+                packet, _ = _egcr_packet(db, root, siblings, contract, spec)
+                egcr_run_id = f"SHADOW-{uuid4().hex}"
+                child.handoff_json = {
+                    "model_run_id": egcr_run_id,
+                    "snapshot": packet.snapshot,
+                    "prompt_version": "1.0.0-egcr",
+                    "presented_fact_count": len(packet.facts),
+                }
+            except PermissionError as error:
+                stop = (
+                    "CONTEXT_PACKET_OVERFLOW"
+                    if str(error) == "CONTEXT_PACKET_OVERFLOW"
+                    else "UNAVAILABLE"
+                )
+                settle(root, child, siblings, contract, stop, [])
+                return task_id, stop, 0
 
     def persist_reason_plan(graph: ValidatedTaskGraph, run_id: str) -> None:
         nodes = []
@@ -687,15 +831,21 @@ def run_cooperative_task(
     read = ShadowRead(spec.tool)
     role = ShadowRole(spec.role)
     access = None
+    model_decision = None
+    facts: dict[ShadowRead, ToolResult]
     try:
         access = ShadowAccess(
             case_id,
             incident_id,
             DeadlineController(20),
             material_revision=contract.source_revision,
-            resume_run_id=prior_run_id if isinstance(prior_run_id, str) else None,
+            resume_run_id=egcr_run_id or (prior_run_id if isinstance(prior_run_id, str) else None),
+            knowledge_task=(root_id, task_id) if contract.version == 3 else None,
         )
-        if spec.kind == "REASON":
+        if packet is not None:
+            model_decision = reason_egcr(access, packet)
+            status, facts = "REASONED", {}
+        elif spec.kind == "REASON":
             if isinstance(prior_run_id, str):
                 choice = AgentStepDecision.model_validate(
                     {
@@ -706,15 +856,32 @@ def run_cooperative_task(
                 status, facts = _read_reason_plan(access, spec, choice)
             else:
                 status, facts = _reason_with_b1(
-                    access, spec, role, conflict, payment_verified, on_plan=persist_reason_plan
+                    access,
+                    spec,
+                    role,
+                    conflict,
+                    payment_verified,
+                    on_plan=persist_reason_plan,
+                    obligation_context=obligation_context,
+                    scoped_registry=contract.version == 2,
                 )
         else:
             response = access.read(role, read)
             status, facts = _facts_from_batch(access, response)
     except BudgetExhaustedError:
         status, facts = "BUDGET_EXHAUSTED", {}
-    except (GatewayError, PermissionError, ValueError, TimeoutError):
-        status, facts = "UNAVAILABLE", {}
+    except GatewayError as error:
+        status = "WAITING_CAPACITY" if error.status == 429 else "UNAVAILABLE"
+        facts = {}
+    except (PermissionError, ValueError, TimeoutError) as error:
+        status = (
+            "EGCR_DELTA_REJECTED"
+            if packet is not None and isinstance(error, ValueError)
+            else "CONTEXT_PACKET_OVERFLOW"
+            if str(error) == "CONTEXT_PACKET_OVERFLOW"
+            else "UNAVAILABLE"
+        )
+        facts = {}
     result = facts.get(read)
     run_id = access.scope.run_id if access is not None else task_id
     if status == "OBSERVED" and read == ShadowRead.REFUNDS and result is not None:
@@ -730,7 +897,12 @@ def run_cooperative_task(
     payment = facts.get(ShadowRead.PAYMENT)
     if payment is not None:
         payment_verified = payment.data.get("authoritative_success") is True
-    if spec.kind == "REASON" and role == ShadowRole.LEAD and len(spec.tools) > 1:
+    if (
+        contract.version == 1
+        and spec.kind == "REASON"
+        and role == ShadowRole.LEAD
+        and len(spec.tools) > 1
+    ):
         if order is None or payment is None:
             status, refs = "WAITING_EVIDENCE", []
     if order is not None and payment is not None:
@@ -741,17 +913,7 @@ def run_cooperative_task(
     with db.begin():
         root, child, siblings, contract = load()
         model_calls = (
-            db.scalar(
-                select(func.count())
-                .select_from(GeminiAttempt)
-                .where(
-                    GeminiAttempt.budget_session_id == ctx.session_id,
-                    GeminiAttempt.budget_task_id == (prior_run_id or run_id),
-                    GeminiAttempt.kind == "GENERATE",
-                    GeminiAttempt.status.in_(("SUCCESS", "FAILED", "UNKNOWN")),
-                )
-            )
-            or 0
+            recorded_generations(db, ctx.session_id, prior_run_id or run_id)
             if spec.kind == "REASON"
             else 0
         )
@@ -767,9 +929,41 @@ def run_cooperative_task(
             )
             or 0
         )
+        accepted_delta: dict[str, Any] | None = None
         if not current(root, contract):
             status, refs = "SUPERSEDED", []
             conflict = payment_verified = False
+        elif packet is not None and get_settings().agent_egcr_enabled:
+            unknown = db.scalar(
+                select(GeminiAttempt.id)
+                .where(
+                    GeminiAttempt.budget_session_id == ctx.session_id,
+                    GeminiAttempt.budget_task_id == run_id,
+                    GeminiAttempt.kind == "GENERATE",
+                    GeminiAttempt.status == "UNKNOWN",
+                )
+                .limit(1)
+            )
+            if unknown:
+                status = "DISPATCH_UNKNOWN"
+            elif model_decision is not None:
+                try:
+                    current_packet, current_knowledge = _egcr_packet(
+                        db, root, siblings, contract, spec
+                    )
+                    if (
+                        packet.snapshot != current_packet.snapshot
+                        or child.handoff_json.get("snapshot") != packet.snapshot
+                    ):
+                        raise ValueError("EGCR_SNAPSHOT_CHANGED")
+                    delta = validate_delta(model_decision, packet, current_knowledge)
+                    if any(delta[key] for key in ("hypotheses", "findings", "requests")):
+                        accepted_delta = delta
+                        status = "EGCR_ACCEPTED"
+                    else:
+                        status = "NO_PROGRESS"
+                except (PermissionError, ValueError):
+                    status = "EGCR_DELTA_REJECTED"
         if (child.adaptive_contract or {}).get("dispatch_claim") != ctx.claim_token:
             raise PermissionError("ADAPTIVE_TASK_RESULT_FENCED")
         settle(
@@ -784,6 +978,19 @@ def run_cooperative_task(
             payment_verified=payment_verified,
             model_calls=model_calls,
             physical_reads=physical_reads,
+            observations=[
+                {
+                    "ref": fact.shared_attempt_id,
+                    "tool": tool.value,
+                    **({"data": project_fact(tool, fact, access)} if contract.version == 2 else {}),
+                }
+                for tool, fact in facts.items()
+                if fact.shared_attempt_id and access is not None
+            ]
+            if contract.version >= 2 and status != "SUPERSEDED"
+            else [],
+            access=access,
+            egcr_delta=accepted_delta,
         )
     return run_id, status, model_calls
 
@@ -811,6 +1018,8 @@ def _reason_with_b1(
     payment_verified: bool,
     *,
     on_plan: Callable[[ValidatedTaskGraph, str], None],
+    obligation_context: tuple[str, ...] = (),
+    scoped_registry: bool = False,
 ) -> tuple[str, dict[ShadowRead, ToolResult]]:
     settings = get_settings()
     if not settings.gemini_gateway_enabled or settings.model_mode != ModelMode.LLM_API:
@@ -820,15 +1029,23 @@ def _reason_with_b1(
         raise PermissionError("ADAPTIVE_MANAGED_GATEWAY_REQUIRED")
     planner = ModelAgentPlannerAdapter(adapter, max_retries_override=0, allow_fallback=False)
     options = tuple(ShadowRead(tool) for tool in spec.tools)
+    registry = build_default_agent_registry()
+    agent_id = spec.agent_id
+    if scoped_registry and agent_id is None:
+        # Enable only this simulator quantum in this private registry. Lead uses
+        # the Finance read-only definition for planning; global activation is unchanged.
+        agent_id = "finance_agent" if role == ShadowRole.LEAD else role.value
+        registry.enable(agent_id)
     choice = access.reason(
         role=role,
         offered=options[0],
         alternative=options[1] if len(options) > 1 else None,
         payment_verified=payment_verified,
         conflict=conflict,
+        obligation_context=obligation_context,
         planner=planner,
-        registry=build_default_agent_registry(),
-        agent_id=spec.agent_id,
+        registry=registry,
+        agent_id=agent_id,
         budget=BudgetNode(scope_name="adaptive-task", limits=BudgetLimits(max_llm_requests=1)),
     )
     if not choice.read_tasks:
@@ -861,3 +1078,203 @@ def _read_reason_plan(
     )
     status, facts = _facts_from_batch(access, batch)
     return ("REASONED" if status == "OBSERVED" else status), facts
+
+
+def _egcr_packet(
+    db: Session,
+    root: AgentTask,
+    children: dict[str, AgentTask],
+    contract: InvestigationContract,
+    spec: CooperativeRead,
+) -> tuple[RolePacket, Knowledge]:
+    link = db.get(IncidentCase, contract.link_id, populate_existing=True)
+    if link is None or not contract.source_revision:
+        raise PermissionError("EGCR_SCOPE_UNAVAILABLE")
+    targets = link.causal_factors_json
+    knowledge = load_knowledge(
+        db, root, children, contract, targets.get("order_id"), targets.get("payment_id")
+    )
+    receipt = root.adaptive_receipt or {}
+    return compile_packet(
+        ShadowRole(spec.role),
+        contract.objective_code,
+        spec.obligation or spec.name,
+        knowledge,
+        receipt.get("knowledge", {}),
+        receipt.get("obligations", []),
+        contract.source_revision,
+        frozenset(spec.tools),
+    ), knowledge
+
+
+def _advance_obligations(
+    db: Session,
+    root: AgentTask,
+    children: dict[str, AgentTask],
+    objective: Objective,
+    case: Case,
+    link: IncidentCase,
+    access: ShadowAccess | None,
+) -> str:
+    """Evaluate and append under the existing root lock. All I/O lives in existing worker jobs."""
+    contract = InvestigationContract.model_validate(root.adaptive_contract)
+    owner = db.get(Incident, link.incident_id, populate_existing=True)
+    if (
+        owner is None
+        or owner.routing_owner != "ADAPTIVE"
+        or owner.routing_epoch != contract.world_epoch
+        or objective.evaluator is None
+    ):
+        raise PermissionError("ADAPTIVE_OWNERSHIP_UNAVAILABLE")
+    previous = root.adaptive_receipt or {}
+    knowledge = None
+    state: dict[str, Any] = {}
+    if contract.version == 3:
+        targets = link.causal_factors_json
+        knowledge = load_knowledge(
+            db, root, children, contract, targets.get("order_id"), targets.get("payment_id")
+        )
+        facts = knowledge.facts
+        state = update_state(knowledge, children, previous.get("knowledge", {}))
+    else:
+        facts = current_observations(
+            db, root, children, contract.world_epoch, link.causal_factors_json
+        )
+    assessment = objective.evaluator(facts)
+    if knowledge is not None and knowledge.conflicts:
+        assessment = replace(
+            assessment,
+            obligations=assessment.obligations
+            + tuple(
+                DecisionObligation(f"observation_{tool}", "CONFLICT", conflict_refs=tuple(refs))
+                for tool, refs in sorted(knowledge.conflicts.items())
+            ),
+            action_ready=False,
+            disposition="REVIEW_REQUIRED",
+        )
+    step = assessment.trace()
+    running = any(
+        task.state in {AgentTaskState.ASSIGNED, AgentTaskState.IN_PROGRESS}
+        for task in children.values()
+    )
+    settings = get_settings()
+    candidates = select_frontier(
+        assessment,
+        objective.capabilities,
+        set(children),
+        completed=frozenset(
+            name
+            for name, child in children.items()
+            if has_current_child_receipt(db, child, contract.world_epoch)
+        ),
+        reasoning=settings.gemini_gateway_enabled and settings.agent_specialist_b1_enabled,
+    )
+    child_stops = {
+        str((task.adaptive_receipt or {}).get("stop_reason")) for task in children.values()
+    }
+    if knowledge is not None:
+        candidates = egcr_frontier(
+            objective.code,
+            assessment,
+            objective.capabilities,
+            children,
+            knowledge,
+            state,
+            reasoning=settings.gemini_gateway_enabled
+            and settings.agent_specialist_b1_enabled
+            and settings.model_mode == ModelMode.LLM_API
+            and sum(
+                int((task.adaptive_receipt or {}).get("model_calls", 0))
+                for task in children.values()
+            )
+            < 3,
+        )
+    proposed = None
+    stop = assessment.disposition
+    if running:
+        stop = "TASKS_PENDING"
+    elif "DISPATCH_UNKNOWN" in child_stops:
+        stop = "DISPATCH_UNKNOWN"
+    elif "BUDGET_EXHAUSTED" in child_stops:
+        stop = "BUDGET_EXHAUSTED"
+    elif assessment.action_ready:
+        skill = recovery_skills.DEFAULT_RECOVERY_SKILLS.resolve(
+            objective.recovery_skill or "", action_type="ORDER_SYNC", source_mode="MOCK"
+        )
+        required_facts = {ShadowRead.ORDER, ShadowRead.PAYMENT, ShadowRead.REFUNDS}
+        if skill is not None and access is not None and required_facts <= facts.keys():
+            delivery = facts.get(ShadowRead.OPERATIONS)
+            try:
+                with db.begin_nested():
+                    proposed = _publish_proposal(
+                        db,
+                        case,
+                        RecoveryReceipt(
+                            access,
+                            facts[ShadowRead.ORDER],
+                            facts[ShadowRead.PAYMENT],
+                            facts[ShadowRead.REFUNDS],
+                            delivery.data.get("webhook") if delivery else None,
+                        ),
+                        skill,
+                    )
+            except PermissionError:
+                stop = "WAITING_EVIDENCE"
+            else:
+                stop = "WAITING_APPROVAL"
+    elif candidates and len(children) + len(candidates) <= graph_limit(root):
+        append_tasks(db, root, candidates)
+        stop = "TASKS_QUEUED"
+    elif "WAITING_CAPACITY" in child_stops:
+        stop = "WAITING_CAPACITY"
+    elif knowledge is not None and "CONTEXT_PACKET_OVERFLOW" in child_stops:
+        stop = "CONTEXT_PACKET_OVERFLOW"
+    elif knowledge is not None and child_stops & {"NO_PROGRESS", "EGCR_DELTA_REJECTED"}:
+        stop = "REVIEW_REQUIRED" if assessment.disposition == "REVIEW_REQUIRED" else "NO_PROGRESS"
+    refs = (
+        [item.ref for item in knowledge.observations]
+        if knowledge is not None
+        else [fact.shared_attempt_id for fact in facts.values() if fact.shared_attempt_id]
+    )
+    trace = list(previous.get("selection_trace", []))
+    trace.append(
+        {
+            "progress": step["progress"],
+            "eligible": [c.name for c in candidates],
+            "selected": [c.name for c in candidates] if stop == "TASKS_QUEUED" else [],
+            "stop_reason": stop,
+        }
+    )
+    root.evidence_refs = refs
+    root.adaptive_receipt = {
+        **step,
+        "stop_reason": stop,
+        "run_id": root.id,
+        "proposal_id": proposed,
+        "world_epoch": contract.world_epoch,
+        "physical_reads": sum(
+            int((task.adaptive_receipt or {}).get("physical_reads", 0))
+            for task in children.values()
+        ),
+        "logical_reads": sum(
+            int((task.adaptive_receipt or {}).get("physical_reads", 0))
+            for task in children.values()
+        ),
+        "llm_calls": sum(
+            int((task.adaptive_receipt or {}).get("model_calls", 0)) for task in children.values()
+        ),
+        "selection_trace": trace[-8:],
+        **({"knowledge": state} if knowledge is not None else {}),
+    }
+    if stop not in {"TASKS_PENDING", "TASKS_QUEUED"}:
+        root.state = AgentTaskState.COMPLETED if stop == "NO_ACTION" else AgentTaskState.BLOCKED
+        db.add(
+            CaseEvent(
+                id=f"EVT-{uuid4().hex}",
+                case_id=case.id,
+                session_id=case.session_id,
+                type="ADAPTIVE_INVESTIGATION_FINISHED",
+                payload_json=root.adaptive_receipt,
+            )
+        )
+    return stop

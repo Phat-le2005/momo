@@ -144,6 +144,12 @@ def _execute_background_investigation(
     maker = get_sessionmaker()
     with maker() as bg_db:
         try:
+            from app.incidents.adaptive_routing import case_incident_route
+
+            route = case_incident_route(bg_db, case_id, session_id, enqueue=True)
+            bg_db.commit()
+            if not route.legacy:
+                return
             with session_budget_context(session_id, subject=case_id, expected_epoch=world_epoch):
                 runtime = BoundedAgentRuntime(bg_db, max_steps=max_steps)
                 runtime.investigate_case(
@@ -389,6 +395,17 @@ def investigate_case(
     db: Session = Depends(get_db),
 ) -> InvestigationRunResult:
     req = payload or InvestigateCaseRequest()
+    from app.incidents.adaptive_routing import case_incident_route
+
+    route = case_incident_route(db, case_id, current_session.id, enqueue=True)
+    db.commit()
+    if not route.legacy:
+        raise AppError(
+            ErrorCode.CONFLICT,
+            "Case investigation belongs to Adaptive Coordinator.",
+            status_code=409,
+            details={"route": route.owner, "supervisor_jobs": list(route.jobs)},
+        )
 
     if req.run_async:
         from app.models.supervisor import SupervisorState

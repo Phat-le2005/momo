@@ -39,6 +39,7 @@ REQUIRED_PROMPT_SECTIONS: tuple[str, ...] = (
 
 
 class AgentRole(StrEnum):
+    LEAD = "LEAD"
     FINANCE = "FINANCE"
     OPERATIONS = "OPERATIONS"
     RISK = "RISK"

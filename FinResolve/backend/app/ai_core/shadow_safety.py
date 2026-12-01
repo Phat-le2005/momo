@@ -88,6 +88,17 @@ class PinnedShadowScope(SharedReadScope):
     payment_id: str | None = None
     objective_input: str = ""
     material_revision: str | None = None
+    knowledge_root: str | None = None
+    knowledge_task: str | None = None
+
+    def diagnostic_projection(
+        self, tool: str, args: dict[str, object], result: ToolResult
+    ) -> dict[str, object] | None:
+        if self.knowledge_root is None:
+            return None
+        from app.ai_core.egcr_knowledge import publish_projection
+
+        return publish_projection(self, tool, args, result)
 
     def validate(self, db: Session, *, lock: bool = False) -> str:
         mode = {"read": True} if lock else None
@@ -104,6 +115,8 @@ class PinnedShadowScope(SharedReadScope):
             or job.locked_until <= datetime.now(UTC)
         ):
             raise PermissionError("SHADOW_JOB_FENCED")
+        if self.knowledge_root is not None and not get_settings().agent_egcr_enabled:
+            raise PermissionError("EGCR_DISABLED_HOLD")
         subject = super().validate(db, lock=lock)
         case = db.get(Case, self.case_id, populate_existing=True)
         link = db.get(IncidentCase, self.link_id, with_for_update=mode, populate_existing=True)
@@ -119,7 +132,8 @@ class PinnedShadowScope(SharedReadScope):
             or objective_input_digest(case, link) != self.objective_input
             or (
                 self.material_revision is not None
-                and source_revision(db, case, link) != self.material_revision
+                and source_revision(db, case, link, version=3 if self.knowledge_root else 2)
+                != self.material_revision
             )
         ):
             raise PermissionError("SHADOW_CASE_CHANGED")
@@ -147,6 +161,7 @@ class ShadowAccess:
         *,
         material_revision: str | None = None,
         resume_run_id: str | None = None,
+        knowledge_task: tuple[str, str] | None = None,
     ) -> None:
         ctx = get_execution_context()
         if (
@@ -196,6 +211,8 @@ class ShadowAccess:
                 payment_id=payment,
                 objective_input=objective_input_digest(case, link),
                 material_revision=material_revision,
+                knowledge_root=knowledge_task[0] if knowledge_task else None,
+                knowledge_task=knowledge_task[1] if knowledge_task else None,
             )
             self.scope.validate(db)
 
@@ -462,6 +479,7 @@ class ShadowAccess:
         budget: BudgetNode,
         agent_id: str | None = None,
         conflict: bool = False,
+        obligation_context: tuple[str, ...] = (),
     ) -> AgentStepDecision:
         self.guard("shadow_model")
         if offered not in _READ_GRANTS[role]:
@@ -480,6 +498,7 @@ class ShadowAccess:
                 "role": role.value,
                 "payment_verified": payment_verified,
                 "conflicting_evidence": conflict,
+                "obligation_context": obligation_context,
                 "offered_tool_calls": offers,
             }
         )
