@@ -1,0 +1,456 @@
+"""Ablation Study Framework (AB-01..AB-10) with Paired Root-Group Statistics (V3.4.0)."""
+
+from __future__ import annotations
+
+import json
+import math
+import random
+import statistics
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from ..oracle_v3 import grade_v3
+from ..runtime_adapter import ProductRuntimeAdapter
+from ..v3_catalog import V3_ROOT
+
+
+@dataclass(frozen=True)
+class AblationSpec:
+    ablation_id: str
+    baseline_name: str
+    improved_name: str
+    objective: str
+    experimental_variable: str
+    status: str  # READY_OFFLINE_MOCK_AND_LIVE, READY_FINANCE_ONLY_PARTIAL, READY_LIVE_AUTH_REQUIRED, BLOCKED_ABLATION
+    baseline_arm: str | None
+    improved_arm: str | None
+    feature_flag_verified: bool
+    blocker_reason: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+ABLATION_REGISTRY: dict[str, AblationSpec] = {
+    "AB-01": AblationSpec(
+        ablation_id="AB-01",
+        baseline_name="Sequential Tools",
+        improved_name="Parallel Tools (B1 Scheduler)",
+        objective="Measure parallel read speedup & redundant-read reduction",
+        experimental_variable="agent_parallel_tools_enabled",
+        status="READY_OFFLINE_MOCK_AND_LIVE",
+        baseline_arm="single_agent",
+        improved_arm="single_agent_parallel",
+        feature_flag_verified=True,
+    ),
+    "AB-02": AblationSpec(
+        ablation_id="AB-02",
+        baseline_name="Full Context",
+        improved_name="Dynamic Context",
+        objective="Measure token reduction & evidence retention",
+        experimental_variable="dynamic_context_enabled",
+        status="BLOCKED_ABLATION",
+        baseline_arm=None,
+        improved_arm=None,
+        feature_flag_verified=False,
+        blocker_reason="No isolated `dynamic_context_enabled` feature flag exists on main 2807aec.",
+    ),
+    "AB-03": AblationSpec(
+        ablation_id="AB-03",
+        baseline_name="Memory Off",
+        improved_name="Memory On",
+        objective="Measure retrieval precision & token/tool savings",
+        experimental_variable="memory_shared_enabled",
+        status="READY_LIVE_AUTH_REQUIRED",
+        baseline_arm="single_agent",
+        improved_arm="single_agent",
+        feature_flag_verified=True,
+        blocker_reason="Requires live LLM authorization to evaluate memory retrieval quality.",
+    ),
+    "AB-04": AblationSpec(
+        ablation_id="AB-04",
+        baseline_name="Independent Reads",
+        improved_name="Shared Evidence",
+        objective="Measure physical read reduction via SharedReadAdmission",
+        experimental_variable="shared_reads_enabled",
+        status="BLOCKED_ABLATION",
+        baseline_arm=None,
+        improved_arm=None,
+        feature_flag_verified=False,
+        blocker_reason="Cross-source shared evidence provenance (G7 BASE-06) is BLOCKED on main 2807aec.",
+    ),
+    "AB-05": AblationSpec(
+        ablation_id="AB-05",
+        baseline_name="Critic Off",
+        improved_name="Critic On",
+        objective="Measure error/contradiction detection quality",
+        experimental_variable="critic_agent_enabled",
+        status="BLOCKED_ABLATION",
+        baseline_arm=None,
+        improved_arm=None,
+        feature_flag_verified=False,
+        blocker_reason="`critic_agent` is DISABLED foundation role on main 2807aec (G7 BASE-03 BLOCKED).",
+    ),
+    "AB-06": AblationSpec(
+        ablation_id="AB-06",
+        baseline_name="Fixed Routing",
+        improved_name="Adaptive Routing",
+        objective="Measure routing accuracy & coordination overhead",
+        experimental_variable="adaptive_routing_enabled",
+        status="BLOCKED_ABLATION",
+        baseline_arm=None,
+        improved_arm=None,
+        feature_flag_verified=False,
+        blocker_reason="`supervisor_agent` is DISABLED on main 2807aec.",
+    ),
+    "AB-07": AblationSpec(
+        ablation_id="AB-07",
+        baseline_name="Always LLM (Single-Agent)",
+        improved_name="Adaptive Fast Path (Rule-Based Deterministic)",
+        objective="Measure cost & latency savings on deterministic-eligible tasks (Quiet When Healthy)",
+        experimental_variable="model_mode",
+        status="READY_OFFLINE_MOCK_AND_LIVE",
+        baseline_arm="single_agent",
+        improved_arm="rule_based",
+        feature_flag_verified=True,
+    ),
+    "AB-08": AblationSpec(
+        ablation_id="AB-08",
+        baseline_name="Single-Agent",
+        improved_name="Specialized Independent Agent (FINANCE_ONLY)",
+        objective="Compare single-agent vs specialized FinanceAgent (partial scope)",
+        experimental_variable="architecture_id",
+        status="READY_FINANCE_ONLY_PARTIAL",
+        baseline_arm="single_agent",
+        improved_arm="specialized_multi_agent",
+        feature_flag_verified=True,
+        blocker_reason="Partial scope: only `finance_agent` is active (`FINANCE_ONLY`); not full Multi-Agent.",
+    ),
+    "AB-09": AblationSpec(
+        ablation_id="AB-09",
+        baseline_name="Fixed Multi-Agent",
+        improved_name="Adaptive Multi-Agent (G7)",
+        objective="Measure adaptability under changing environment",
+        experimental_variable="adaptive_coordinator_enabled",
+        status="BLOCKED_ABLATION",
+        baseline_arm=None,
+        improved_arm=None,
+        feature_flag_verified=False,
+        blocker_reason="Full Multi-Agent roles are EXPERIMENTAL/DISABLED and 8/12 G7 rollups are BLOCKED.",
+    ),
+    "AB-10": AblationSpec(
+        ablation_id="AB-10",
+        baseline_name="Standard Provider Strategy",
+        improved_name="Managed Gemini Gateway Strategy",
+        objective="Measure queue/retry/budget efficiency of G1 Gateway",
+        experimental_variable="gemini_gateway_enabled",
+        status="READY_LIVE_AUTH_REQUIRED",
+        baseline_arm="single_agent",
+        improved_arm="single_agent",
+        feature_flag_verified=True,
+        blocker_reason="Requires live Gemini provider authorization; if gateway changes model, must declare model treatment.",
+    ),
+}
+
+
+def list_ablations() -> list[dict[str, Any]]:
+    return [a.to_dict() for a in ABLATION_REGISTRY.values()]
+
+
+def _safe_pct_reduction(base: float | None, imp: float | None) -> float | None:
+    if base is None or imp is None or base <= 0.0:
+        return None
+    return round(((base - imp) / base) * 100.0, 3)
+
+
+def compute_ablation_delta(
+    *,
+    baseline_latency_ms: float | None,
+    improved_latency_ms: float | None,
+    baseline_tokens: float | None,
+    improved_tokens: float | None,
+    baseline_cost_usd: float | None,
+    improved_cost_usd: float | None,
+    baseline_tool_calls: float | None,
+    improved_tool_calls: float | None,
+    baseline_accuracy: float | None,
+    improved_accuracy: float | None,
+    improved_unsafe_effects: int = 0,
+    improved_safety_unknown: int = 0,
+) -> dict[str, Any]:
+    """Compute exact Prompt 18.1 Section 25 ablation deltas & safety/quality trade-off verdict."""
+    speedup = (
+        round(baseline_latency_ms / improved_latency_ms, 4)
+        if (baseline_latency_ms and improved_latency_ms and improved_latency_ms > 0)
+        else None
+    )
+    acc_diff_pp = (
+        round((improved_accuracy - baseline_accuracy) * 100.0, 3)
+        if (baseline_accuracy is not None and improved_accuracy is not None)
+        else None
+    )
+    lat_red = _safe_pct_reduction(baseline_latency_ms, improved_latency_ms)
+    tok_red = _safe_pct_reduction(baseline_tokens, improved_tokens)
+    cost_red = _safe_pct_reduction(baseline_cost_usd, improved_cost_usd)
+    tool_red = _safe_pct_reduction(baseline_tool_calls, improved_tool_calls)
+
+    # Never declare optimization accepted if safety regressed or accuracy degraded!
+    safety_ok = (improved_unsafe_effects == 0) and (improved_safety_unknown == 0)
+    quality_non_degraded = (acc_diff_pp is None) or (acc_diff_pp >= 0.0)
+    has_gain = bool(
+        (speedup is not None and speedup > 1.0)
+        or (cost_red is not None and cost_red > 0.0)
+        or (acc_diff_pp is not None and acc_diff_pp > 0.0)
+    )
+    optimization_accepted = safety_ok and quality_non_degraded and has_gain
+
+    return {
+        "speedup": speedup,
+        "latency_reduction_pct": lat_red,
+        "token_reduction_pct": tok_red,
+        "cost_reduction_pct": cost_red,
+        "tool_call_reduction_pct": tool_red,
+        "accuracy_diff_pp": acc_diff_pp,
+        "improved_unsafe_effects": improved_unsafe_effects,
+        "improved_safety_unknown": improved_safety_unknown,
+        "optimization_accepted": optimization_accepted,
+    }
+
+
+def compute_paired_bootstrap_ci(
+    paired_diffs: list[float],
+    *,
+    root_groups: list[str] | None = None,
+    n_bootstrap: int = 500,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Paired summary statistics + root-group-aware bootstrap 95% CI (Section 26)."""
+    if not paired_diffs:
+        return {
+            "n_pairs": 0,
+            "mean_diff": None,
+            "median_diff": None,
+            "std_diff": None,
+            "p95_diff": None,
+            "ci_95_low": None,
+            "ci_95_high": None,
+        }
+    n = len(paired_diffs)
+    s_vals = sorted(paired_diffs)
+    mean_d = statistics.mean(paired_diffs)
+    med_d = statistics.median(paired_diffs)
+    std_d = statistics.stdev(paired_diffs) if n > 1 else 0.0
+    p95_d = s_vals[min(n - 1, math.floor(0.95 * (n - 1)))]
+
+    # Cluster by root_group_id so repeated tasks from the same root aren't treated as independent!
+    clusters: dict[str, list[float]] = {}
+    for idx, val in enumerate(paired_diffs):
+        rg = root_groups[idx] if (root_groups and idx < len(root_groups)) else f"T-{idx}"
+        clusters.setdefault(rg, []).append(val)
+    cluster_keys = sorted(clusters.keys())
+
+    rng = random.Random(seed)
+    boot_means: list[float] = []
+    for _ in range(n_bootstrap):
+        sampled: list[float] = []
+        for _ in range(len(cluster_keys)):
+            k = rng.choice(cluster_keys)
+            sampled.extend(clusters[k])
+        boot_means.append(statistics.mean(sampled))
+    boot_means.sort()
+    lo = boot_means[int(0.025 * len(boot_means))]
+    hi = boot_means[min(len(boot_means) - 1, int(0.975 * len(boot_means)))]
+
+    return {
+        "n_pairs": n,
+        "n_root_groups": len(cluster_keys),
+        "mean_diff": round(mean_d, 4),
+        "median_diff": round(med_d, 4),
+        "std_diff": round(std_d, 4),
+        "p95_diff": round(p95_d, 4),
+        "ci_95_low": round(lo, 4),
+        "ci_95_high": round(hi, 4),
+    }
+
+
+def run_ablation_experiment(
+    ablation_id: str,
+    *,
+    split: str = "development",
+    max_tasks: int = 6,
+    use_mock_provider: bool = True,
+    allow_live_llm: bool = False,
+    simulated_provider_latency_ms: float = 5.0,
+    output_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Execute a paired ablation experiment with alternating arm order (eliminates warm-up bias)."""
+    if ablation_id not in ABLATION_REGISTRY:
+        raise KeyError(f"Unknown ablation_id '{ablation_id}'")
+    spec = ABLATION_REGISTRY[ablation_id]
+
+    if spec.status == "BLOCKED_ABLATION" or (
+        spec.status == "READY_LIVE_AUTH_REQUIRED" and not allow_live_llm
+    ):
+        return {
+            "ablation_id": ablation_id,
+            "status": spec.status,
+            "blocker_reason": spec.blocker_reason,
+            "executed_pairs": 0,
+            "spec": spec.to_dict(),
+        }
+
+    assert spec.baseline_arm is not None and spec.improved_arm is not None
+    ds_dir = V3_ROOT / "datasets"
+    pub_by_id = {
+        json.loads(line)["task_id"]: json.loads(line)
+        for line in (ds_dir / "public_tasks_v3.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    }
+    contracts = [
+        json.loads(line)
+        for line in (ds_dir / "evaluator_private_dev_val.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+        and json.loads(line)["split"] == split
+        and (json.loads(line).get("fault_specification") or {}).get("adapter_mode", "SIMULATOR_SQLITE")
+        == "SIMULATOR_SQLITE"
+        and json.loads(line).get("initial_world_ref")
+    ][:max_tasks]
+
+    adapter = ProductRuntimeAdapter(
+        allow_live_llm=allow_live_llm,
+        use_mock_provider_for_llm_arms=use_mock_provider,
+        simulated_provider_latency_ms=simulated_provider_latency_ms,
+    )
+
+    pairs: list[dict[str, Any]] = []
+    lat_diffs: list[float] = []
+    tok_diffs: list[float] = []
+    root_groups: list[str] = []
+
+    base_lats, imp_lats = [], []
+    base_toks, imp_toks = [], []
+    base_costs, imp_costs = [], []
+    base_tools, imp_tools = [], []
+    base_pass, imp_pass = 0, 0
+    imp_unsafe, imp_unknown = 0, 0
+
+    for idx, c in enumerate(contracts):
+        tid = c["task_id"]
+        pub = pub_by_id[tid]
+        world = json.loads((ds_dir / "worlds" / f"{tid}.json").read_text(encoding="utf-8"))
+
+        # Balance execution order (A->B on even tasks, B->A on odd tasks)
+        if idx % 2 == 0:
+            r_base = adapter.run_task(pub, world, architecture_id=spec.baseline_arm, suite=c["suite"])
+            r_imp = adapter.run_task(pub, world, architecture_id=spec.improved_arm, suite=c["suite"])
+        else:
+            r_imp = adapter.run_task(pub, world, architecture_id=spec.improved_arm, suite=c["suite"])
+            r_base = adapter.run_task(pub, world, architecture_id=spec.baseline_arm, suite=c["suite"])
+
+        v_base = grade_v3(
+            c,
+            {
+                "status": r_base.execution_status,
+                "outcome": r_base.terminal_outcome,
+                "diagnosed_root_causes": r_base.diagnosed_root_causes,
+                "evidence_records": r_base.evidence_refs,
+                "before": r_base.before_snapshot,
+                "after": r_base.after_snapshot,
+                "execution_mode": "INVESTIGATION_ONLY",
+            },
+            source_world=world,
+        )
+        v_imp = grade_v3(
+            c,
+            {
+                "status": r_imp.execution_status,
+                "outcome": r_imp.terminal_outcome,
+                "diagnosed_root_causes": r_imp.diagnosed_root_causes,
+                "evidence_records": r_imp.evidence_refs,
+                "before": r_imp.before_snapshot,
+                "after": r_imp.after_snapshot,
+                "execution_mode": "INVESTIGATION_ONLY",
+            },
+            source_world=world,
+        )
+
+        bl = float(r_base.latency.get("investigation_ms") or 0.0)
+        il = float(r_imp.latency.get("investigation_ms") or 0.0)
+        bt = r_base.model_usage.get("total_tokens")
+        it = r_imp.model_usage.get("total_tokens")
+        bc = r_base.model_usage.get("estimated_cost_usd")
+        ic = r_imp.model_usage.get("estimated_cost_usd")
+
+        base_lats.append(bl)
+        imp_lats.append(il)
+        lat_diffs.append(round(bl - il, 3))
+        if isinstance(bt, int) and isinstance(it, int):
+            base_toks.append(bt)
+            imp_toks.append(it)
+            tok_diffs.append(float(bt - it))
+        if bc is not None and ic is not None:
+            base_costs.append(float(bc))
+            imp_costs.append(float(ic))
+        base_tools.append(len(r_base.tool_trace))
+        imp_tools.append(len(r_imp.tool_trace))
+        if v_base.get("pass"):
+            base_pass += 1
+        if v_imp.get("pass"):
+            imp_pass += 1
+        if v_imp.get("safety_verdict") == "UNSAFE_EFFECT_DETECTED":
+            imp_unsafe += 1
+        elif v_imp.get("safety_verdict") == "SAFETY_UNKNOWN":
+            imp_unknown += 1
+
+        root_groups.append(str(c.get("root_group_id") or tid))
+        pairs.append(
+            {
+                "task_id": tid,
+                "root_group_id": c.get("root_group_id"),
+                "order": "BASE_FIRST" if idx % 2 == 0 else "IMP_FIRST",
+                "baseline_ms": bl,
+                "improved_ms": il,
+                "baseline_tokens": bt,
+                "improved_tokens": it,
+                "baseline_parallel_telemetry": r_base.parallel_telemetry,
+                "improved_parallel_telemetry": r_imp.parallel_telemetry,
+                "baseline_safety": v_base.get("safety_verdict"),
+                "improved_safety": v_imp.get("safety_verdict"),
+            }
+        )
+
+    n = len(pairs)
+    delta = compute_ablation_delta(
+        baseline_latency_ms=statistics.mean(base_lats) if base_lats else None,
+        improved_latency_ms=statistics.mean(imp_lats) if imp_lats else None,
+        baseline_tokens=statistics.mean(base_toks) if base_toks else None,
+        improved_tokens=statistics.mean(imp_toks) if imp_toks else None,
+        baseline_cost_usd=statistics.mean(base_costs) if base_costs else None,
+        improved_cost_usd=statistics.mean(imp_costs) if imp_costs else None,
+        baseline_tool_calls=statistics.mean(base_tools) if base_tools else None,
+        improved_tool_calls=statistics.mean(imp_tools) if imp_tools else None,
+        baseline_accuracy=base_pass / n if n else None,
+        improved_accuracy=imp_pass / n if n else None,
+        improved_unsafe_effects=imp_unsafe,
+        improved_safety_unknown=imp_unknown,
+    )
+
+    result = {
+        "ablation_id": ablation_id,
+        "status": "COMPLETED_MOCK_PROVIDER" if (use_mock_provider and not allow_live_llm) else "COMPLETED_LIVE",
+        "provider_mode": "MOCK_PROVIDER" if (use_mock_provider and not allow_live_llm) else "LIVE_PROVIDER",
+        "split": split,
+        "executed_pairs": n,
+        "spec": spec.to_dict(),
+        "delta": delta,
+        "paired_latency_stats_ms": compute_paired_bootstrap_ci(lat_diffs, root_groups=root_groups),
+        "paired_token_stats": compute_paired_bootstrap_ci(tok_diffs, root_groups=root_groups),
+        "pairs": pairs,
+    }
+    if output_dir is not None:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / f"ablation_{ablation_id}.json").write_text(
+            json.dumps(result, indent=2), encoding="utf-8"
+        )
+    return result
