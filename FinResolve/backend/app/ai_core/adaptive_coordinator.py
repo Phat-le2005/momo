@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -10,16 +11,19 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.ai_core.adaptive_tasks import InvestigationContract
 from app.ai_core.agents.budget import BudgetLimits, BudgetNode, DeadlineController
 from app.ai_core.agents.finance.evidence import extract_financial_bundle
 from app.ai_core.agents.finance.reconciliation import reconcile_financial_state
 from app.ai_core.agents.finance.schemas import FinancialDiagnosisType
-from app.ai_core.agents.registry import build_default_agent_registry
+from app.ai_core.agents.registry import AgentRegistry, build_default_agent_registry
 from app.ai_core.agents.runtime import AgentPlannerAdapter, RetryableProviderError
 from app.ai_core.agents.state import AgentEvidenceKind, AuthoritativeObservation
 from app.ai_core.context_packet import DecisionObligation
 from app.ai_core.gemini_types import GatewayError
 from app.ai_core.shadow_safety import ShadowAccess, ShadowRead, ShadowRole
+from app.ai_core.task_graph import ValidatedTaskGraph
+from app.ai_core.task_scheduler import BatchExecutionResult
 from app.ai_core.telemetry import BudgetExhaustedError, JobCancelledError, JobSupersededError
 from app.connectors.read_tools import ToolResult
 from app.incidents.triage import triage_anomaly
@@ -55,9 +59,11 @@ class RecoveryReceipt:
 
 
 class AdaptiveShadowCoordinator:
-    def __init__(self, planner: AgentPlannerAdapter | None = None) -> None:
+    def __init__(
+        self, planner: AgentPlannerAdapter | None = None, *, agents: AgentRegistry | None = None
+    ) -> None:
         self._planner = planner
-        self._agents = build_default_agent_registry()
+        self._agents = agents or build_default_agent_registry()
 
     def run(
         self,
@@ -67,6 +73,9 @@ class AdaptiveShadowCoordinator:
         *,
         observations: int = 1,
         delegate_operations: bool = True,
+        planner_agent: str | None = None,
+        checkpoint: InvestigationContract | None = None,
+        on_read_plan: Callable[[ValidatedTaskGraph], None] | None = None,
     ) -> ShadowReport:
         start = time.perf_counter()
         access = ShadowAccess(case_id, incident_id, DeadlineController(20))
@@ -77,7 +86,23 @@ class AdaptiveShadowCoordinator:
                 and anomaly.affected_payment_id != access.scope.payment_id
             ):
                 raise PermissionError("SHADOW_ANOMALY_SCOPE_MISMATCH")
-            self._advance(access, anomaly, observations, delegate_operations, report)
+            if checkpoint is not None and (
+                checkpoint.case_revision != access.scope.case_version
+                or checkpoint.link_id != access.scope.link_id
+                or checkpoint.job_id != access.scope.job_id
+                or checkpoint.world_epoch != access.scope.world_epoch
+                or checkpoint.material_identity != access.scope.objective_input
+            ):
+                raise PermissionError("ADAPTIVE_CHECKPOINT_SUPERSEDED")
+            self._advance(
+                access,
+                anomaly,
+                observations,
+                delegate_operations,
+                report,
+                planner_agent,
+                on_read_plan,
+            )
             access.guard("shadow_result")
         except BudgetExhaustedError:
             report.outcome = "BUDGET_EXHAUSTED"
@@ -154,7 +179,17 @@ class AdaptiveShadowCoordinator:
         role: ShadowRole,
         *reads: ShadowRead,
     ) -> dict[ShadowRead, ToolResult]:
-        batch = access.read(role, *reads)
+        return AdaptiveShadowCoordinator._record_batch(
+            access, report, role, access.read(role, *reads)
+        )
+
+    @staticmethod
+    def _record_batch(
+        access: ShadowAccess,
+        report: ShadowReport,
+        role: ShadowRole,
+        batch: BatchExecutionResult,
+    ) -> dict[ShadowRead, ToolResult]:
         results = {}
         for node in batch.task_outcomes:
             read = ShadowRead(node.tool_name)
@@ -184,6 +219,8 @@ class AdaptiveShadowCoordinator:
         observations: int,
         delegate_operations: bool,
         report: ShadowReport,
+        planner_agent: str | None,
+        on_read_plan: Callable[[ValidatedTaskGraph], None] | None,
     ) -> None:
         triage = triage_anomaly(
             detector_code=anomaly.detector_code,
@@ -276,6 +313,7 @@ class AdaptiveShadowCoordinator:
                     payment_verified=True,
                     planner=self._planner,
                     registry=self._agents,
+                    agent_id=planner_agent,
                     budget=BudgetNode(
                         scope_name="shadow-incident", limits=BudgetLimits(max_llm_requests=1)
                     ),
@@ -291,6 +329,16 @@ class AdaptiveShadowCoordinator:
             if not access.current_pair(order, payment):
                 raise PermissionError("SHADOW_STALE_AFTER_REASONING")
             alternative = ShadowRead.PAYMENT if role is ShadowRole.FINANCE else ShadowRead.ORDER
+            if decision.read_tasks:
+                batch = access.read_model_graph(
+                    decision, offered=frozenset({offered, alternative}), on_plan=on_read_plan
+                )
+                self._record_batch(access, report, role, batch)
+                report.outcome = "REVIEW_REQUIRED"
+                report.obligations.append(
+                    DecisionObligation("dependent_read_review", "UNAVAILABLE")
+                )
+                return
             if access.accepts(decision, alternative):
                 self._acquire(access, report, role, alternative)
                 report.outcome = "REVIEW_REQUIRED"

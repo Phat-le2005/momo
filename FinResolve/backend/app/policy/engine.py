@@ -437,8 +437,23 @@ class PolicyEngine:
             from sqlalchemy import or_
 
             from app.models import IncidentCase, SimPaymentEvent, SupervisorState
+            from app.policy.recovery_skills import DEFAULT_RECOVERY_SKILLS
 
             skill = params.recovery_skill
+            if (
+                DEFAULT_RECOVERY_SKILLS.resolve(
+                    skill.version,
+                    action_type=contract.action_type,
+                    source_mode=self._settings.source_mode.value,
+                )
+                is None
+            ):
+                return self._deny(
+                    contract,
+                    "RECOVERY_SKILL_UNREGISTERED",
+                    "Recovery skill is not registered for this action and source",
+                    checked,
+                )
             state = self._db.get(SupervisorState, self._session_id, populate_existing=True)
             link = self._db.scalar(
                 select(IncidentCase)

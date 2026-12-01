@@ -1,0 +1,50 @@
+[
+  {
+    "id": "worker-recovery",
+    "logical_reads": 3,
+    "physical_reads": 3,
+    "model_requests": 0,
+    "initial_disposition": "WAITING_APPROVAL",
+    "approval_http": 200,
+    "case": "RESOLVED",
+    "order": "PAID",
+    "verifier": "PASSED",
+    "verification_count": 1
+  },
+  {
+    "id": "typed-b1-plan",
+    "physical_reads": 4,
+    "model_requests": 1,
+    "transport": "HTTPX MockTransport",
+    "disposition": "REVIEW_REQUIRED",
+    "nodes": [
+      "get_payment_record",
+      "get_refund_history"
+    ]
+  },
+  {
+    "id": "foreign-alias",
+    "physical_reads": 2,
+    "model_requests": 1,
+    "disposition": "FENCED_OR_UNAVAILABLE"
+  },
+  {
+    "id": "disabled-or-unknown-role",
+    "physical_reads": 2,
+    "model_requests": 0,
+    "disposition": "FENCED_OR_UNAVAILABLE"
+  },
+  {
+    "id": "ministore-http",
+    "authenticated": 200,
+    "wrong_key": 403,
+    "wrong_epoch": 409,
+    "scoped_orders": 0
+  },
+  {
+    "id": "chromium-console",
+    "http": 200,
+    "adaptive_event_visible": true,
+    "payment_tool_visible": true
+  }
+]

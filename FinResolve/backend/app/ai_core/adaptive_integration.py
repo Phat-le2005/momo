@@ -13,32 +13,66 @@ from app.ai_core.adaptive_coordinator import (
     RecoveryReceipt,
     ShadowReport,
 )
+from app.ai_core.adaptive_objectives import DEFAULT_OBJECTIVES, ObjectiveRegistry
+from app.ai_core.adaptive_tasks import (
+    InvestigationContract,
+    checkpoint_read_plan,
+    claim_investigation,
+    complete_investigation,
+    objective_input_digest,
+)
+from app.ai_core.agents.registry import AgentRegistry
 from app.ai_core.agents.runtime import AgentPlannerAdapter, ModelAgentPlannerAdapter
 from app.ai_core.model_adapter import get_model_adapter
 from app.ai_core.runtime import BoundedAgentRuntime
+from app.ai_core.task_graph import ValidatedTaskGraph
 from app.ai_core.telemetry import assert_execution_fencing_in_txn, get_execution_context
 from app.cases.state_machine import transition_case
 from app.core.config import ModelMode, SourceMode, get_settings
 from app.models import ActionProposal, Case, CaseEvent, IncidentCase
 from app.models.enums import CaseState
-from app.monitoring.detectors import DetectedAnomaly
 from app.monitoring.recovery_planner import StructuredRecoveryPlan
 from app.policy.contracts import RecoverySkillBinding
 from app.policy.engine import PolicyEngine
+from app.policy.recovery_skills import LOCAL_ORDER_SYNC
 
 
-def enabled_for_case(db: Session, case_id: str, session_id: str) -> bool:
+def enabled_for_case(
+    db: Session,
+    case_id: str,
+    session_id: str,
+    *,
+    objectives: ObjectiveRegistry = DEFAULT_OBJECTIVES,
+) -> bool:
     if (
         not get_settings().adaptive_coordinator_enabled
         or get_settings().source_mode is not SourceMode.MOCK
     ):
         return False
     case = db.get(Case, case_id)
+    if (
+        case is None
+        or case.session_id != session_id
+        or case.source_system != "SIMULATOR"
+        or case.source_binding_id is not None
+        or case.state not in {"NEW", "WAITING_EVIDENCE"}
+    ):
+        return False
+    links = list(
+        db.scalars(
+            select(IncidentCase)
+            .where(IncidentCase.case_id == case_id, IncidentCase.session_id == session_id)
+            .limit(2)
+        )
+    )
     return (
-        case is not None
-        and case.session_id == session_id
-        and case.source_system == "SIMULATOR"
-        and case.source_binding_id is None
+        len(links) == 1
+        and all(
+            isinstance(links[0].causal_factors_json.get(key), str)
+            and bool(links[0].causal_factors_json[key])
+            for key in ("order_id", "payment_id")
+        )
+        and objectives.resolve(case, links[0].causal_factors_json) is not None
     )
 
 
@@ -94,6 +128,7 @@ def _publish_proposal(db: Session, case: Case, receipt: RecoveryReceipt) -> str:
     if proposal is None or not isinstance(verified_at, str):
         raise PermissionError("ADAPTIVE_PROPOSAL_BINDING_UNAVAILABLE")
     binding = RecoverySkillBinding(
+        version=LOCAL_ORDER_SYNC.version,
         incident_id=scope.incident_id,
         world_epoch=scope.world_epoch,
         payment_verified_at=verified_at,
@@ -146,10 +181,16 @@ def investigate(
     *,
     planner: AgentPlannerAdapter | None = None,
     delegate_operations: bool = True,
+    objectives: ObjectiveRegistry = DEFAULT_OBJECTIVES,
+    agents: AgentRegistry | None = None,
 ) -> ShadowReport:
     """Run under the existing worker claim without starting a nested runtime loop."""
     ctx = get_execution_context()
-    if ctx is None or ctx.session_id != session_id or not enabled_for_case(db, case_id, session_id):
+    if (
+        ctx is None
+        or ctx.session_id != session_id
+        or not enabled_for_case(db, case_id, session_id, objectives=objectives)
+    ):
         raise PermissionError("ADAPTIVE_WORKER_SCOPE_UNAVAILABLE")
     links = list(
         db.scalars(
@@ -164,48 +205,46 @@ def investigate(
     case = db.get(Case, case_id)
     if case is None:
         raise PermissionError("ADAPTIVE_CASE_UNAVAILABLE")
-    case_state = case.state
-    linked = links[0] if len(links) == 1 else None
-    incident_id = linked.incident_id if linked else ""
-    targets = dict(linked.causal_factors_json) if linked else {}
-    order_id = targets.get("order_id")
-    payment_id = targets.get("payment_id")
-    case_type = case.type
-    db.rollback()
-    report = ShadowReport(run_id=f"ADAPTIVE-{uuid4().hex}")
-    if (
-        isinstance(order_id, str)
-        and isinstance(payment_id, str)
-        and case_state in {"NEW", "WAITING_EVIDENCE"}
-        and case_type in {"PAYMENT_DISPUTE", "PAYMENT_SYNC_MISMATCH", "REFUND_REQUEST"}
-    ):
-        # The persisted Case link supplies identity. This route hint carries no payment authority.
-        delivery_gap = targets.get("error_code") == "ERR_DROPPED_WEBHOOK_SYNC"
-        refund_goal = case_type == "REFUND_REQUEST"
-        signal = DetectedAnomaly(
-            "D02" if refund_goal else "D08" if delivery_gap else "D01",
-            "REFUND_REVIEW"
-            if refund_goal
-            else "OPERATIONAL_DEGRADATION"
-            if delivery_gap
-            else "PAYMENT_SYNC_MISMATCH",
-            "scoped-case",
-            "CRITICAL" if delivery_gap else "HIGH",
-            order_id,
-            payment_id,
-            {},
-            [],
-            "",
+    if len(links) != 1:
+        raise PermissionError("ADAPTIVE_INCIDENT_SCOPE_UNAVAILABLE")
+    linked = links[0]
+    incident_id = linked.incident_id
+    targets = dict(linked.causal_factors_json)
+    order_id, payment_id = targets.get("order_id"), targets.get("payment_id")
+    objective = objectives.resolve(case, targets)
+    if objective is None or not isinstance(order_id, str) or not isinstance(payment_id, str):
+        raise PermissionError("ADAPTIVE_OBJECTIVE_UNAVAILABLE")
+    contract = InvestigationContract(
+        objective_code=objective.code,
+        objective_revision=objective.version,
+        case_revision=case.version,
+        world_epoch=ctx.world_epoch,
+        link_id=linked.id,
+        job_id=ctx.job_id,
+        material_identity=objective_input_digest(case, linked),
+    )
+    task_id = claim_investigation(db, ctx, case, linked, contract)
+    db.commit()
+    if task_id is None:
+        return ShadowReport(run_id=f"ADAPTIVE-{uuid4().hex}", outcome="PRIOR_TASK_REVIEW_REQUIRED")
+    if planner is None and get_settings().model_mode == ModelMode.LLM_API:
+        planner = ModelAgentPlannerAdapter(
+            get_model_adapter(), max_retries_override=0, allow_fallback=False
         )
-        if planner is None and get_settings().model_mode == ModelMode.LLM_API:
-            planner = ModelAgentPlannerAdapter(
-                get_model_adapter(), max_retries_override=0, allow_fallback=False
-            )
-        report = AdaptiveShadowCoordinator(planner).run(
-            case_id, incident_id, signal, delegate_operations=delegate_operations
-        )
-    else:
-        report.trace.append({"stage": "support", "status": "NEEDS_SCOPED_PAYMENT_CASE"})
+
+    def persist_read_plan(graph: ValidatedTaskGraph) -> None:
+        with db.begin():
+            checkpoint_read_plan(db, task_id, ctx, graph)
+
+    report = AdaptiveShadowCoordinator(planner, agents=agents).run(
+        case_id,
+        incident_id,
+        objective.signal(order_id, payment_id),
+        delegate_operations=delegate_operations,
+        planner_agent=objective.planner_agent,
+        checkpoint=contract,
+        on_read_plan=persist_read_plan,
+    )
     with db.begin():
         assert_execution_fencing_in_txn(db, session_id=session_id)
         proposal_id = None
@@ -221,6 +260,22 @@ def investigate(
                 report.recommendation = None
                 report.obligations.clear()
                 report.outcome = "WAITING_EVIDENCE"
+        receipt: dict[str, object] = {
+            "run_id": report.run_id,
+            "stop_reason": "WAITING_APPROVAL" if proposal_id else report.outcome,
+            "proposal_id": proposal_id,
+            "logical_reads": report.logical_reads,
+            "physical_reads": report.physical_reads,
+            "llm_calls": report.llm_calls,
+            "steps": report.trace,
+        }
+        complete_investigation(
+            db,
+            task_id,
+            ctx,
+            receipt,
+            [ref for item in report.obligations for ref in item.support_refs],
+        )
         for step in report.trace:
             db.add(
                 CaseEvent(

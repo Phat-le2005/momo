@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -11,14 +12,16 @@ from uuid import uuid4
 from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 
+from app.ai_core.adaptive_tasks import objective_input_digest
 from app.ai_core.agents.budget import BudgetNode, DeadlineController
+from app.ai_core.agents.definitions import AgentActivationState
 from app.ai_core.agents.registry import AgentRegistry
-from app.ai_core.agents.runtime import AgentPlannerAdapter
+from app.ai_core.agents.runtime import AgentPlannerAdapter, reason_once
 from app.ai_core.agents.schemas import AgentStepActionKind, AgentStepDecision
 from app.ai_core.observation import ObservationKind, classify_observation
 from app.ai_core.schemas import ReadTaskSpec
 from app.ai_core.shared_reads import SharedReadAdmission, SharedReadScope, digest
-from app.ai_core.task_graph import validate_read_task_graph
+from app.ai_core.task_graph import ValidatedTaskGraph, validate_read_task_graph
 from app.ai_core.task_scheduler import BatchExecutionResult, ReadTaskScheduler
 from app.ai_core.telemetry import get_execution_context
 from app.connectors.read_tools import ToolResult
@@ -57,7 +60,7 @@ _READ_GRANTS = {
 }
 _SYSTEM = (
     "You are interpreting an isolated simulator evidence gap. "
-    "Return an AgentStepDecision choosing one offered read or STOP. "
+    "Return an AgentStepDecision: one offered read, a read_tasks DAG of offered tools, or STOP. "
     "Never infer payment success, change permissions, or propose a write."
 )
 
@@ -72,6 +75,7 @@ class PinnedShadowScope(SharedReadScope):
     link_id: str = ""
     order_id: str = ""
     payment_id: str | None = None
+    objective_input: str = ""
 
     def validate(self, db: Session, *, lock: bool = False) -> str:
         mode = {"read": True} if lock else None
@@ -100,6 +104,7 @@ class PinnedShadowScope(SharedReadScope):
             or link.incident_id != self.incident_id
             or link.causal_factors_json.get("order_id") != self.order_id
             or link.causal_factors_json.get("payment_id") != self.payment_id
+            or objective_input_digest(case, link) != self.objective_input
         ):
             raise PermissionError("SHADOW_CASE_CHANGED")
         if subject != digest(("g2-read-v1", self.session_id, self.world_epoch, self.incident_id)):
@@ -165,6 +170,7 @@ class ShadowAccess:
                 link_id=link.id,
                 order_id=order,
                 payment_id=payment,
+                objective_input=objective_input_digest(case, link),
             )
             self.scope.validate(db)
 
@@ -186,9 +192,80 @@ class ShadowAccess:
                     raise PermissionError("SHADOW_PAYMENT_TARGET_UNAVAILABLE")
                 args = {"payment_id": self.scope.payment_id}
             tasks.append(ReadTaskSpec(task_id=read.name.lower(), tool_name=read.value, args=args))
+        return self._execute_tasks(tasks)
+
+    def read_model_graph(
+        self,
+        decision: AgentStepDecision,
+        *,
+        offered: frozenset[ShadowRead],
+        on_plan: Callable[[ValidatedTaskGraph], None] | None = None,
+    ) -> BatchExecutionResult:
+        """Resolve only exact aliases and typed references that preserve their bound identity."""
+        if not decision.read_tasks:
+            raise PermissionError("ADAPTIVE_READ_DAG_REQUIRED")
+        by_id = {task.task_id: task for task in decision.read_tasks}
+        tasks: list[ReadTaskSpec] = []
+        for node in decision.read_tasks:
+            if node.tool_name not in offered or node.fresh_read_reason is not None:
+                raise PermissionError("ADAPTIVE_DAG_TOOL_NOT_GRANTED")
+            read = ShadowRead(node.tool_name)
+            payment = read in {ShadowRead.PAYMENT, ShadowRead.REFUNDS}
+            alias = "payment" if payment else "order"
+            field = f"{alias}_id"
+            target = self.scope.payment_id if payment else self.scope.order_id
+            if target is None:
+                raise PermissionError("ADAPTIVE_DAG_ENTITY_UNAVAILABLE")
+            if node.arg_refs:
+                ref = node.arg_refs.get(field)
+                parent = by_id.get(ref.from_task_id) if ref is not None else None
+                source = ShadowRead.PAYMENT if payment else ShadowRead.ORDER
+                if (
+                    len(node.arg_refs) != 1
+                    or node.args
+                    or ref is None
+                    or ref.output_field != field
+                    or parent is None
+                    or parent.tool_name != source
+                ):
+                    raise PermissionError("ADAPTIVE_DAG_REFERENCE_NOT_BOUND")
+                tasks.append(node)
+            elif node.args == {field: alias}:
+                tasks.append(node.model_copy(update={"args": {field: target}}))
+            else:
+                raise PermissionError("ADAPTIVE_DAG_ALIAS_NOT_BOUND")
+        graph = validate_read_task_graph(tasks)
+        ids = {task_id: f"read_{index}" for index, task_id in enumerate(graph.topological_order, 1)}
+        sanitized_nodes = []
+        for task_id in graph.topological_order:
+            task = graph.tasks_by_id[task_id]
+            sanitized_nodes.append(
+                task.model_copy(
+                    update={
+                        "task_id": ids[task_id],
+                        "depends_on": [ids[dep] for dep in task.depends_on],
+                        "arg_refs": {
+                            name: ref.model_copy(update={"from_task_id": ids[ref.from_task_id]})
+                            for name, ref in task.arg_refs.items()
+                        },
+                    }
+                )
+            )
+        return self._execute_tasks(sanitized_nodes, on_plan=on_plan)
+
+    def _execute_tasks(
+        self,
+        tasks: list[ReadTaskSpec],
+        *,
+        on_plan: Callable[[ValidatedTaskGraph], None] | None = None,
+    ) -> BatchExecutionResult:
+        self.guard("shadow_read_dispatch")
+        graph = validate_read_task_graph(tasks)
+        if on_plan is not None:
+            on_plan(graph)
         admission = SharedReadAdmission(
             self.engine,
-            replace(self.scope, grants=frozenset(read.value for read in reads)),
+            replace(self.scope, grants=frozenset(task.tool_name for task in tasks)),
             logical_limit=get_settings().agent_max_total_read_tools,
             fresh_only=True,
         )
@@ -200,7 +277,7 @@ class ShadowAccess:
             shared_admission=admission,
             max_concurrency=get_settings().agent_max_parallel_reads,
         ).execute_graph(
-            validate_read_task_graph(tasks),
+            graph,
             deadline_monotonic=self.deadline.deadline_monotonic,
             check_guard=self.guard,
         )
@@ -309,12 +386,17 @@ class ShadowAccess:
                 order.data.get("grand_total"),
                 order.data.get("currency"),
             )
-            and (p.status, p.amount, p.currency, p.verified_at is not None)
+            and (
+                p.status,
+                p.amount,
+                p.currency,
+                p.verified_at.isoformat() if p.verified_at else None,
+            )
             == (
                 payment.data.get("status"),
                 payment.data.get("amount"),
                 payment.data.get("currency"),
-                payment.data.get("verified_at") is not None,
+                payment.data.get("verified_at"),
             )
         )
 
@@ -328,6 +410,7 @@ class ShadowAccess:
         planner: AgentPlannerAdapter,
         registry: AgentRegistry,
         budget: BudgetNode,
+        agent_id: str | None = None,
     ) -> AgentStepDecision:
         self.guard("shadow_model")
         if offered not in _READ_GRANTS[role]:
@@ -348,7 +431,16 @@ class ShadowAccess:
                 "offered_tool_calls": offers,
             }
         )
-        agent = "finance_agent" if role is ShadowRole.LEAD else role.value
+        agent = agent_id or ("finance_agent" if role is ShadowRole.LEAD else role.value)
+        try:
+            definition = registry.resolve(agent)
+        except KeyError as exc:
+            raise PermissionError("ADAPTIVE_AGENT_NOT_REGISTERED") from exc
+        if agent_id is not None and (
+            definition.activation_state != AgentActivationState.ENABLED
+            or not {read.value for read in options} <= definition.allowed_read_tools
+        ):
+            raise PermissionError("ADAPTIVE_AGENT_NOT_ELIGIBLE")
         state = registry.create_isolated_state(
             agent,
             session_id=self.scope.session_id,
@@ -360,11 +452,12 @@ class ShadowAccess:
             fencing_checker=lambda: self._fence(),
         )
         state.agent_run_id = self.scope.run_id
-        turn = planner.decide_next_step(
+        turn = reason_once(
+            planner,
             system_prompt=_SYSTEM,
             user_message=message,
             state=state,
-            definition=registry.resolve(agent),
+            definition=definition,
             budget=budget,
             deadline=self.deadline,
         )

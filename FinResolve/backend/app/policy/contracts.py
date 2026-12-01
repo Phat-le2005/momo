@@ -10,7 +10,7 @@ Hard Domain Invariants:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -25,7 +25,7 @@ class RecoverySkillBinding(BaseModel):
     """Versioned binding for a simulator-only verified recovery workflow."""
 
     model_config = ConfigDict(extra="forbid")
-    version: Literal["LOCAL_MOCK_ORDER_SYNC_V1"] = "LOCAL_MOCK_ORDER_SYNC_V1"
+    version: str = Field(default="LOCAL_MOCK_ORDER_SYNC_V1", pattern=r"^[A-Z0-9_]{1,64}$")
     world_epoch: int = Field(ge=1)
     incident_id: str = Field(min_length=1, max_length=64)
     payment_verified_at: str = Field(min_length=1, max_length=64)

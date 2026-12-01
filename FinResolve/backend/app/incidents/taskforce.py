@@ -560,6 +560,7 @@ class TaskforceManager:
                 .where(
                     AgentTask.session_id == self._session_id,
                     AgentTask.incident_id == incident_id,
+                    AgentTask.adaptive_contract.is_(None),
                 )
                 .order_by(AgentTask.created_at.asc())
             ).all()
@@ -1042,6 +1043,7 @@ class TaskforceManager:
                 .where(
                     AgentTask.session_id == self._session_id,
                     AgentTask.incident_id == incident_id,
+                    AgentTask.adaptive_contract.is_(None),
                 )
                 .order_by(AgentTask.created_at.asc())
             ).all()

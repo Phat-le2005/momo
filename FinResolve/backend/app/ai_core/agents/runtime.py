@@ -131,6 +131,32 @@ class RetryableProviderError(RuntimeError):
     """Raised by provider adapters when a failure is safe to retry within budget & deadline."""
 
 
+def reason_once(
+    planner: AgentPlannerAdapter,
+    *,
+    system_prompt: str,
+    user_message: str,
+    state: AgentRunState,
+    definition: AgentDefinition,
+    budget: BudgetNode,
+    deadline: DeadlineController,
+) -> PlannerTurnResult:
+    """One guarded reasoning quantum. The caller owns tool dispatch and continuation."""
+    state.assert_fencing()
+    deadline.assert_can_continue()
+    turn = planner.decide_next_step(
+        system_prompt=system_prompt,
+        user_message=user_message,
+        state=state,
+        definition=definition,
+        budget=budget,
+        deadline=deadline,
+    )
+    state.assert_fencing()
+    deadline.assert_can_continue()
+    return turn
+
+
 class ModelAgentPlannerAdapter:
     """Bridges `ModelAdapter.generate_structured_json` with unified budget, pricing, & deadline.
 
@@ -598,7 +624,8 @@ class IndependentAgentRuntime:
                 )
                 deadline.assert_can_continue()
 
-                turn = self._planner.decide_next_step(
+                turn = reason_once(
+                    self._planner,
                     system_prompt=sys_prompt,
                     user_message=user_msg,
                     state=state,
@@ -606,8 +633,6 @@ class IndependentAgentRuntime:
                     budget=budget,
                     deadline=deadline,
                 )
-                state.assert_fencing()
-                deadline.assert_can_continue()
 
                 if turn.is_deterministic:
                     budget.record_deterministic_round()

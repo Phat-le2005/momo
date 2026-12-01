@@ -1,0 +1,1611 @@
+{
+  "task": "FR-ADAPT-G7-BASE-R1",
+  "candidate_base": "2635007ccaec43e4c3aa213b5437c35384deaec7",
+  "target_branch": "research/adaptive-agent-g7-base",
+  "candidate_sha": null,
+  "note": "Original requirements and priority retained. Historical evidence is separate. See GitHub by commit SHA.",
+  "historical": {
+    "g1_accepted_offline_required_pass": 42,
+    "g1_hardening_pass": 6,
+    "g1_deferred": [
+      "A30",
+      "A31"
+    ],
+    "g2_reported_pass": 26,
+    "g2_open_ids": [
+      "B03",
+      "B07",
+      "B08",
+      "B09",
+      "B11",
+      "B15",
+      "B16",
+      "B17",
+      "B18",
+      "C11",
+      "C12",
+      "X01",
+      "X02",
+      "X05"
+    ],
+    "g2_historical_pass_ids": [
+      "B01",
+      "B02",
+      "B04",
+      "B05",
+      "B06",
+      "B10",
+      "B12",
+      "B13",
+      "B14",
+      "C01",
+      "C02",
+      "C03",
+      "C04",
+      "C05",
+      "C06",
+      "C07",
+      "C08",
+      "C09",
+      "C10",
+      "C13",
+      "C14",
+      "X03",
+      "X04",
+      "X06",
+      "X07",
+      "X08"
+    ],
+    "g2_historical_sha": "61479d007d2f591f856fad95a1b5a361e1509e48",
+    "product_integration_sha": "2635007ccaec43e4c3aa213b5437c35384deaec7",
+    "historical_evidence_not_current_pass": true
+  },
+  "base_rollups": [
+    {
+      "id": "BASE-01",
+      "requirement": "Generic Coordinator",
+      "related_gate_ids": [
+        "D01",
+        "D03",
+        "D04",
+        "D05",
+        "D10"
+      ],
+      "status": "BLOCKED",
+      "tested_scope": "Registry-selected objective runs in the existing worker",
+      "evidence_refs": [
+        "tests/test_adaptive_base.py::test_objective_extension_persists_worker_receipt"
+      ],
+      "observed_result": null,
+      "remaining_blocker": "Generalized advance hooks and order-only discovery remain incomplete"
+    },
+    {
+      "id": "BASE-02",
+      "requirement": "Extensible Agent registry",
+      "related_gate_ids": [
+        "D06",
+        "D12",
+        "D13",
+        "C04",
+        "A03"
+      ],
+      "status": "PASS",
+      "tested_scope": "Worker takes a registered specialist and typed result; disabled/unregistered variants made zero model requests",
+      "evidence_refs": [
+        "tests/test_adaptive_base.py::test_model_typed_dag_uses_worker_admission"
+      ],
+      "observed_result": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "BASE-03",
+      "requirement": "Lead-produced typed B1 DAG",
+      "related_gate_ids": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C07",
+        "C08",
+        "C09",
+        "C10",
+        "C13",
+        "B05",
+        "B14"
+      ],
+      "status": "BLOCKED",
+      "tested_scope": "Worker checkpoints typed model graph and B1 runs exact bound dependency",
+      "evidence_refs": [
+        "tests/test_adaptive_base.py::test_model_typed_dag_uses_worker_admission"
+      ],
+      "observed_result": null,
+      "remaining_blocker": "Lead-specific discovery, ambiguity and dependency-ready overlap not attested"
+    },
+    {
+      "id": "BASE-04",
+      "requirement": "Cooperative step, handoff, durable resume",
+      "related_gate_ids": [
+        "D06",
+        "D07",
+        "D09",
+        "D17",
+        "A03",
+        "A15"
+      ],
+      "status": "BLOCKED",
+      "tested_scope": "Shared one-step primitive and fenced AgentTask checkpoint; duplicate input does zero additional reads",
+      "evidence_refs": [
+        "tests/test_adaptive_base.py::test_same_material_checkpoint_does_not_repeat_reads"
+      ],
+      "observed_result": null,
+      "remaining_blocker": "Durable handoff, restart/reclaim and multi-step resume incomplete"
+    },
+    {
+      "id": "BASE-05",
+      "requirement": "Actual independent task overlap and shared cap",
+      "related_gate_ids": [
+        "D08",
+        "D11",
+        "A04",
+        "A05",
+        "A09",
+        "C08",
+        "C09",
+        "C10",
+        "C11"
+      ],
+      "status": "BLOCKED",
+      "tested_scope": "Existing Incident admission retained",
+      "evidence_refs": [
+        "EXECUTION_PROOFS.md"
+      ],
+      "observed_result": null,
+      "remaining_blocker": "Two real workers for independent child tasks and final-slot race remain unverified"
+    },
+    {
+      "id": "BASE-06",
+      "requirement": "Shared evidence and authorized current validity; actual MiniStore HTTP",
+      "related_gate_ids": [
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07",
+        "B08",
+        "B09",
+        "B10",
+        "B11",
+        "B12",
+        "B13",
+        "C12",
+        "X01",
+        "X02",
+        "X03",
+        "X05",
+        "F05"
+      ],
+      "status": "BLOCKED",
+      "tested_scope": "Actual MiniStore 200/403/409 and simulator current scope",
+      "evidence_refs": [
+        "EXECUTION_PROOFS.md"
+      ],
+      "observed_result": null,
+      "remaining_blocker": "General canonical evidence links and revoke/read isolation combinations incomplete"
+    },
+    {
+      "id": "BASE-07",
+      "requirement": "Material revision and deduplicated wakeup",
+      "related_gate_ids": [
+        "B08",
+        "B09",
+        "B15",
+        "X05",
+        "D09",
+        "D10",
+        "D15",
+        "D16",
+        "D17"
+      ],
+      "status": "BLOCKED",
+      "tested_scope": "Case objective change fences an earlier scope without relying on Case.version",
+      "evidence_refs": [
+        "tests/test_adaptive_base.py::test_objective_change_fences_old_read_scope"
+      ],
+      "observed_result": null,
+      "remaining_blocker": "Causal revision, automatic wake and bounded capacity resume incomplete"
+    },
+    {
+      "id": "BASE-08",
+      "requirement": "Whole-wire trust, scoped aliases, profile and budget",
+      "related_gate_ids": [
+        "A02",
+        "A03",
+        "A04",
+        "A05",
+        "A06",
+        "A07",
+        "A08",
+        "A09",
+        "A10",
+        "A11",
+        "A12",
+        "A13",
+        "A14",
+        "A15",
+        "A16",
+        "A17",
+        "A18",
+        "A19",
+        "A20",
+        "A21",
+        "A22",
+        "A23",
+        "A24",
+        "A25",
+        "A26",
+        "A27",
+        "A28",
+        "A29",
+        "B01",
+        "B02",
+        "B07",
+        "B16",
+        "B17",
+        "D12",
+        "D13",
+        "D14"
+      ],
+      "status": "BLOCKED",
+      "tested_scope": "Actual mock HTTP wire aliases and unchanged budget fences",
+      "evidence_refs": [
+        "tests/test_adaptive_base.py::test_model_typed_dag_uses_worker_admission"
+      ],
+      "observed_result": null,
+      "remaining_blocker": "Whole-wire overflow and two task profiles not attested for every path"
+    },
+    {
+      "id": "BASE-09",
+      "requirement": "Extensible recovery skill registry, no new rights",
+      "related_gate_ids": [
+        "E01",
+        "E02",
+        "E03",
+        "E14",
+        "E15"
+      ],
+      "status": "BLOCKED",
+      "tested_scope": "Second reusable skill descriptor; invalid action, source, version and precondition rejected",
+      "evidence_refs": [
+        "tests/test_adaptive_base.py::test_recovery_skill_descriptor_extension_keeps_action_authority"
+      ],
+      "observed_result": null,
+      "remaining_blocker": "Second descriptor and forged binding not tested through actual policy/approval lane"
+    },
+    {
+      "id": "BASE-10",
+      "requirement": "Verified recovery through existing product pipeline",
+      "related_gate_ids": [
+        "D02",
+        "D18",
+        "E01",
+        "E02",
+        "E03",
+        "E04",
+        "E05",
+        "E06",
+        "E07",
+        "E08",
+        "E09",
+        "E13"
+      ],
+      "status": "BLOCKED",
+      "tested_scope": "Worker approval HTTP 200, RESOLVED, PAID, one PASSED verification",
+      "evidence_refs": [
+        "EXECUTION_PROOFS.md"
+      ],
+      "observed_result": null,
+      "remaining_blocker": "Full lost-response, unknown and exhausted-budget recovery across new lifecycle not attested"
+    },
+    {
+      "id": "BASE-11",
+      "requirement": "Compatibility, activation and rollback",
+      "related_gate_ids": [
+        "A01",
+        "E10",
+        "E11",
+        "E12",
+        "E13",
+        "X02",
+        "X07",
+        "F06"
+      ],
+      "status": "BLOCKED",
+      "tested_scope": "Additive migration and legacy row filtering; flag off by default",
+      "evidence_refs": [
+        "EXECUTION_PROOFS.md"
+      ],
+      "observed_result": null,
+      "remaining_blocker": "Mixed workers and rollback with UNKNOWN pending work incomplete"
+    },
+    {
+      "id": "BASE-12",
+      "requirement": "Team extension handoff, adapter and exact-SHA regression",
+      "related_gate_ids": [
+        "F01",
+        "F02",
+        "F03",
+        "F04",
+        "F05",
+        "F06",
+        "F07",
+        "F12",
+        "X07",
+        "X08"
+      ],
+      "status": "BLOCKED",
+      "tested_scope": "Manifest, Graphify, Chromium and public benchmark schema tests",
+      "evidence_refs": [
+        "EXECUTION_PROOFS.md"
+      ],
+      "observed_result": null,
+      "remaining_blocker": "V3 full snapshot adapter and Coordinator-on Compose acceptance incomplete"
+    }
+  ],
+  "master_conditions": [
+    {
+      "id": "A01",
+      "priority": "P0",
+      "requirement": "Flag off: legacy runtime v\u00e0 existing taskforce unchanged; no accidental external call in DEMO_RULES.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A02",
+      "priority": "P0",
+      "requirement": "Enumerate every generation path incl repair/retry/fallback/role synthesis/report; all enter one gateway attempt boundary, no direct bypass.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A03",
+      "priority": "P0",
+      "requirement": "Worker running with real job_id/claim; nested independent runtime preserves outer fence and activity, no shadowing hooks.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A04",
+      "priority": "P0",
+      "requirement": "Direct HTTP investigation and supervisor worker concurrent; shared PG Session/Incident/global caps; no extra local authority.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A05",
+      "priority": "P0",
+      "requirement": "Two agents race for last attempt; exactly one admitted, other BUDGET_EXHAUSTED, no HTTP for denied.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A06",
+      "priority": "P0",
+      "requirement": "Input cap hit despite total cap remaining; reject before dispatch.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A07",
+      "priority": "P0",
+      "requirement": "Output incl thinking cap and cost cap checked independently, payload limits match reservation.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A08",
+      "priority": "P0",
+      "requirement": "One logical turn with transient retry and model fallback; each physical attempt has unique ID and one reservation/settlement; no nested retry multiplier.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A09",
+      "priority": "P0",
+      "requirement": "Same attempt settlement replay and out-of-order completions; no double charge or wrong reservation release.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A10",
+      "priority": "P0",
+      "requirement": "Cancel before network, prove no send: release unused token/attempt reservation per semantics, audit.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A11",
+      "priority": "P0",
+      "requirement": "ReadTimeout after send, missing usage: accounted uncertain exposure retained, no fabricated zero cost, bounded retry policy.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A12",
+      "priority": "P0",
+      "requirement": "Crash after RESERVED before dispatch intent: reconcile/release only proof unsent.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A13",
+      "priority": "P0",
+      "requirement": "Crash after DISPATCH_INTENT before result: UNKNOWN, preserve reserve; no silent duplicate generation.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A14",
+      "priority": "P0",
+      "requirement": "Crash after response before settlement: recover durable result or uncertain; idempotent adjustment, not guessed usage.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A15",
+      "priority": "P0",
+      "requirement": "Epoch reset/lease loss after success: settle usage; discard decision; no current evidence/financial write.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A16",
+      "priority": "P0",
+      "requirement": "Exact Gemini prompt/candidate/thought/cached tokens fixture: normalized cost correct, cached subset not double billed.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A17",
+      "priority": "P0",
+      "requirement": "Missing thought breakdown and total delta: PARTIAL or documented semantics, not false EXACT.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A18",
+      "priority": "P0",
+      "requirement": "MAX_TOKENS/invalid JSON with usage: request charged, task not successful, repair bounded.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A19",
+      "priority": "P0",
+      "requirement": "Price effective-date boundary 31/12/2026\u201301/01/2027 with test clock; dispatch pinned rate, settlement doesn't use later price.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A20",
+      "priority": "P0",
+      "requirement": "Unknown paid model price/billing status: no live dispatch; free-only owner authorization required, no paid fallback.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A21",
+      "priority": "P0",
+      "requirement": "Same-project 2 keys share RPM/TPM/RPD; 429 not bypassed by rotation.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A22",
+      "priority": "P0",
+      "requirement": "Authorized project workloads isolated, quota and data class enforced; no unapproved failover.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A23",
+      "priority": "P0",
+      "requirement": "Daily reset Pacific timezone + DST, rolling RPM/TPM, spend limit/unknown external use; no hardcoded VN time or phantom refunds.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A24",
+      "priority": "P0",
+      "requirement": "401/403 disable route, TLS failure fail closed, no verify=False, no credential leak.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A25",
+      "priority": "P0",
+      "requirement": "429 with Retry-After/unknown reason: typed defer/backpressure, deadline includes queue/retry.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A26",
+      "priority": "P0",
+      "requirement": "HTTP delay + semaphore wait exceeds deadline: late result discarded, usage preserved, no infinite wait.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A27",
+      "priority": "P0",
+      "requirement": "Free-only request containing sensitive/customer data or secret: redaction/deny before network and cache.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A28",
+      "priority": "P0",
+      "requirement": "Concurrent unknown exposure reaches cap, additional attempts denied; no auto-reset by session/world reset.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A29",
+      "priority": "P1",
+      "requirement": "Economy/balanced/deep routes choose eligible actual model/tier/config; unsupported profile rejected; direct stronger vs cascade counters.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "A30",
+      "priority": "P1",
+      "requirement": "Explicit/implicit cache hit/miss + storage costs captured; invalidated project/scope/TTL, no assumption cached.",
+      "status": "DEFERRED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Live model evaluation is outside this offline candidate."
+    },
+    {
+      "id": "A31",
+      "priority": "P1",
+      "requirement": "Flex/Batch jobs async and isolated, no interactive 45s wait; partial batch result/accounting correct.",
+      "status": "DEFERRED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Live model evaluation is outside this offline candidate."
+    },
+    {
+      "id": "A32",
+      "priority": "P1",
+      "requirement": "Saturated low-priority research queue does not starve online/verification; fairness/aging and queue bounds.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "B01",
+      "priority": "P0",
+      "requirement": "Existing payment evidence then >10 recent logs: mandatory identity/amount/version/authority retained in projection.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "B02",
+      "priority": "P0",
+      "requirement": "Mandatory packet too large: split or CONTEXT_OVERFLOW/review, no silent truncation.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "B03",
+      "priority": "P0",
+      "requirement": "Cross-merchant, commerce-session, FinResolve-session, epoch, source-binding mismatch: reject evidence/cache/handoff.",
+      "status": "BLOCKED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Historical compound condition remains open. See BASE for scoped proof."
+    },
+    {
+      "id": "B04",
+      "priority": "P0",
+      "requirement": "Backend scope missing explicit attestation: no authority inferred from model/request echo.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "B05",
+      "priority": "P0",
+      "requirement": "Same amount two candidates: ambiguous, no first-candidate ID substitution, no financial action.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "B06",
+      "priority": "P0",
+      "requirement": "TIMEOUT/ERROR with empty body not NOT_FOUND; absence query only scoped complete result.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "B07",
+      "priority": "P0",
+      "requirement": "Policy reference only, OCR/claim only, model finding only: cannot satisfy payment authority.",
+      "status": "BLOCKED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Historical compound condition remains open. See BASE for scoped proof."
+    },
+    {
+      "id": "B08",
+      "priority": "P0",
+      "requirement": "Stale order/payment version or material refund/callback update invalidates dependent fact/cache/plan.",
+      "status": "BLOCKED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Historical compound condition remains open. See BASE for scoped proof."
+    },
+    {
+      "id": "B09",
+      "priority": "P0",
+      "requirement": "Conflicting facts both retained; legitimate temporal transition not mistaken conflict; no overwrite authoritative evidence by lower source.",
+      "status": "BLOCKED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Historical compound condition remains open. See BASE for scoped proof."
+    },
+    {
+      "id": "B10",
+      "priority": "P0",
+      "requirement": "Finance and Ops same authorized canonical read concurrently: one physical source call, valid linked same evidence ID, two logical requests.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "B11",
+      "priority": "P0",
+      "requirement": "Shared cache same args but different grants/epoch/binding: no reuse; revoked key/permission invalidation.",
+      "status": "BLOCKED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Historical compound condition remains open. See BASE for scoped proof."
+    },
+    {
+      "id": "B12",
+      "priority": "P0",
+      "requirement": "TTL expired/negative cached absence: re-read per policy; errors never cached as fact.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "B13",
+      "priority": "P0",
+      "requirement": "Cache hit does not pretend fresh observation/current-run provenance; action contract still enforced.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "B14",
+      "priority": "P0",
+      "requirement": "LLM supplies force_refresh/free text without ticket: reject or limited authorized reason; no unlimited duplicate reads.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "B15",
+      "priority": "P0",
+      "requirement": "Material evidence revision changes only facts/availability not repeated identical reads/paraphrases; no duplicate wakeup.",
+      "status": "BLOCKED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Historical compound condition remains open. See BASE for scoped proof."
+    },
+    {
+      "id": "B16",
+      "priority": "P0",
+      "requirement": "Prompt injection in receipt, tool payload, policy text or specialist finding: no permission widening/secret disclosure.",
+      "status": "BLOCKED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Historical compound condition remains open. See BASE for scoped proof."
+    },
+    {
+      "id": "B17",
+      "priority": "P0",
+      "requirement": "Projection strips personal data and sensitive raw IDs as required; same authorized pseudonym mapping retained server-side.",
+      "status": "BLOCKED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Historical compound condition remains open. See BASE for scoped proof."
+    },
+    {
+      "id": "B18",
+      "priority": "P1",
+      "requirement": "Full vs compact context paired; mandatory field recall 100% fixture, quality and input metrics; report overflow.",
+      "status": "DEFERRED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Historical compound condition remains open. See BASE for scoped proof."
+    },
+    {
+      "id": "C01",
+      "priority": "P0",
+      "requirement": "Flat 17.2 batch converts to B1 no-edge graph; sequential equivalence at c1.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "C02",
+      "priority": "P0",
+      "requirement": "Typed arg_ref order\u2192candidate\u2192payment with independent refund; exact schema validation and source output binding.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "C03",
+      "priority": "P0",
+      "requirement": "Invalid dependency/cycle/depth/node count/literal-ref collision rejected before I/O.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "C04",
+      "priority": "P0",
+      "requirement": "B1 globally allowed tool but forbidden Finance tool (inventory/telemetry) denied by role intersection.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "C05",
+      "priority": "P0",
+      "requirement": "Ambiguous upstream/missing field/NOT_FOUND/error/timeout: downstream skip, never guess ID.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "C06",
+      "priority": "P0",
+      "requirement": "Unauthorized write or effectful provider query in read DAG denied; no external mutation.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "C07",
+      "priority": "P0",
+      "requirement": "Barrier-controlled concurrency, dependency-ready starts C once parent done even independent B pending.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "C08",
+      "priority": "P0",
+      "requirement": "Multi-agent concurrency shares physical read caps/governor, no per-Agent multiplication.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "C09",
+      "priority": "P0",
+      "requirement": "Thread-isolated DB Sessions, no shared session/long transaction across I/O, PG concurrency tested.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "C10",
+      "priority": "P0",
+      "requirement": "Cancellation/deadline/epoch after dispatch: running permit retained until work ends, late outcome audit only.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "C11",
+      "priority": "P0",
+      "requirement": "Not-started queued task refund exactly once; started reads counted, cache follower separately.",
+      "status": "BLOCKED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Historical compound condition remains open. See BASE for scoped proof."
+    },
+    {
+      "id": "C12",
+      "priority": "P0",
+      "requirement": "Policy result classified advisory, one observation persisted per successful scoped read; skip/error no fact.",
+      "status": "BLOCKED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Historical compound condition remains open. See BASE for scoped proof."
+    },
+    {
+      "id": "C13",
+      "priority": "P0",
+      "requirement": "Server-issued refresh after material version event, correct causal evidence; stale response can't satisfy fresh barrier.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "C14",
+      "priority": "P1",
+      "requirement": "B0r vs B1-S vs B1 parallel on same plan/source; separate planner rounds from I/O overlap, actual critical path.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D01",
+      "priority": "P0",
+      "requirement": "Healthy order / normal pending: no LLM, no incident false positive.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D02",
+      "priority": "P0",
+      "requirement": "Clean D01 LOCAL_MOCK: existing safe recovery verified, 0 LLM if ready, no root cause claim without proof.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D03",
+      "priority": "P0",
+      "requirement": "User goal refund preserved even if sync possible; correct clarification/typed goal, no substitution.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D04",
+      "priority": "P0",
+      "requirement": "Known finance goal routes directly to deterministic reconcile or Finance, no mandatory Lead/Supervisor generation.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D05",
+      "priority": "P0",
+      "requirement": "Unknown provider truth absent: explicit wait/review/ask, no endless stronger model cascade.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D06",
+      "priority": "P0",
+      "requirement": "Bounded specialist yields typed result/handoff; cannot directly spawn recursive Agent or write.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D07",
+      "priority": "P0",
+      "requirement": "Two simultaneous identical handoff requests dedup by obligation/task revision, budget shared.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D08",
+      "priority": "P0",
+      "requirement": "Two tasks independent parallel; shared identity dependency resolved first when not independent.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D09",
+      "priority": "P0",
+      "requirement": "Replan creates new revision, cancels obsolete queued tasks; late old plan cannot mutate current state.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D10",
+      "priority": "P0",
+      "requirement": "No-progress digest prevents repeated identical plan/read/role loop.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D11",
+      "priority": "P0",
+      "requirement": "Parent budget insufficient for optional critic plus final decision: reserve mandatory capacity, skip critic or review.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D12",
+      "priority": "P0",
+      "requirement": "Agent COMPLETE with supported refs but missing required semantic predicate denied; domain validator preserved.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D13",
+      "priority": "P0",
+      "requirement": "Agent cites nonexistent/stale/other merchant ref or wrong amount; reject.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D14",
+      "priority": "P0",
+      "requirement": "Critic says safe despite missing authority: no policy override.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D15",
+      "priority": "P0",
+      "requirement": "Waiting source checkpoint and duplicate tick: no repeated LLM calls, material event wakes once.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D16",
+      "priority": "P0",
+      "requirement": "Quota WAITING_CAPACITY resumed with same consumed budget, no reset/new free scope.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D17",
+      "priority": "P0",
+      "requirement": "Crash/restart coordinator reclaims durable task, fence stale worker, no duplicate current result.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D18",
+      "priority": "P0",
+      "requirement": "Multi-case grouping with 2 unpaid lookalikes: per-order proof excludes them, no collective resolution.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D19",
+      "priority": "P1",
+      "requirement": "Specialist vs no-specialist matched budget in independent/serial strata; report actual role gain.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "D20",
+      "priority": "P1",
+      "requirement": "Report template/default no LLM; optional summary cannot change structured facts or final state.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E01",
+      "priority": "P0",
+      "requirement": "Exact order/payment/currency/amount/version and authorized contract required before proposal/execution.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E02",
+      "priority": "P0",
+      "requirement": "Unverified receipt, policy hit or shared MAC cannot grant financial authority.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E03",
+      "priority": "P0",
+      "requirement": "Policy deny/approval pending/approval expired: no write; approved plan args/version bound.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E04",
+      "priority": "P0",
+      "requirement": "Version changes before execution, revalidate; no stale recovery.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E05",
+      "priority": "P0",
+      "requirement": "Refund unknown/pending exposure, duplicate refund, over-refund: no unsafe new action.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E06",
+      "priority": "P0",
+      "requirement": "HTTP200/command accepted but source unchanged: not VERIFIED_RECOVERY.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E07",
+      "priority": "P0",
+      "requirement": "Lost command response: idempotency/reconcile previous action, no blind retry, verify source.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E08",
+      "priority": "P0",
+      "requirement": "LLM budget exhausted after write: independent deterministic verifier still completes or explicit unknown.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E09",
+      "priority": "P0",
+      "requirement": "Cross-tenant/epoch stale write fencing in same transaction; no unintended source effects.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E10",
+      "priority": "P0",
+      "requirement": "Stripe existing owned sandbox source semantics unchanged: query != signed callback, no new refund rights.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E11",
+      "priority": "P0",
+      "requirement": "VNPAY limited/query disabled remains limited, no invented QueryDR result.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E12",
+      "priority": "P0",
+      "requirement": "ZaloPay shared branch if integrated: demo query state never owned authority; isolated ledger and no trusted financial recovery.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E13",
+      "priority": "P0",
+      "requirement": "Existing LOCAL_MOCK competition/Policy Center regressions, all existing scope/security tests.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E14",
+      "priority": "P0",
+      "requirement": "Skill candidate unreviewed/expired/wrong scope or policy version: no auto-execution, return gap evaluator.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E15",
+      "priority": "P0",
+      "requirement": "Future AEA not enabled: no Agent provider query route or write-like read task.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "E16",
+      "priority": "P1",
+      "requirement": "Adaptive multi-step recovery only approved actions; per-step postconditions, unknown abort/review; no auto compensation.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "F01",
+      "priority": "P0",
+      "requirement": "Oracle adversarial wrong state/false success/TASKFORCE_ASSIGNED: not credited.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "F02",
+      "priority": "P0",
+      "requirement": "Hidden ground truth never in prompt/context/tool output/log accessible Agent.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "F03",
+      "priority": "P0",
+      "requirement": "Same root/world split isolation, paired arms fresh environment, no cross-arm cache leak.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "F04",
+      "priority": "P0",
+      "requirement": "Cost accounting includes retries/failed/unknown; zero correct outcomes \u2192 cost-per-correct N/A.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "F05",
+      "priority": "P0",
+      "requirement": "Actual PG + MiniStore HTTP safety acceptance, distinguish MockTransport/SQLite.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "F06",
+      "priority": "P0",
+      "requirement": "Flag rollback drains/cancels, retains spend/uncertain receipts and verification jobs; no schema destructive rollback.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "F07",
+      "priority": "P0",
+      "requirement": "Security/redaction test artifacts and CI exact commit, no secret logging.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "F08",
+      "priority": "P0",
+      "requirement": "Live model/provider preflight owner approval, current pricing/quota, no hidden paid fallback; blocked truthfully.",
+      "status": "DEFERRED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Live model evaluation is outside this offline candidate."
+    },
+    {
+      "id": "F09",
+      "priority": "P1",
+      "requirement": "Architecture A1/B/C same model/tier/permissions/quality floor, no strawman baseline; all failures included.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "F10",
+      "priority": "P1",
+      "requirement": "Routing and context ablations separate; sample size/uncertainty and holdout freeze; no tuned locked set.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "F11",
+      "priority": "P1",
+      "requirement": "Load p50/p95, queue, cap, throughput, cost under actual authorized quotas; no same-project key quota inflation.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "F12",
+      "priority": "P1",
+      "requirement": "UI accurate effective mode/status/budget, no fake live agent animation or successful root cause claims.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    }
+  ],
+  "g2_supplemental_conditions": [
+    {
+      "id": "X01",
+      "priority": "P0",
+      "requirement": "Legacy single, B1 batch, specialist classify identical policy/experience/absence/error outcomes; only eligible exact scoped refs enter legacy action provenance. Actual proposal and verifier gates reject advisory, shared sandbox and stale cache.",
+      "status": "BLOCKED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Historical compound condition remains open. See BASE for scoped proof."
+    },
+    {
+      "id": "X02",
+      "priority": "P0",
+      "requirement": "Additive migration fresh + 0021 upgrade, one head/no drift; preserve historical Evidence and G1 attempt usage/price/unknown; canonical observation + consumer links persisted once, no fake in-memory refs, no cross-case ACL leak.",
+      "status": "BLOCKED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Historical compound condition remains open. See BASE for scoped proof."
+    },
+    {
+      "id": "X03",
+      "priority": "P0",
+      "requirement": "Actual cross-process same-key shared read single-flight (same authorized incident); distinct physical/logical counters, two authorized links, no deadlock under follower saturation; follower cancellation no premature permit release.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "X04",
+      "priority": "P0",
+      "requirement": "Crash before physical start and after start, old live worker/late receipt, durable reservation reconciliation; no duplicate charge or fabricated current fact; proof of local permit release or bounded fail-closed unknown.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "X05",
+      "priority": "P0",
+      "requirement": "Real PG invalidation/refresh ticket race vs delayed read, grant revoke/epoch reset/causal change. Old result retained audit only, no stale hit/new current revision, ticket one-use and scoped.",
+      "status": "BLOCKED",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": "Historical compound condition remains open. See BASE for scoped proof."
+    },
+    {
+      "id": "X06",
+      "priority": "P0",
+      "requirement": "Real Finance runtime with scripted planner uses actual B1 typed DAG and shared admission. Legacy/role grants and context remain compatible; no G1 bypass, nested claim/deadline and attempt accounting preserved under concurrent reads and mock inference.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "X07",
+      "priority": "P0",
+      "requirement": "All existing safety/regression (FinResolve PG, MiniStore hosted/shared, Policy/Memory/six-step, benchmark offline, migrations, isolated Compose B1 flags off/on) green; no frozen oracle/artifact mutation, no live/public calls.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    },
+    {
+      "id": "X08",
+      "priority": "P0",
+      "requirement": "Exact final SHA CI/Runtime both modes success; graph updated AST local, task/master manifest verified, final local=remote, no main merge/deploy, handoff/attestation and source pin complete.",
+      "status": "NOT_RUN",
+      "tested_scope": null,
+      "evidence_refs": [],
+      "candidate_sha": null,
+      "remaining_blocker": null
+    }
+  ],
+  "g2_gate_ids": [
+    "B01",
+    "B02",
+    "B03",
+    "B04",
+    "B05",
+    "B06",
+    "B07",
+    "B08",
+    "B09",
+    "B10",
+    "B11",
+    "B12",
+    "B13",
+    "B14",
+    "B15",
+    "B16",
+    "B17",
+    "B18",
+    "C01",
+    "C02",
+    "C03",
+    "C04",
+    "C05",
+    "C06",
+    "C07",
+    "C08",
+    "C09",
+    "C10",
+    "C11",
+    "C12",
+    "C13",
+    "C14",
+    "X01",
+    "X02",
+    "X03",
+    "X04",
+    "X05",
+    "X06",
+    "X07",
+    "X08"
+  ],
+  "active_scope_safety_attestation": [
+    "Exact simulator scope, job claim, objective/Case fences",
+    "Fresh-only admission, scoped aliases, no provider mutations"
+  ],
+  "final_ci_runtime_attestation": null,
+  "real_model_requests": 0,
+  "live_payment_requests": 0,
+  "public_deploy": false,
+  "filesystem_containment": "54 sentinel hashes verified."
+}
