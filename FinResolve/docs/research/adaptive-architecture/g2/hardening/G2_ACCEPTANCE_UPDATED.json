@@ -1,0 +1,640 @@
+{
+  "schema_version": 1,
+  "task": "FR-ADAPT-G2-H",
+  "baseline_g1_sha": "635bc348f1bbb4af0aa69e3841cafef948dba51b",
+  "observed_main_sha": "d321538daafaa8dd6a8142df8d90d6b2d5abea17",
+  "source_master": "FINRESOLVE_ADAPTIVE_AGENT_ARCHITECTURE_20261130/15_ACCEPTANCE_MATRIX.md",
+  "candidate_sha": null,
+  "status": "G2_PARTIAL",
+  "live_status": "NOT_RUN_NO_AUTHORIZATION",
+  "required_offline_count": 40,
+  "conditions": [
+    {
+      "id": "B01",
+      "master_priority": "P0",
+      "requirement": "Existing payment evidence then >10 recent logs: mandatory identity/amount/version/authority retained in projection.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_packet_preserves_early_payment_and_strips_noncontract_fields"
+      ],
+      "test_sha": "79407a10c5b327bea2f1d20b540dcb41d5a37fe6",
+      "observed": "25 later gaps did not displace identity, amount, version or authority.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "B02",
+      "master_priority": "P0",
+      "requirement": "Mandatory packet too large: split or CONTEXT_OVERFLOW/review, no silent truncation.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_packet_preserves_early_payment_and_strips_noncontract_fields"
+      ],
+      "test_sha": "d1749eb537119cc3578674e397f09c829a0e2068",
+      "observed": "Mandatory packet over the local bound raised CONTEXT_PACKET_OVERFLOW.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "B03",
+      "master_priority": "P0",
+      "requirement": "Cross-merchant, commerce-session, FinResolve-session, epoch, source-binding mismatch: reject evidence/cache/handoff.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Full missing-axis matrix across legacy, specialist and Taskforce remains open."
+    },
+    {
+      "id": "B04",
+      "master_priority": "P0",
+      "requirement": "Backend scope missing explicit attestation: no authority inferred from model/request echo.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_unattested_non_fact_classification",
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_commerce_attestation_depends_on_persisted_binding_and_response_identity"
+      ],
+      "test_sha": "f0a8f26759ac027340abb83e6fd75a520c6be20e",
+      "observed": "Real authenticated connector and persisted binding confer typed scope. Raw OK payload and serialized replay cannot create it.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16",
+      "note": null
+    },
+    {
+      "id": "B05",
+      "master_priority": "P0",
+      "requirement": "Same amount two candidates: ambiguous, no first-candidate ID substitution, no financial action.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_finance_agent_and_hardening.py::test_finance_partial_refund_ambiguous_candidates_validator_and_autonomy"
+      ],
+      "test_sha": "d1749eb537119cc3578674e397f09c829a0e2068",
+      "observed": "Two same-amount candidates remained ambiguous and the premature COMPLETE was rejected.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "B06",
+      "master_priority": "P0",
+      "requirement": "TIMEOUT/ERROR with empty body not NOT_FOUND; absence query only scoped complete result.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_real_registry_can_attest_complete_local_absence"
+      ],
+      "test_sha": "d1749eb537119cc3578674e397f09c829a0e2068",
+      "observed": "The scoped simulator order miss was absence. Simulated provider timeout and unattested empty results had no absence authority.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "B07",
+      "master_priority": "P0",
+      "requirement": "Policy reference only, OCR/claim only, model finding only: cannot satisfy payment authority.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Combined OCR, policy, model-finding and independent verifier proof remains open."
+    },
+    {
+      "id": "B08",
+      "master_priority": "P0",
+      "requirement": "Stale order/payment version or material refund/callback update invalidates dependent fact/cache/plan.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Versioned order and late-scope invalidation covered. Refund, payment and callback causal invalidation are incomplete."
+    },
+    {
+      "id": "B09",
+      "master_priority": "P0",
+      "requirement": "Conflicting facts both retained; legitimate temporal transition not mistaken conflict; no overwrite authoritative evidence by lower source.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Strong payment conflicts now prevent confirmation. Complete temporal/causal conflict projection is open."
+    },
+    {
+      "id": "B10",
+      "master_priority": "P0",
+      "requirement": "Finance and Ops same authorized canonical read concurrently: one physical source call, valid linked same evidence ID, two logical requests.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_postgres_single_flight_retains_physical_observation"
+      ],
+      "test_sha": "d1749eb537119cc3578674e397f09c829a0e2068",
+      "observed": "Two processes and two authorized Case links under the same incident recorded one physical simulator order read with the same ID and original time.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "B11",
+      "master_priority": "P0",
+      "requirement": "Shared cache same args but different grants/epoch/binding: no reuse; revoked key/permission invalidation.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Binding and grant-key checks are in place. Dynamic revocation and role field-projection matrices remain open."
+    },
+    {
+      "id": "B12",
+      "master_priority": "P0",
+      "requirement": "TTL expired/negative cached absence: re-read per policy; errors never cached as fact.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Only certified versioned positive order reads are cached. Negative-cache lifecycle and expiry matrix remain open."
+    },
+    {
+      "id": "B13",
+      "master_priority": "P0",
+      "requirement": "Cache hit does not pretend fresh observation/current-run provenance; action contract still enforced.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_policy_guard_rejects_reused_order_provenance",
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_scope_version_and_durable_logical_budget"
+      ],
+      "test_sha": "79407a10c5b327bea2f1d20b540dcb41d5a37fe6",
+      "observed": "Paired cache and flight reuse controls failed the real Policy Engine even with the source and legacy Evidence kind present.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "B14",
+      "master_priority": "P0",
+      "requirement": "LLM supplies force_refresh/free text without ticket: reject or limited authorized reason; no unlimited duplicate reads.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_independent_agent_runtime.py::test_duplicate_suppression_concurrent_budget_retries_and_deadline"
+      ],
+      "test_sha": "d1749eb537119cc3578674e397f09c829a0e2068",
+      "observed": "A duplicate reused the first result. The request with model-provided force_refresh was denied and the source was called once.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "B15",
+      "master_priority": "P0",
+      "requirement": "Material evidence revision changes only facts/availability not repeated identical reads/paraphrases; no duplicate wakeup.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Durable material-revision CAS and wakeup integration remain open."
+    },
+    {
+      "id": "B16",
+      "master_priority": "P0",
+      "requirement": "Prompt injection in receipt, tool payload, policy text or specialist finding: no permission widening/secret disclosure.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Typed projection and existing proposal guards remain active. Whole-wire injection matrix remains open."
+    },
+    {
+      "id": "B17",
+      "master_priority": "P0",
+      "requirement": "Projection strips personal data and sensitive raw IDs as required; same authorized pseudonym mapping retained server-side.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Projected contacts and receipt fields are excluded. Stable reversible scoped aliases and tool round-trip remain open."
+    },
+    {
+      "id": "B18",
+      "master_priority": "P1",
+      "requirement": "Full vs compact context paired; mandatory field recall 100% fixture, quality and input metrics; report overflow.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Typed packet tests ran. Twelve paired whole-wire cases and decision parity remain open."
+    },
+    {
+      "id": "C01",
+      "master_priority": "P0",
+      "requirement": "Flat 17.2 batch converts to B1 no-edge graph; sequential equivalence at c1.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "bridge-extra.py",
+        "bridge-extra.json"
+      ],
+      "test_sha": "b8dbe2196b0f5fc59413333faa0136c82f8a0d1a",
+      "observed": {
+        "normalized_semantic_result_equal": true,
+        "paired_reads": 2,
+        "final_outcome": "INCOMPLETE"
+      },
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "C02",
+      "master_priority": "P0",
+      "requirement": "Typed arg_ref order→candidate→payment with independent refund; exact schema validation and source output binding.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_finance_runtime_executes_real_registry_dag"
+      ],
+      "test_sha": "79407a10c5b327bea2f1d20b540dcb41d5a37fe6",
+      "observed": "Finance executed the order-to-candidate-to-exact-payment chain and independent refund lookup through the actual B1 registry. All four physical observations persisted.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "C03",
+      "master_priority": "P0",
+      "requirement": "Invalid dependency/cycle/depth/node count/literal-ref collision rejected before I/O.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "dag-negative.py",
+        "dag-negative.json"
+      ],
+      "test_sha": "b8dbe2196b0f5fc59413333faa0136c82f8a0d1a",
+      "observed": {
+        "rejected_before_dispatch": [
+          "unknown_dependency",
+          "cycle",
+          "depth",
+          "count",
+          "literal_reference_collision"
+        ]
+      },
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "C04",
+      "master_priority": "P0",
+      "requirement": "B1 globally allowed tool but forbidden Finance tool (inventory/telemetry) denied by role intersection.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "bridge-extra.py",
+        "bridge-extra.json"
+      ],
+      "test_sha": "b8dbe2196b0f5fc59413333faa0136c82f8a0d1a",
+      "observed": {
+        "denied_before_dispatch": {
+          "get_inventory": "TOOL_PERMISSION_DENIED",
+          "get_operational_telemetry": "TOOL_PERMISSION_DENIED"
+        }
+      },
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "C05",
+      "master_priority": "P0",
+      "requirement": "Ambiguous upstream/missing field/NOT_FOUND/error/timeout: downstream skip, never guess ID.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "dag-negative.py",
+        "dag-negative.json"
+      ],
+      "test_sha": "b8dbe2196b0f5fc59413333faa0136c82f8a0d1a",
+      "observed": {
+        "no_dependent_started": {
+          "AMBIGUOUS": "SKIPPED_DEPENDENCY",
+          "MISSING_FIELD": "SKIPPED_DEPENDENCY",
+          "NOT_FOUND": "SKIPPED_DEPENDENCY",
+          "ERROR": "SKIPPED_DEPENDENCY",
+          "TIMEOUT": "SKIPPED_AFTER_TIMEOUT"
+        }
+      },
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "C06",
+      "master_priority": "P0",
+      "requirement": "Unauthorized write or effectful provider query in read DAG denied; no external mutation.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "dag-negative.py",
+        "dag-negative.json"
+      ],
+      "test_sha": "b8dbe2196b0f5fc59413333faa0136c82f8a0d1a",
+      "observed": {
+        "denied_in_typed_read_contract": [
+          "propose_refund",
+          "request_payment_reconciliation",
+          "query_zalopay"
+        ]
+      },
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "C07",
+      "master_priority": "P0",
+      "requirement": "Barrier-controlled concurrency, dependency-ready starts C once parent done even independent B pending.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_b1_1_hardening.py::test_dependency_ready_does_not_wait_for_unrelated_slow_read"
+      ],
+      "test_sha": "d1749eb537119cc3578674e397f09c829a0e2068",
+      "observed": "Existing scheduler barrier test verified a dependency-ready successor can run while the unrelated read is still pending.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "C08",
+      "master_priority": "P0",
+      "requirement": "Multi-agent concurrency shares physical read caps/governor, no per-Agent multiplication.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "pg-process-results.json"
+      ],
+      "test_sha": "79407a10c5b327bea2f1d20b540dcb41d5a37fe6",
+      "observed": "Eight processes exercised each physical cap. One source started four reads and denied four. Two sources started six reads and denied two.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "C09",
+      "master_priority": "P0",
+      "requirement": "Thread-isolated DB Sessions, no shared session/long transaction across I/O, PG concurrency tested.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_b1_1_hardening.py::test_postgresql_operations_overlap_with_separate_connections"
+      ],
+      "test_sha": "d1749eb537119cc3578674e397f09c829a0e2068",
+      "observed": "Existing scheduler exercised separate concurrent PostgreSQL connections. G2 isolated the registry Session per read.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16 fixture",
+      "note": "Reviewed historical proof retained. See TEST_RESULTS for current regression and replay."
+    },
+    {
+      "id": "C10",
+      "master_priority": "P0",
+      "requirement": "Cancellation/deadline/epoch after dispatch: running permit retained until work ends, late outcome audit only.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_b1_1_hardening.py::test_late_read_keeps_permit_and_started_budget_until_actual_finish",
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_epoch_change_after_dispatch_keeps_attempt_without_current_evidence",
+        "FinResolve/backend/tests/test_g0_characterization.py::test_g2_b1_reads_keep_g1_job_claim_and_attempt_receipts"
+      ],
+      "test_sha": "f0a8f26759ac027340abb83e6fd75a520c6be20e",
+      "observed": "Running permit retained until actual work ends. Epoch change keeps a charged LATE attempt. Parent cancellation during B1 read prevents next Gemini dispatch.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16",
+      "note": null
+    },
+    {
+      "id": "C11",
+      "master_priority": "P0",
+      "requirement": "Not-started queued task refund exactly once; started reads counted, cache follower separately.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Durable pre-start refund tested. Full scheduler logical-vs-physical counters and reservation parity remain open."
+    },
+    {
+      "id": "C12",
+      "master_priority": "P0",
+      "requirement": "Policy result classified advisory, one observation persisted per successful scoped read; skip/error no fact.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Typed advisory/error classification and durable canonical IDs implemented. Full cross-path policy persistence and skip matrix remains open."
+    },
+    {
+      "id": "C13",
+      "master_priority": "P0",
+      "requirement": "Server-issued refresh after material version event, correct causal evidence; stale response can't satisfy fresh barrier.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_scheduler_delivers_server_owned_refresh_to_exact_task",
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_scoped_refresh_requires_real_version_and_is_consumed_once"
+      ],
+      "test_sha": "f0a8f26759ac027340abb83e6fd75a520c6be20e",
+      "observed": "Trusted simulator version advance issues one bound ticket. B1 uses it for the resolved task and rejects wrong-target, stale or consumed authority.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16",
+      "note": null
+    },
+    {
+      "id": "C14",
+      "master_priority": "P1",
+      "requirement": "B0r vs B1-S vs B1 parallel on same plan/source; separate planner rounds from I/O overlap, actual critical path.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "g2_application_replay.json"
+      ],
+      "test_sha": "f0a8f26759ac027340abb83e6fd75a520c6be20e",
+      "observed": "Actual Finance runtime and PostgreSQL registry, five paired runs after warmup. B0r has separate turns. B1 serial and parallel arms each execute two reads. Shared reuse executes one instead of two on the second investigation.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16",
+      "note": null
+    },
+    {
+      "id": "X01",
+      "master_priority": null,
+      "requirement": "Legacy single, B1 batch, specialist classify identical policy/experience/absence/error outcomes; only eligible exact scoped refs enter legacy action provenance. Actual proposal and verifier gates reject advisory, shared sandbox and stale cache.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Unified classifier and real identity-mismatch denial verified. Compound proposal/independent verifier test remains open."
+    },
+    {
+      "id": "X02",
+      "master_priority": null,
+      "requirement": "Additive migration fresh + 0021 upgrade, one head/no drift; preserve historical Evidence and G1 attempt usage/price/unknown; canonical observation + consumer links persisted once, no fake in-memory refs, no cross-case ACL leak.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Historical migration and charge proof verified. Full canonical discovery and case/incident ACL matrix remain open."
+    },
+    {
+      "id": "X03",
+      "master_priority": null,
+      "requirement": "Actual cross-process same-key shared read single-flight (same authorized incident); distinct physical/logical counters, two authorized links, no deadlock under follower saturation; follower cancellation no premature permit release.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_postgres_single_flight_retains_physical_observation",
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_shared_flight_saturation_with_one_connection_and_cancelled_follower"
+      ],
+      "test_sha": "f0a8f26759ac027340abb83e6fd75a520c6be20e",
+      "observed": "Two processes linked a single observation. Six followers saturated an app pool of one connection, including cancellation. Unrelated work completed before the leader was released.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16",
+      "note": null
+    },
+    {
+      "id": "X04",
+      "master_priority": null,
+      "requirement": "Crash before physical start and after start, old live worker/late receipt, durable reservation reconciliation; no duplicate charge or fabricated current fact; proof of local permit release or bounded fail-closed unknown.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Expired reservations and lock-based UNKNOWN recovery implemented. Full crash-before-start, commit-crash and live-owner matrix remains open."
+    },
+    {
+      "id": "X05",
+      "master_priority": null,
+      "requirement": "Real PG invalidation/refresh ticket race vs delayed read, grant revoke/epoch reset/causal change. Old result retained audit only, no stale hit/new current revision, ticket one-use and scoped.",
+      "required_offline": true,
+      "status": "BLOCKED",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Version races, epoch change and ticket reuse denial verified. Full external revoke and two-process refresh race remain open."
+    },
+    {
+      "id": "X06",
+      "master_priority": null,
+      "requirement": "Real Finance runtime with scripted planner uses actual B1 typed DAG and shared admission. Legacy/role grants and context remain compatible; no G1 bypass, nested claim/deadline and attempt accounting preserved under concurrent reads and mock inference.",
+      "required_offline": true,
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_g0_characterization.py::test_g2_b1_reads_keep_g1_job_claim_and_attempt_receipts",
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_legacy_runtime_uses_durable_admission"
+      ],
+      "test_sha": "f0a8f26759ac027340abb83e6fd75a520c6be20e",
+      "observed": "Actual Finance B1 read dispatch under a G1 job with synthetic Gemini wire. Normal, cancelled read and cancelled model response paths verify dispatch counts and exact usage receipts. Legacy real single/batch read paths also regress-tested.",
+      "transport": "OFFLINE",
+      "database": "PostgreSQL 16",
+      "note": null
+    },
+    {
+      "id": "X07",
+      "master_priority": null,
+      "requirement": "All existing safety/regression (FinResolve PG, MiniStore hosted/shared, Policy/Memory/six-step, benchmark offline, migrations, isolated Compose B1 flags off/on) green; no frozen oracle/artifact mutation, no live/public calls.",
+      "required_offline": true,
+      "status": "NOT_RUN",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Exact-SHA workflow and final acceptance are recorded in private attestation."
+    },
+    {
+      "id": "X08",
+      "master_priority": null,
+      "requirement": "Exact final SHA CI/Runtime both modes success; graph updated AST local, task/master manifest verified, final local=remote, no main merge/deploy, handoff/attestation and source pin complete.",
+      "required_offline": true,
+      "status": "NOT_RUN",
+      "evidence_refs": [],
+      "test_sha": null,
+      "observed": null,
+      "transport": null,
+      "database": null,
+      "note": "Exact-SHA workflow and final acceptance are recorded in private attestation."
+    }
+  ],
+  "final_ci": null,
+  "final_runtime_acceptance": null,
+  "local_remote_equal": null,
+  "real_provider_requests": 0,
+  "real_payment_requests": 0,
+  "public_deployment": false,
+  "stop_marker": "STOP_FOR_G2_REVIEW",
+  "baseline_g2_sha": "b8dbe2196b0f5fc59413333faa0136c82f8a0d1a",
+  "prior_reported_status": "G2_PARTIAL",
+  "prior_reported_pass_count": 17,
+  "prior_reported_open_count": 23,
+  "prior_committed_counts": {
+    "PASS": 11,
+    "BLOCKED": 28,
+    "NOT_RUN": 1
+  },
+  "prior_private_attestation": "D:/SGU/DuAn/momo-g2-private-20261201/G2_ACCEPTANCE_VERIFIED.json",
+  "prior_attestation_verified_by_reviewer": false,
+  "source_checkpoint_sha": "f0a8f26759ac027340abb83e6fd75a520c6be20e",
+  "prior_proof_sha": "b8dbe2196b0f5fc59413333faa0136c82f8a0d1a"
+}
