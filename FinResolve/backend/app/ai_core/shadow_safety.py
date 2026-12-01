@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import or_, select, text
@@ -18,6 +19,12 @@ from app.ai_core.agents.definitions import AgentActivationState
 from app.ai_core.agents.registry import AgentRegistry
 from app.ai_core.agents.runtime import AgentPlannerAdapter, reason_once
 from app.ai_core.agents.schemas import AgentStepActionKind, AgentStepDecision
+from app.ai_core.commerce_investigation import (
+    CommercePin,
+    commerce_enabled,
+    snapshot_read,
+    source_pin,
+)
 from app.ai_core.gemini_gateway import GEMINI_TASK
 from app.ai_core.gemini_types import GeminiTask
 from app.ai_core.observation import ObservationKind, classify_observation
@@ -91,6 +98,7 @@ class PinnedShadowScope(SharedReadScope):
     knowledge_root: str | None = None
     knowledge_task: str | None = None
     vara_pinned: bool = False
+    commerce_source: CommercePin | None = None
 
     def diagnostic_projection(
         self, tool: str, args: dict[str, object], result: ToolResult
@@ -134,12 +142,30 @@ class PinnedShadowScope(SharedReadScope):
             or link.causal_factors_json.get("payment_id") != self.payment_id
             or objective_input_digest(case, link) != self.objective_input
             or (
-                self.material_revision is not None
+                self.commerce_source is None
+                and self.material_revision is not None
                 and source_revision(db, case, link, version=3 if self.knowledge_root else 2)
                 != self.material_revision
             )
         ):
             raise PermissionError("SHADOW_CASE_CHANGED")
+        if self.commerce_source:
+            if (
+                not commerce_enabled()
+                or source_pin(db, case, self.world_epoch) != self.commerce_source
+            ):
+                raise PermissionError("COMMERCE_PIN_CHANGED")
+            if subject != digest(
+                (
+                    "g2-read-v1",
+                    self.session_id,
+                    self.world_epoch,
+                    self.incident_id,
+                    self.commerce_source.partition(),
+                )
+            ):
+                raise PermissionError("SHADOW_BUDGET_SCOPE_CHANGED")
+            return subject
         if subject != digest(("g2-read-v1", self.session_id, self.world_epoch, self.incident_id)):
             raise PermissionError("SHADOW_BUDGET_SCOPE_CHANGED")
         if self.payment_id is not None:
@@ -166,6 +192,7 @@ class ShadowAccess:
         resume_run_id: str | None = None,
         knowledge_task: tuple[str, str] | None = None,
         vara_pinned: bool = False,
+        commerce_source: CommercePin | None = None,
     ) -> None:
         ctx = get_execution_context()
         if (
@@ -218,6 +245,13 @@ class ShadowAccess:
                 knowledge_root=knowledge_task[0] if knowledge_task else None,
                 knowledge_task=knowledge_task[1] if knowledge_task else None,
                 vara_pinned=vara_pinned,
+                commerce_source=commerce_source,
+                source_system="COMMERCE_HTTP" if commerce_source else "SIMULATOR",
+                source_binding_id=commerce_source.binding_id if commerce_source else None,
+                merchant_id=commerce_source.merchant_id if commerce_source else None,
+                commerce_session_id=commerce_source.commerce_session_id
+                if commerce_source
+                else None,
             )
             self.scope.validate(db)
 
@@ -343,7 +377,25 @@ class ShadowAccess:
         )
         # The persistent incident ledger is the only logical reservation. B1 owns scheduling,
         # and admission refunds requests that never link to a physical attempt.
+        source = self.scope.commerce_source
+
+        def execute(tool: str, args: dict[str, Any]) -> ToolResult:
+            if source is None or self.scope.material_revision is None:
+                raise PermissionError("COMMERCE_PIN_REQUIRED")
+            return snapshot_read(
+                source,
+                self.scope.session_id,
+                self.scope.material_revision,
+                tool,
+                args,
+                self.deadline.remaining_seconds(),
+            )
+
         return ReadTaskScheduler(
+            source_system=self.scope.source_system,
+            source_binding_id=self.scope.source_binding_id,
+            scope_expectation=source.expectation() if source else None,
+            tool_executor_factory=(lambda: execute) if source else None,
             session_id=self.scope.session_id,
             case_id=self.scope.case_id,
             shared_admission=admission,
@@ -357,6 +409,22 @@ class ShadowAccess:
     def fact(self, read: ShadowRead, result: ToolResult | None) -> bool:
         if result is None or result.shared_use != "PHYSICAL" or not result.shared_attempt_id:
             return False
+        if self.scope.commerce_source:
+            return (
+                result.data.get("order_id") == self.scope.order_id
+                and (
+                    read is ShadowRead.ORDER
+                    or result.data.get("payment_id") == self.scope.payment_id
+                )
+                and classify_observation(
+                    read.value,
+                    result,
+                    expected_session=self.scope.session_id,
+                    expected_source="COMMERCE_HTTP",
+                    scope=self.scope.commerce_source.expectation(),
+                )
+                is ObservationKind.OBSERVED_FACT
+            )
         expected_ref = self.scope.payment_id if read is ShadowRead.PAYMENT else self.scope.order_id
         field = "payment_id" if read is ShadowRead.PAYMENT else "order_id"
         return (

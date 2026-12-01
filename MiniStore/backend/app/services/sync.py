@@ -22,6 +22,7 @@ from app.models.entities import (
     Order,
     Payment,
     PaymentQueryAttempt,
+    RefundRequest,
 )
 from app.models.enums import (
     HOSTED_SANDBOX_PROVIDERS,
@@ -134,6 +135,25 @@ def sync_single_confirmed_payment_to_order(
             status_code=409,
         )
 
+    if sync_source == "FINRESOLVE_RECOVERY_COMMAND":
+        has_refund_request = db.scalar(
+            select(RefundRequest.id)
+            .where(
+                RefundRequest.order_id == order.id,
+                RefundRequest.merchant_id == merchant_id,
+                RefundRequest.commerce_session_id == commerce_session_id,
+            )
+            .limit(1)
+        )
+        if (
+            has_refund_request
+            or pay.reconciliation_required
+            or (order.reconciliation_status != ReconciliationStatus.NONE.value)
+        ):
+            raise CommerceError(
+                ErrorCode.CONFLICT, "ORDER_SYNC_REQUIRES_MANUAL_REVIEW", status_code=409
+            )
+
     reservations = list(
         db.scalars(
             select(InventoryReservation)
@@ -145,6 +165,12 @@ def sync_single_confirmed_payment_to_order(
             .with_for_update()
         ).all()
     )
+    if sync_source == "FINRESOLVE_RECOVERY_COMMAND" and any(
+        (row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=UTC)) <= now
+        for row in reservations
+    ):
+        raise CommerceError(ErrorCode.CONFLICT, "ORDER_SYNC_RESERVATION_EXPIRED", status_code=409)
+
     expected_qty: dict[str, int] = {}
     for oi in order.items:
         expected_qty[oi.variant_id] = expected_qty.get(oi.variant_id, 0) + oi.quantity

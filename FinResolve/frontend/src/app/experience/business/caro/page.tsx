@@ -1,0 +1,165 @@
+"use client";
+
+import Link from "next/link";
+import { type FormEvent, useEffect, useState } from "react";
+import {
+  acknowledgeMerchantWork,
+  getMerchantOperations,
+  importSettlement,
+  type MerchantWork,
+} from "@/lib/experience-api";
+import { useExperienceSession } from "@/providers/ExperienceSessionProvider";
+
+const labels: Record<string, string> = {
+  OPEN: "Cần xử lý",
+  ACKNOWLEDGED: "Đã tiếp nhận",
+  DONE: "Đã hoàn thành",
+  DISCREPANCY: "Có chênh lệch",
+  MATCHED_WITHIN_IMPORTED_SCOPE: "Khớp trong phạm vi chứng từ nhập",
+  UNKNOWN: "Chưa đủ bằng chứng",
+  OBSERVED: "Đã quan sát",
+  MONITORING_LOW_VOLUME: "Đang theo dõi · mẫu nhỏ",
+};
+const currency = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
+const percent = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 2 });
+const display = (number: number | null | undefined, format: Intl.NumberFormat) =>
+  number == null ? "Chưa xác định" : format.format(number);
+const fieldStyle = "block w-full rounded border p-2";
+
+export default function MerchantOperationsPage() {
+  const { sessionToken, worldEpoch } = useExperienceSession();
+  const [data, setData] = useState<Awaited<ReturnType<typeof getMerchantOperations>>>();
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [offset, setOffset] = useState(0);
+
+  useEffect(() => {
+    if (!sessionToken) return;
+    const controller = new AbortController();
+    getMerchantOperations(sessionToken, controller.signal, offset).then((value) => {
+      if (!controller.signal.aborted) { setData(value); setError(""); }
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setData(undefined);
+        setError("Cần phiên điều khiển MiniStore đã được cấp quyền và bật CARO.");
+      }
+    });
+    return () => controller.abort();
+  }, [sessionToken, worldEpoch, refresh, offset]);
+
+  async function acknowledge(item: MerchantWork) {
+    if (!sessionToken || pending) return;
+    setPending(true);
+    try {
+      await acknowledgeMerchantWork(sessionToken, item);
+      setRefresh((value) => value + 1);
+    } catch {
+      setError("Không thể tiếp nhận công việc. Tải lại để kiểm tra trạng thái và quyền truy cập.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function upload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!sessionToken || pending) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const file = fields.get("file");
+    if (!(file instanceof File) || file.size === 0 || file.size > 65536) {
+      setError("Chọn tệp CSV có dung lượng từ 1 đến 65.536 byte.");
+      return;
+    }
+    setPending(true);
+    try {
+      await importSettlement(sessionToken, {
+        statement_ref: fields.get("statement_ref"), batch_ref: fields.get("batch_ref"),
+        source_kind: fields.get("source_kind"), declared_complete: fields.has("declared_complete"),
+        period_start: fields.get("period_start"), period_end: fields.get("period_end"),
+        replaces: fields.get("replaces") || null, csv_text: await file.text(),
+      });
+      form.reset();
+      setRefresh((value) => value + 1);
+    } catch {
+      setError("Không thể nhập chứng từ. Kiểm tra định dạng, kỳ đối soát, mã thay thế và quyền điều khiển.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <main className="space-y-6">
+      <Link href="/experience/business" className="text-sm font-medium text-blue-700">Quản lý kinh doanh</Link>
+      <h1 className="text-2xl font-semibold">Công việc và đối soát</h1>
+      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
+      {!data && !error && <p role="status">Đang tải dữ liệu vận hành</p>}
+      {data && (
+        <>
+          <section className="space-y-3 rounded-xl border bg-white p-5" aria-labelledby="caro-work">
+            <h2 id="caro-work" className="text-lg font-semibold">Việc cần xử lý</h2>
+            {!data.work.items.length && <p>Chưa có công việc trong phạm vi đang xem.</p>}
+            {data.work.items.map((item) => (
+              <article key={item.id} className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+                <div>
+                  <p className="font-medium">{item.instruction}</p>
+                  <p className="text-sm text-slate-600">{item.target_ref} · {labels[item.state] ?? item.state}</p>
+                  <p className="text-sm text-slate-600">Kết quả nghiệp vụ {item.business_outcome ?? "chưa được kiểm chứng"}</p>
+                </div>
+                <div className="flex gap-3">
+                  {item.anomaly_id && <Link href={"/experience/incidents/" + encodeURIComponent(item.anomaly_id)} className="text-sm text-blue-700">Xem sự cố</Link>}
+                  {item.state === "OPEN" && <button disabled={pending} onClick={() => void acknowledge(item)} className="rounded-lg border px-3 py-1 text-sm">Tiếp nhận</button>}
+                </div>
+              </article>
+            ))}
+            <div className="flex gap-3">
+              {offset > 0 && <button onClick={() => setOffset(offset - 25)} className="text-sm text-blue-700">Trang trước</button>}
+              {data.work.has_more && <button onClick={() => setOffset(offset + 25)} className="text-sm text-blue-700">Trang sau</button>}
+            </div>
+          </section>
+          <section className="space-y-3 rounded-xl border bg-white p-5" aria-labelledby="caro-health">
+            <h2 id="caro-health" className="text-lg font-semibold">Tình hình vận hành</h2>
+            <p>{labels[data.health.status] ?? data.health.status} · {data.health.coverage === "COMPLETE" ? "Đã quét toàn phạm vi" : "Nguồn chưa đủ độ phủ"}</p>
+            <dl className="grid gap-3 sm:grid-cols-3">
+              <div><dt>Tỷ lệ thanh toán thất bại</dt><dd>{display(data.health.payment_failure_rate, percent)}</dd></div>
+              <div><dt>Tỷ lệ thanh toán đã hoàn</dt><dd>{display(data.health.refund_payment_rate, percent)}</dd></div>
+              <div><dt>Đơn chậm đồng bộ</dt><dd>{data.health.aged_unsynced_orders_or_payments ?? "Chưa xác định"}</dd></div>
+            </dl>
+            {data.health.correlation_candidates?.map((group) => (
+              <div key={group.order_refs.join(",")} className="rounded border p-3">
+                <p className="font-medium">{group.member_count} đơn có dấu vết chung</p>
+                <p className="text-sm text-slate-600">Cần xác minh nguyên nhân · {group.order_refs.join(", ")}</p>
+              </div>
+            ))}
+          </section>
+          <section className="space-y-3 rounded-xl border bg-white p-5" aria-labelledby="caro-settlements">
+            <h2 id="caro-settlements" className="text-lg font-semibold">Đối soát quyết toán</h2>
+            <form onSubmit={(event) => void upload(event)} className="grid gap-3 text-sm sm:grid-cols-2">
+              <label>Mã chứng từ <input required name="statement_ref" maxLength={64} className={fieldStyle} /></label>
+              <label>Mã đợt <input required name="batch_ref" maxLength={64} className={fieldStyle} /></label>
+              <label>Bắt đầu kỳ <input required name="period_start" placeholder="2026-12-01T00:00:00+07:00" className={fieldStyle} /></label>
+              <label>Kết thúc kỳ <input required name="period_end" placeholder="2026-12-02T00:00:00+07:00" className={fieldStyle} /></label>
+              <label>Nguồn <select name="source_kind" className={fieldStyle}>
+                <option value="MERCHANT_IMPORTED_PROVIDER_REPORT">Chứng từ đối tác nhập thủ công</option>
+                <option value="MERCHANT_IMPORTED_BANK_STATEMENT">Khoản ghi có nhập thủ công</option>
+                <option value="SYNTHETIC_FIXTURE">Dữ liệu kiểm thử</option>
+              </select></label>
+              <label>Mã chứng từ được thay thế <input name="replaces" maxLength={64} className={fieldStyle} /></label>
+              <label>Tệp CSV <input required type="file" name="file" accept=".csv,text/csv" /></label>
+              <label><input name="declared_complete" type="checkbox" /> Chứng từ khai báo đủ dữ liệu</label>
+              <button disabled={pending} className="rounded-lg bg-blue-700 px-4 py-2 font-medium text-white" type="submit">Nhập chứng từ</button>
+            </form>
+            {data.settlements.items.map((statement) => (
+              <article key={statement.ref} className="space-y-1 border-t pt-3 text-sm">
+                <p className="font-medium">{statement.batch} · {statement.ref} · {labels[statement.comparison.status] ?? statement.comparison.status}</p>
+                <p>Nguồn {statement.trust === "SYNTHETIC" ? "dữ liệu kiểm thử" : "chứng từ do người bán nhập"}</p>
+                <p>Dự kiến {display(statement.comparison.expected_net_minor, currency)} · Đối tác báo {display(statement.comparison.reported_payout_minor, currency)} · Ghi có {display(statement.comparison.imported_credit_minor, currency)}</p>
+                <p>Chênh lệch đối tác {display(statement.comparison.provider_delta_minor, currency)} · Chênh lệch ghi có {display(statement.comparison.bank_delta_minor, currency)}</p>
+              </article>
+            ))}
+          </section>
+        </>
+      )}
+    </main>
+  );
+}

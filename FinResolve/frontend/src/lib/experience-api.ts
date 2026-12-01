@@ -115,6 +115,7 @@ export type ExperienceTimelineItem = {
 };
 
 export type ExperienceOverviewResponse = {
+  caro_available?: boolean;
   session_id: string;
   world_epoch: number;
   workspace_role?: "CONTROLLER" | "READ_ONLY_PREVIEW" | string;
@@ -1320,3 +1321,43 @@ export {
   translateBusinessEventVi,
   type ExperienceToast,
 } from "./experience-utils";
+
+
+export type MerchantWork = {
+  id: string; version: number; state: string; target_ref: string;
+  anomaly_id: string | null; instruction: string; business_outcome: string | null;
+};
+
+export type SettlementStatement = {
+  ref: string; batch: string; trust: string;
+  comparison: {
+    status: string; expected_net_minor?: number; reported_payout_minor?: number;
+    imported_credit_minor?: number | null; provider_delta_minor?: number; bank_delta_minor?: number | null;
+  };
+};
+
+type CaroHealth = {
+  status: string; coverage: string; payment_failure_rate?: number | null;
+  refund_payment_rate?: number | null; aged_unsynced_orders_or_payments?: number | null;
+  correlation_candidates?: { member_count: number; order_refs: string[] }[];
+};
+
+export async function getMerchantOperations(token: string, signal: AbortSignal, offset: number) {
+  const options = { token, signal };
+  const [work, settlements, health] = await Promise.all([
+    expFetch<{ items: MerchantWork[]; has_more: boolean }>("/api/v1/experience/caro/work?offset=" + offset, options),
+    expFetch<{ items: SettlementStatement[] }>("/api/v1/experience/caro/settlements", options),
+    expFetch<CaroHealth>("/api/v1/experience/caro/health", options),
+  ]);
+  return { work, settlements, health };
+}
+
+export function acknowledgeMerchantWork(token: string, item: MerchantWork) {
+  return expFetch("/api/v1/experience/caro/work/" + encodeURIComponent(item.id) + "/acknowledge", {
+    method: "POST", token, body: { expected_version: item.version },
+  });
+}
+
+export function importSettlement(token: string, body: Record<string, unknown>) {
+  return expFetch("/api/v1/experience/caro/settlements", { method: "POST", token, body });
+}

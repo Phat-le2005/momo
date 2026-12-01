@@ -44,6 +44,7 @@ from app.ai_core.agents.budget import BudgetLimits, BudgetNode, DeadlineControll
 from app.ai_core.agents.registry import AgentRegistry, build_default_agent_registry
 from app.ai_core.agents.runtime import AgentPlannerAdapter, ModelAgentPlannerAdapter
 from app.ai_core.agents.schemas import AgentStepActionKind, AgentStepDecision
+from app.ai_core.commerce_investigation import commerce_enabled, fetch_snapshot, source_pin
 from app.ai_core.context_packet import DecisionObligation
 from app.ai_core.egcr_knowledge import Knowledge, load_knowledge
 from app.ai_core.egcr_reasoning import (
@@ -88,6 +89,7 @@ from app.models import (
     Incident,
     IncidentCase,
     SharedReadConsumer,
+    SupervisorState,
 )
 from app.models.enums import AgentTaskState, CaseState
 from app.models.gemini import GeminiAttempt
@@ -114,10 +116,18 @@ def enabled_for_case(
     if (
         case is None
         or case.session_id != session_id
-        or case.source_system != "SIMULATOR"
-        or case.source_binding_id is not None
         or case.state not in {"NEW", "WAITING_EVIDENCE"}
     ):
+        return False
+    if case.source_system == "COMMERCE_HTTP":
+        state = db.get(SupervisorState, session_id)
+        if (
+            not commerce_enabled()
+            or state is None
+            or source_pin(db, case, state.world_epoch) is None
+        ):
+            return False
+    elif case.source_system != "SIMULATOR" or case.source_binding_id is not None:
         return False
     links = list(
         db.scalars(
@@ -323,9 +333,38 @@ def investigate(
         )
         if prior_v2 is None:
             version = 3
+    pin = source_pin(db, case, ctx.world_epoch) if case.source_system == "COMMERCE_HTTP" else None
+    if case.source_system == "COMMERCE_HTTP" and (
+        pin is None
+        or (order_id, payment_id) != (pin.order_id, pin.payment_id)
+        or not obligation_route
+    ):
+        raise PermissionError("COMMERCE_PIN_REQUIRED")
+    if pin:
+        material = objective_input_digest(case, linked)
+        case_version = case.version
+        link_id = linked.id
+        db.commit()
+        snapshot, _ = fetch_snapshot(pin, session_id)
+        case = db.get(Case, case_id, populate_existing=True)
+        current_link = db.get(IncidentCase, link_id, populate_existing=True)
+        if (
+            case is None
+            or current_link is None
+            or case.version != case_version
+            or source_pin(db, case, ctx.world_epoch) != pin
+            or objective_input_digest(case, current_link) != material
+        ):
+            raise PermissionError("COMMERCE_SOURCE_CHANGED")
+        linked = current_link
+        version = 4
+        revision = snapshot.revision
+    else:
+        revision = source_revision(db, case, linked, version=version)
     contract = InvestigationContract(
         version=version,
-        reasoning_strategy="VARA_V1" if version == 3 and vara_enabled else None,
+        commerce_source=pin,
+        reasoning_strategy="VARA_V1" if version in {3, 4} and vara_enabled else None,
         objective_code=objective.code,
         objective_revision=objective.version,
         case_revision=case.version,
@@ -334,7 +373,7 @@ def investigate(
         job_id=ctx.job_id,
         dispatch_claim=ctx.claim_token,
         material_identity=objective_input_digest(case, linked),
-        source_revision=source_revision(db, case, linked, version=version),
+        source_revision=revision,
     )
     task_id = claim_investigation(db, ctx, case, linked, contract)
     if task_id is None:
@@ -491,7 +530,8 @@ def enqueue_material_continuations(db: Session, session_id: str | None = None) -
         link = db.get(IncidentCase, contract.link_id)
         state = db.get(SupervisorState, task.session_id)
         if (
-            not contract.source_revision
+            contract.commerce_source is not None
+            or not contract.source_revision
             or not state
             or not state.autopilot_enabled
             or state.world_epoch != contract.world_epoch
@@ -569,11 +609,16 @@ def run_cooperative_task(
             and link.session_id == ctx.session_id
             and contract.world_epoch == ctx.world_epoch
             and case.version == contract.case_revision
-            and case.source_system == "SIMULATOR"
-            and case.source_binding_id is None
             and objective_input_digest(case, link) == contract.material_identity
-            and source_revision(db, case, link, version=contract.version)
-            == contract.source_revision
+            and (
+                commerce_enabled()
+                and source_pin(db, case, contract.world_epoch) == contract.commerce_source
+                if contract.commerce_source
+                else case.source_system == "SIMULATOR"
+                and case.source_binding_id is None
+                and source_revision(db, case, link, version=contract.version)
+                == contract.source_revision
+            )
         )
 
     def settle(
@@ -611,7 +656,7 @@ def run_cooperative_task(
             "physical_reads": physical_reads,
             "observations": observations or [],
         }
-        if contract.version == 3:
+        if contract.version in {3, 4}:
             child.adaptive_receipt["egcr_delta"] = egcr_delta
         if contract.reasoning_strategy:
             child.adaptive_receipt["read_denied"] = read_denied
@@ -657,7 +702,7 @@ def run_cooperative_task(
                     "action_ready": False,
                     **(
                         {"knowledge": {**previous.get("knowledge", {}), "validity": "STALE"}}
-                        if contract.version == 3
+                        if contract.version in {3, 4}
                         else {}
                     ),
                     "obligations": [
@@ -755,7 +800,7 @@ def run_cooperative_task(
         checkpoint = child.handoff_json
         prior_run_id = checkpoint.get("model_run_id")
         if child.state == AgentTaskState.IN_PROGRESS:
-            if contract.version == 3:
+            if contract.version in {3, 4}:
                 # EGCR commits accepted deltas with the frontier. An unsettled
                 # in-progress task has no durable result to replay.
                 calls = recorded_generations(db, ctx.session_id, prior_run_id)
@@ -837,7 +882,7 @@ def run_cooperative_task(
         if contract.reasoning_strategy and spec.kind == "READ":
             egcr_run_id = f"SHADOW-{uuid4().hex}"
             child.handoff_json = {"read_run_id": egcr_run_id}
-        if contract.version == 3 and spec.kind == "REASON":
+        if contract.version in {3, 4} and spec.kind == "REASON":
             try:
                 packet, _ = _egcr_packet(db, root, siblings, contract, spec, objective)
                 egcr_run_id = f"SHADOW-{uuid4().hex}"
@@ -885,7 +930,8 @@ def run_cooperative_task(
             DeadlineController(20),
             material_revision=contract.source_revision,
             resume_run_id=egcr_run_id or (prior_run_id if isinstance(prior_run_id, str) else None),
-            knowledge_task=(root_id, task_id) if contract.version == 3 else None,
+            knowledge_task=(root_id, task_id) if contract.version in {3, 4} else None,
+            commerce_source=contract.commerce_source,
             vara_pinned=contract.reasoning_strategy == "VARA_V1",
         )
         if packet is not None:
@@ -932,6 +978,14 @@ def run_cooperative_task(
     result = facts.get(read)
     run_id = access.scope.run_id if access is not None else task_id
     if status == "OBSERVED" and read == ShadowRead.REFUNDS and result is not None:
+        if contract.commerce_source:
+            from app.ai_core.commerce_investigation import CommerceRefundExposure
+
+            exposure = CommerceRefundExposure.model_validate(
+                {key: result.data[key] for key in CommerceRefundExposure.model_fields}
+            )
+            result.data["payment_found"] = True
+            result.data["refunds"] = [] if exposure.clear else [True]
         refunds = result.data.get("refunds")
         if result.data.get("payment_found") is True and isinstance(refunds, list):
             status = "REFUND_OBSERVED_PRESENT" if refunds else "REFUND_OBSERVED_EMPTY"
@@ -1048,6 +1102,8 @@ def run_cooperative_task(
             egcr_delta=accepted_delta,
             read_denied=read_denied,
         )
+        if (root.adaptive_receipt or {}).get("stop_reason") == "COMMERCE_RECOVERY_READY":
+            run_id, status = root.id, "COMMERCE_RECOVERY_READY"
     return run_id, status, model_calls
 
 
@@ -1137,8 +1193,10 @@ def _read_reason_plan(
 
 
 def _disabled_strategy(contract: InvestigationContract) -> str | None:
+    if contract.commerce_source and not commerce_enabled():
+        return "COMMERCE_ADAPTIVE_DISABLED_HOLD"
     settings = get_settings()
-    if contract.version == 3 and not settings.agent_egcr_enabled:
+    if contract.version in {3, 4} and not settings.agent_egcr_enabled:
         return "EGCR_DISABLED_HOLD"
     if contract.reasoning_strategy and not settings.agent_reasoning_admission_enabled:
         return "VARA_DISABLED_HOLD"
@@ -1261,7 +1319,7 @@ def _advance_obligations(
     previous = root.adaptive_receipt or {}
     knowledge = None
     state: dict[str, Any] = {}
-    if contract.version == 3:
+    if contract.version in {3, 4}:
         targets = link.causal_factors_json
         knowledge = load_knowledge(
             db, root, children, contract, targets.get("order_id"), targets.get("payment_id")
@@ -1334,6 +1392,12 @@ def _advance_obligations(
         stop = "DISPATCH_UNKNOWN"
     elif "BUDGET_EXHAUSTED" in child_stops:
         stop = "BUDGET_EXHAUSTED"
+    elif (
+        assessment.action_ready
+        and (resolution is None or resolution.mode == ResolutionMode.PROPOSE)
+        and contract.commerce_source
+    ):
+        stop = "COMMERCE_RECOVERY_READY"
     elif assessment.action_ready and (
         resolution is None or resolution.mode == ResolutionMode.PROPOSE
     ):

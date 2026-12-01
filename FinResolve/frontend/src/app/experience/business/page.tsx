@@ -208,6 +208,10 @@ export default function ExperienceBusinessPage() {
         </a>
       </div>
 
+      {overview?.caro_available && <Link href="/experience/business/caro" className="inline-block rounded-xl border bg-white px-3.5 py-2 text-sm font-semibold text-[#0B1739]">
+        Công việc và đối soát
+      </Link>}
+
       {/* TAB 1: TỔNG QUAN KINH DOANH */}
       {tab === "overview" && (
         <>

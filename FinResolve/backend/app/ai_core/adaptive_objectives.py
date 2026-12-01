@@ -20,6 +20,7 @@ from app.ai_core.agents.finance.evidence import extract_financial_bundle
 from app.ai_core.agents.finance.reconciliation import reconcile_financial_state
 from app.ai_core.agents.finance.schemas import FinancialDiagnosisType
 from app.ai_core.agents.state import AgentEvidenceKind, AuthoritativeObservation
+from app.ai_core.commerce_investigation import evaluate_commerce
 from app.ai_core.context_packet import DecisionObligation
 from app.ai_core.egcr_contracts import ResidualQuestion
 from app.ai_core.shadow_safety import ShadowAccess, ShadowRead, ShadowRole
@@ -121,7 +122,10 @@ class ObjectiveRegistry:
 
 
 def _payment_case(case: Case) -> bool:
-    return case.type in {"PAYMENT_DISPUTE", "PAYMENT_SYNC_MISMATCH"}
+    return case.source_system == "SIMULATOR" and case.type in {
+        "PAYMENT_DISPUTE",
+        "PAYMENT_SYNC_MISMATCH",
+    }
 
 
 def _delivery(targets: dict[str, Any]) -> bool:
@@ -384,8 +388,27 @@ def review_refund_tasks(outcomes: dict[str, str]) -> str:
     )
 
 
+def _commerce_objective(code: str, *, sync: bool) -> ObjectiveRule:
+    return ObjectiveRule(
+        Objective(
+            code,
+            1,
+            "D01" if sync else "D07",
+            "PAYMENT_SYNC_MISMATCH" if sync else "FINANCIAL_EVIDENCE_REVIEW",
+            "HIGH",
+            recovery_skill="COMMERCE_ORDER_SYNC_V1" if sync else None,
+            evaluator=partial(evaluate_commerce, allow_sync=sync),
+            capabilities=payment_capabilities(),
+        ),
+        lambda case, targets: case.source_system == "COMMERCE_HTTP"
+        and targets.get("commerce_objective") == code,
+    )
+
+
 DEFAULT_OBJECTIVES = ObjectiveRegistry(
     (
+        _commerce_objective("COMMERCE_PAYMENT_SYNC", sync=True),
+        _commerce_objective("COMMERCE_PAYMENT_REVIEW", sync=False),
         ObjectiveRule(
             Objective(
                 "PAYMENT_SYNC",
@@ -428,7 +451,7 @@ DEFAULT_OBJECTIVES = ObjectiveRegistry(
                 evaluator=partial(evaluate_payment, refund_review=True),
                 capabilities=payment_capabilities(),
             ),
-            lambda case, _: case.type == "REFUND_REQUEST",
+            lambda case, _: case.source_system == "SIMULATOR" and case.type == "REFUND_REQUEST",
         ),
     )
 )

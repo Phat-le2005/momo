@@ -7,6 +7,8 @@ to merchant_id & commerce_session_id) + `X-Merchant-Id` + `X-Commerce-Session-Id
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime
 from typing import Any, Literal
 
@@ -28,6 +30,7 @@ from app.models.entities import (
     Payment,
     PaymentQueryAttempt,
     ProductVariant,
+    RefundRequest,
     RefundTransaction,
     VoucherRedemption,
 )
@@ -359,6 +362,104 @@ def service_get_payment_observation(
         "authoritative_provenance": obs.authoritative_provenance,
         **_hosted_evidence(payment),
     }
+
+
+@router.get("/payments/{payment_id}/investigation-snapshot")
+def service_investigation_snapshot(
+    payment_id: str,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Read one coherent scoped payment/order revision with no customer fields."""
+    with Session(bind=db.get_bind()) as snapshot:
+        if snapshot.get_bind().dialect.name == "postgresql":
+            snapshot.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        payment = service_get_payment_observation(payment_id, principal, snapshot)
+        order = snapshot.scalar(
+            select(Order).where(
+                Order.id == payment["order_id"],
+                Order.merchant_id == principal.merchant_id,
+                Order.commerce_session_id == principal.commerce_session_id,
+                Order.world_epoch == principal.world_epoch,
+            )
+        )
+        if order is None:
+            raise CommerceError(ErrorCode.NOT_FOUND, "Scoped order missing", status_code=404)
+        reservations = snapshot.scalars(
+            select(InventoryReservation)
+            .where(
+                InventoryReservation.order_id == order.id,
+                InventoryReservation.merchant_id == principal.merchant_id,
+                InventoryReservation.commerce_session_id == principal.commerce_session_id,
+            )
+            .order_by(InventoryReservation.id)
+            .limit(33)
+        ).all()
+        request_scope = (
+            RefundRequest.order_id == order.id,
+            RefundRequest.merchant_id == principal.merchant_id,
+            RefundRequest.commerce_session_id == principal.commerce_session_id,
+        )
+        requests = snapshot.scalar(
+            select(func.count()).select_from(RefundRequest).where(*request_scope)
+        )
+        transactions = snapshot.scalar(
+            select(func.count())
+            .select_from(RefundTransaction)
+            .join(RefundRequest, RefundRequest.id == RefundTransaction.refund_request_id)
+            .where(*request_scope)
+        )
+        data = {
+            "merchant_id": principal.merchant_id,
+            "commerce_session_id": principal.commerce_session_id,
+            "world_epoch": principal.world_epoch,
+            "order": {
+                "order_id": order.id,
+                "version": order.version,
+                "status": order.status,
+                "payment_status": order.payment_status,
+                "reconciliation_status": order.reconciliation_status,
+                "amount": order.total_vnd,
+                "currency": "VND",
+                "reservation_coverage": "COMPLETE" if len(reservations) <= 32 else "INCOMPLETE",
+                "reservations": [
+                    {
+                        "id": row.id,
+                        "status": row.status,
+                        "quantity": row.quantity,
+                        "expires_at": row.expires_at.isoformat(),
+                    }
+                    for row in reservations[:32]
+                ],
+            },
+            "payment": {
+                key: payment[key]
+                for key in (
+                    "payment_id",
+                    "order_id",
+                    "status",
+                    "amount_vnd",
+                    "provider",
+                    "provider_environment",
+                    "confirmed_at",
+                    "is_synced_to_order",
+                    "reconciliation_required",
+                    "observation_source",
+                    "signature_verified",
+                )
+            },
+            "refunds": {
+                "order_id": order.id,
+                "payment_id": payment_id,
+                "request_count": requests or 0,
+                "transaction_count": transactions or 0,
+                "completed_minor": payment["refunded_amount_vnd"],
+                "pending_minor": payment["pending_refund_amount_vnd"],
+                "unknown_minor": payment["unknown_refund_amount_vnd"],
+            },
+        }
+        serial = json.dumps(data, sort_keys=True, separators=(",", ":"))
+        return {"revision": hashlib.sha256(serial.encode()).hexdigest(), **data}
 
 
 def _hosted_evidence(payment: Payment) -> dict[str, Any]:

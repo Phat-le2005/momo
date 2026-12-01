@@ -2254,6 +2254,17 @@ def process_next_supervisor_job(
                 run_id, decision_summary, task_model_calls = run_cooperative_task(
                     exec_db, task_id, claimed_case_id
                 )
+                if decision_summary == "COMMERCE_RECOVERY_READY":
+                    decision_summary = _finish_caro_recovery(
+                        exec_db,
+                        run_id=run_id,
+                        case_id=claimed_case_id,
+                        session_id=claimed_session_id,
+                        job_id=claimed_job_id,
+                        claim_token=claim_token,
+                        epoch=claimed_world_epoch,
+                        commerce_transport=commerce_transport,
+                    )
                 model_mode_val = "LLM_API" if task_model_calls else "DEMO_RULES"
                 is_fallback = False
             elif claimed_case_id and case_route and case_route.owner in {"ADAPTIVE", "V1_COMPAT"}:
@@ -2646,6 +2657,124 @@ def _run_case_with_honest_fallback(
     return inv_res
 
 
+def _finish_caro_recovery(
+    db: Session,
+    *,
+    run_id: str,
+    case_id: str,
+    session_id: str,
+    job_id: str,
+    claim_token: str,
+    epoch: int,
+    commerce_transport: Any,
+) -> str:
+    from app.ai_core.adaptive_objectives import DEFAULT_OBJECTIVES
+    from app.ai_core.adaptive_tasks import InvestigationContract
+    from app.ai_core.commerce_investigation import (
+        commerce_enabled,
+        fetch_snapshot,
+        source_pin,
+        sync_preconditions,
+    )
+    from app.ai_core.telemetry import assert_execution_fencing_in_txn
+    from app.models import AgentTask, AnomalyObservation, CaseEvent
+    from app.models.enums import AgentTaskState
+    from app.policy.recovery_skills import DEFAULT_RECOVERY_SKILLS
+
+    root = db.get(AgentTask, run_id)
+    case = db.get(Case, case_id)
+    if not root or not case or root.case_id != case.id or root.session_id != session_id:
+        raise PermissionError("COMMERCE_RECOVERY_ROOT_INVALID")
+    contract = InvestigationContract.model_validate(root.adaptive_contract)
+    pin = contract.commerce_source
+    objective = DEFAULT_OBJECTIVES.lookup(contract.objective_code, contract.objective_revision)
+    skill = DEFAULT_RECOVERY_SKILLS.resolve(
+        objective.recovery_skill or "" if objective else "",
+        action_type="ORDER_SYNC",
+        source_mode="MOCK",
+        source_system="COMMERCE_HTTP",
+    )
+    if not pin or not skill:
+        raise PermissionError("COMMERCE_RECOVERY_OBJECTIVE_INVALID")
+    ready = (
+        commerce_enabled()
+        and source_pin(db, case, epoch) == pin
+        and (root.adaptive_receipt or {}).get("stop_reason") == "COMMERCE_RECOVERY_READY"
+        and contract.case_revision == case.version
+    )
+    db.commit()
+    snapshot = None
+    if ready:
+        try:
+            snapshot, _ = fetch_snapshot(pin, session_id)
+        except PermissionError:
+            pass
+    if (
+        snapshot
+        and snapshot.revision == contract.source_revision
+        and sync_preconditions(snapshot, datetime.now(UTC))
+    ):
+        case = db.get(Case, case_id, populate_existing=True)
+        if not case or case.version != contract.case_revision or source_pin(db, case, epoch) != pin:
+            raise PermissionError("COMMERCE_RECOVERY_CHANGED")
+        assert_execution_fencing_in_txn(db, session_id=session_id)
+        db.commit()
+        proposal_args = skill.proposal_arguments(
+            order_id=pin.order_id,
+            payment_id=pin.payment_id,
+            amount=snapshot.payment.amount_vnd,
+            order_version=snapshot.order.version,
+        )
+        _run_commerce_post_investigation_recovery(
+            db,
+            case_id=case_id,
+            session_id=session_id,
+            run_id=run_id,
+            job_id=job_id,
+            claim_token=claim_token,
+            expected_world_epoch=epoch,
+            is_fallback_mode=True,
+            anomaly_id=pin.anomaly_id,
+            commerce_transport=commerce_transport,
+            required_command="REQUEST_ORDER_SYNC",
+            required_version=int(str(proposal_args["expected_order_version"])),
+        )
+    obs = db.get(AnomalyObservation, pin.anomaly_id, populate_existing=True)
+    proof = db.scalar(
+        select(CaseEvent)
+        .where(
+            CaseEvent.case_id == case_id,
+            CaseEvent.session_id == session_id,
+            CaseEvent.type == "AUTONOMOUS_RECOVERY_VERIFIED",
+            CaseEvent.payload_json["run_id"].as_string() == run_id,
+        )
+        .limit(1)
+    )
+    verified = bool(
+        proof
+        and proof.payload_json.get("command_id")
+        and obs
+        and obs.occurrence_count == pin.occurrence
+        and obs.lifecycle_state == "RECOVERED"
+        and obs.verification_verdict in {"VERIFIED", "VERIFIED_RECOVERY"}
+    )
+    outcome = "VERIFIED_RECOVERY" if verified else "COMMERCE_REVIEW_REQUIRED"
+    root = db.get(AgentTask, run_id, with_for_update=True, populate_existing=True)
+    if root and (root.adaptive_receipt or {}).get("stop_reason") == "COMMERCE_RECOVERY_READY":
+        root.adaptive_receipt = {
+            **(root.adaptive_receipt or {}),
+            "stop_reason": outcome,
+            "action_ready": False,
+            "verified_command_id": proof.payload_json.get("command_id")
+            if proof and verified
+            else None,
+        }
+        if verified:
+            root.state = AgentTaskState.COMPLETED
+    db.commit()
+    return outcome
+
+
 def _run_commerce_post_investigation_recovery(
     db: Session,
     *,
@@ -2660,6 +2789,8 @@ def _run_commerce_post_investigation_recovery(
     cited_policy_refs: list[str] | None = None,
     anomaly_id: str | None = None,
     commerce_transport: Any = None,
+    required_command: str | None = None,
+    required_version: int | None = None,
 ) -> str | None:
     """Consume the Agent's structured recovery proposal strictly bound to the exact
     `investigation_run_id` (NEVER by timestamp heuristic!), validate claim-token ownership,
@@ -2756,6 +2887,15 @@ def _run_commerce_post_investigation_recovery(
         db, binding=binding, obs=obs, connector=reader
     )
 
+    if required_command is not None and (
+        agent_action_prop is not None
+        or safety_plan.proposed_command != required_command
+        or safety_plan.expected_version != required_version
+        or not safety_plan.preconditions_met
+        or safety_plan.requires_human_approval
+    ):
+        db.rollback()
+        return "COMMERCE_PLAN_CHANGED"
     now = datetime.now(UTC)
     if agent_action_prop is not None:
         act_map = {
@@ -2933,6 +3073,7 @@ def _run_commerce_post_investigation_recovery(
                 session_id=session_id,
                 type="AUTONOMOUS_RECOVERY_VERIFIED",
                 payload_json={
+                    "run_id": run_id,
                     "command_id": exec_res.command_id,
                     "command": exec_res.command,
                     "proposal_source": structured_prop.proposal_source,

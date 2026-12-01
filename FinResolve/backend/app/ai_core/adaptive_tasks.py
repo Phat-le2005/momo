@@ -10,6 +10,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.ai_core.commerce_investigation import CommercePin
 from app.ai_core.shared_reads import digest
 from app.ai_core.task_graph import ValidatedTaskGraph
 from app.ai_core.telemetry import RuntimeExecutionContext, assert_execution_fencing_in_txn
@@ -30,7 +31,7 @@ from app.models.enums import AgentTaskState
 class InvestigationContract(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    version: int = Field(default=1, ge=1, le=3)
+    version: int = Field(default=1, ge=1, le=4)
     reasoning_strategy: Literal["VARA_V1"] | None = None
     objective_code: str = Field(min_length=1, max_length=64)
     objective_revision: int = Field(ge=1)
@@ -40,13 +41,25 @@ class InvestigationContract(BaseModel):
     job_id: str = Field(min_length=1, max_length=64)
     material_identity: str = Field(pattern=r"^[a-f0-9]{64}$")
     source_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    commerce_source: CommercePin | None = None
     dispatch_claim: str | None = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
     def strategy_scope(self) -> InvestigationContract:
-        if self.reasoning_strategy is not None and self.version != 3:
+        if self.reasoning_strategy is not None and self.version not in {3, 4}:
             raise ValueError("REASONING_STRATEGY_REQUIRES_EGCR")
+        if (self.version == 4) != (self.commerce_source is not None):
+            raise ValueError("INVESTIGATION_SOURCE_CONTRACT_MISMATCH")
+        if self.commerce_source and (
+            self.reasoning_strategy != "VARA_V1" or not self.source_revision
+        ):
+            raise ValueError("COMMERCE_REQUIRES_PINNED_ADMISSION")
         return self
+
+
+def read_subject(session: str, epoch: int, incident: str | None, source: CommercePin | None) -> str:
+    identity = ("g2-read-v1", session, epoch, incident)
+    return digest((*identity, source.partition()) if source else identity)
 
 
 def objective_input_digest(case: Case, link: IncidentCase) -> str:
@@ -188,7 +201,9 @@ def claim_investigation(
             case.session_id,
             ctx.world_epoch,
             case.id,
-            case.version,
+            case.version
+            if contract.commerce_source is None
+            else contract.commerce_source.occurrence,
             contract.objective_code,
             contract.objective_revision,
             contract.material_identity,
@@ -363,7 +378,7 @@ def plan_order(
 
 
 def graph_limit(root: AgentTask) -> int:
-    return 8 if (root.adaptive_contract or {}).get("version") == 3 else 6
+    return 8 if (root.adaptive_contract or {}).get("version") in {3, 4} else 6
 
 
 def child_tasks(db: Session, root: AgentTask) -> dict[str, AgentTask]:
@@ -393,7 +408,13 @@ def has_current_child_receipt(db: Session, child: AgentTask, epoch: int) -> bool
         return False
     if len(child.evidence_refs) != len(set(child.evidence_refs)):
         return False
-    subject = digest(("g2-read-v1", child.session_id, epoch, child.incident_id))
+    root = db.get(AgentTask, (child.adaptive_contract or {}).get("root_id"))
+    source = (
+        InvestigationContract.model_validate(root.adaptive_contract).commerce_source
+        if root and (root.adaptive_contract or {}).get("version") == 4
+        else None
+    )
+    subject = read_subject(child.session_id, epoch, child.incident_id, source)
     return len(
         set(
             db.scalars(
@@ -497,7 +518,7 @@ def retire_adaptive_job(
     root.state = AgentTaskState.BLOCKED
     previous = root.adaptive_receipt or {}
     root.adaptive_receipt = {**previous, "stop_reason": reason}
-    if (root.adaptive_contract or {}).get("version") == 3:
+    if (root.adaptive_contract or {}).get("version") in {3, 4}:
         run_id = child.handoff_json.get("model_run_id")
         attempts = recorded_generations(db, session_id, run_id)
         child.adaptive_receipt = {**(child.adaptive_receipt or {}), "model_calls": attempts or 0}

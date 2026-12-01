@@ -348,7 +348,11 @@ def assess_resolution(
 
 def can_afford_followup(db: Session, root: AgentTask, contract: InvestigationContract) -> bool:
     """Conservative readiness hint. G2 still makes the atomic admission decision."""
-    subject = digest(("g2-read-v1", root.session_id, contract.world_epoch, root.incident_id))
+    from app.ai_core.adaptive_tasks import read_subject
+
+    subject = read_subject(
+        root.session_id, contract.world_epoch, root.incident_id, contract.commerce_source
+    )
     charged = (
         db.scalar(
             select(func.count())

@@ -14,6 +14,7 @@ class RecoverySkill:
     action_type: str
     source_mode: str
     required_preconditions: frozenset[str]
+    source_system: str = "SIMULATOR"
 
     def proposal_arguments(
         self, *, order_id: str, payment_id: str, amount: object, order_version: object
@@ -46,15 +47,23 @@ class RecoverySkillRegistry:
                 skill.version in self._skills
                 or skill.source_mode != "MOCK"
                 or skill.source_mode not in action.allowed_source_modes
+                or skill.source_system not in {"SIMULATOR", "COMMERCE_HTTP"}
                 or not skill.required_preconditions
                 or not skill.required_preconditions <= set(action.preconditions)
             ):
                 raise ValueError("INVALID_RECOVERY_SKILL")
             self._skills[skill.version] = skill
 
-    def resolve(self, version: str, *, action_type: str, source_mode: str) -> RecoverySkill | None:
+    def resolve(
+        self, version: str, *, action_type: str, source_mode: str, source_system: str = "SIMULATOR"
+    ) -> RecoverySkill | None:
         skill = self._skills.get(version)
-        if skill and skill.action_type == action_type and skill.source_mode == source_mode:
+        if (
+            skill
+            and skill.action_type == action_type
+            and skill.source_mode == source_mode
+            and skill.source_system == source_system
+        ):
             return skill
         return None
 
@@ -65,4 +74,11 @@ LOCAL_ORDER_SYNC = RecoverySkill(
     "MOCK",
     frozenset({"payment_bound_to_exact_order_id", "order_version_matches_expected_order_version"}),
 )
-DEFAULT_RECOVERY_SKILLS = RecoverySkillRegistry((LOCAL_ORDER_SYNC,))
+COMMERCE_ORDER_SYNC = RecoverySkill(
+    "COMMERCE_ORDER_SYNC_V1",
+    "ORDER_SYNC",
+    "MOCK",
+    LOCAL_ORDER_SYNC.required_preconditions,
+    source_system="COMMERCE_HTTP",
+)
+DEFAULT_RECOVERY_SKILLS = RecoverySkillRegistry((LOCAL_ORDER_SYNC, COMMERCE_ORDER_SYNC))

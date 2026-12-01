@@ -823,6 +823,11 @@ def get_experience_overview(
         "session_id": sid,
         "world_epoch": epoch,
         "workspace_role": "CONTROLLER",
+        "caro_available": bool(
+            binding
+            and not binding.world_reset_required
+            and settings.agent_commerce_adaptive_enabled
+        ),
         "sandbox_isolation_mode": _sandbox_isolation_mode(
             binding.commerce_session_id if binding else settings.commerce_session_id
         ),
@@ -1173,7 +1178,7 @@ _ANALYTICS_BUCKET_SECONDS: dict[str, int] = {
 
 
 def _extract_bucket_floats(bucket_items: list[dict[str, Any]], key: str) -> list[float]:
-    return [float(it[key]) for it in bucket_items if isinstance(it.get(key), (int, float))]
+    return [float(it[key]) for it in bucket_items if isinstance(it.get(key), int | float)]
 
 
 @router.get(

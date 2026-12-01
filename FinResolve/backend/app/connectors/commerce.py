@@ -433,6 +433,14 @@ class CommerceReadConnector:
                 raise CommerceConnectorError("Source payment scope mismatch", retryable=False)
         return self._envelope(raw, observed_at, endpoint=f"/api/v1/service/payments/{payment_id}")
 
+    def get_investigation_snapshot(self, payment_id: str) -> dict[str, Any]:
+        raw, observed = self._request_json(
+            f"/api/v1/service/payments/{payment_id}/investigation-snapshot"
+        )
+        if not isinstance(raw, dict):
+            raise CommerceConnectorError("Invalid exact investigation snapshot", retryable=False)
+        return self._envelope(raw, observed, endpoint="investigation-snapshot")
+
     def get_payment_refunds(self, payment_id: str) -> dict[str, Any]:
         raw, observed_at = self._request_json(f"/api/v1/service/payments/{payment_id}/refunds")
         return self._envelope(
