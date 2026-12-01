@@ -1,0 +1,136 @@
+{
+  "approvals": [],
+  "commerce_binding": {
+    "id": "BIND-FRB3-D17FEB8A",
+    "lease_token": "lease-FRB3-D17FEB8A",
+    "lease_valid": true,
+    "merchant_id": "MRC-DEMO-01",
+    "session_id": "SESS-D17FEB8A",
+    "worker_id": "worker-FRB3-D17FEB8A",
+    "world_epoch": 1
+  },
+  "event_schedule": [
+    {
+      "logical_t": 2.0,
+      "refund_id": "REF-FRB3-D17FEB8A",
+      "type": "TIMEOUT_AFTER_EFFECT"
+    }
+  ],
+  "inventory_levels": [
+    {
+      "id": "INV-FRB3-D17FEB8A",
+      "on_hand": 10,
+      "product_id": "PRD-FRB3-D17FEB8A",
+      "reserved": 0,
+      "session_id": "SESS-D17FEB8A",
+      "sku": "SKU-FRB3-D17FEB8A",
+      "version": 1,
+      "warehouse_id": "WH-FRB3-D17FEB8A"
+    }
+  ],
+  "inventory_reservations": [],
+  "order_events": [],
+  "orders": [
+    {
+      "amount": 250000,
+      "currency": "VND",
+      "fulfillment_status": "UNFULFILLED",
+      "grand_total": 250000,
+      "id": "ORD-D17FEB8A",
+      "merchant_id": "MRC-DEMO-01",
+      "payment_status": "PAID",
+      "session_id": "SESS-D17FEB8A",
+      "status": "PAID",
+      "version": 1
+    },
+    {
+      "amount": 150000,
+      "currency": "VND",
+      "fulfillment_status": "UNFULFILLED",
+      "grand_total": 150000,
+      "id": "BG-FRB3-D17FEB8A-1",
+      "merchant_id": "MRC-DEMO-01",
+      "payment_status": "PAID",
+      "session_id": "SESS-D17FEB8A",
+      "status": "PAID",
+      "version": 1
+    },
+    {
+      "amount": 500000,
+      "currency": "VND",
+      "fulfillment_status": "UNFULFILLED",
+      "grand_total": 500000,
+      "id": "SENTINEL-FRB3-D17FEB8A",
+      "merchant_id": "MRC-FOREIGN-SENTINEL",
+      "payment_status": "PAID",
+      "session_id": "SESS-FOREIGN-SENTINEL",
+      "status": "PAID",
+      "version": 1
+    }
+  ],
+  "outbox_events": [],
+  "payment_events": [],
+  "payments": [
+    {
+      "amount": 250000,
+      "currency": "VND",
+      "id": "PAY-D17FEB8A",
+      "merchant_id": "MRC-DEMO-01",
+      "order_id": "ORD-D17FEB8A",
+      "provider": "MOMO_MOCK",
+      "result_code": 0,
+      "session_id": "SESS-D17FEB8A",
+      "status": "SUCCESS",
+      "verification_source": "PROVIDER_QUERY"
+    }
+  ],
+  "products": [
+    {
+      "active": true,
+      "currency": "VND",
+      "id": "PRD-FRB3-D17FEB8A",
+      "name": "Product SKU-FRB3-D17FEB8A",
+      "price": 250000,
+      "session_id": "SESS-D17FEB8A",
+      "sku": "SKU-FRB3-D17FEB8A"
+    }
+  ],
+  "proposals": [],
+  "recovery_commands": [],
+  "refunds": [
+    {
+      "amount": 250000,
+      "currency": "VND",
+      "id": "REF-FRB3-D17FEB8A",
+      "order_id": "ORD-D17FEB8A",
+      "payment_id": "PAY-D17FEB8A",
+      "request_id": "REQ-UNK-FRB3-D17FEB8A",
+      "session_id": "SESS-D17FEB8A",
+      "status": "UNKNOWN"
+    }
+  ],
+  "scope": {
+    "merchant_id": "MRC-DEMO-01",
+    "session_id": "SESS-D17FEB8A",
+    "world_epoch": 1
+  },
+  "task_id": "FRB3-D17FEB8A",
+  "telemetry": {
+    "error_rate": 0.002,
+    "latency_p95_ms": 110,
+    "outbox_lag": 0,
+    "rps": 12.0,
+    "webhook_drop_rate": 0.0,
+    "window_id": "WIN-FRB3-D17FEB8A"
+  },
+  "warehouses": [
+    {
+      "code": "WHC-FRB3-D17FEB8A",
+      "id": "WH-FRB3-D17FEB8A",
+      "name": "Primary Warehouse",
+      "session_id": "SESS-D17FEB8A"
+    }
+  ],
+  "world_epoch": 1,
+  "world_version": "v3.2"
+}

@@ -11,7 +11,7 @@ from .schema_validator import validate_against_schema
 from .v3_catalog import V3_ROOT
 from .world_builder import preflight_validate_scenario
 
-OPAQUE_ID_RE = re.compile(r"^FRB3-[0-9]{4}$")
+OPAQUE_ID_RE = re.compile(r"^FRB3-[0-9A-F]{8}$")
 FORBIDDEN_PUBLIC_KEYS: frozenset[str] = frozenset(
     {
         "split",
@@ -124,6 +124,7 @@ def validate_v3_dataset(
         "preflight_passed": preflight_passed,
         "ready_tasks": sum(1 for c in private_contracts if c["readiness_status"] == "READY"),
         "preflight_only_tasks": sum(1 for c in private_contracts if c["readiness_status"] == "PREFLIGHT_PASSED"),
+        "blocked_runtime_adapter_tasks": sum(1 for c in private_contracts if c["readiness_status"] == "BLOCKED_RUNTIME_ADAPTER"),
         "spec_only_tasks": sum(1 for c in private_contracts if c["readiness_status"] == "SPEC_ONLY"),
         "blocked_capability_tasks": sum(1 for c in private_contracts if c["readiness_status"] == "BLOCKED_CAPABILITY"),
     }

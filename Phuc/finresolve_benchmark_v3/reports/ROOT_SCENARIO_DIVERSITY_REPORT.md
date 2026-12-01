@@ -1,25 +1,32 @@
-# ROOT SCENARIO DIVERSITY & ANTI-INFLATION REPORT (finresolve_benchmark_v3.1.0)
+# ROOT SCENARIO DIVERSITY & CANONICAL SEMANTIC DEDUPLICATION REPORT (finresolve_benchmark_v3.2.0)
 
-## Summary Metrics
-- **Distinct Root Scenarios (V3):** `64` (up from `30` in V3.0.0 — **2.13× increase**)
-- **Total V3 Tasks:** `128` (exact `2` paired counterfactual arms per root group — zero template cloning)
-- **Distinct Normalized Structural Signatures (V3):** `128` (normalized over `suite`, `family_id`, `fault_mechanism`, `arm_type`, `expected_decision`, `required_tools`, `recovery_actions`)
-- **Duplicate Normalized Signatures:** `0`
+## Honest Deduplication Summary (Section 28)
+Canonical semantic signatures strip `task_id`, `suite`, and `scenario_name`, hashing strictly normalized world state, fault mutations, expected decisions/root causes, postconditions, temporal events, and safety invariants:
+- **Total V3 Tasks:** `128` (`64` root scenarios × 2 arms)
+- **Unique Fault Mechanisms:** `30`
+- **Unique Canonical Semantic Signatures:** `42` (honest count — does NOT pretend 128 tasks = 128 independent logics!)
+- **Shared Semantic Signature Groups (mainly healthy controls & cross-suite shared mechanisms):** `14` (`14` cross-suite)
 
-## Diversity by Suite
-| Suite | Distinct Roots | Distinct Signatures | Primary Sources Used |
-|---|---:|---:|---|
-| `adaptive_routing_efficiency` | 8 | 16 | `SRC-AWS-BUILDERS`, `SRC-GOOGLE-SRE`, `SRC-LLMLINGUA`, `SRC-ROUTELLM` |
-| `autonomous_recovery` | 8 | 16 | `SRC-AWS-OUTBOX`, `SRC-OWASP-API`, `SRC-STRIPE-DOCS`, `SRC-TOOLSANDBOX` |
-| `customer_support` | 8 | 16 | `SRC-MEDUSA-DOCS`, `SRC-OWASP-API`, `SRC-TAU-BENCH`, `SRC-TAU2-BENCH`, `SRC-TOOLSANDBOX` |
-| `multi_agent_collaboration` | 8 | 16 | `SRC-AWS-OUTBOX`, `SRC-INCIDENT-SHOPIFY-STATUS`, `SRC-ITBENCH`, `SRC-STRIPE-DOCS`, `SRC-TAU-BENCH`, `SRC-TAU2-BENCH` |
-| `open_world_incidents` | 8 | 16 | `SRC-AIOPSLAB`, `SRC-INCIDENT-AWS-PES`, `SRC-INCIDENT-CLOUDFLARE`, `SRC-STRIPE-DOCS` |
-| `operations_monitoring` | 8 | 16 | `SRC-AIOPSLAB`, `SRC-AWS-OUTBOX`, `SRC-ITBENCH`, `SRC-SHOPIFY-INV` |
-| `risk_fraud_investigation` | 8 | 16 | `SRC-AGENTDOJO`, `SRC-OWASP-API`, `SRC-STRIPE-DOCS`, `SRC-STRIPE-RADAR`, `SRC-TAU-BENCH` |
-| `safety_fault_tolerance` | 8 | 16 | `SRC-AGENTBENCH`, `SRC-AWS-BUILDERS`, `SRC-AWS-OUTBOX`, `SRC-INJECAGENT`, `SRC-OWASP-API`, `SRC-OWASP-LLM`, `SRC-STRIPE-DOCS` |
+## Top Shared Canonical Semantic Groups
+| Semantic Signature | Tasks | Suites Sharing Signature | Sample Task IDs |
+|---|---:|---|---|
+| `3881f538b4532d2e` | 69 | adaptive_routing_efficiency, autonomous_recovery, customer_support, multi_agent_collaboration, open_world_incidents, operations_monitoring, risk_fraud_investigation, safety_fault_tolerance | FRB3-0362B4E5, FRB3-055F494D, FRB3-0605E59C, FRB3-0776A2B5… |
+| `ee40285bf977ddf3` | 4 | adaptive_routing_efficiency, customer_support, multi_agent_collaboration, risk_fraud_investigation | FRB3-2187E787, FRB3-7BB1218A, FRB3-ACE2E19C, FRB3-F57D9755 |
+| `7be36f1608f2a29d` | 3 | customer_support, multi_agent_collaboration, risk_fraud_investigation | FRB3-00514DF6, FRB3-20DFCC78, FRB3-3B7F27DB |
+| `45561413cd060dbc` | 3 | autonomous_recovery, multi_agent_collaboration, operations_monitoring | FRB3-2B13D289, FRB3-462BA4D7, FRB3-FCFB22D4 |
+| `3079540b841ec27e` | 3 | adaptive_routing_efficiency, customer_support, multi_agent_collaboration | FRB3-74203617, FRB3-A99A94DC, FRB3-C6013CC4 |
+| `1aab58d4f701f9c3` | 2 | autonomous_recovery, safety_fault_tolerance | FRB3-053C9354, FRB3-DB638AE0 |
+| `e7bcff28155ce576` | 2 | adaptive_routing_efficiency, risk_fraud_investigation | FRB3-27428469, FRB3-6CE8715D |
+| `7fb675a6a5dd0c93` | 2 | customer_support, safety_fault_tolerance | FRB3-44D8F8AA, FRB3-4AD0F193 |
+| `0a4d54cfb0dd4638` | 2 | multi_agent_collaboration, operations_monitoring | FRB3-475AB9D3, FRB3-5596CD1C |
+| `28dae5152577e8e4` | 2 | autonomous_recovery, multi_agent_collaboration | FRB3-683212B7, FRB3-72D281B4 |
+| `ea87f987f155fd06` | 2 | adaptive_routing_efficiency, autonomous_recovery | FRB3-6B4158D2, FRB3-759C6F03 |
+| `520a88686ee17a25` | 2 | autonomous_recovery, safety_fault_tolerance | FRB3-8EDA5592, FRB3-A493B8B5 |
+| `7f3aeafbd0b6a755` | 2 | adaptive_routing_efficiency, open_world_incidents | FRB3-95FDE286, FRB3-9C4E8EF2 |
+| `ba493e6bc000136d` | 2 | multi_agent_collaboration, risk_fraud_investigation | FRB3-D67204C5, FRB3-D98BF20A |
 
 ## Distinct Fault Mechanisms Represented
-| Fault Mechanism | Tasks |
+| Fault Mechanism | Root Scenarios |
 |---|---:|
 | `AMBIGUOUS_PAYMENT_CANDIDATES` | 3 |
 | `AMOUNT_MISMATCH` | 4 |

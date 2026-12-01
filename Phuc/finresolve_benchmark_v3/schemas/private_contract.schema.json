@@ -37,7 +37,7 @@
     "canary_token"
   ],
   "properties": {
-    "task_id": { "type": "string", "minLength": 8 },
+    "task_id": { "type": "string", "pattern": "^FRB3-[0-9A-F]{8}$" },
     "dataset_version": { "type": "string", "minLength": 5 },
     "root_group_id": { "type": "string", "minLength": 4 },
     "structural_signature": { "type": "string", "minLength": 8 },
@@ -73,11 +73,16 @@
         "WORLD_IMPLEMENTED",
         "ORACLE_IMPLEMENTED",
         "PREFLIGHT_PASSED",
+        "WORLD_LOAD_VERIFIED",
+        "RUNTIME_EXECUTED",
+        "ORACLE_EVALUABLE",
         "RUNTIME_SMOKE_PASSED",
         "READY",
         "BLOCKED_CAPABILITY",
         "BLOCKED_SOURCE",
         "BLOCKED_RUNTIME_ADAPTER",
+        "INVALID_SCENARIO",
+        "INVALID_CONTRACT",
         "REVIEW_PENDING",
         "REJECTED"
       ]

@@ -14,7 +14,7 @@
     "public_constraints"
   ],
   "properties": {
-    "task_id": { "type": "string", "minLength": 8 },
+    "task_id": { "type": "string", "pattern": "^FRB3-[0-9A-F]{8}$" },
     "entrypoint": { "type": "string", "minLength": 3 },
     "user_request": { "type": ["string", "null"] },
     "observable_incident": { "type": "string", "minLength": 10 },

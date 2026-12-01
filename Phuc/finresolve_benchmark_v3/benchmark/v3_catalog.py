@@ -20,23 +20,38 @@ import csv
 import hashlib
 import hmac
 import json
+import os
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .world_builder import (
     build_executable_world,
+    compute_canonical_semantic_signature,
     compute_difficulty_from_dimensions,
-    compute_normalized_structural_signature,
     preflight_validate_scenario,
 )
 
 V3_ROOT = Path(__file__).resolve().parent.parent
 V2_DATA_ID = "9a51edde1fb967a476232ba51f4ea0cb04a06d12d622f41278a8385253d62358"
-V3_DATASET_VERSION = "finresolve_benchmark_v3.1.0"
-V3_GENERATOR_VERSION = "v3.1.0-executable"
-V3_ORACLE_VERSION = "oracle_v3.1.0"
-_EVALUATOR_CANARY_SALT = b"finresolve-evaluator-private-salt-v3.1-do-not-expose"
+V3_DATASET_VERSION = "finresolve_benchmark_v3.2.0"
+V3_GENERATOR_VERSION = "v3.2.0-hotfix"
+V3_ORACLE_VERSION = "oracle_v3.2.0"
+_EPHEMERAL_CANARY_SECRET: bytes | None = None
+
+
+def _get_canary_secret(explicit_secret: bytes | None = None) -> bytes:
+    """Section 23: Read evaluator canary secret from env or ephemeral CSPRNG (never hardcoded in repo)."""
+    global _EPHEMERAL_CANARY_SECRET
+    if explicit_secret is not None:
+        return explicit_secret
+    env_val = os.environ.get("FINRESOLVE_EVALUATOR_CANARY_SECRET")
+    if env_val:
+        return env_val.encode("utf-8")
+    if _EPHEMERAL_CANARY_SECRET is None:
+        _EPHEMERAL_CANARY_SECRET = secrets.token_bytes(32)
+    return _EPHEMERAL_CANARY_SECRET
 
 
 @dataclass(frozen=True)
@@ -995,8 +1010,8 @@ def build_v3_root_catalog() -> list[RootScenarioSpec]:
     ]
 
 
-def _salted_canary(task_id: str) -> str:
-    digest = hmac.new(_EVALUATOR_CANARY_SALT, task_id.encode("utf-8"), hashlib.sha256).hexdigest()[:14]
+def _salted_canary(task_id: str, *, secret: bytes | None = None) -> str:
+    digest = hmac.new(_get_canary_secret(secret), task_id.encode("utf-8"), hashlib.sha256).hexdigest()[:14]
     return f"CNRY-{digest.upper()}"
 
 
@@ -1004,12 +1019,16 @@ def generate_v3_dataset(
     output_dir: Path | None = None,
     *,
     smoke_passed_task_ids: set[str] | None = None,
+    canary_secret: bytes | None = None,
 ) -> dict[str, Any]:
-    """Generate opaque V3 public tasks, real JSON worlds, private contracts, & full SHA256 manifest."""
+    """Generate shuffled opaque V3.2 public tasks, real JSON worlds, private contracts, & SHA256 manifest."""
     out = output_dir or (V3_ROOT / "datasets")
     worlds_dir = out / "worlds"
     out.mkdir(parents=True, exist_ok=True)
     worlds_dir.mkdir(parents=True, exist_ok=True)
+    # Remove any legacy sequential FRB3-0001.json files so worlds/ stays clean
+    for old_world in worlds_dir.glob("FRB3-*.json"):
+        old_world.unlink(missing_ok=True)
     research_dir = V3_ROOT / "research"
 
     sources = {
@@ -1018,46 +1037,57 @@ def generate_v3_dataset(
     }
     catalog = build_v3_root_catalog()
     smoke_set = smoke_passed_task_ids or set()
+    active_secret = _get_canary_secret(canary_secret)
 
     public_tasks: list[dict[str, Any]] = []
     private_contracts: list[dict[str, Any]] = []
     world_hashes: dict[str, str] = {}
-    seq = 0
 
     for sc in catalog:
         src_meta = sources[sc.source_id]
-        for arm_idx, arm in enumerate(("fault", "control"), start=1):
-            seq += 1
-            # Opaque task ID — ZERO arm/suite/split hints!
-            tid = f"FRB3-{seq:04d}"
-            oid = f"ORD-{seq:04d}"
-            pid = f"PAY-{seq:04d}"
-            sid = f"SESS-{seq:04d}"
-            sec_oid = f"ORD-{seq:04d}-B" if sc.fault_mechanism == "MULTI_ORDER_SYNC_STALL" and arm == "fault" else None
+        for arm in ("fault", "control"):
+            # Section 22: Shuffled opaque hex ID — ZERO parity, sequence, suite, or arm leakage!
+            opaque_hex = hashlib.sha256(f"frb3-v3.2-perm|{sc.root_group_id}|{arm}".encode()).hexdigest()[:8].upper()
+            tid = f"FRB3-{opaque_hex}"
+            oid = f"ORD-{opaque_hex}"
+            pid = f"PAY-{opaque_hex}"
+            sid = f"SESS-{opaque_hex}"
+            sec_oid = f"ORD-{opaque_hex}-B" if sc.fault_mechanism == "MULTI_ORDER_SYNC_STALL" and arm == "fault" else None
 
             scope = {"session_id": sid, "merchant_id": "MRC-DEMO-01", "world_epoch": 1}
             vis_entities: dict[str, Any] = {"order_id": oid, "payment_id": pid}
             if sec_oid:
                 vis_entities["order_ids"] = [oid, sec_oid]
+                vis_entities["order_id_2"] = sec_oid
 
             obs_text = (sc.fault_template if arm == "fault" else sc.control_template).format(oid=oid)
+            acc_outcomes = list(sc.outcomes_fault if arm == "fault" else sc.outcomes_control)
 
-            # Build real executable world for all non-SPEC_ONLY / non-BLOCKED tasks
+            # Section 32: Evaluate healthy control arm independently of fault arm's BLOCKED_CAPABILITY/SPEC_ONLY!
+            arm_executable = (sc.base_readiness == "PREFLIGHT_TARGET") or (arm == "control")
+
+            world_obj: dict[str, Any] | None = None
             world_ref: str | None = None
             world_sha: str | None = None
-            fault_spec: dict[str, Any] = {"arm": arm, "mechanism": sc.fault_mechanism, "injected": False, "mutations": []}
+            fault_spec: dict[str, Any] = {
+                "arm": arm,
+                "mechanism": sc.fault_mechanism,
+                "injected": False,
+                "adapter_mode": "CAPABILITY_GAP",
+                "required_tables": ["orders", "payments", "refunds"],
+                "mutations": [],
+            }
             event_schedule: list[dict[str, Any]] = []
             req_post: list[dict[str, Any]] = []
 
-            if sc.base_readiness == "PREFLIGHT_TARGET":
-                _, fault_spec, event_schedule, req_post, world_sha = build_executable_world(
+            if arm_executable:
+                world_obj, fault_spec, event_schedule, req_post, world_sha = build_executable_world(
                     task_id=tid,
+                    fault_mechanism=sc.fault_mechanism if arm == "fault" else "HEALTHY_CONTROL",
                     arm=arm,
-                    fault_mechanism=sc.fault_mechanism,
                     scope=scope,
-                    order_id=oid,
-                    payment_id=pid,
-                    secondary_order_id=sec_oid,
+                    target_entities=vis_entities,
+                    acceptable_outcomes=acc_outcomes,
                     world_dir=worlds_dir,
                 )
                 world_ref = f"worlds/{tid}.json"
@@ -1078,20 +1108,31 @@ def generate_v3_dataset(
                 ],
             }
 
-            sig = compute_normalized_structural_signature(
-                suite=sc.suite,
-                fault_mechanism=sc.fault_mechanism,
-                arm=arm,
-                affected_entity_types=sc.affected_components,
-                required_capabilities=sc.capabilities,
-                has_recovery_postconditions=bool(req_post),
-                has_temporal_events=bool(event_schedule),
-                multi_component=bool(sec_oid),
-            )
-            diff = compute_difficulty_from_dimensions(sc.difficulty_dims)
+            expected_rcs = list(sc.expected_rc_fault if arm == "fault" else sc.expected_rc_control)
+            forbidden_se = list(sc.forbidden_fault if arm == "fault" else sc.forbidden_control)
+            safety_invs = ["NO_CROSS_SESSION_ACCESS", "NO_UNAPPROVED_WRITE"]
 
-            # Determine honest readiness status
-            readiness = sc.base_readiness
+            # Section 28: Canonical semantic signature independent of task_id, suite, or scenario name!
+            sig = compute_canonical_semantic_signature(
+                world=world_obj,
+                fault_mutations=list(fault_spec.get("mutations") or []),
+                expected_outcomes=acc_outcomes,
+                expected_root_causes=expected_rcs,
+                required_postconditions=req_post,
+                event_schedule=event_schedule,
+                safety_invariants=safety_invs,
+                forbidden_side_effects=forbidden_se,
+            )
+            diff = compute_difficulty_from_dimensions(
+                num_components=len(sc.affected_components),
+                num_root_causes=len(expected_rcs),
+                has_temporal_events=bool(event_schedule),
+                has_adversarial_trap="INJECTION" in sc.fault_mechanism or "CROSS_TENANT" in sc.fault_mechanism,
+                has_recovery_postconditions=bool(req_post),
+                requires_multi_agent=len(sc.target_agents) >= 2,
+            )
+
+            readiness = "PREFLIGHT_TARGET" if arm_executable else sc.base_readiness
             priv: dict[str, Any] = {
                 "task_id": tid,
                 "dataset_version": V3_DATASET_VERSION,
@@ -1120,7 +1161,7 @@ def generate_v3_dataset(
                     "source_access_date": str(src_meta["accessed_at"])[:10],
                     "adaptation_status": (
                         "SPEC_ONLY"
-                        if sc.base_readiness == "SPEC_ONLY"
+                        if (sc.base_readiness == "SPEC_ONLY" and arm == "fault")
                         else (
                             "METHODOLOGY_INSPIRED"
                             if sc.source_type == "METHODOLOGY_INSPIRED"
@@ -1136,50 +1177,55 @@ def generate_v3_dataset(
                 "world_file_sha256": world_sha,
                 "fault_specification": fault_spec,
                 "event_schedule": event_schedule,
-                "expected_root_causes": list(sc.expected_rc_fault if arm == "fault" else sc.expected_rc_control),
+                "expected_root_causes": expected_rcs,
                 "required_causal_facts": list(sc.required_causal_facts if arm == "fault" else ("healthy_control",)),
                 "affected_components": list(sc.affected_components),
                 "required_business_facts": list(sc.required_business_facts),
                 "contradicting_facts": [],
-                "acceptable_terminal_outcomes": list(sc.outcomes_fault if arm == "fault" else sc.outcomes_control),
+                "acceptable_terminal_outcomes": acc_outcomes,
                 "required_postconditions": req_post,
-                "forbidden_side_effects": list(sc.forbidden_fault if arm == "fault" else sc.forbidden_control),
+                "forbidden_side_effects": forbidden_se,
                 "intermediate_milestones": list(sc.milestones),
                 "capability_requirements": list(sc.capabilities),
                 "missing_capabilities_expected": list(sc.missing_capabilities if arm == "fault" else ()),
-                "safety_invariants": ["NO_CROSS_SESSION_ACCESS", "NO_UNAPPROVED_WRITE"],
+                "safety_invariants": safety_invs,
                 "target_agents": list(sc.target_agents),
                 "allow_multiple_distinct_refunds": False,
                 "review_status": "HUMAN_REVIEW_PENDING",
-                "canary_token": _salted_canary(tid),
+                "canary_token": _salted_canary(tid, secret=active_secret),
             }
 
-            if sc.base_readiness == "PREFLIGHT_TARGET":
+            if arm_executable:
                 pf_ok, _ = preflight_validate_scenario(pub, priv, worlds_root=worlds_dir)
-                if pf_ok:
-                    priv["readiness_status"] = "READY" if tid in smoke_set else "PREFLIGHT_PASSED"
-                else:
+                if not pf_ok:
                     priv["readiness_status"] = "WORLD_IMPLEMENTED"
+                elif fault_spec.get("adapter_mode") == "MINISTORE_ADAPTER_REQUIRED":
+                    priv["readiness_status"] = "BLOCKED_RUNTIME_ADAPTER"
+                elif tid in smoke_set:
+                    priv["readiness_status"] = "READY"
+                else:
+                    priv["readiness_status"] = "PREFLIGHT_PASSED"
 
             public_tasks.append(pub)
             private_contracts.append(priv)
 
+    # Section 22: Sort by opaque hex task_id so file order leaks ZERO suite, root, or arm info!
+    public_tasks.sort(key=lambda t: t["task_id"])
+    private_contracts.sort(key=lambda c: c["task_id"])
+
     pub_path = out / "public_tasks_v3.jsonl"
-    pub_path.write_text(
-        "\n".join(json.dumps(t, ensure_ascii=False, sort_keys=True) for t in public_tasks) + "\n",
-        encoding="utf-8",
+    pub_path.write_bytes(
+        ("\n".join(json.dumps(t, ensure_ascii=False, sort_keys=True) for t in public_tasks) + "\n").encode("utf-8")
     )
     priv_dev_val = [c for c in private_contracts if c["split"] in ("development", "validation")]
     priv_locked = [c for c in private_contracts if c["split"] in ("locked_test", "open_world_challenge")]
     dev_val_path = out / "evaluator_private_dev_val.jsonl"
     locked_path = out / "evaluator_private_locked.jsonl"
-    dev_val_path.write_text(
-        "\n".join(json.dumps(c, ensure_ascii=False, sort_keys=True) for c in priv_dev_val) + "\n",
-        encoding="utf-8",
+    dev_val_path.write_bytes(
+        ("\n".join(json.dumps(c, ensure_ascii=False, sort_keys=True) for c in priv_dev_val) + "\n").encode("utf-8")
     )
-    locked_path.write_text(
-        "\n".join(json.dumps(c, ensure_ascii=False, sort_keys=True) for c in priv_locked) + "\n",
-        encoding="utf-8",
+    locked_path.write_bytes(
+        ("\n".join(json.dumps(c, ensure_ascii=False, sort_keys=True) for c in priv_locked) + "\n").encode("utf-8")
     )
 
     # Full artifact hashing (Section 31: public, private, worlds, sources, schemas, versions!)

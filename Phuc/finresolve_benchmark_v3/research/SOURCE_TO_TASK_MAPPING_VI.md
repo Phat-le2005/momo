@@ -1,13 +1,7 @@
-# ÁNH XẠ NGUỒN NGHIÊN CỨU SANG TASK — BENCHMARK V3 (finresolve_benchmark_v3.1.0)
+# ÁNH XẠ NGUỒN NGHIÊN CỨU SANG TASK — BENCHMARK V3 (finresolve_benchmark_v3.2.0)
 
-## 1. Tổng hợp khảo sát và lựa chọn nguồn
-
-- **Tổng số nguồn khảo sát:** `28` nguồn công khai (verified trực tiếp qua GitHub API / HTTP trong `research/SOURCE_ACCESS_LOG.jsonl`).
-- **Nguồn VERIFIED & ACCEPTED:** `0` nguồn.
-- **Nguồn bị loại / không khả dụng (`SOURCE_UNAVAILABLE`):** `MoMo v3` (HTTP 403), `VNPAY Sandbox` (SSL `CERTIFICATE_VERIFY_FAILED`), `Olist` (chưa tải về).
-- **Số root scenario V3 chấp nhận:** `64` (sinh `128` task có cặp đối chứng counterfactual trên 8 suite, giữ nguyên 600 task Financial Core V2).
-
-## 2. Bảng truy xuất Root Scenario → Nguồn gốc
+- **Tổng nguồn khảo sát:** `28` (`23` `ACCEPTED`, `0` methodology/workload only, `2` `PARTIALLY_VERIFIED`, `3` `SOURCE_UNAVAILABLE`).
+- **Số root scenario V3:** `64` (`128` tasks, `42` unique canonical semantic signatures).
 
 | Root Group ID | Suite | Source ID | Upstream Task ID | Scenario gốc | File / Section gốc | Provenance Type |
 |---|---|---|---|---|---|---|

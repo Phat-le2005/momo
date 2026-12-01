@@ -1,12 +1,11 @@
-# DATASET VALIDATION REPORT — BENCHMARK V3 (finresolve_benchmark_v3.1.0)
+# DATASET VALIDATION REPORT (finresolve_benchmark_v3.2.0)
 
 - **Validation Passed:** `True`
-- **Total Assertions Checked:** `1340`
-- **World Preflight Checks Passed:** `122`
+- **JSON Schema Validator:** `jsonschema.Draft202012Validator`
+- **Total Assertions Checked:** `1343`
+- **World Preflight Checks Passed:** `125`
 - **Errors:** `0`
 - **Tasks Checked:** `128` across `64` root groups
 - **Cross-Split Root-Group Contamination:** `0`
-- **Public/Private Ground-Truth, Split, Suite & Canary Leakage:** `0`
-- **Unavailable/Rejected Sources Referenced:** `0`
-- **Manifest Artifact Hashes Tracked:** `6`
-- **Public Tasks SHA256:** `51bde50681c06a43a89fdb19cfa40c8d4a35da4b999a45a551dcbd216fe6617c`
+- **Public/Private Leakage:** `0`
+- **Public Tasks SHA256:** `0c64164d47b5bb27d0cb0b92ec3250f4fdf3c53b789c5b848ab7d2c001ef7a4c`

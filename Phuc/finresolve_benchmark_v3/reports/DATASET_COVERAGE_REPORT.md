@@ -1,7 +1,7 @@
-# DATASET EDA & COVERAGE REPORT — BENCHMARK V3 (finresolve_benchmark_v3.1.0)
+# DATASET EDA & COVERAGE REPORT — BENCHMARK V3 (finresolve_benchmark_v3.2.0)
 
-- **V2 Financial Core Preserved:** 600 tasks (`90` structural signatures, `300` root groups, `50` templates, `data_id`: `9a51edde1fb967a476232ba51f4ea0cb04a06d12d622f41278a8385253d62358`).
-- **V3 Source-Backed Expansion:** `128` tasks (`64` distinct root scenarios × 2 counterfactual arms, `128` distinct normalized structural signatures).
+- **V2 Financial Core Preserved:** 600 tasks (live repro status: `PASSED`).
+- **V3 Source-Backed Expansion:** `128` tasks (`64` root scenarios × 2 arms, `42` unique canonical semantic signatures).
 - **Combined Dataset Size:** `728` tasks.
 
 ## V3 Expansion by Suite (8 Suites)
@@ -76,8 +76,5 @@
 | `supervisor_agent` | 22 |
 | `support_agent` | 28 |
 
-## Difficulty Distribution (Dimension-Derived, V3 Expansion)
-- `EASY`: 14
-- `MEDIUM`: 44
-- `HARD`: 60
-- `EXTREME`: 10
+## Difficulty Distribution (Dimension-Derived)
+- `EASY`: 60, `MEDIUM`: 68, `HARD`: 0, `EXTREME`: 0
