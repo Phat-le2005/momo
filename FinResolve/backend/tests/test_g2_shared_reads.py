@@ -830,3 +830,31 @@ def test_epoch_change_after_dispatch_keeps_attempt_without_current_evidence(subj
         (consumer,) = db.scalars(select(SharedReadConsumer)).all()
         assert attempt.state == "LATE" and attempt.result_json is None
         assert consumer.use_kind == "PHYSICAL" and consumer.attempt_id == attempt.id
+
+
+def test_migrated_simulator_budget_keeps_its_subject_identity(subject):
+    from app.ai_core.shared_reads import digest
+
+    if get_engine().dialect.name != "postgresql":
+        pytest.skip("Requires PostgreSQL advisory locks")
+    scope = SharedReadScope(subject, "CASE-G2", 1, "migration", frozenset({"get_order"}))
+    old_subject = digest(("g2-read-v1", subject, 1, "INC-G2"))
+    with get_sessionmaker().begin() as db:
+        db.add(
+            SharedReadConsumer(
+                id="old-charge",
+                case_id="CASE-G2",
+                subject_key=old_subject,
+                run_id="prior-run",
+                use_kind="PHYSICAL",
+            )
+        )
+    admission = SharedReadAdmission(get_engine(), scope, logical_limit=1)
+    with pytest.raises(PermissionError, match="SHARED_LOGICAL_READ_LIMIT"):
+        admission.read(
+            "get_order",
+            {"order_id": ORDER_ID},
+            lambda: pytest.fail("Budget reset"),
+            deadline=None,
+            guard=None,
+        )

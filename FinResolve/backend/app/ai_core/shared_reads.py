@@ -146,15 +146,15 @@ class SharedReadScope:
             )
         else:
             raise PermissionError("SHARED_READ_SCOPE_UNAVAILABLE")
-        return digest(
-            (
-                "g2-read-v1",
-                self.session_id,
-                epoch,
-                model_budget_subject(db, self.session_id, case.id),
-                source,
-            )
+        subject = (
+            "g2-read-v1",
+            self.session_id,
+            epoch,
+            model_budget_subject(db, self.session_id, case.id),
         )
+        # Preserve existing simulator accounting when the cache contract
+        # changes. Commerce adds a binding partition to its read identity.
+        return digest(subject if self.source_system == "SIMULATOR" else (*subject, source))
 
 
 class SharedReadAdmission:
