@@ -38,6 +38,8 @@ class ExecutionSpan:
     span_id: str
     parent_span_id: str | None
     linked_span_ids: list[str] = field(default_factory=list)
+    depends_on_span_ids: list[str] = field(default_factory=list)
+    clock_domain: str = "LOCAL_MONOTONIC"
     component_id: str = ""
     component_type: str = ""
     agent_id: str | None = None
@@ -261,36 +263,83 @@ def compute_latency_breakdown(spans: list[ExecutionSpan | dict[str, Any]]) -> di
     leaf_union_ms = _interval_union_ms(leaf_intervals)
     parallel_overlap_ms = round(max(0.0, leaf_sum_ms - leaf_union_ms), 3)
 
-    # Critical path: longest root-to-leaf duration chain in the span tree
-    roots = [s for s in ai_spans if not s.get("parent_span_id") or str(s["parent_span_id"]) not in span_by_id]
+    # Dependency-based DAG Critical Path Analysis (Prompt 18.2 Section 14)
+    # Check clock domain alignment first: cross-process unaligned clocks -> CRITICAL_PATH_UNKNOWN
+    clock_domains = {str(s.get("clock_domain") or "LOCAL_MONOTONIC") for s in ai_spans}
+    if len(clock_domains) > 1 or any("UNALIGNED" in cd for cd in clock_domains):
+        return {
+            "ai_end_to_end_ms": ai_e2e_ms,
+            "critical_path_status": "CRITICAL_PATH_UNKNOWN",
+            "critical_path_ms": None,
+            "sum_of_leaf_durations_ms": round(leaf_sum_ms, 3),
+            "parallel_overlap_ms": parallel_overlap_ms,
+            "queue_overhead_ms": round(queue_total_ms, 3),
+            "setup_excluded_ms": setup_ms,
+            "by_component": comp_agg,
+            "critical_path_span_ids": [],
+            "clock_alignment_note": f"Multiple/unaligned clock domains detected ({sorted(clock_domains)}); critical path marked CRITICAL_PATH_UNKNOWN.",
+        }
 
-    def _longest_chain(node: dict[str, Any]) -> tuple[float, list[str]]:
-        nid = str(node["span_id"])
-        kids = children_by_parent.get(nid, [])
-        if not kids:
-            dur = round(max(0, int(node["end_monotonic_ns"]) - int(node["start_monotonic_ns"])) / 1_000_000.0, 3)
-            return dur, [nid]
-        best_child_dur = 0.0
-        best_child_path: list[str] = []
-        for k in kids:
-            cdur, cpath = _longest_chain(k)
-            if cdur >= best_child_dur:
-                best_child_dur = cdur
-                best_child_path = cpath
-        # Critical path length through this node is max(node duration, longest child chain)
-        node_dur = round(max(0, int(node["end_monotonic_ns"]) - int(node["start_monotonic_ns"])) / 1_000_000.0, 3)
-        return max(node_dur, best_child_dur), [nid, *best_child_path]
+    # Build dependency graph from explicit `depends_on_span_ids` OR leaf-level sequential ordering
+    # Leaf spans represent actual work; parent containers wrap their children.
+    leaf_spans = [s for s in ai_spans if not children_by_parent.get(str(s["span_id"]))]
+    leaf_by_id = {str(s["span_id"]): s for s in leaf_spans}
+
+    # Memoized longest dependency path across leaf spans (uses explicit `depends_on_span_ids`
+    # when provided; falls back to earliest-predecessor non-overlapping finish->start edges)
+    memo: dict[str, tuple[float, list[str]]] = {}
+
+    def _span_dur_ms(node: dict[str, Any]) -> float:
+        return round(max(0, int(node["end_monotonic_ns"]) - int(node["start_monotonic_ns"])) / 1_000_000.0, 3)
+
+    def _dag_longest(sid: str, visiting: set[str]) -> tuple[float, list[str]]:
+        if sid in memo:
+            return memo[sid]
+        node = leaf_by_id[sid]
+        dur = _span_dur_ms(node)
+        if sid in visiting:
+            return dur, [sid]
+        visiting.add(sid)
+
+        deps = [str(d) for d in (node.get("depends_on_span_ids") or []) if str(d) in leaf_by_id]
+        if not deps:
+            # Implicit sequential dependency: latest non-overlapping predecessor in same parent
+            n_start = int(node["start_monotonic_ns"])
+            p_id = node.get("parent_span_id")
+            preds = [
+                str(o["span_id"])
+                for o in leaf_spans
+                if str(o["span_id"]) != sid
+                and o.get("parent_span_id") == p_id
+                and int(o["end_monotonic_ns"]) <= n_start
+            ]
+            if preds:
+                latest_pred = max(preds, key=lambda x: int(leaf_by_id[x]["end_monotonic_ns"]))
+                deps = [latest_pred]
+
+        best_prev_dur = 0.0
+        best_prev_path: list[str] = []
+        for dep_id in deps:
+            pdur, ppath = _dag_longest(dep_id, visiting)
+            if pdur >= best_prev_dur:
+                best_prev_dur = pdur
+                best_prev_path = ppath
+        visiting.discard(sid)
+        res = (round(best_prev_dur + dur, 3), [*best_prev_path, sid])
+        memo[sid] = res
+        return res
 
     crit_ms = 0.0
     crit_ids: list[str] = []
-    for r in roots:
-        rdur, rpath = _longest_chain(r)
-        if rdur >= crit_ms:
-            crit_ms = rdur
-            crit_ids = rpath
+    for lsid in leaf_by_id:
+        ldur, lpath = _dag_longest(lsid, set())
+        if ldur >= crit_ms:
+            crit_ms = ldur
+            crit_ids = lpath
 
     return {
         "ai_end_to_end_ms": ai_e2e_ms,
+        "critical_path_status": "COMPUTED",
         "critical_path_ms": round(crit_ms, 3),
         "sum_of_leaf_durations_ms": round(leaf_sum_ms, 3),
         "parallel_overlap_ms": parallel_overlap_ms,
@@ -298,5 +347,5 @@ def compute_latency_breakdown(spans: list[ExecutionSpan | dict[str, Any]]) -> di
         "setup_excluded_ms": setup_ms,
         "by_component": comp_agg,
         "critical_path_span_ids": crit_ids,
-        "clock_alignment_note": "In-process monotonic clock (perf_counter_ns); cross-process correlation uses trace_id/parent_span_id.",
+        "clock_alignment_note": "In-process monotonic clock (perf_counter_ns); dependency-based DAG critical path computed.",
     }

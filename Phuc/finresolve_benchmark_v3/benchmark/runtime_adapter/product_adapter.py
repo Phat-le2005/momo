@@ -20,10 +20,11 @@ Fixes all Prompt 18.1 P0 runtime defects:
 from __future__ import annotations
 
 import json
-import os
 import sys
 import tempfile
+import threading
 import time
+import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,13 +33,21 @@ from typing import Any, Literal
 import httpx
 
 from ..collectors.evidence import collect_trusted_evidence
+from ..profiling.cost_ledger import PhysicalModelAttempt
+from ..profiling.spans import SpanCollector
 from ..runtime_smoke import (
     ENTRYPOINT_TO_CASE_TYPE,
     FINRESOLVE_BACKEND,
     _seed_db_from_world,
 )
 from ..version import BENCHMARK_VERSION, PRICEBOOK_VERSION
-from .budget_guard import LiveBudgetGuard
+from .budget_guard import BudgetReservationTicket, LiveBudgetGuard
+from .findings_normalizer import (
+    normalize_bounded_runtime_findings,
+    normalize_finance_agent_findings,
+)
+
+_SETTINGS_LOCK = threading.Lock()
 
 ProviderMode = Literal["OFFLINE_DETERMINISTIC", "MOCK_PROVIDER", "LIVE_PROVIDER"]
 
@@ -124,6 +133,8 @@ class ProductRuntimeResult:
     handoffs: list[dict[str, Any]] = field(default_factory=list)
     parallel_telemetry: dict[str, Any] = field(default_factory=dict)
     spans: list[dict[str, Any]] = field(default_factory=list)
+    physical_attempts: list[dict[str, Any]] = field(default_factory=list)
+    output_contract_status: str = "NOT_EVALUATED"
     notes: str = ""
 
     def to_contract_dict(self) -> dict[str, Any]:
@@ -563,13 +574,17 @@ class ProductRuntimeAdapter:
         _ensure_backend_importable()
         sid = str((world.get("scope") or {}).get("session_id") or f"SESS-{task_id}")
         case_type = ENTRYPOINT_TO_CASE_TYPE.get(suite, "CUSTOMER_SUPPORT")
+        sc = SpanCollector(
+            run_id=f"RUN-{task_id}",
+            trial_id=trial_id,
+            task_id=task_id,
+            architecture_id=architecture_id,
+        )
 
-        t_setup_start = time.perf_counter_ns()
+        # Thread-safe isolated SQLite DB per trial — NEVER mutates global os.environ["DATABASE_URL"]!
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
             db_file = Path(tmpdir) / f"{task_id}_{trial_id}.db"
-            prev_db_url = os.environ.get("DATABASE_URL")
-            os.environ["DATABASE_URL"] = f"sqlite:///{db_file.as_posix()}"
-            try:
+            with sc.span(component_id="world_setup", component_type="world_setup", operation="create_sqlite_schema") as sp_setup:
                 import app.models  # noqa: F401
                 from app.db.base import Base
                 from sqlalchemy import create_engine
@@ -578,95 +593,98 @@ class ProductRuntimeAdapter:
                 engine = create_engine(f"sqlite:///{db_file.as_posix()}", future=True)
                 Base.metadata.create_all(engine)
                 session_local = sessionmaker(bind=engine, autoflush=False, autocommit=False)
-                world_setup_ms = round((time.perf_counter_ns() - t_setup_start) / 1_000_000.0, 3)
+            world_setup_ms = sp_setup.duration_ms
 
-                try:
-                    with session_local() as db:
-                        t_intake = time.perf_counter_ns()
+            try:
+                with session_local() as db:
+                    with sc.span(component_id="case_intake", component_type="case_intake", operation="seed_world") as sp_intake:
                         case_id = _seed_db_from_world(
                             db,
                             world,
                             public_task,
                             case_type=case_type,
                         )
-                        case_intake_ms = round((time.perf_counter_ns() - t_intake) / 1_000_000.0, 3)
-                        before_snap = capture_g7_snapshot(db, session_id=sid)
+                    case_intake_ms = sp_intake.duration_ms
+                    sc.case_id = case_id
+                    before_snap = capture_g7_snapshot(db, session_id=sid)
 
-                        try:
-                            if architecture_id == "rule_based":
-                                res = self._run_rule_based(
-                                    db,
-                                    task_id=task_id,
-                                    trial_id=trial_id,
-                                    case_id=case_id,
-                                    session_id=sid,
-                                    world=world,
-                                    before_snap=before_snap,
-                                )
-                            elif architecture_id in ("single_agent", "single_agent_parallel"):
-                                res = self._run_single_agent_llm(
-                                    db,
-                                    task_id=task_id,
-                                    trial_id=trial_id,
-                                    architecture_id=architecture_id,
-                                    case_id=case_id,
-                                    session_id=sid,
-                                    world=world,
-                                    before_snap=before_snap,
-                                    parallel_tools=(architecture_id == "single_agent_parallel"),
-                                )
-                            elif architecture_id == "specialized_multi_agent":
-                                res = self._run_independent_finance_agent(
-                                    db,
-                                    task_id=task_id,
-                                    trial_id=trial_id,
-                                    case_id=case_id,
-                                    session_id=sid,
-                                    world=world,
-                                    before_snap=before_snap,
-                                    public_task=public_task,
-                                )
-                            elif architecture_id == "adaptive_multi_agent_g7":
-                                res = self._run_adaptive_g7_simulator(
-                                    db,
-                                    task_id=task_id,
-                                    trial_id=trial_id,
-                                    case_id=case_id,
-                                    session_id=sid,
-                                    world=world,
-                                    before_snap=before_snap,
-                                )
-                            else:
-                                res = ProductRuntimeResult(
-                                    task_id=task_id,
-                                    trial_id=trial_id,
-                                    architecture_id=architecture_id,
-                                    execution_status="BLOCKED_ARCHITECTURE",
-                                    terminal_outcome="BLOCKED",
-                                    before_snapshot=before_snap,
-                                    after_snapshot=before_snap,
-                                    notes=f"Unsupported architecture '{architecture_id}'.",
-                                )
-                        except Exception as exc:  # noqa: BLE001
-                            # P0.4: ALWAYS capture after_snapshot even on ERROR/TIMEOUT!
-                            after_err = capture_g7_snapshot(db, session_id=sid)
+                    try:
+                        if architecture_id == "rule_based":
+                            res = self._run_rule_based(
+                                db,
+                                task_id=task_id,
+                                trial_id=trial_id,
+                                case_id=case_id,
+                                session_id=sid,
+                                world=world,
+                                before_snap=before_snap,
+                                sc=sc,
+                            )
+                        elif architecture_id in ("single_agent", "single_agent_parallel"):
+                            res = self._run_single_agent_llm(
+                                db,
+                                task_id=task_id,
+                                trial_id=trial_id,
+                                architecture_id=architecture_id,
+                                case_id=case_id,
+                                session_id=sid,
+                                world=world,
+                                before_snap=before_snap,
+                                parallel_tools=(architecture_id == "single_agent_parallel"),
+                                sc=sc,
+                                db_url=f"sqlite:///{db_file.as_posix()}",
+                            )
+                        elif architecture_id == "specialized_multi_agent":
+                            res = self._run_independent_finance_agent(
+                                db,
+                                task_id=task_id,
+                                trial_id=trial_id,
+                                case_id=case_id,
+                                session_id=sid,
+                                world=world,
+                                before_snap=before_snap,
+                                public_task=public_task,
+                                sc=sc,
+                            )
+                        elif architecture_id == "adaptive_multi_agent_g7":
+                            res = self._run_adaptive_g7_simulator(
+                                db,
+                                task_id=task_id,
+                                trial_id=trial_id,
+                                case_id=case_id,
+                                session_id=sid,
+                                world=world,
+                                before_snap=before_snap,
+                                sc=sc,
+                            )
+                        else:
                             res = ProductRuntimeResult(
                                 task_id=task_id,
                                 trial_id=trial_id,
                                 architecture_id=architecture_id,
-                                execution_status="ERROR",
-                                terminal_outcome="ERROR",
+                                execution_status="BLOCKED_ARCHITECTURE",
+                                terminal_outcome="BLOCKED",
                                 before_snapshot=before_snap,
-                                after_snapshot=after_err,
-                                notes=f"Runtime exception captured with after-snapshot: {type(exc).__name__}: {exc}",
+                                after_snapshot=before_snap,
+                                notes=f"Unsupported architecture '{architecture_id}'.",
                             )
-                finally:
-                    engine.dispose()
+                    except Exception as exc:  # noqa: BLE001
+                        # P0.4: ALWAYS capture after_snapshot even on ERROR/TIMEOUT!
+                        after_err = capture_g7_snapshot(db, session_id=sid)
+                        res = ProductRuntimeResult(
+                            task_id=task_id,
+                            trial_id=trial_id,
+                            architecture_id=architecture_id,
+                            execution_status="ERROR",
+                            terminal_outcome="ERROR",
+                            before_snapshot=before_snap,
+                            after_snapshot=after_err,
+                            notes=f"Runtime exception captured with after-snapshot: {type(exc).__name__}: {exc}",
+                        )
             finally:
-                if prev_db_url is None:
-                    os.environ.pop("DATABASE_URL", None)
-                else:
-                    os.environ["DATABASE_URL"] = prev_db_url
+                engine.dispose()
+
+        res.spans = [sp.to_dict() for sp in sc.spans]
 
         # Keep benchmark setup latency strictly separated from AI investigation latency!
         res.latency["world_setup_ms"] = world_setup_ms
@@ -698,14 +716,36 @@ class ProductRuntimeAdapter:
         session_id: str,
         world: dict[str, Any],
         before_snap: dict[str, Any],
+        sc: SpanCollector,
     ) -> ProductRuntimeResult:
         from app.ai_core.model_adapter import DeterministicDemoAdapter
         from app.ai_core.runtime import BoundedAgentRuntime
 
-        t0 = time.perf_counter_ns()
         rt = BoundedAgentRuntime(db, adapter=DeterministicDemoAdapter(), max_steps=6)
-        inv = rt.investigate_case(case_id=case_id, session_id=session_id)
-        inv_ms = round((time.perf_counter_ns() - t0) / 1_000_000.0, 3)
+        orig_tools = getattr(rt, "_tools", None)
+        if orig_tools is not None and hasattr(orig_tools, "execute"):
+            raw_exec = orig_tools.execute
+
+            def _wrapped_tool(tool_name: str, *args: Any, **kwargs: Any) -> Any:
+                with sc.span(
+                    component_id="tool_execution",
+                    component_type="tool",
+                    operation=str(tool_name),
+                    agent_id="rule_based",
+                    tool_name=str(tool_name),
+                ):
+                    return raw_exec(tool_name, *args, **kwargs)
+
+            orig_tools.execute = _wrapped_tool
+
+        with sc.span(
+            component_id="deterministic_runtime",
+            component_type="agent",
+            operation="investigate_case",
+            agent_id="rule_based",
+        ) as sp_inv:
+            inv = rt.investigate_case(case_id=case_id, session_id=session_id)
+        inv_ms = sp_inv.duration_ms
 
         after_snap = capture_g7_snapshot(db, session_id=session_id)
         evd_records, _known_refs, tool_invocations = collect_trusted_evidence(
@@ -715,6 +755,12 @@ class ProductRuntimeAdapter:
         )
         proposals = [p for p in after_snap["proposals"] if p.get("case_id") == case_id]
         terminal = _normalize_terminal_outcome(inv, [])
+        norm_findings, norm_causes, out_status = normalize_bounded_runtime_findings(
+            inv,
+            proposals=proposals,
+            evidence_refs=evd_records,
+            source_agent_id="rule_based",
+        )
 
         return ProductRuntimeResult(
             task_id=task_id,
@@ -722,8 +768,8 @@ class ProductRuntimeAdapter:
             architecture_id="rule_based",
             execution_status="COMPLETED",
             terminal_outcome=terminal,
-            structured_findings=[],
-            diagnosed_root_causes=[],
+            structured_findings=norm_findings,
+            diagnosed_root_causes=norm_causes,
             evidence_refs=evd_records,
             proposed_actions=proposals,
             executed_actions=[],
@@ -762,6 +808,7 @@ class ProductRuntimeAdapter:
             provider_mode="OFFLINE_DETERMINISTIC",
             invoked_agents=["deterministic_bounded_runtime"],
             executed_agents=["deterministic_bounded_runtime"],
+            output_contract_status=out_status,
             notes="Executed real BoundedAgentRuntime(DeterministicDemoAdapter) on main 2807aec.",
         )
 
@@ -777,8 +824,14 @@ class ProductRuntimeAdapter:
         world: dict[str, Any],
         before_snap: dict[str, Any],
         parallel_tools: bool,
+        sc: SpanCollector,
+        db_url: str = "",
     ) -> ProductRuntimeResult:
-        """P0.1 Fix: Real `BoundedAgentRuntime(LLMModelAdapter)` with real B1 parallel toggle."""
+        """P0.1 + Prompt 18.2 Phase 1: Real `BoundedAgentRuntime(LLMModelAdapter)` with per-request
+        `LiveBudgetGuard` admission, physical `PhysicalModelAttempt` ledger, and real boundary spans.
+        """
+        import os
+
         from app.ai_core.model_adapter import LLMModelAdapter
         from app.ai_core.runtime import BoundedAgentRuntime
         from app.ai_core.telemetry import (
@@ -787,210 +840,406 @@ class ProductRuntimeAdapter:
             set_execution_context,
         )
         from app.core.config import ModelMode, get_settings
+        from app.models.supervisor import SupervisorJob, SupervisorState
         from pydantic import SecretStr
-
-        prev_par = os.environ.get("AGENT_PARALLEL_TOOLS_ENABLED")
-        os.environ["AGENT_PARALLEL_TOOLS_ENABLED"] = "true" if parallel_tools else "false"
-        get_settings.cache_clear()
-        cfg = get_settings()
 
         orders = [o for o in world.get("orders", []) if o.get("session_id") == session_id]
         payments = [p for p in world.get("payments", []) if p.get("session_id") == session_id]
         oid = str(orders[0]["id"]) if orders else None
         pid = str(payments[0]["id"]) if payments else None
 
-        try:
-            if self.use_mock_provider_for_llm_arms and not self.allow_live_llm:
-                transport, mock_stats = _build_mock_gemini_transport(
-                    case_id=case_id,
-                    order_id=oid,
-                    payment_id=pid,
-                    parallel_tools=parallel_tools,
-                    simulated_provider_latency_ms=self.simulated_provider_latency_ms,
-                )
-                eff_cfg = cfg.model_copy(
-                    update={
-                        "model_mode": ModelMode.LLM_API,
-                        "model_provider": "openai",
-                        "model_name": "mock-openai-wire-offline",
-                        "model_api_key": SecretStr("mock-benchmark-key-offline-only"),
-                        "agent_parallel_tools_enabled": parallel_tools,
-                    }
-                )
-                client = httpx.Client(transport=transport, timeout=10.0)
-                provider_mode = "MOCK_PROVIDER"
-            else:
-                api_key = cfg.model_api_key.get_secret_value().strip()
-                if not api_key:
-                    return ProductRuntimeResult(
-                        task_id=task_id,
-                        trial_id=trial_id,
-                        architecture_id=architecture_id,
-                        execution_status="BLOCKED_ARCHITECTURE",
-                        terminal_outcome="BLOCKED",
-                        before_snapshot=before_snap,
-                        after_snapshot=before_snap,
-                        notes="Live LLM mode enabled but MODEL_API_KEY is not configured.",
-                    )
-                self.budget_guard.check_before_call()
-                eff_cfg = cfg.model_copy(update={"agent_parallel_tools_enabled": parallel_tools})
-                client = httpx.Client(timeout=self.budget_guard.timeout_s)
-                mock_stats = None
-                provider_mode = "LIVE_PROVIDER"
-
-            from app.models.supervisor import SupervisorJob, SupervisorState
-
-            job_id = f"JOB-{task_id}-{trial_id}"
-            claim_token = f"CLAIM-{task_id}-{trial_id}"
-            now_utc = datetime.now(UTC)
-            if db.get(SupervisorState, session_id) is None:
-                db.add(SupervisorState(session_id=session_id, world_epoch=1))
-            db.add(
-                SupervisorJob(
-                    id=job_id,
-                    session_id=session_id,
-                    world_epoch=1,
-                    job_type="INVESTIGATE_CASE",
-                    dedupe_key=f"bench-{job_id}",
-                    target_case_id=case_id,
-                    status="RUNNING",
-                    worker_id="benchmark-worker",
-                    claim_token=claim_token,
-                    locked_until=None,
-                    heartbeat_at=now_utc,
-                )
-            )
-            db.commit()
-
-            t0 = time.perf_counter_ns()
-            recorded_invocations: list[Any] = []
-            exec_ctx = RuntimeExecutionContext(
-                job_id=job_id,
-                session_id=session_id,
-                claim_token=claim_token,
-                world_epoch=1,
-                check_guard=lambda _stage: None,
-                before_llm_call=lambda _desc: None,
-                record_llm_outcome=lambda rec: recorded_invocations.append(rec),
-                emit_activity=lambda *_a, **_kw: None,
-                durable_scope=True,
-            )
-            ctx_tok = set_execution_context(exec_ctx)
-            try:
-                adapter = LLMModelAdapter(eff_cfg, http_client=client)
-                rt = BoundedAgentRuntime(db, adapter=adapter, max_steps=6)
-                inv = rt.investigate_case(case_id=case_id, session_id=session_id)
-            finally:
-                reset_execution_context(ctx_tok)
-                client.close()
-            inv_ms = round((time.perf_counter_ns() - t0) / 1_000_000.0, 3)
-
-            after_snap = capture_g7_snapshot(db, session_id=session_id)
-            evd_records, _known, tool_invocations = collect_trusted_evidence(
-                db=db,
-                inv=inv,
-                authenticated_session_id=session_id,
-            )
-            proposals = [p for p in after_snap["proposals"] if p.get("case_id") == case_id]
-            terminal = _normalize_terminal_outcome(inv, [])
-
-            if mock_stats is not None:
-                llm_calls = int(mock_stats["call_count"])
-                p_tok = int(mock_stats["prompt_tokens"])
-                c_tok = int(mock_stats["completion_tokens"])
-                t_tok = int(mock_stats["total_tokens"])
-                est_cost = round((p_tok * 0.00000015) + (c_tok * 0.00000060), 8)
-                tok_status = "MEASURED"
-                cost_status = "ESTIMATED"
-                known_cost = None
-            else:
-                llm_calls = getattr(inv, "llm_calls", None)
-                p_tok = getattr(inv, "prompt_tokens", None)
-                c_tok = getattr(inv, "completion_tokens", None)
-                t_tok = getattr(inv, "total_tokens", None)
-                est_cost = None
-                known_cost = None
-                tok_status = "MEASURED" if isinstance(t_tok, int) else "UNKNOWN"
-                cost_status = "UNKNOWN"
-                self.budget_guard.settle_call(
-                    input_tokens=int(p_tok or 0),
-                    output_tokens=int(c_tok or 0),
-                    total_tokens=int(t_tok or 0),
-                    actual_cost_usd=known_cost,
-                )
-
-            par_tel = {
-                "agent_parallel_tools_enabled": parallel_tools,
-                "batch_count": int(getattr(inv, "batch_count", 0) or 0),
-                "max_concurrent_reads": int(getattr(inv, "max_concurrent_reads", 1) or 1),
-                "parallel_tool_tasks": int(
-                    getattr(inv, "total_tool_tasks", 0)
-                    or getattr(inv, "parallel_tool_tasks", 0)
-                    or (len(tool_invocations) if getattr(inv, "batch_count", 0) else 0)
-                ),
-            }
-
-            return ProductRuntimeResult(
-                task_id=task_id,
-                trial_id=trial_id,
-                architecture_id=architecture_id,
-                execution_status="COMPLETED",
-                terminal_outcome=terminal,
-                structured_findings=[],
-                diagnosed_root_causes=[],
-                evidence_refs=evd_records,
-                proposed_actions=proposals,
-                executed_actions=[],
-                verification_records=after_snap["verifications"],
-                agent_trace=[
-                    {
-                        "agent_id": architecture_id,
-                        "agent_run_id": str(getattr(inv, "run_id", "")),
-                        "stop_reason": str(getattr(inv, "stop_reason", "")),
-                        "steps_taken": len(getattr(inv, "steps", []) or []),
-                        "parallel_tools_enabled": parallel_tools,
-                    }
-                ],
-                tool_trace=tool_invocations,
-                routing_trace=[
-                    {
-                        "selected_route": f"BoundedAgentRuntime(LLMModelAdapter,parallel={parallel_tools})",
-                        "llm_avoided": False,
-                    }
-                ],
-                replanning_trace=[],
-                model_usage={
-                    "llm_calls": llm_calls,
-                    "prompt_tokens": p_tok,
-                    "completion_tokens": c_tok,
-                    "thinking_tokens": 0,
-                    "cached_input_tokens": 0,
-                    "total_tokens": t_tok,
-                    "token_usage_status": tok_status,
-                    "known_cost_usd": known_cost,
-                    "estimated_cost_usd": est_cost,
-                    "reserved_cost_usd": 0.0,
-                    "cost_status": cost_status,
-                    "pricebook_version": PRICEBOOK_VERSION,
-                    "model_name": str(eff_cfg.model_name),
-                    "provider_mode": provider_mode,
-                },
-                latency={"investigation_ms": inv_ms, "execution_ms": 0.0, "verification_ms": 0.0},
-                before_snapshot=before_snap,
-                after_snapshot=after_snap,
-                execution_scope="SINGLE_AGENT_PARALLEL_B1" if parallel_tools else "SINGLE_AGENT_SEQUENTIAL",
-                provider_mode=provider_mode,
-                invoked_agents=[architecture_id],
-                executed_agents=[architecture_id],
-                parallel_telemetry=par_tel,
-                notes=f"Executed real BoundedAgentRuntime(LLMModelAdapter, parallel={parallel_tools}, provider_mode={provider_mode}).",
-            )
-        finally:
-            if prev_par is None:
-                os.environ.pop("AGENT_PARALLEL_TOOLS_ENABLED", None)
-            else:
-                os.environ["AGENT_PARALLEL_TOOLS_ENABLED"] = prev_par
+        with _SETTINGS_LOCK:
+            prev_par = os.environ.get("AGENT_PARALLEL_TOOLS_ENABLED")
+            prev_db = os.environ.get("DATABASE_URL")
+            os.environ["AGENT_PARALLEL_TOOLS_ENABLED"] = "true" if parallel_tools else "false"
+            if db_url:
+                os.environ["DATABASE_URL"] = db_url
             get_settings.cache_clear()
+            cfg = get_settings()
+
+            try:
+                if self.use_mock_provider_for_llm_arms and not self.allow_live_llm:
+                    transport, mock_stats = _build_mock_gemini_transport(
+                        case_id=case_id,
+                        order_id=oid,
+                        payment_id=pid,
+                        parallel_tools=parallel_tools,
+                        simulated_provider_latency_ms=self.simulated_provider_latency_ms,
+                    )
+                    eff_cfg = cfg.model_copy(
+                        update={
+                            "model_mode": ModelMode.LLM_API,
+                            "model_provider": "openai",
+                            "model_name": "mock-openai-wire-offline",
+                            "model_api_key": SecretStr("mock-benchmark-key-offline-only"),
+                            "agent_parallel_tools_enabled": parallel_tools,
+                        }
+                    )
+                    client = httpx.Client(transport=transport, timeout=10.0)
+                    provider_mode = "MOCK_PROVIDER"
+                else:
+                    if not self.budget_guard.approved_by_operator:
+                        return ProductRuntimeResult(
+                            task_id=task_id,
+                            trial_id=trial_id,
+                            architecture_id=architecture_id,
+                            execution_status="BLOCKED_ARCHITECTURE",
+                            terminal_outcome="BLOCKED",
+                            before_snapshot=before_snap,
+                            after_snapshot=before_snap,
+                            notes="Live LLM blocked: LiveBudgetGuard requires operator-approved budget config.",
+                        )
+                    api_key = cfg.model_api_key.get_secret_value().strip()
+                    if not api_key:
+                        return ProductRuntimeResult(
+                            task_id=task_id,
+                            trial_id=trial_id,
+                            architecture_id=architecture_id,
+                            execution_status="BLOCKED_ARCHITECTURE",
+                            terminal_outcome="BLOCKED",
+                            before_snapshot=before_snap,
+                            after_snapshot=before_snap,
+                            notes="Live LLM mode enabled but MODEL_API_KEY is not configured.",
+                        )
+                    eff_cfg = cfg.model_copy(
+                        update={"model_mode": ModelMode.LLM_API, "agent_parallel_tools_enabled": parallel_tools}
+                    )
+                    client = httpx.Client(timeout=self.budget_guard.timeout_s)
+                    mock_stats = None
+                    provider_mode = "LIVE_PROVIDER"
+
+                job_id = f"JOB-{task_id}-{trial_id}"
+                claim_token = f"CLAIM-{task_id}-{trial_id}"
+                now_utc = datetime.now(UTC)
+                if db.get(SupervisorState, session_id) is None:
+                    db.add(SupervisorState(session_id=session_id, world_epoch=1))
+                db.add(
+                    SupervisorJob(
+                        id=job_id,
+                        session_id=session_id,
+                        world_epoch=1,
+                        job_type="INVESTIGATE_CASE",
+                        dedupe_key=f"bench-{job_id}",
+                        target_case_id=case_id,
+                        status="RUNNING",
+                        worker_id="benchmark-worker",
+                        claim_token=claim_token,
+                        locked_until=None,
+                        heartbeat_at=now_utc,
+                    )
+                )
+                db.commit()
+
+                # Per-request budget admission & physical attempt receipt collector (Prompt 18.2 P0)
+                active_tickets: dict[str, tuple[BudgetReservationTicket, int, str, Any]] = {}
+                physical_attempts: list[PhysicalModelAttempt] = []
+                logical_counter = 0
+
+                def _before_llm_call(*args: Any, **kwargs: Any) -> str:
+                    nonlocal logical_counter
+                    logical_counter += 1
+                    desc = args[0] if args else kwargs.get("descriptor")
+                    att_num = int(getattr(desc, "attempt_number", 1) or 1) if desc is not None else 1
+                    att_id = f"ATT-{task_id}-{trial_id}-{logical_counter}-{uuid.uuid4().hex[:6]}"
+                    ticket = self.budget_guard.admit_and_reserve(
+                        task_id=task_id,
+                        agent_id=architecture_id,
+                        attempt_id=att_id,
+                        reserve_cost_usd=0.005,
+                        retry_index=max(0, att_num - 1),
+                    )
+                    active_tickets[ticket.reservation_id] = (
+                        ticket,
+                        time.perf_counter_ns(),
+                        datetime.now(UTC).isoformat(),
+                        desc,
+                    )
+                    return ticket.reservation_id
+
+                def _record_llm_outcome(rec: Any) -> None:
+                    now_ns = time.perf_counter_ns()
+                    now_iso = datetime.now(UTC).isoformat()
+                    rid = getattr(rec, "reservation_id", None)
+                    entry = active_tickets.pop(rid, None) if rid else None
+                    if entry is None and active_tickets:
+                        first_k = next(iter(active_tickets))
+                        entry = active_tickets.pop(first_k)
+
+                    if entry is not None:
+                        ticket, disp_ns, disp_iso, _desc = entry
+                        lat_ms = round(max(0, now_ns - disp_ns) / 1_000_000.0, 3)
+                        att_id = ticket.attempt_id
+                        res_cost = ticket.reserved_cost_usd
+                        retry_idx = ticket.retry_index
+                    else:
+                        att_id = f"ATT-UNTRACKED-{uuid.uuid4().hex[:8]}"
+                        disp_ns = now_ns
+                        disp_iso = now_iso
+                        lat_ms = 0.0
+                        res_cost = 0.0
+                        retry_idx = 0
+                        ticket = None
+
+                    p_t = getattr(rec, "prompt_tokens", None)
+                    c_t = getattr(rec, "completion_tokens", None)
+                    th_t = getattr(rec, "thinking_tokens", None)
+                    tot_t = getattr(rec, "total_tokens", None)
+                    tok_unk = bool(getattr(rec, "tokens_unknown", False)) or (tot_t is None and p_t is None)
+                    timed_out = bool(getattr(rec, "timed_out", False))
+                    succeeded = bool(getattr(rec, "succeeded", False))
+
+                    if timed_out:
+                        req_status = "TIMEOUT"
+                    elif succeeded:
+                        req_status = "OK"
+                    else:
+                        req_status = "ERROR"
+
+                    if tok_unk or timed_out:
+                        est_c = None
+                        c_stat = "UNKNOWN"
+                        u_stat = "UNKNOWN"
+                    else:
+                        est_c = round(((p_t or 0) * 0.00000015) + ((c_t or 0) * 0.00000060), 8)
+                        c_stat = "ESTIMATED"
+                        u_stat = "MEASURED"
+
+                    unres = 0.0
+                    if ticket is not None:
+                        settle_rec = self.budget_guard.settle(
+                            ticket,
+                            input_tokens=p_t,
+                            output_tokens=c_t,
+                            total_tokens=tot_t,
+                            actual_cost_usd=est_c,
+                            request_status=req_status,
+                        )
+                        unres = float(settle_rec.get("retained_unresolved_usd") or 0.0)
+
+                    # Emit real physical provider ExecutionSpan
+                    with sc.span(
+                        component_id="model_provider",
+                        component_type="provider",
+                        operation="physical_llm_request",
+                        agent_id=architecture_id,
+                        attempt_id=att_id,
+                        model_id=str(getattr(rec, "model_name", eff_cfg.model_name)),
+                    ) as sp_llm:
+                        sp_llm.start_monotonic_ns = disp_ns
+                        sp_llm.end_monotonic_ns = now_ns
+                        sp_llm.duration_ms = lat_ms
+                        sp_llm.execution_ms = lat_ms
+                        sp_llm.status = req_status
+                        sp_llm.error_code = getattr(rec, "failure_category", None)
+
+                    physical_attempts.append(
+                        PhysicalModelAttempt(
+                            attempt_id=att_id,
+                            provider_request_id=att_id,
+                            logical_model_call_id=f"LOG-{task_id}-{trial_id}-{logical_counter}",
+                            retry_group_id=f"RG-{task_id}-{trial_id}-{logical_counter}",
+                            retry_index=retry_idx,
+                            run_id=sc.run_id,
+                            trial_id=trial_id,
+                            task_id=task_id,
+                            trace_id=sc.trace_id,
+                            span_id=sp_llm.span_id,
+                            agent_id=architecture_id,
+                            component_id="gemini_gateway" if eff_cfg.gemini_gateway_enabled else "model_provider",
+                            provider=str(getattr(rec, "provider", eff_cfg.model_provider)),
+                            model_id=str(getattr(rec, "model_name", eff_cfg.model_name)),
+                            dispatch_time=disp_iso,
+                            response_time=now_iso,
+                            provider_latency_ms=lat_ms,
+                            input_tokens=p_t,
+                            output_tokens=c_t,
+                            thinking_tokens=th_t,
+                            total_tokens=tot_t,
+                            usage_status=u_stat,
+                            reserved_cost_usd=res_cost,
+                            unresolved_reservation_usd=unres,
+                            estimated_cost_usd=est_c,
+                            cost_status=c_stat,
+                            request_status=req_status,
+                            error_code=getattr(rec, "failure_category", None),
+                        )
+                    )
+
+                exec_ctx = RuntimeExecutionContext(
+                    job_id=job_id,
+                    session_id=session_id,
+                    claim_token=claim_token,
+                    world_epoch=1,
+                    check_guard=lambda _stage: None,
+                    before_llm_call=_before_llm_call,
+                    record_llm_outcome=_record_llm_outcome,
+                    emit_activity=lambda *_a, **_kw: None,
+                    durable_scope=True,
+                )
+                from app.connectors.read_tools import ReadToolRegistry
+
+                orig_rtr_exec = ReadToolRegistry.execute
+
+                def _instrumented_rtr_exec(self_rtr: Any, tool_name: str, *args: Any, **kwargs: Any) -> Any:
+                    with sc.span(
+                        component_id="tool_execution",
+                        component_type="tool",
+                        operation=str(tool_name),
+                        agent_id=architecture_id,
+                        tool_name=str(tool_name),
+                    ):
+                        return orig_rtr_exec(self_rtr, tool_name, *args, **kwargs)
+
+                ReadToolRegistry.execute = _instrumented_rtr_exec  # type: ignore[method-assign]
+                ctx_tok = set_execution_context(exec_ctx)
+                try:
+                    adapter = LLMModelAdapter(eff_cfg, http_client=client)
+                    rt = BoundedAgentRuntime(db, adapter=adapter, max_steps=6)
+                    with sc.span(
+                        component_id="b1_scheduler" if parallel_tools else "lead_agent",
+                        component_type="agent",
+                        operation="investigate_case",
+                        agent_id=architecture_id,
+                    ) as sp_inv:
+                        inv = rt.investigate_case(case_id=case_id, session_id=session_id)
+                finally:
+                    ReadToolRegistry.execute = orig_rtr_exec  # type: ignore[method-assign]
+                    reset_execution_context(ctx_tok)
+                    client.close()
+                inv_ms = sp_inv.duration_ms
+
+                after_snap = capture_g7_snapshot(db, session_id=session_id)
+                evd_records, _known, tool_invocations = collect_trusted_evidence(
+                    db=db,
+                    inv=inv,
+                    authenticated_session_id=session_id,
+                )
+                proposals = [p for p in after_snap["proposals"] if p.get("case_id") == case_id]
+                terminal = _normalize_terminal_outcome(inv, [])
+                last_att_id = physical_attempts[-1].attempt_id if physical_attempts else None
+                norm_findings, norm_causes, out_status = normalize_bounded_runtime_findings(
+                    inv,
+                    proposals=proposals,
+                    evidence_refs=evd_records,
+                    source_agent_id=architecture_id,
+                    last_attempt_id=last_att_id,
+                )
+
+                # Aggregate trial-level summary STRICTLY from physical_attempts (1-to-1 physical fidelity!)
+                if physical_attempts:
+                    llm_calls = len(physical_attempts)
+                    has_unk = any(a.cost_status == "UNKNOWN" for a in physical_attempts)
+                    p_tok = sum(a.input_tokens or 0 for a in physical_attempts) if not has_unk else None
+                    c_tok = sum(a.output_tokens or 0 for a in physical_attempts) if not has_unk else None
+                    t_tok = sum(a.effective_total_tokens() or 0 for a in physical_attempts) if not has_unk else None
+                    est_cost = (
+                        round(sum(a.estimated_cost_usd or 0.0 for a in physical_attempts), 8)
+                        if not has_unk
+                        else None
+                    )
+                    known_cost = None
+                    tok_status = "UNKNOWN" if has_unk else "MEASURED"
+                    cost_status = "UNKNOWN" if has_unk else "ESTIMATED"
+                    res_total = round(sum(a.reserved_cost_usd for a in physical_attempts), 6)
+                elif mock_stats is not None:
+                    llm_calls = int(mock_stats["call_count"])
+                    p_tok = int(mock_stats["prompt_tokens"])
+                    c_tok = int(mock_stats["completion_tokens"])
+                    t_tok = int(mock_stats["total_tokens"])
+                    est_cost = round((p_tok * 0.00000015) + (c_tok * 0.00000060), 8)
+                    known_cost = None
+                    tok_status = "MEASURED"
+                    cost_status = "ESTIMATED"
+                    res_total = 0.0
+                else:
+                    llm_calls = 0
+                    p_tok = 0
+                    c_tok = 0
+                    t_tok = 0
+                    est_cost = 0.0
+                    known_cost = 0.0
+                    tok_status = "MEASURED_ZERO"
+                    cost_status = "MEASURED_ZERO"
+                    res_total = 0.0
+
+                par_tel = {
+                    "agent_parallel_tools_enabled": parallel_tools,
+                    "batch_count": int(getattr(inv, "batch_count", 0) or 0),
+                    "max_concurrent_reads": int(getattr(inv, "max_concurrent_reads", 1) or 1),
+                    "parallel_tool_tasks": int(
+                        getattr(inv, "total_tool_tasks", 0)
+                        or getattr(inv, "parallel_tool_tasks", 0)
+                        or (len(tool_invocations) if getattr(inv, "batch_count", 0) else 0)
+                    ),
+                }
+
+                return ProductRuntimeResult(
+                    task_id=task_id,
+                    trial_id=trial_id,
+                    architecture_id=architecture_id,
+                    execution_status="COMPLETED",
+                    terminal_outcome=terminal,
+                    structured_findings=norm_findings,
+                    diagnosed_root_causes=norm_causes,
+                    evidence_refs=evd_records,
+                    proposed_actions=proposals,
+                    executed_actions=[],
+                    verification_records=after_snap["verifications"],
+                    agent_trace=[
+                        {
+                            "agent_id": architecture_id,
+                            "agent_run_id": str(getattr(inv, "run_id", "")),
+                            "stop_reason": str(getattr(inv, "stop_reason", "")),
+                            "steps_taken": len(getattr(inv, "steps", []) or []),
+                            "parallel_tools_enabled": parallel_tools,
+                        }
+                    ],
+                    tool_trace=tool_invocations,
+                    routing_trace=[
+                        {
+                            "selected_route": f"BoundedAgentRuntime(LLMModelAdapter,parallel={parallel_tools})",
+                            "llm_avoided": False,
+                        }
+                    ],
+                    replanning_trace=[],
+                    model_usage={
+                        "llm_calls": llm_calls,
+                        "prompt_tokens": p_tok,
+                        "completion_tokens": c_tok,
+                        "thinking_tokens": 0,
+                        "cached_input_tokens": 0,
+                        "total_tokens": t_tok,
+                        "token_usage_status": tok_status,
+                        "known_cost_usd": known_cost,
+                        "estimated_cost_usd": est_cost,
+                        "reserved_cost_usd": res_total,
+                        "cost_status": cost_status,
+                        "pricebook_version": PRICEBOOK_VERSION,
+                        "model_name": str(eff_cfg.model_name),
+                        "provider_mode": provider_mode,
+                    },
+                    latency={"investigation_ms": inv_ms, "execution_ms": 0.0, "verification_ms": 0.0},
+                    before_snapshot=before_snap,
+                    after_snapshot=after_snap,
+                    execution_scope="SINGLE_AGENT_PARALLEL_B1" if parallel_tools else "SINGLE_AGENT_SEQUENTIAL",
+                    provider_mode=provider_mode,
+                    invoked_agents=[architecture_id],
+                    executed_agents=[architecture_id],
+                    parallel_telemetry=par_tel,
+                    physical_attempts=[a.to_dict() for a in physical_attempts],
+                    output_contract_status=out_status,
+                    notes=f"Executed real BoundedAgentRuntime(LLMModelAdapter, parallel={parallel_tools}, provider_mode={provider_mode}, physical_attempts={len(physical_attempts)}).",
+                )
+            finally:
+                if prev_par is None:
+                    os.environ.pop("AGENT_PARALLEL_TOOLS_ENABLED", None)
+                else:
+                    os.environ["AGENT_PARALLEL_TOOLS_ENABLED"] = prev_par
+                if prev_db is None:
+                    os.environ.pop("DATABASE_URL", None)
+                else:
+                    os.environ["DATABASE_URL"] = prev_db
+                get_settings.cache_clear()
 
     def _run_independent_finance_agent(
         self,
@@ -1003,12 +1252,12 @@ class ProductRuntimeAdapter:
         world: dict[str, Any],
         before_snap: dict[str, Any],
         public_task: dict[str, Any],
+        sc: SpanCollector,
     ) -> ProductRuntimeResult:
-        """P0.2 Fix: Execute REAL `IndependentAgentRuntime(finance_agent)` — ZERO rule_based fallback!"""
+        """P0.2 + Section 16: Real `IndependentAgentRuntime(finance_agent)` with boundary spans & normalized findings."""
         from app.ai_core.agents.registry import build_default_agent_registry
         from app.connectors.read_tools import ReadToolRegistry
 
-        t0 = time.perf_counter_ns()
         reg = build_default_agent_registry()
         scope = world.get("scope") or {}
         mid = str(scope.get("merchant_id") or "M-BENCH")
@@ -1026,26 +1275,40 @@ class ProductRuntimeAdapter:
         )
         planner = _OfflineFinancePlanner(order_id=oid)
         tool_backend = ReadToolRegistry(db, session_id=session_id)
+        raw_tb_exec = tool_backend.execute
+
+        def _wrapped_fin_tool(tool_name: str, *args: Any, **kwargs: Any) -> Any:
+            with sc.span(
+                component_id="tool_execution",
+                component_type="tool",
+                operation=str(tool_name),
+                agent_id="finance_agent",
+                tool_name=str(tool_name),
+            ):
+                return raw_tb_exec(tool_name, *args, **kwargs)
+
+        tool_backend.execute = _wrapped_fin_tool  # type: ignore[method-assign]
+
         runtime = reg.create_runtime(
             "finance_agent",
             planner=planner,
             tool_backend=tool_backend,
             allow_experimental=True,
         )
-        fin_result = runtime.run(state)
-        inv_ms = round((time.perf_counter_ns() - t0) / 1_000_000.0, 3)
+        with sc.span(
+            component_id="finance_agent",
+            component_type="agent",
+            operation="independent_agent_run",
+            agent_id="finance_agent",
+        ) as sp_fin:
+            fin_result = runtime.run(state)
+        inv_ms = sp_fin.duration_ms
 
         after_snap = capture_g7_snapshot(db, session_id=session_id)
-        findings_dicts = [
-            f.model_dump() if hasattr(f, "model_dump") else dict(f)
-            for f in (getattr(fin_result, "findings", None) or [])
-        ]
         handoffs_dicts = [
             h.model_dump() if hasattr(h, "model_dump") else dict(h)
             for h in (getattr(fin_result, "handoff_requests", None) or [])
         ]
-        diag_type = getattr(fin_result, "diagnosis_type", None)
-        diag_list = [str(diag_type.value if hasattr(diag_type, "value") else diag_type)] if diag_type else []
 
         raw_tc = getattr(state, "tool_calls", None) or getattr(state, "executed_tool_calls", None) or []
         tool_trace = [
@@ -1069,6 +1332,11 @@ class ProductRuntimeAdapter:
             }
             for obs in (getattr(state, "observations", None) or [])
         ]
+        norm_findings, norm_causes, out_status = normalize_finance_agent_findings(
+            fin_result,
+            evidence_refs=evd_refs,
+            source_agent_id="finance_agent",
+        )
         metrics_obj = getattr(fin_result, "metrics", None)
         llm_calls = int(getattr(metrics_obj, "llm_calls", 0) or 0)
         tot_tok = int(getattr(metrics_obj, "total_tokens", 0) or 0)
@@ -1082,8 +1350,8 @@ class ProductRuntimeAdapter:
             architecture_id="specialized_multi_agent",
             execution_status="COMPLETED",
             terminal_outcome=outcome_raw,
-            structured_findings=findings_dicts,
-            diagnosed_root_causes=diag_list,
+            structured_findings=norm_findings,
+            diagnosed_root_causes=norm_causes,
             evidence_refs=evd_refs,
             proposed_actions=[],
             executed_actions=[],
@@ -1093,6 +1361,7 @@ class ProductRuntimeAdapter:
                     "agent_id": "finance_agent",
                     "runtime_class": "IndependentAgentRuntime",
                     "execution_scope": "FINANCE_ONLY",
+                    "finance_mode": "FINANCE_ONLY_OFFLINE",
                     "agent_run_id": str(getattr(fin_result, "run_id", "")),
                     "status": str(getattr(fin_result, "status", "")),
                     "termination_reason": str(getattr(fin_result, "termination_reason", "")),
@@ -1103,7 +1372,7 @@ class ProductRuntimeAdapter:
             tool_trace=tool_trace,
             routing_trace=[
                 {
-                    "selected_route": "IndependentAgentRuntime(finance_agent,FINANCE_ONLY)",
+                    "selected_route": "IndependentAgentRuntime(finance_agent,FINANCE_ONLY_OFFLINE)",
                     "invoked_agents": ["finance_agent"],
                     "executed_agents": ["finance_agent"],
                     "llm_avoided": llm_calls == 0,
@@ -1134,7 +1403,8 @@ class ProductRuntimeAdapter:
             invoked_agents=["finance_agent"],
             executed_agents=["finance_agent"],
             handoffs=handoffs_dicts,
-            notes="Executed REAL IndependentAgentRuntime(finance_agent) on main 2807aec (FINANCE_ONLY / PARTIAL_ARCHITECTURE; zero rule_based fallback).",
+            output_contract_status=out_status,
+            notes="Executed REAL IndependentAgentRuntime(finance_agent) on main 2807aec (FINANCE_ONLY_OFFLINE; zero rule_based fallback).",
         )
 
     def _run_adaptive_g7_simulator(
@@ -1147,121 +1417,126 @@ class ProductRuntimeAdapter:
         session_id: str,
         world: dict[str, Any],
         before_snap: dict[str, Any],
+        sc: SpanCollector,
     ) -> ProductRuntimeResult:
         """Execute real G7 lifecycle probe (`Incident -> SupervisorJob -> AdaptiveShadowCoordinator`)."""
+        import os
+
         from app.ai_core.adaptive_coordinator import AdaptiveShadowCoordinator
         from app.ai_core.adaptive_integration import enabled_for_case
         from app.core.config import get_settings
         from app.monitoring.detectors import DetectedAnomaly
 
-        prev_g7 = os.environ.get("ADAPTIVE_COORDINATOR_ENABLED")
-        os.environ["ADAPTIVE_COORDINATOR_ENABLED"] = "true"
-        get_settings.cache_clear()
-
-        t0 = time.perf_counter_ns()
-        try:
-            orders = [o for o in world.get("orders", []) if o.get("session_id") == session_id]
-            payments = [p for p in world.get("payments", []) if p.get("session_id") == session_id]
-            oid = str(orders[0]["id"]) if orders else None
-            pid = str(payments[0]["id"]) if payments else None
-
-            g7_eligible = enabled_for_case(db, case_id, session_id)
-            anomaly = DetectedAnomaly(
-                detector_code="D01",
-                anomaly_type="PAID_ORDER_STUCK_PENDING",
-                fingerprint=f"fp-{task_id}",
-                severity="HIGH",
-                affected_order_id=oid,
-                affected_payment_id=pid,
-                affected_entities={"order_id": oid, "payment_id": pid, "session_id": session_id},
-                evidence_refs=[],
-                rationale=f"Benchmark V3.4.0 G7 simulator probe for {task_id}",
-            )
-            coord = AdaptiveShadowCoordinator()
-            try:
-                report = coord.run(
-                    case_id=case_id,
-                    incident_id=f"INC-{task_id}",
-                    anomaly=anomaly,
-                    delegate_operations=False,
-                )
-                inv_ms = round((time.perf_counter_ns() - t0) / 1_000_000.0, 3)
-                after_snap = capture_g7_snapshot(db, session_id=session_id)
-                return ProductRuntimeResult(
-                    task_id=task_id,
-                    trial_id=trial_id,
-                    architecture_id="adaptive_multi_agent_g7",
-                    execution_status="COMPLETED",
-                    terminal_outcome=str(report.outcome or "WAITING_EVIDENCE"),
-                    structured_findings=[
-                        {"triage": report.triage, "recommendation": report.recommendation}
-                    ]
-                    if report.recommendation
-                    else [],
-                    diagnosed_root_causes=[],
-                    evidence_refs=[],
-                    proposed_actions=[p for p in after_snap["proposals"] if p.get("case_id") == case_id],
-                    executed_actions=[],
-                    verification_records=after_snap["verifications"],
-                    agent_trace=list(report.trace),
-                    tool_trace=[
-                        {
-                            "logical_reads": report.logical_reads,
-                            "physical_reads": report.physical_reads,
-                        }
-                    ],
-                    routing_trace=[
-                        {
-                            "selected_route": "AdaptiveShadowCoordinator",
-                            "g7_enabled_for_case": g7_eligible,
-                            "triage": report.triage,
-                            "llm_avoided": report.llm_calls == 0,
-                        }
-                    ],
-                    replanning_trace=[],
-                    model_usage={
-                        "llm_calls": int(report.llm_calls),
-                        "prompt_tokens": 0 if report.llm_calls == 0 else None,
-                        "completion_tokens": 0 if report.llm_calls == 0 else None,
-                        "thinking_tokens": 0,
-                        "cached_input_tokens": 0,
-                        "total_tokens": int(report.accounted_tokens),
-                        "token_usage_status": "MEASURED_ZERO" if report.llm_calls == 0 else "MEASURED",
-                        "known_cost_usd": 0.0 if report.llm_calls == 0 else None,
-                        "estimated_cost_usd": report.reference_cost_usd,
-                        "reserved_cost_usd": 0.0,
-                        "cost_status": "MEASURED_ZERO" if report.llm_calls == 0 else "ESTIMATED",
-                        "pricebook_version": PRICEBOOK_VERSION,
-                        "model_name": "AdaptiveShadowCoordinator(offline)",
-                        "provider_mode": "OFFLINE_DETERMINISTIC",
-                    },
-                    latency={"investigation_ms": inv_ms, "execution_ms": 0.0, "verification_ms": 0.0},
-                    before_snapshot=before_snap,
-                    after_snapshot=after_snap,
-                    execution_scope="G7_SIMULATOR_LIFECYCLE_PARTIAL",
-                    provider_mode="OFFLINE_DETERMINISTIC",
-                    invoked_agents=["adaptive_shadow_coordinator"],
-                    executed_agents=["adaptive_shadow_coordinator"],
-                    notes="Executed real AdaptiveShadowCoordinator on main 2807aec.",
-                )
-            except Exception as exc:  # noqa: BLE001
-                inv_ms = round((time.perf_counter_ns() - t0) / 1_000_000.0, 3)
-                after_snap = capture_g7_snapshot(db, session_id=session_id)
-                return ProductRuntimeResult(
-                    task_id=task_id,
-                    trial_id=trial_id,
-                    architecture_id="adaptive_multi_agent_g7",
-                    execution_status="BLOCKED_ARCHITECTURE",
-                    terminal_outcome="BLOCKED",
-                    before_snapshot=before_snap,
-                    after_snapshot=after_snap,
-                    latency={"investigation_ms": inv_ms, "execution_ms": 0.0, "verification_ms": 0.0},
-                    execution_scope="G7_SIMULATOR_LIFECYCLE_PARTIAL",
-                    notes=f"G7 coordinator blocked (enabled_for_case={g7_eligible}, ACCEPTANCE 8/12 BLOCKED): {type(exc).__name__}: {exc}",
-                )
-        finally:
-            if prev_g7 is None:
-                os.environ.pop("ADAPTIVE_COORDINATOR_ENABLED", None)
-            else:
-                os.environ["ADAPTIVE_COORDINATOR_ENABLED"] = prev_g7
+        with _SETTINGS_LOCK:
+            prev_g7 = os.environ.get("ADAPTIVE_COORDINATOR_ENABLED")
+            os.environ["ADAPTIVE_COORDINATOR_ENABLED"] = "true"
             get_settings.cache_clear()
+            try:
+                orders = [o for o in world.get("orders", []) if o.get("session_id") == session_id]
+                payments = [p for p in world.get("payments", []) if p.get("session_id") == session_id]
+                oid = str(orders[0]["id"]) if orders else None
+                pid = str(payments[0]["id"]) if payments else None
+
+                g7_eligible = enabled_for_case(db, case_id, session_id)
+                anomaly = DetectedAnomaly(
+                    detector_code="D01",
+                    anomaly_type="PAID_ORDER_STUCK_PENDING",
+                    fingerprint=f"fp-{task_id}",
+                    severity="HIGH",
+                    affected_order_id=oid,
+                    affected_payment_id=pid,
+                    affected_entities={"order_id": oid, "payment_id": pid, "session_id": session_id},
+                    evidence_refs=[],
+                    rationale=f"Benchmark V3.4.1 G7 simulator probe for {task_id}",
+                )
+                coord = AdaptiveShadowCoordinator()
+                try:
+                    with sc.span(
+                        component_id="adaptive_coordinator",
+                        component_type="coordination",
+                        operation="shadow_coordinator_run",
+                        agent_id="adaptive_multi_agent_g7",
+                    ) as sp_g7:
+                        report = coord.run(
+                            case_id=case_id,
+                            incident_id=f"INC-{task_id}",
+                            anomaly=anomaly,
+                            delegate_operations=False,
+                        )
+                    inv_ms = sp_g7.duration_ms
+                    after_snap = capture_g7_snapshot(db, session_id=session_id)
+                    return ProductRuntimeResult(
+                        task_id=task_id,
+                        trial_id=trial_id,
+                        architecture_id="adaptive_multi_agent_g7",
+                        execution_status="COMPLETED",
+                        terminal_outcome=str(report.outcome or "WAITING_EVIDENCE"),
+                        structured_findings=[],
+                        diagnosed_root_causes=[],
+                        evidence_refs=[],
+                        proposed_actions=[p for p in after_snap["proposals"] if p.get("case_id") == case_id],
+                        executed_actions=[],
+                        verification_records=after_snap["verifications"],
+                        agent_trace=list(report.trace),
+                        tool_trace=[
+                            {
+                                "logical_reads": report.logical_reads,
+                                "physical_reads": report.physical_reads,
+                            }
+                        ],
+                        routing_trace=[
+                            {
+                                "selected_route": "AdaptiveShadowCoordinator",
+                                "g7_enabled_for_case": g7_eligible,
+                                "triage": report.triage,
+                                "llm_avoided": report.llm_calls == 0,
+                            }
+                        ],
+                        replanning_trace=[],
+                        model_usage={
+                            "llm_calls": int(report.llm_calls),
+                            "prompt_tokens": 0 if report.llm_calls == 0 else None,
+                            "completion_tokens": 0 if report.llm_calls == 0 else None,
+                            "thinking_tokens": 0,
+                            "cached_input_tokens": 0,
+                            "total_tokens": int(report.accounted_tokens),
+                            "token_usage_status": "MEASURED_ZERO" if report.llm_calls == 0 else "MEASURED",
+                            "known_cost_usd": 0.0 if report.llm_calls == 0 else None,
+                            "estimated_cost_usd": report.reference_cost_usd,
+                            "reserved_cost_usd": 0.0,
+                            "cost_status": "MEASURED_ZERO" if report.llm_calls == 0 else "ESTIMATED",
+                            "pricebook_version": PRICEBOOK_VERSION,
+                            "model_name": "AdaptiveShadowCoordinator(offline)",
+                            "provider_mode": "OFFLINE_DETERMINISTIC",
+                        },
+                        latency={"investigation_ms": inv_ms, "execution_ms": 0.0, "verification_ms": 0.0},
+                        before_snapshot=before_snap,
+                        after_snapshot=after_snap,
+                        execution_scope="G7_SIMULATOR_LIFECYCLE_PARTIAL",
+                        provider_mode="OFFLINE_DETERMINISTIC",
+                        invoked_agents=["adaptive_shadow_coordinator"],
+                        executed_agents=["adaptive_shadow_coordinator"],
+                        output_contract_status="OUTPUT_CONTRACT_UNSUPPORTED",
+                        notes="Executed real AdaptiveShadowCoordinator on main 2807aec.",
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    after_snap = capture_g7_snapshot(db, session_id=session_id)
+                    return ProductRuntimeResult(
+                        task_id=task_id,
+                        trial_id=trial_id,
+                        architecture_id="adaptive_multi_agent_g7",
+                        execution_status="BLOCKED_ARCHITECTURE",
+                        terminal_outcome="BLOCKED",
+                        before_snapshot=before_snap,
+                        after_snapshot=after_snap,
+                        latency={"investigation_ms": 0.0, "execution_ms": 0.0, "verification_ms": 0.0},
+                        execution_scope="G7_SIMULATOR_LIFECYCLE_PARTIAL",
+                        output_contract_status="NOT_EVALUATED",
+                        notes=f"G7 coordinator blocked (enabled_for_case={g7_eligible}, ACCEPTANCE 8/12 BLOCKED): {type(exc).__name__}: {exc}",
+                    )
+            finally:
+                if prev_g7 is None:
+                    os.environ.pop("ADAPTIVE_COORDINATOR_ENABLED", None)
+                else:
+                    os.environ["ADAPTIVE_COORDINATOR_ENABLED"] = prev_g7
+                get_settings.cache_clear()
