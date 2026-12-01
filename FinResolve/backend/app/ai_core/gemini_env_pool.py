@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 from sqlalchemy import select
 
-from app.ai_core import gemini_provider as provider
+from app.ai_core.gemini_gateway import GeminiGateway
 from app.ai_core.gemini_store import ENV_SHARED_PROJECT, cipher, project_lock
 from app.ai_core.gemini_types import GatewayError, GeminiTask
 from app.core.config import Settings, get_settings
@@ -30,6 +30,7 @@ def enroll(settings: Settings, keys: list[tuple[int, str]]) -> dict[str, Any]:
     verified: dict[str, tuple[int, str]] = {}
     seen: set[str] = set()
 
+    gateway = GeminiGateway(settings)
     with httpx.Client(timeout=8, trust_env=False) as client:
         for slot, raw in keys:
             key = raw.strip()
@@ -48,7 +49,7 @@ def enroll(settings: Settings, keys: list[tuple[int, str]]) -> dict[str, Any]:
                 continue
             seen.add(fingerprint)
             try:
-                provider.check_models(client, key, [model])
+                gateway.check_catalog(client, key, ENV_SHARED_PROJECT, [model])
             except GatewayError as exc:
                 reports.append({"slot": slot, "state": exc.code, "http": exc.status})
                 continue

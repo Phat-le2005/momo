@@ -1,0 +1,3 @@
+mode,completed_runs,mean_latency_ms,p50_latency_ms,p95_latency_ms,max_latency_ms
+deterministic,72,31.71,28.28,57.13,77.96
+existing_taskforce,72,9.59,9.33,10.86,16.27

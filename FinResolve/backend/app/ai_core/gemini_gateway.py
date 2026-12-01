@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import time
+import uuid
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar, copy_context
+from dataclasses import replace
+from datetime import UTC, datetime
 from functools import partial
 from typing import Any
 
@@ -13,18 +17,35 @@ import httpx
 
 from app.ai_core import gemini_provider as provider
 from app.ai_core.context import ContextBuilder, InvestigationContext
-from app.ai_core.gemini_store import FAILOVER_ERRORS, GeminiStore
-from app.ai_core.gemini_types import GatewayError, GatewayResult, GeminiTask, Route, Usage
+from app.ai_core.gemini_budget import RESEARCH_SCOPE
+from app.ai_core.gemini_store import (
+    ENV_SHARED_PROJECT,
+    FAILOVER_ERRORS,
+    LEGACY_PROJECT,
+    GeminiStore,
+)
+from app.ai_core.gemini_types import (
+    GatewayError,
+    GatewayResult,
+    GeminiTask,
+    Generation,
+    Route,
+    Usage,
+    task_profile,
+)
 from app.ai_core.model_adapter import (
     LLMModelAdapter,
     ModelInvocationResult,
     StructuredJsonInvocationResult,
 )
+from app.ai_core.pricebook import FLASH_25_RETIREMENT, standard_text_rates
 from app.ai_core.schemas import Plan
 from app.ai_core.telemetry import (
+    BudgetExhaustedError,
     LlmInvocationRecord,
     LlmRequestDescriptor,
     get_execution_context,
+    get_investigation_deadline,
 )
 from app.core.config import ModelMode, Settings
 from app.core.errors import AppError
@@ -39,11 +60,138 @@ GEMINI_ATTEMPT_RECORDER: ContextVar[Callable[[str], None] | None] = ContextVar(
 )
 
 
+_SENSITIVE_TEXT = re.compile(
+    r"AIza[A-Za-z0-9_-]{30,}|(?:sk_(?:test|live)_)[A-Za-z0-9]{12,}|"
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:authorization|x-goog-api-key|hashsecret)"
+    r"\s*[:=]\s*\S+|\b(?:\d[ -]?){13,19}\b",
+    re.IGNORECASE,
+)
+
+
 class GeminiGateway:
     def __init__(self, settings: Settings, client: httpx.Client | None = None) -> None:
         self.settings = settings
         self.store = GeminiStore(settings)
         self.client = client
+
+    def _admin_call(self, route: Route, kind: str, operation: Callable[[], Any]) -> Any:
+        try:
+            self.store.recover_expired(route)
+            attempt = self.store.reserve_catalog(route, kind)
+        except BudgetExhaustedError:
+            raise GatewayError("ADMIN_REQUEST_BUDGET_EXHAUSTED") from None
+        sent = False
+        start = time.monotonic()
+        try:
+            with llm_concurrency_guard(provider="gemini", session_factory=self.store.maker):
+                self.store.dispatch(route, attempt)
+                sent = True
+                result = operation()
+        except GatewayError as exc:
+            self.store.finish(route, attempt, error=exc, unsent=not sent, latency_ms=_ms(start))
+            raise
+        except BaseException:
+            if not sent:
+                self.store.finish(route, attempt, unsent=True)
+            raise
+        self.store.finish(route, attempt, latency_ms=_ms(start))
+        return result
+
+    def check_catalog(
+        self, client: httpx.Client, key: str, project: str, models: list[str]
+    ) -> None:
+        for model in models:
+            if not re.fullmatch(provider.MODEL_PATTERN, model) or model.endswith("-latest"):
+                raise GatewayError("INVALID_MODEL")
+            route = Route("catalog-probe", project, model, False, None, None, None)
+            self._admin_call(route, "CATALOG", partial(provider.check_models, client, key, [model]))
+
+    def lookup_project(self, key: str, expected_project: str) -> tuple[str, str]:
+        route = Route("key-lookup", expected_project, "control-plane", False, None, None, None)
+        project, resource = self._admin_call(
+            route, "KEY_LOOKUP", partial(provider.project_for_key, key)
+        )
+        if project != expected_project:
+            raise GatewayError("PROJECT_MISMATCH")
+        return str(project), str(resource)
+
+    def _authorize(
+        self, route: Route, payload: dict[str, Any], dispatch_time: float | None = None
+    ) -> int:
+        now = (
+            datetime.now(UTC)
+            if dispatch_time is None
+            else datetime.fromtimestamp(dispatch_time, UTC)
+        )
+        if route.project == ENV_SHARED_PROJECT:
+            raise GatewayError("PROJECT_ENTITLEMENT_UNKNOWN")
+        if (
+            not re.fullmatch(provider.MODEL_PATTERN, route.model)
+            or route.model.endswith("-latest")
+            or (route.model == "gemini-2.5-flash" and now >= FLASH_25_RETIREMENT)
+        ):
+            raise GatewayError("MODEL_CAPABILITY_UNAPPROVED")
+        policy = self.settings.gemini_gateway_project_policies.get(route.project)
+        if policy is None or route.model not in policy.models:
+            raise GatewayError("PROJECT_ENTITLEMENT_UNKNOWN")
+        data_class = self.settings.gemini_gateway_data_class
+        if (
+            data_class == "UNCLASSIFIED"
+            or (data_class == "REDACTED_TEXT" and policy.data_class != "REDACTED_TEXT")
+            or (policy.billing == "FREE_ONLY" and data_class != "SYNTHETIC")
+            or _SENSITIVE_TEXT.search(str(payload))
+        ):
+            raise GatewayError("PAYLOAD_CLASS_NOT_APPROVED")
+        if route.project == LEGACY_PROJECT and policy.billing != "FREE_ONLY":
+            raise GatewayError("PROJECT_ENTITLEMENT_UNKNOWN")
+        if policy.billing == "PAID_APPROVED" and (
+            standard_text_rates(route.model, now) is None
+            and (route.input_rate is None or route.output_rate is None)
+        ):
+            raise GatewayError("PRICE_UNAVAILABLE")
+
+        config = payload["generationConfig"]
+        output = int(config["maxOutputTokens"])
+        thinking = config.get("thinkingConfig", {})
+        if policy.max_output_exposure_tokens is not None:
+            if policy.max_output_exposure_tokens < output:
+                raise GatewayError("OUTPUT_EXPOSURE_NOT_APPROVED")
+            return policy.max_output_exposure_tokens
+        if policy.billing == "PAID_APPROVED":
+            raise GatewayError("OUTPUT_EXPOSURE_NOT_APPROVED")
+        # An estimate for local admission only. A qualitative Level is not a token limit.
+        if "thinkingLevel" in thinking:
+            return output * 2
+        return output + int(thinking.get("thinkingBudget", 0))
+
+    def run_research(
+        self, *, run_id: str, trial_id: str, project: str, system: str, message: str
+    ) -> GatewayResult:
+        """Trusted evaluator entry point. The sandbox worker never receives credentials."""
+        if (
+            not self.settings.gemini_gateway_research_enabled
+            or not self.settings.gemini_gateway_enabled
+            or get_execution_context() is not None
+            or self.settings.gemini_gateway_data_class != "SYNTHETIC"
+            or not project.isdecimal()
+        ):
+            raise GatewayError("RESEARCH_SCOPE_NOT_AUTHORIZED")
+        ids = (run_id, trial_id)
+        if not all(re.fullmatch(r"[A-Za-z0-9_-]{1,48}", value) for value in ids):
+            raise GatewayError("INVALID_RESEARCH_IDENTITY")
+        token = RESEARCH_SCOPE.set((f"research:{run_id}", trial_id))
+        try:
+            return self.run(
+                GeminiTask.STRUCTURED,
+                1,
+                system,
+                message,
+                project=project,
+                allow_fallback=False,
+                max_retries_override=0,
+            )
+        finally:
+            RESEARCH_SCOPE.reset(token)
 
     def run(
         self,
@@ -55,17 +203,40 @@ class GeminiGateway:
         project: str | None = None,
         account_id: str | None = None,
         model: str | None = None,
+        timeout_seconds: float | None = None,
+        deadline_monotonic: float | None = None,
+        max_retries_override: int | None = None,
+        allow_fallback: bool = True,
     ) -> GatewayResult:
+        profile = task_profile(task, difficulty)
         routes = self.store.routes(task, difficulty, project, account_id=account_id, model=model)
         if not routes:
             raise GatewayError("NO_VERIFIED_ROUTE")
-        deadline = time.monotonic() + self.settings.model_timeout_seconds
+        deadline = min(
+            time.monotonic()
+            + min(
+                self.settings.model_timeout_seconds,
+                timeout_seconds or float("inf"),
+                profile.max_seconds,
+            ),
+            deadline_monotonic or float("inf"),
+            get_investigation_deadline() or float("inf"),
+        )
+        retries = (
+            min(self.settings.model_max_retries, max_retries_override)
+            if max_retries_override is not None
+            else self.settings.model_max_retries
+        )
+        logical_turn_id = str(uuid.uuid4())
         last_error: GatewayError | None = None
         unavailable: set[tuple[str, str]] = set()
         sends = 0
         probes = 0
         for route in routes:
-            if probes > self.settings.model_max_retries or time.monotonic() >= deadline:
+            if (
+                probes >= (min(profile.max_attempts, retries + 1) if allow_fallback else 1)
+                or time.monotonic() >= deadline
+            ):
                 break
             if (route.project, route.model) in unavailable:
                 continue
@@ -75,7 +246,19 @@ class GeminiGateway:
                 trust_env=False,
             )
             try:
-                reserved = self._count(client, route, task, difficulty, system, message, deadline)
+                payload = provider.generation_payload(route.model, system, message, profile)
+                output_bound = self._authorize(route, payload)
+                local = provider.local_input_bound(payload)
+                if local > profile.max_input:
+                    raise GatewayError("INPUT_EXCEEDS_PROFILE_BOUND")
+                self.store.recover_expired(route)
+                reserved = local
+                if self.settings.gemini_gateway_count_strategy == "PROVIDER_COUNT":
+                    reserved = self._count(
+                        client, route, task, difficulty, payload, deadline, logical_turn_id
+                    )
+                if reserved > profile.max_input:
+                    raise GatewayError("INPUT_EXCEEDS_PROFILE_BOUND")
                 sends += 1
                 return self._generate(
                     client,
@@ -84,13 +267,19 @@ class GeminiGateway:
                     difficulty,
                     system,
                     message,
+                    payload,
                     reserved,
+                    output_bound,
                     sends,
                     deadline,
+                    logical_turn_id,
                 )
+            except BudgetExhaustedError:
+                self.store.note_budget_denial()
+                raise
             except GatewayError as exc:
                 last_error = exc
-                if exc.code not in FAILOVER_ERRORS:
+                if exc.code not in FAILOVER_ERRORS or exc.status is None:
                     raise
                 if exc.code in ("PROVIDER_TIMEOUT", "PROVIDER_UNAVAILABLE"):
                     unavailable.add((route.project, route.model))
@@ -105,17 +294,20 @@ class GeminiGateway:
         route: Route,
         task: GeminiTask,
         difficulty: int,
-        system: str,
-        message: str,
+        payload: dict[str, Any],
         deadline: float,
+        logical_turn_id: str,
     ) -> int:
         ctx = get_execution_context()
         wait_end = min(deadline, time.monotonic() + self.settings.gemini_gateway_queue_seconds)
         while True:
             if ctx is not None:
                 ctx.check_guard("gemini_count_admission")
+            _remaining(deadline)
             try:
-                attempt, key = self.store.count_lease(route, task, difficulty)
+                attempt, key = self.store.count_lease(
+                    route, task, difficulty, logical_turn_id=logical_turn_id
+                )
                 break
             except GatewayError as exc:
                 remaining = wait_end - time.monotonic()
@@ -124,15 +316,41 @@ class GeminiGateway:
                 time.sleep(min(0.4, max(0.05, exc.retry_after)))
         if (record := GEMINI_ATTEMPT_RECORDER.get()) is not None:
             record(attempt)
-        payload = provider.generation_payload(route.model, system, message)
         started = time.monotonic()
+        sent = False
         try:
-            count = provider.count_input(client, key, route.model, payload)
+            with llm_concurrency_guard(
+                session_id=ctx.session_id if ctx and ctx.durable_scope else None,
+                provider="gemini",
+                session_factory=self.store.maker,
+            ):
+                if ctx is not None:
+                    ctx.check_guard("gemini_count_dispatch")
+                dispatch_key = self.store.dispatch(
+                    route,
+                    attempt,
+                    task,
+                    difficulty,
+                    deadline_monotonic=deadline,
+                    authorize=lambda candidate, now: self._authorize(candidate, payload, now),
+                )
+                key = dispatch_key or key
+                sent = True
+                timeout = _remaining(deadline)
+                count = provider.count_input(
+                    client, key, route.model, payload, timeout_seconds=timeout
+                )
         except GatewayError as exc:
-            self.store.finish(route, attempt, error=exc, latency_ms=_ms(started))
+            self.store.finish(route, attempt, error=exc, unsent=not sent, latency_ms=_ms(started))
+            raise
+        except BaseException:
+            if not sent:
+                self.store.finish(route, attempt, unsent=True)
             raise
         self.store.finish(route, attempt, usage=Usage(input=count), latency_ms=_ms(started))
-        # Allow for provider framing not represented by the preflight metadata.
+        if ctx is not None:
+            ctx.check_guard("gemini_count_response")
+        _remaining(deadline)
         return count + 32
 
     def _generate(
@@ -143,15 +361,20 @@ class GeminiGateway:
         difficulty: int,
         system: str,
         message: str,
+        payload: dict[str, Any],
         reserved: int,
+        output_bound: int,
         sends: int,
         deadline: float,
+        logical_turn_id: str,
     ) -> GatewayResult:
         ctx = get_execution_context()
         budget_held = False
         reservation_id: str | None = None
         sent = False
-        attempt = self.store.enqueue(route, task, difficulty, reserved)
+        attempt = self.store.enqueue(
+            route, task, difficulty, reserved, logical_turn_id=logical_turn_id
+        )
         if (record := GEMINI_ATTEMPT_RECORDER.get()) is not None:
             record(attempt)
         unsent_error = GatewayError("NOT_DISPATCHED")
@@ -162,22 +385,24 @@ class GeminiGateway:
                     ctx.check_guard("gemini_generation_admission")
                 if time.monotonic() >= queue_end:
                     raise GatewayError("QUEUE_TIMEOUT")
-                key, wait = self.store.try_admit(attempt, route, task, difficulty)
+                key, wait = self.store.try_admit(
+                    attempt, route, task, difficulty, output_bound=output_bound
+                )
                 if key is not None:
                     break
                 time.sleep(min(wait, 0.4, max(0, queue_end - time.monotonic())))
 
             if time.monotonic() >= deadline:
                 raise GatewayError("GATEWAY_DEADLINE")
-            if ctx is not None:
+            if ctx is not None and not ctx.durable_scope:
                 reservation_id = ctx.before_llm_call(
                     LlmRequestDescriptor(
                         provider="gemini",
                         model=route.model,
                         system_prompt=system,
                         user_message=message,
-                        output_token_limit=provider.OUTPUT_LIMIT,
-                        thinking_token_allowance=256,
+                        output_token_limit=output_bound,
+                        thinking_token_allowance=None,
                         attempt_number=sends,
                         is_fallback_model=sends > 1,
                     )
@@ -190,11 +415,16 @@ class GeminiGateway:
                     provider="gemini",
                     session_factory=self.store.maker,
                 ):
-                    sent = True
                     started = time.monotonic()
-                    payload = provider.generation_payload(route.model, system, message)
+                    timeout, dispatch_key = self._dispatch(
+                        route, attempt, task, difficulty, deadline, payload
+                    )
+                    key = dispatch_key or key
+                    sent = True
                     try:
-                        generation = provider.generate(client, key, route.model, payload)
+                        generation = provider.generate(
+                            client, key, route.model, payload, timeout_seconds=timeout
+                        )
                     except GatewayError as exc:
                         self._record(
                             route,
@@ -206,6 +436,11 @@ class GeminiGateway:
                         )
                         raise
                     error = GatewayError(generation.error, 200) if generation.error else None
+                    if error is None:
+                        try:
+                            LLMModelAdapter._extract_json_dict(generation.text)
+                        except (TypeError, ValueError):
+                            error = GatewayError("INVALID_STRUCTURED_OUTPUT", 200)
                     self._record(
                         route,
                         attempt,
@@ -213,10 +448,14 @@ class GeminiGateway:
                         generation.usage,
                         _ms(started),
                         reservation_id=reservation_id,
+                        generation=generation,
                     )
+                    if ctx is not None:
+                        ctx.check_guard("gemini_generation_response")
+                    _remaining(deadline)
                     if error:
                         raise error
-                    return GatewayResult(generation, route, sends)
+                    return GatewayResult(replace(generation, attempt_id=attempt), route, sends)
             except AppError as exc:
                 if not sent and exc.status_code == 429:
                     raise GatewayError("CONCURRENCY_LIMIT") from None
@@ -230,6 +469,106 @@ class GeminiGateway:
                 if budget_held and ctx is not None and ctx.release_llm_reservation is not None:
                     ctx.release_llm_reservation(reservation_id)
 
+    def _dispatch(
+        self,
+        route: Route,
+        attempt: str,
+        task: GeminiTask,
+        difficulty: int,
+        deadline: float,
+        payload: dict[str, Any],
+        *,
+        legacy_key: str | None = None,
+    ) -> tuple[float, str | None]:
+        ctx = get_execution_context()
+        if ctx is not None:
+            ctx.check_guard("gemini_generation_dispatch")
+        _remaining(deadline)
+        key = self.store.dispatch(
+            route,
+            attempt,
+            task,
+            difficulty,
+            deadline_monotonic=deadline,
+            authorize=lambda candidate, now: self._authorize(candidate, payload, now),
+            legacy_key=legacy_key,
+        )
+        return _remaining(deadline), key
+
+    def run_legacy_once(
+        self,
+        client: httpx.Client,
+        key: str,
+        model: str,
+        payload: dict[str, Any],
+        *,
+        deadline: float,
+        logical_turn_id: str,
+    ) -> Generation:
+        # The legacy credential is never copied into the Gateway store.
+        route = Route("legacy", LEGACY_PROJECT, model, False, None, None, None)
+        output = self._authorize(route, payload)
+        self.store.recover_expired(route)
+        reserved = provider.local_input_bound(payload)
+        try:
+            attempt = self.store.reserve_legacy(route, reserved, output, logical_turn_id)
+        except BudgetExhaustedError:
+            self.store.note_budget_denial()
+            raise
+        start = time.monotonic()
+        sent = False
+        try:
+            ctx = get_execution_context()
+            with llm_concurrency_guard(
+                session_id=ctx.session_id if ctx and ctx.durable_scope else None,
+                provider="gemini",
+                session_factory=self.store.maker,
+            ):
+                timeout, _ = self._dispatch(
+                    route,
+                    attempt,
+                    GeminiTask.STRUCTURED,
+                    1,
+                    deadline,
+                    payload,
+                    legacy_key=key,
+                )
+                sent = True
+                generation = provider.generate(client, key, model, payload, timeout_seconds=timeout)
+        except GatewayError as exc:
+            self.store.finish(route, attempt, error=exc, unsent=not sent, latency_ms=_ms(start))
+            raise
+        except BaseException as exc:
+            if not sent:
+                self.store.finish(route, attempt, unsent=True)
+                if isinstance(exc, AppError) and exc.status_code == 429:
+                    raise GatewayError("CONCURRENCY_LIMIT") from None
+            raise
+        error = GatewayError(generation.error, 200) if generation.error else None
+        if error is None:
+            try:
+                LLMModelAdapter._extract_json_dict(generation.text)
+            except (TypeError, ValueError):
+                error = GatewayError("INVALID_STRUCTURED_OUTPUT", 200)
+        self.store.finish(
+            route,
+            attempt,
+            error=error,
+            usage=generation.usage,
+            latency_ms=_ms(start),
+            model_version=generation.model_version,
+            finish_reason=generation.finish_reason,
+            structured_result="JSON_VALID"
+            if error is None
+            else "JSON_INVALID"
+            if error.code == "INVALID_STRUCTURED_OUTPUT"
+            else None,
+        )
+        if ctx is not None:
+            ctx.check_guard("gemini_generation_response")
+        _remaining(deadline)
+        return replace(generation, attempt_id=attempt)
+
     def _record(
         self,
         route: Route,
@@ -239,12 +578,26 @@ class GeminiGateway:
         latency_ms: int,
         *,
         reservation_id: str | None,
+        generation: Generation | None = None,
     ) -> None:
         ctx = get_execution_context()
         try:
-            self.store.finish(route, attempt, error=error, usage=usage, latency_ms=latency_ms)
+            self.store.finish(
+                route,
+                attempt,
+                error=error,
+                usage=usage,
+                latency_ms=latency_ms,
+                model_version=generation.model_version if generation else None,
+                finish_reason=generation.finish_reason if generation else None,
+                structured_result="JSON_VALID"
+                if error is None
+                else "JSON_INVALID"
+                if error.code == "INVALID_STRUCTURED_OUTPUT"
+                else None,
+            )
         finally:
-            if ctx is not None:
+            if ctx is not None and not ctx.durable_scope:
                 ctx.record_llm_outcome(
                     LlmInvocationRecord(
                         provider="gemini",
@@ -252,6 +605,16 @@ class GeminiGateway:
                         succeeded=error is None,
                         timed_out=error is not None and error.code == "PROVIDER_TIMEOUT",
                         reservation_id=reservation_id,
+                        usage=usage,
+                        model_version=generation.model_version if generation else None,
+                        finish_reason=generation.finish_reason if generation else None,
+                        structured_result=(
+                            "JSON_VALID"
+                            if error is None
+                            else "JSON_INVALID"
+                            if error.code == "INVALID_STRUCTURED_OUTPUT"
+                            else None
+                        ),
                         prompt_tokens=usage.input,
                         completion_tokens=usage.output,
                         thinking_tokens=usage.thinking,
@@ -262,6 +625,13 @@ class GeminiGateway:
                         error_summary=error.code if error else None,
                     )
                 )
+
+
+def _remaining(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise GatewayError("GATEWAY_DEADLINE")
+    return remaining
 
 
 def _ms(start: float) -> int:
@@ -285,15 +655,30 @@ class ManagedGeminiAdapter:
         message: str,
         *,
         project: str | None = None,
+        timeout_seconds: float | None = None,
+        deadline_monotonic: float | None = None,
+        max_retries_override: int | None = None,
+        allow_fallback: bool = True,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         started = time.monotonic()
-        result = self.gateway.run(task, difficulty, system, message, project=project)
+        result = self.gateway.run(
+            task,
+            difficulty,
+            system,
+            message,
+            project=project,
+            timeout_seconds=timeout_seconds,
+            deadline_monotonic=deadline_monotonic,
+            max_retries_override=max_retries_override,
+            allow_fallback=allow_fallback,
+        )
         usage = result.generation.usage
         try:
             parsed = LLMModelAdapter._extract_json_dict(result.generation.text)
         except (TypeError, ValueError):
             raise GatewayError("INVALID_STRUCTURED_OUTPUT") from None
         return parsed, {
+            "_attempt_id": result.generation.attempt_id,
             "model_mode": self.mode,
             "adapter_name": self.adapter_name,
             "provider": "gemini",
@@ -312,21 +697,40 @@ class ManagedGeminiAdapter:
         system, message = ContextBuilder.build_llm_messages(context)
         difficulty = 2 if context.step_number >= 3 or context.validation_error_feedback else 1
         parsed, meta = self._result(GeminiTask.PLANNER, difficulty, system, message)
+        attempt = meta.pop("_attempt_id")
         try:
             plan = Plan.model_validate(parsed)
         except ValueError:
+            self.gateway.store.record_plan_status(attempt, "INVALID_PLAN")
             raise GatewayError("INVALID_PLAN") from None
         if plan.case_id != context.case_id:
+            self.gateway.store.record_plan_status(attempt, "PLAN_CASE_MISMATCH")
             raise GatewayError("PLAN_CASE_MISMATCH")
+        self.gateway.store.record_plan_status(attempt, "PLAN_SCHEMA_VALID")
         return ModelInvocationResult(plan=plan, **meta)
 
     def generate_structured_json(
         self,
         system_prompt: str,
         user_message: str,
+        *,
+        timeout_seconds: float | None = None,
+        deadline_monotonic: float | None = None,
+        max_retries_override: int | None = None,
+        allow_fallback: bool = True,
     ) -> StructuredJsonInvocationResult:
         task, difficulty = GEMINI_TASK.get()
-        return self._structured(task, difficulty, system_prompt, user_message)
+        data, meta = self._result(
+            task,
+            difficulty,
+            system_prompt,
+            user_message,
+            timeout_seconds=timeout_seconds,
+            deadline_monotonic=deadline_monotonic,
+            max_retries_override=max_retries_override,
+            allow_fallback=allow_fallback,
+        )
+        return StructuredJsonInvocationResult(data=data, **meta)
 
     def _structured(
         self,

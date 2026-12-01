@@ -15,7 +15,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.ai_core.model_adapter import LLMModelAdapter
 from app.core.config import get_settings
 from app.db.session import get_sessionmaker
 from app.models.cases import Case, CaseEvent
@@ -468,12 +467,13 @@ def test_prompt09_test7_and_test8_prompt_injection_cross_session_isolation_and_l
     assert st_cfg.json()["llm_attempts_count"] == 0
     assert "sk-never-exposed-secret-key-09" not in st_cfg.text
 
-    def _failing_call(
-        self: LLMModelAdapter, _client: object, _sys: str, _usr: str
-    ) -> tuple[str, int, int, int]:
-        raise RuntimeError("Simulated provider error with sk-never-exposed-secret-key-09")
+    from app.ai_core import gemini_provider
+    from app.ai_core.gemini_types import GatewayError
 
-    monkeypatch.setattr(LLMModelAdapter, "_call_gemini", _failing_call)
+    def _failing_call(*_args: object, **_kwargs: object):
+        raise GatewayError("REQUEST_REJECTED", 400)
+
+    monkeypatch.setattr(gemini_provider, "generate", _failing_call)
     ch_fail = client.post(
         "/api/v1/challenges",
         headers=headers_c,

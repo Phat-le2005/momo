@@ -1,0 +1,8 @@
+# Call path inventory
+
+- HTTP case investigation binds authenticated session and canonical subject. Async queue captures its epoch before commit. The background worker enters that same budget context and runs the existing lifecycle fence.
+- Supervisor provider requests carry original job ID, claim and world. Independent specialists inherit that context. Correlation/taskforce APIs retain their authenticated session boundary. Case workflow fixtures and standard Compose run deterministic paths.
+- Managed generation and COUNT go through Gateway, Store quota plus exposure reservation, intent, provider transport and receipt. Legacy env generation uses the same Store and transport, with an explicit free-only policy. A default-cutoff path denies overlapping known credentials.
+- Catalog discovery, account lookup and generation probes remain bounded by the Gateway. Account secrets stay in the configured source or encrypted store. Legacy/managed overlap uses a domain-separated internal fingerprint. Admin views and artifacts contain no fingerprint or credential. Older legacy ledger rows cannot be backfilled with credential bindings.
+- Trusted synthetic research uses `GeminiGateway.run_research` with opt-in, valid run/trial IDs and a verified-shaped explicit project. Raw evaluator and historical Memory, case-parallel and six-step live modes are disabled. The standalone benchmark transport is injectable for offline tests only. No worker key or network privileges changed.
+- Current app Gemini HTTP transport resides in `gemini_provider.py`. The historical sample code paths are guarded before credential access or model calls. Existing benchmark artifacts are read as history only.

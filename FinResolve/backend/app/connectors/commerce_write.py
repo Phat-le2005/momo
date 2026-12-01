@@ -373,6 +373,11 @@ def execute_and_verify_commerce_recovery(
     - Never blindly retries `UNKNOWN_OUTCOME` commands!
     - Independently re-reads authoritative MiniStore state after execution.
     """
+    dialect = db.get_bind().dialect.name
+    if dialect != "postgresql" and not (
+        dialect == "sqlite" and isinstance(transport, httpx.MockTransport)
+    ):
+        raise RuntimeError("Commerce recovery requires PostgreSQL fencing")
     norm_cmd = command.strip().upper()
     target_event_id = (obs.affected_entities_json or {}).get("event_id")
     reader = read_connector or build_connector_for_binding(
@@ -480,7 +485,8 @@ def execute_and_verify_commerce_recovery(
         f"biz:{binding.merchant_id}:{binding.commerce_session_id}:"
         f"{binding.commerce_world_epoch}:{canonical_target}"
     )
-    db.execute(sa_text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": target_lock_key})
+    if dialect == "postgresql":
+        db.execute(sa_text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": target_lock_key})
 
     # Prompt 14.10 Fail-Closed Dispatch Fencing: verify active controller binding,
     # active unexpired DemoSession, and matching SupervisorState world_epoch under lock!

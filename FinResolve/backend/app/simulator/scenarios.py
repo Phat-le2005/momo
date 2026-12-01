@@ -210,10 +210,17 @@ def reset_demo_session_world(db: Session, session_id: str) -> dict[str, int]:
             details={"active_run_id": active_run.id},
         )
 
+    from app.models.supervisor import SupervisorState
+    from app.supervisor.service import bump_world_epoch_on_reset, ensure_supervisor_state
+
+    ensure_supervisor_state(db, session_id)
+    db.get(SupervisorState, session_id, with_for_update=True, populate_existing=True)
+
     counts: dict[str, int] = {}
     counts["superseded_runs"] = _supersede_prior_runs(
         db, session_id, reason="Superseded by session reset"
     )
+    counts["world_epoch"] = bump_world_epoch_on_reset(db, session_id)
     for label, model in (
         ("agent_tasks", AgentTask),
         ("incident_cases", IncidentCase),
@@ -234,9 +241,6 @@ def reset_demo_session_world(db: Session, session_id: str) -> dict[str, int]:
         counts[label] = int(getattr(res, "rowcount", 0) or 0)
 
     demo_session.case_count = 0
-    from app.supervisor.service import bump_world_epoch_on_reset
-
-    counts["world_epoch"] = bump_world_epoch_on_reset(db, session_id)
     db.flush()
     return counts
 

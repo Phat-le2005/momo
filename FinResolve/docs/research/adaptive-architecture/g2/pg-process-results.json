@@ -1,0 +1,25 @@
+{
+  "arms": [
+    {
+      "arm": "per-source2",
+      "workers": 8,
+      "started_before_barrier_release": 4,
+      "denied": 4
+    },
+    {
+      "arm": "global2",
+      "workers": 8,
+      "started_before_barrier_release": 6,
+      "denied": 2
+    }
+  ],
+  "crash": {
+    "attempt_states": [
+      "COMPLETE",
+      "UNKNOWN"
+    ],
+    "owner_terminated_after_start": true
+  },
+  "transport": "OFFLINE_SIMULATOR_POSTGRESQL_16",
+  "source_checkpoint_sha": "79407a10c5b327bea2f1d20b540dcb41d5a37fe6"
+}

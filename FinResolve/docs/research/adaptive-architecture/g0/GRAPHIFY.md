@@ -1,0 +1,10 @@
+# Graphify for G0
+
+Graphify 0.9.123 was installed in an isolated local Python environment and registered as the Codex user skill. No repository instruction file or hook was changed. The graph was extracted from the G0 worktree using `graphify extract . --code-only --out <private-output-directory>`, with local excludes for env/credential/secret files, persisted data, artifacts, datasets, dependency/build folders and fixtures. Incremental refresh uses `GRAPHIFY_OUT=<private-output-directory>/graphify-out graphify update .` with the same exclusions. Restore the local ignore copy from the G0 evidence directory before refreshing. The incremental graph after the final characterization contains 6,586 nodes and 20,249 edges. Graph JSON and caches remain local. The final manifest records the analyzed source revision.
+
+- `graphify query` oriented the shared adapter, supervisor, evidence, policy and connector review.
+- `graphify explain ModelAgentPlannerAdapter` showed its telemetry/budget/deadline relationships and the concrete test and method nodes. The source at `agents/runtime.py` and the PostgreSQL nested-context fixture verified what the parent did and did not receive.
+- `graphify path IndependentAgentRuntime ReadTaskScheduler` returned an indirect 8-hop dependency path via cache/tools/monitor/Supervisor/B1. Its weakest hop was INFERRED. Review of `ScopedAgentToolExecutor.execute_batch` and the fixture verified that the specialist uses the current serial batch path.
+- `graphify cycles` reported two candidates. Source confirms the existing MiniStore adapter → mock re-export is late-bound and its return import comes from mock. FinResolve's agent-console pair includes a TypeScript type-only import, so that edge does not create a runtime module cycle. Neither required a G0 refactor.
+
+The static graph can omit dynamic dispatch and type-only distinctions. One TSX file produced a parser warning in initial extraction. Code and runtime tests control acceptance. All extraction and queries used local AST with no semantic or cloud execution. [Graphify upstream](https://github.com/Graphify-Labs/graphify)

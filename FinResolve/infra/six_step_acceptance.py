@@ -2,7 +2,7 @@
 
 docker cp FinResolve/infra/six_step_acceptance.py finresolve-api-1:/tmp/six_step_acceptance.py
 docker exec -e PYTHONPATH=/app finresolve-api-1 python /tmp/six_step_acceptance.py
-Add --gemini for ONE bounded live-model investigation using existing configuration.
+Live probes require a separately authorized durable research entry point.
 """
 
 from __future__ import annotations
@@ -324,6 +324,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with httpx.Client(timeout=60) as client:
         if args.gemini:
-            run_gemini(client)
-        else:
-            run_rules(client)
+            parser.error("Historical live mode requires durable research admission")
+        run_rules(client)

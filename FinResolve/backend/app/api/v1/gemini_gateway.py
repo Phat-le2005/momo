@@ -14,8 +14,8 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Response
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
 from sqlalchemy import func, select, true
 
-from app.ai_core import gemini_provider as provider
 from app.ai_core.gemini_gateway import GeminiGateway
+from app.ai_core.gemini_provider import MODEL_PATTERN
 from app.ai_core.gemini_store import (
     ENV_SHARED_PROJECT,
     GeminiStore,
@@ -23,15 +23,17 @@ from app.ai_core.gemini_store import (
     expected_health,
     pacific_window,
     project_lock,
+    quota_footprint,
 )
 from app.ai_core.gemini_types import GatewayError, GeminiTask
+from app.ai_core.telemetry import BudgetExhaustedError
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError, ErrorCode
 from app.db.session import get_sessionmaker
 from app.models.gemini import GeminiAccount, GeminiAttempt, GeminiBilling, GeminiLimit
 
 Project = Annotated[str, StringConstraints(pattern=r"^[0-9]{1,24}$")]
-Model = Annotated[str, StringConstraints(pattern=provider.MODEL_PATTERN)]
+Model = Annotated[str, StringConstraints(pattern=MODEL_PATTERN)]
 Reference = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9._:/-]{1,120}$")]
 UsdRate = Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=6)]
 AccountId = Annotated[str, Path(pattern=r"^[a-f0-9-]{36}$")]
@@ -82,7 +84,7 @@ class QuotaEvidence(BaseModel):
     observed_at: datetime
     evidence_ref: Reference
     tasks: list[GeminiTask] = Field(min_length=1, max_length=len(GeminiTask))
-    max_difficulty: int = Field(default=2, ge=1, le=2)
+    max_difficulty: int = Field(default=2, ge=1, le=3)
     input_rate: UsdRate | None = None
     cached_rate: UsdRate | None = None
     output_rate: UsdRate | None = None
@@ -131,12 +133,11 @@ def _health_error(exc: GatewayError) -> AppError:
     )
 
 
-def _verify(key: str, project: str, models: list[str]) -> str:
-    verified_project, resource = provider.project_for_key(key)
-    if verified_project != project:
-        raise GatewayError("PROJECT_MISMATCH")
+def _verify(key: str, project: str, models: list[str], settings: Settings) -> str:
+    gateway = GeminiGateway(settings)
+    _, resource = gateway.lookup_project(key, project)
     with httpx.Client(timeout=8, trust_env=False) as client:
-        provider.check_models(client, key, models)
+        gateway.check_catalog(client, key, project, models)
     return resource
 
 
@@ -148,7 +149,7 @@ def add_account(data: AddAccount, settings: Settings = Depends(get_settings)) ->
     models = list(dict.fromkeys(data.models))
     try:
         encrypted = cipher(settings).encrypt(key.encode()).decode()
-        resource = _verify(key, data.project, models)
+        resource = _verify(key, data.project, models, settings)
     except GatewayError as exc:
         raise _health_error(exc) from None
 
@@ -193,8 +194,8 @@ def health_check(
     try:
         if project == ENV_SHARED_PROJECT:
             with httpx.Client(timeout=8, trust_env=False) as remote:
-                provider.check_models(remote, key, models)
-        elif _verify(key, project, models) != resource:
+                GeminiGateway(settings).check_catalog(remote, key, project, models)
+        elif _verify(key, project, models, settings) != resource:
             raise GatewayError("KEY_RESOURCE_MISMATCH")
     except GatewayError as exc:
         issue = exc
@@ -249,6 +250,8 @@ def generation_probe(
             account_id=id,
             model=model,
         )
+    except BudgetExhaustedError:
+        raise _health_error(GatewayError("ADMIN_REQUEST_BUDGET_EXHAUSTED")) from None
     except GatewayError as exc:
         if exc.code.startswith("QUOTA") or exc.code in ("QUEUE_TIMEOUT", "QUEUE_FULL"):
             raise AppError(
@@ -453,16 +456,16 @@ def gateway_status(
                 GeminiAttempt.model == limit.model,
                 GeminiAttempt.kind == "GENERATE",
             )
-            minute = GeminiAttempt.started_at > now - 60
+            minute = quota_footprint(now - 60)
             rpm, tpm, rpd, queued = db.execute(
                 select(
                     func.count().filter(minute),
                     func.coalesce(func.sum(GeminiAttempt.reserved_input).filter(minute), 0),
-                    func.count().filter(GeminiAttempt.started_at >= day_start),
+                    func.count().filter(quota_footprint(day_start)),
                     func.count().filter(
                         GeminiAttempt.status == "QUEUED", GeminiAttempt.deadline > now
                     ),
-                ).where(*match, GeminiAttempt.queued_at >= min(day_start, now - 60))
+                ).where(*match)
             ).one()
             models.append(
                 {
@@ -507,11 +510,16 @@ def gateway_status(
                 GeminiAttempt.model,
                 GeminiAttempt.kind,
                 func.count().label("requests"),
-                func.count().filter(GeminiAttempt.status == "FAILED").label("errors"),
+                func.count()
+                .filter(GeminiAttempt.status.in_(("FAILED", "UNKNOWN")))
+                .label("errors"),
                 func.count().filter(GeminiAttempt.provider_status == 429).label("http_429"),
                 func.count().filter(GeminiAttempt.provider_status == 503).label("http_503"),
                 func.count()
-                .filter(GeminiAttempt.status == "IN_FLIGHT", GeminiAttempt.deadline <= now)
+                .filter(
+                    GeminiAttempt.status.in_(("IN_FLIGHT", "DISPATCH_INTENT")),
+                    GeminiAttempt.deadline <= now,
+                )
                 .label("unknown_outcomes"),
                 func.count(GeminiAttempt.total_tokens).label("metered_requests"),
                 func.sum(GeminiAttempt.input_tokens).label("input_tokens"),

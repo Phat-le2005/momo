@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "task": "G0",
+  "repo": "Phat-le2005/momo",
+  "candidate_branch": "research/adaptive-agent-g0-baseline",
+  "candidate_remote_sha": "403aa505504f4b48bb6d77025d8755300bf8b648",
+  "status": "G0_COMPLETE",
+  "next_action": "STOP_FOR_G0_REVIEW",
+  "master_manifest_verified": true,
+  "task_manifest_verified": true,
+  "master_manifest_sha256": "def387a31b03adfda01499b824f32a3d62cbff775663ff71d9884f58e0fbea4c",
+  "task_manifest_sha256": "f63f453682d67cc8990ac9626d022341c96a23b1f6f154a41fb6d2783ba5fb0c",
+  "baseline_update": {
+    "historical_main": "bc40d7e6ee516131639e7c29c3caedbc9727d227",
+    "main": "617620e036cd7c4f4bc83efbc09e991e29890126",
+    "shared_pr": 4
+  },
+  "baselines": {
+    "BASELINE_LEGACY": {
+      "sha": "617620e036cd7c4f4bc83efbc09e991e29890126",
+      "actual_ref": "main",
+      "ci_run": 46459550674,
+      "runtime_run": 46459550672
+    },
+    "BASELINE_B1": {
+      "sha": "78be43c8afbb40274cdcd025bf7faa33dc483750",
+      "actual_ref": "research/b1-main-integration"
+    },
+    "BASELINE_17_2": {
+      "sha": "e4dcf31c79355e7ca9fe5875304ef1bb8b068072",
+      "actual_ref": "research/prompt17-2-finance-agent"
+    },
+    "BASELINE_INTEGRATED_G0": {
+      "sha": "403aa505504f4b48bb6d77025d8755300bf8b648",
+      "actual_ref": "research/adaptive-agent-g0-baseline",
+      "ci_runs": [
+        {
+          "conclusion": "",
+          "databaseId": 46464297811,
+          "headSha": "403aa505504f4b48bb6d77025d8755300bf8b648",
+          "name": "Runtime Acceptance (Docker Compose)",
+          "status": "in_progress",
+          "url": "https://github.com/Phat-le2005/momo/actions/runs/46464297811"
+        },
+        {
+          "conclusion": "success",
+          "databaseId": 46464289952,
+          "headSha": "403aa505504f4b48bb6d77025d8755300bf8b648",
+          "name": "FinResolve CI",
+          "status": "completed",
+          "url": "https://github.com/Phat-le2005/momo/actions/runs/46464289952"
+        }
+      ]
+    }
+  },
+  "merge_bases": {
+    "main_B1": "d2ffc560001e7fa2a9a1bab2650451b0c275034a",
+    "main_17_2": "bc40d7e6ee516131639e7c29c3caedbc9727d227",
+    "B1_17_2": "d2ffc560001e7fa2a9a1bab2650451b0c275034a"
+  },
+  "merge_commits": [
+    "ddc41952405bd667b17026fcab8863b26742688f",
+    "5f881c0c37fc3d932ced06f3845b47a07a84c054"
+  ],
+  "historical_refs": {
+    "B1_original": "70bef38aee9ce1ac80927288cca2667917844942",
+    "prompt17_0_1": "119151cd83d7281a03da11b801e9cbc563d35a77",
+    "prompt17_1": "15d40eeed8bfce0b772eb770b7187fcf0c2d083b",
+    "zalopay_shared_source": "52d92b1eb164010f4e8d0475d889ff9e22288d38"
+  },
+  "runtime": {
+    "versions": {
+      "python": "3.12.16",
+      "ruff": "0.17.6",
+      "mypy": "2.4.1",
+      "postgresql": "16-alpine local",
+      "docker_compose": "2.40.3",
+      "graphify": "0.9.123"
+    },
+    "source_mode": "LOCAL_MOCK + DEMO_RULES",
+    "db_engine": "PostgreSQL",
+    "isolated_compose_projects": [
+      "momo-agent-g0-20261130",
+      "momo-agent-g0-on"
+    ],
+    "flags": {
+      "AGENT_PARALLEL_TOOLS_ENABLED": false,
+      "ENABLE_INDEPENDENT_AGENT_RUNTIME": false,
+      "COMMERCE_ZALOPAY_SHARED_DEMO_ENABLED": false
+    },
+    "external_egress": "internal Docker networks; fake provider transport"
+  },
+  "benchmark": {
+    "dataset_revision": "2.0.0",
+    "synthetic_generator_sha256": "adfe87e9df0487aeafab8a3bed3582ecd3360dd477786a7e163c108e4f34fbaa",
+    "root_templates_sha256": "f7d5d7340fc92f6a051768d30b5397a2103045a5a51b86060b6491c74922b0c0",
+    "split_manifest_sha": "88aa99327ed030be88791f181deffb6a87043e68a516c5659cc1e67328e7b09a",
+    "oracle_sha": "7ef2402f46b678f39fa7d40549dc67034c268be9550857470730cf0548a3c2e9",
+    "prompt17_0_1_scenario_manifest_sha256": "4bd9b9d8f3d8f52c0a79d6aed0c0ac27cae54f56be0b3712effb6524f39da4dc",
+    "prompt17_0_1_historical_tree": "afaeb1a25d26e3721433bee896fc38aea83d05e7",
+    "prompt17_oracle_source_sha256": "734b126b3975223c1a83fd8da92d732f234d1aa17e1b347d53b2077885d2db1b",
+    "historical_price_manifest_sha256": "1367ee6d620818e77d798f0b2ee44e76b4f37779c3e20d31e24f2e3296edfdc0",
+    "seed": 29112026,
+    "split_root_slots": [
+      "development",
+      "development",
+      "development",
+      "validation",
+      "locked_test",
+      "locked_test"
+    ],
+    "profile": "LOCAL_MOCK_V2",
+    "configured_case_count": 600,
+    "model_settings": {
+      "live_model_calls": 0,
+      "development_modes": [
+        "deterministic",
+        "existing_taskforce"
+      ],
+      "development_trials": 1
+    },
+    "holdout_run": false,
+    "live_model_attempts": 0
+  },
+  "external_payment_attempts": 0,
+  "graphify": {
+    "analyzed_code_sha": "403aa505504f4b48bb6d77025d8755300bf8b648",
+    "mode": "AST_ONLY",
+    "raw_output_local": true
+  },
+  "test_artifacts": {
+    "runtime-off.json": {
+      "sha256": "f36440ae27846d48f9cd97bcaa054abf30437caf9b02e2f832386e38e9f6ca12",
+      "modified_at_utc": "2026-11-30T16:25:41.327531+00:00"
+    },
+    "runtime-on-fresh.json": {
+      "sha256": "3e0a870efcdf3b45a2300a294b8332d1d22b106f0aa7dc45892301a2778b9940",
+      "modified_at_utc": "2026-11-30T16:38:25.048012+00:00"
+    },
+    "fin-candidate.log": {
+      "sha256": "69917dec287b7fcc623fb2733a437b15ee04da89236eb907f48e9e87657be667",
+      "modified_at_utc": "2026-11-30T16:38:50.459043+00:00"
+    },
+    "commerce-regression.log": {
+      "sha256": "17463c485ecfd385d5bc657ac9d9e220b911ff99fb0ae3fe7e53e434b7f87dce",
+      "modified_at_utc": "2026-11-30T16:26:32.417927+00:00"
+    },
+    "oracle.log": {
+      "sha256": "ec28516c9c8dc8026d1fb126a211ad964bbafb80f68bd562cead35197d0edd30",
+      "modified_at_utc": "2026-11-30T16:28:59.558811+00:00"
+    },
+    "final-static.log": {
+      "sha256": "141e08cfc2198b218320dea6be9cb5c6669c2e2ad1520a99a990a076a6cabb86",
+      "modified_at_utc": "2026-11-30T16:34:51.373121+00:00"
+    },
+    "characterization-final.log": {
+      "sha256": "43be615c041f93fd7a02c9cb939146ed572e4d597bf43b51b0b093703d9e54bf",
+      "modified_at_utc": "2026-11-30T16:40:42.840039+00:00"
+    }
+  },
+  "blockers": []
+}

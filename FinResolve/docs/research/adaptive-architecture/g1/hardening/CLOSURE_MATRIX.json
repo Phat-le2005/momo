@@ -1,0 +1,319 @@
+{
+  "schema_version": 1,
+  "task": "FR-ADAPT-G1-H",
+  "baseline_sha": "4da790bfe83d0c3305069602cbfcd3e553a3a862",
+  "status": "AWAITING_EXACT_SHA_ACTIONS",
+  "original_required_offline": 42,
+  "original_deferred": [
+    "A30",
+    "A31"
+  ],
+  "supplementary_required": 6,
+  "live_status": "NOT_RUN_NO_AUTHORIZATION",
+  "final_sha": null,
+  "conditions": [
+    {
+      "id": "A02",
+      "required": true,
+      "status": "PASS",
+      "test_sha": "32dda7b987c71ecbc02fff6f01ab99e1c307a6bd",
+      "test_paths": [
+        "FinResolve/backend/tests/test_gemini_gateway.py::test_research_denial_and_app_share_global_admission",
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_authenticated_http_and_claimed_worker_share_incident_scope"
+      ],
+      "commands": [
+        "pytest -q -o addopts= -p no:cacheprovider --tb=short"
+      ],
+      "db_migration": "0021_gemini_durable_attempts",
+      "transport_counts": null,
+      "evidence_refs": [
+        "./TEST_RESULTS.md",
+        "./ATTEMPT_PROOFS.md"
+      ],
+      "note": "One application gateway/store for managed and legacy. Standalone benchmark live mode is denied. The separately authorized evaluator entry is measured with fake transport."
+    },
+    {
+      "id": "A04",
+      "required": true,
+      "status": "PASS",
+      "test_sha": "32dda7b987c71ecbc02fff6f01ab99e1c307a6bd",
+      "test_paths": [
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_authenticated_http_and_claimed_worker_share_incident_scope"
+      ],
+      "commands": [
+        "pytest -q -o addopts= -p no:cacheprovider --tb=short"
+      ],
+      "db_migration": "0021_gemini_durable_attempts",
+      "transport_counts": null,
+      "evidence_refs": [
+        "./TEST_RESULTS.md",
+        "./ATTEMPT_PROOFS.md"
+      ],
+      "note": "Both authenticated HTTP modes and the separately claimed worker share the server-owned Incident. The direct budget loser sends zero times."
+    },
+    {
+      "id": "A15",
+      "required": true,
+      "status": "PASS",
+      "test_sha": "32dda7b987c71ecbc02fff6f01ab99e1c307a6bd",
+      "test_paths": [
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_stale_worker_reply_retains_metering"
+      ],
+      "commands": [
+        "pytest -q -o addopts= -p no:cacheprovider --tb=short"
+      ],
+      "db_migration": "0021_gemini_durable_attempts",
+      "transport_counts": null,
+      "evidence_refs": [
+        "./TEST_RESULTS.md",
+        "./ATTEMPT_PROOFS.md"
+      ],
+      "note": "Actual reset, stolen claim, and expired lease reject the returned decision. The prior receipt still settles."
+    },
+    {
+      "id": "A19",
+      "required": true,
+      "status": "PASS",
+      "test_sha": "32dda7b987c71ecbc02fff6f01ab99e1c307a6bd",
+      "test_paths": [
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_dispatch_pins_reference_across_new_year"
+      ],
+      "commands": [
+        "pytest -q -o addopts= -p no:cacheprovider --tb=short"
+      ],
+      "db_migration": "0021_gemini_durable_attempts",
+      "transport_counts": null,
+      "evidence_refs": [
+        "./TEST_RESULTS.md",
+        "./ATTEMPT_PROOFS.md"
+      ],
+      "note": "Real PostgreSQL reserve, intent and finish use the injected UTC clock. Both published reference vectors reconcile once."
+    },
+    {
+      "id": "A26",
+      "required": true,
+      "status": "PASS",
+      "test_sha": "32dda7b987c71ecbc02fff6f01ab99e1c307a6bd",
+      "test_paths": [
+        "FinResolve/backend/tests/test_gemini_gateway.py::test_saturated_permit_does_not_send_second_and_late_usage_is_retained",
+        "FinResolve/backend/tests/test_gemini_gateway.py::test_budget_and_project_race_share_one_transaction",
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_dispatch_lock_wait_cannot_extend_provider_deadline"
+      ],
+      "commands": [
+        "pytest -q -o addopts= -p no:cacheprovider --tb=short"
+      ],
+      "db_migration": "0021_gemini_durable_attempts",
+      "transport_counts": null,
+      "evidence_refs": [
+        "./TEST_RESULTS.md",
+        "./ATTEMPT_PROOFS.md"
+      ],
+      "note": "Fail-fast permit denial, managed queue expiry, delayed response and a blocked database dispatch are tested separately. No denied transport send."
+    },
+    {
+      "id": "A28",
+      "required": true,
+      "status": "PASS",
+      "test_sha": "32dda7b987c71ecbc02fff6f01ab99e1c307a6bd",
+      "test_paths": [
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_concurrent_unknown_exposure_persists_after_world_reset",
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_crash_recovery_preserves_only_intent_exposure"
+      ],
+      "commands": [
+        "pytest -q -o addopts= -p no:cacheprovider --tb=short"
+      ],
+      "db_migration": "0021_gemini_durable_attempts",
+      "transport_counts": null,
+      "evidence_refs": [
+        "./TEST_RESULTS.md",
+        "./ATTEMPT_PROOFS.md"
+      ],
+      "note": "Two concurrent intents time out while world reset executes. Global admission refuses a third call and retains original epoch exposure."
+    },
+    {
+      "id": "R04",
+      "required": true,
+      "status": "NOT_RUN",
+      "test_sha": "32dda7b987c71ecbc02fff6f01ab99e1c307a6bd",
+      "test_paths": [
+        "FinResolve/backend/tests/test_gemini_gateway.py::test_managed_and_legacy_record_matched_wire_metadata",
+        "FinResolve/backend/tests/test_gemini_gateway.py::test_both_adapters_record_invalid_plan_separately_from_valid_json",
+        "FinResolve/frontend/e2e/guardian-experience.spec.ts"
+      ],
+      "commands": [
+        "pytest -q -o addopts= -p no:cacheprovider --tb=short"
+      ],
+      "db_migration": "0021_gemini_durable_attempts",
+      "transport_counts": null,
+      "evidence_refs": [
+        "./TEST_RESULTS.md",
+        "./ATTEMPT_PROOFS.md"
+      ],
+      "note": "Paired physical response table and a separate UI test with intercepted admin API. Final browser verdict is attested from exact-SHA Actions. Backend parity passed locally. Browser portion is pending GitHub."
+    },
+    {
+      "id": "R07",
+      "required": true,
+      "status": "PASS",
+      "test_sha": "32dda7b987c71ecbc02fff6f01ab99e1c307a6bd",
+      "test_paths": [
+        "FinResolve/backend/tests/test_gemini_gateway.py::test_budget_and_project_race_share_one_transaction",
+        "FinResolve/backend/tests/test_gemini_gateway.py::test_quota_and_budget_reservation_roll_back_together"
+      ],
+      "commands": [
+        "pytest -q -o addopts= -p no:cacheprovider --tb=short"
+      ],
+      "db_migration": "0021_gemini_durable_attempts",
+      "transport_counts": null,
+      "evidence_refs": [
+        "./TEST_RESULTS.md",
+        "./ATTEMPT_PROOFS.md"
+      ],
+      "note": "Distinct OS processes with separate keys race through project and session caps. One wire generation, one denial, and no footprint if the combined transaction is interrupted."
+    },
+    {
+      "id": "R12",
+      "required": true,
+      "status": "NOT_RUN",
+      "test_sha": null,
+      "test_paths": [],
+      "commands": [],
+      "db_migration": null,
+      "transport_counts": null,
+      "evidence_refs": [
+        "./TEST_RESULTS.md",
+        "./ATTEMPT_PROOFS.md"
+      ],
+      "note": "Post-push attestation requires exact review SHA, both Actions success, Graphify and local/remote equality."
+    },
+    {
+      "id": "H01",
+      "required": true,
+      "status": "PASS",
+      "test_sha": "32dda7b987c71ecbc02fff6f01ab99e1c307a6bd",
+      "test_paths": [
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_world_reset_before_background_start_discards_queued_run",
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_authenticated_http_and_claimed_worker_share_incident_scope"
+      ],
+      "commands": [
+        "pytest -q -o addopts= -p no:cacheprovider --tb=short"
+      ],
+      "db_migration": "0021_gemini_durable_attempts",
+      "transport_counts": null,
+      "evidence_refs": [
+        "./TEST_RESULTS.md",
+        "./ATTEMPT_PROOFS.md"
+      ],
+      "note": "Authenticated enqueue captures the world. Stale background work exits before a provider call or new events."
+    },
+    {
+      "id": "H02",
+      "required": true,
+      "status": "PASS",
+      "test_sha": "32dda7b987c71ecbc02fff6f01ab99e1c307a6bd",
+      "test_paths": [
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_dispatch_rejects_mismatched_attempt_route",
+        "FinResolve/backend/tests/test_gemini_gateway.py::test_legacy_credential_cannot_split_managed_quota",
+        "FinResolve/backend/tests/test_gemini_gateway.py::test_newly_managed_key_preserves_legacy_quota_window"
+      ],
+      "commands": [
+        "pytest -q -o addopts= -p no:cacheprovider --tb=short"
+      ],
+      "db_migration": "0021_gemini_durable_attempts",
+      "transport_counts": null,
+      "evidence_refs": [
+        "./TEST_RESULTS.md",
+        "./ATTEMPT_PROOFS.md"
+      ],
+      "note": "Strict row/account/project match. A known managed key cannot dispatch through the legacy alias, even if a legacy send preceded enrollment during the quota window."
+    },
+    {
+      "id": "H03",
+      "required": true,
+      "status": "PASS",
+      "test_sha": "32dda7b987c71ecbc02fff6f01ab99e1c307a6bd",
+      "test_paths": [
+        "FinResolve/backend/tests/test_gemini_gateway.py::test_reserved_footprint_crosses_pacific_midnight"
+      ],
+      "commands": [
+        "pytest -q -o addopts= -p no:cacheprovider --tb=short"
+      ],
+      "db_migration": "0021_gemini_durable_attempts",
+      "transport_counts": null,
+      "evidence_refs": [
+        "./TEST_RESULTS.md",
+        "./ATTEMPT_PROOFS.md"
+      ],
+      "note": "Pending hold crosses rolling minute and Pacific day without becoming free or counted twice. Intent uses the new window."
+    },
+    {
+      "id": "H04",
+      "required": true,
+      "status": "PASS",
+      "test_sha": "32dda7b987c71ecbc02fff6f01ab99e1c307a6bd",
+      "test_paths": [
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_receipt_after_recovery_refines_exposure_once",
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_stale_worker_reply_retains_metering",
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_out_of_order_and_duplicate_receipts_match_only_their_attempt"
+      ],
+      "commands": [
+        "pytest -q -o addopts= -p no:cacheprovider --tb=short"
+      ],
+      "db_migration": "0021_gemini_durable_attempts",
+      "transport_counts": null,
+      "evidence_refs": [
+        "./TEST_RESULTS.md",
+        "./ATTEMPT_PROOFS.md"
+      ],
+      "note": "A reconciled intent receives its original receipt once, including after reset. A conflicting receipt adds a quarantine marker and leaves metering intact."
+    },
+    {
+      "id": "H05",
+      "required": true,
+      "status": "PASS",
+      "test_sha": "32dda7b987c71ecbc02fff6f01ab99e1c307a6bd",
+      "test_paths": [
+        "FinResolve/backend/tests/test_gemini_gateway.py::test_research_denial_and_app_share_global_admission",
+        "Phuc/finresolve_benchmark_v2/tests/test_gemini_gateway.py"
+      ],
+      "commands": [
+        "pytest -q -o addopts= -p no:cacheprovider --tb=short"
+      ],
+      "db_migration": "0021_gemini_durable_attempts",
+      "transport_counts": null,
+      "evidence_refs": [
+        "./TEST_RESULTS.md",
+        "./ATTEMPT_PROOFS.md"
+      ],
+      "note": "Unapproved research sends zero. Approved synthetic research and app contend under the durable global cap. Standalone evaluator remains offline, with separate oracle and worker policy."
+    },
+    {
+      "id": "H06",
+      "required": true,
+      "status": "PASS",
+      "test_sha": "32dda7b987c71ecbc02fff6f01ab99e1c307a6bd",
+      "test_paths": [
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_stale_worker_reply_retains_metering",
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_dispatch_lock_wait_cannot_extend_provider_deadline",
+        "FinResolve/backend/tests/test_g1_durable_attempts.py::test_concurrent_unknown_exposure_persists_after_world_reset"
+      ],
+      "commands": [
+        "pytest -q -o addopts= -p no:cacheprovider --tb=short"
+      ],
+      "db_migration": "0021_gemini_durable_attempts",
+      "transport_counts": null,
+      "evidence_refs": [
+        "./TEST_RESULTS.md",
+        "./ATTEMPT_PROOFS.md"
+      ],
+      "note": "Real PG reset, dispatch, recover and settlement interleavings retain exposure. Lease expiry fences dispatch and result use. Lock wait is bounded."
+    }
+  ],
+  "final_ci": null,
+  "final_runtime_acceptance": null,
+  "local_remote_equal": null,
+  "real_provider_requests": 0,
+  "real_payment_requests": 0,
+  "public_deployment": false,
+  "source_checkpoint": "32dda7b987c71ecbc02fff6f01ab99e1c307a6bd"
+}

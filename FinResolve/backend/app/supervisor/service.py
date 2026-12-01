@@ -663,6 +663,23 @@ def enqueue_case_investigation_job(
     )
 
 
+ADAPTIVE_TASK_JOB = "ADAPTIVE_TASK"
+
+
+def enqueue_adaptive_task_job(
+    db: Session, session_id: str, case_id: str, task_id: str
+) -> SupervisorJob:
+    return _enqueue_bounded_job(
+        db,
+        session_id=session_id,
+        job_type=ADAPTIVE_TASK_JOB,
+        target_case_id=case_id,
+        dedupe_key=f"adaptive:{task_id}",
+        payload_json={"adaptive_task_id": task_id},
+        activity_title_vi="Coordinator queued a read task",
+    )
+
+
 def enqueue_incident_correlation_job(
     db: Session,
     *,
@@ -786,6 +803,8 @@ def bump_world_epoch_on_reset(db: Session, session_id: str) -> int:
     """Invalidate all queued/running Supervisor jobs when a session's MOCK world is reset."""
     state = ensure_supervisor_state(db, session_id)
     state.world_epoch += 1
+    state.llm_reserved_calls = 0
+    state.llm_reserved_tokens = 0
     state.active_job_id = None
     state.active_case_id = None
     state.updated_at = datetime.now(UTC)
@@ -929,7 +948,7 @@ def recover_stale_supervisor_jobs(
             recompute_supervisor_idle_status(db, state)
             continue
 
-        if job.target_case_id:
+        if job.target_case_id and job.job_type != ADAPTIVE_TASK_JOB:
             recover_stale_investigation(
                 db,
                 case_id=job.target_case_id,
@@ -1092,7 +1111,11 @@ def _build_evidence_grounded_conclusion(
             ChallengeStatus.COMPLETED.value,
         )
 
-    has_unknown_ev = any(e.kind == EvidenceKind.UNKNOWN.value for e in evidences)
+    has_unknown_ev = any(
+        e.kind == EvidenceKind.UNKNOWN.value
+        and (e.payload_json or {}).get("observation_kind") in (None, "TIMEOUT", "TOOL_ERROR")
+        for e in evidences
+    )
     if case_obj.state == CaseState.UNKNOWN_OUTCOME.value or has_unknown_ev:
         return (
             "Kết quả truy vấn từ nguồn ngoài chưa xác định (UNKNOWN) — hệ thống giữ nguyên "
@@ -1103,7 +1126,9 @@ def _build_evidence_grounded_conclusion(
 
     if case_obj.state == CaseState.WAITING_EVIDENCE.value:
         obs_facts = [e for e in evidences if e.kind == EvidenceKind.OBSERVED_FACT.value]
-        not_found = any((e.payload_json or {}).get("status") == "NOT_FOUND" for e in obs_facts)
+        not_found = any(
+            (e.payload_json or {}).get("observation_kind") == "OBSERVED_ABSENCE" for e in evidences
+        ) or any((e.payload_json or {}).get("status") == "NOT_FOUND" for e in obs_facts)
         if not_found:
             return (
                 "Không tìm thấy giao dịch khớp trong sổ cái xác thực — AI không xác nhận "
@@ -1174,6 +1199,22 @@ def _summarize_tool_observation_vi(tool_name: str, status: str, data: dict[str, 
     return f"Kết quả công cụ {tool_name}: {status}."
 
 
+def model_budget_subject(db: Session, session_id: str, subject: str | None) -> str | None:
+    if subject is None:
+        return None
+    from app.models.incidents import IncidentCase
+
+    return (
+        db.scalar(
+            select(IncidentCase.incident_id)
+            .where(IncidentCase.session_id == session_id, IncidentCase.case_id == subject)
+            .order_by(IncidentCase.created_at, IncidentCase.incident_id)
+            .limit(1)
+        )
+        or subject
+    )
+
+
 def _build_execution_context(
     *,
     job_id: str,
@@ -1209,8 +1250,10 @@ def _build_execution_context(
                 or job.cancel_requested_at is not None
             ):
                 raise JobCancelledError("Cooperative cancellation requested for running job")
-            if job.status == SupervisorJobStatus.SUPERSEDED.value:
-                raise JobSupersededError("Job was superseded")
+            if job.status != SupervisorJobStatus.RUNNING.value or (
+                job.locked_until is not None and job.locked_until <= datetime.now(UTC)
+            ):
+                raise JobSupersededError("Job no longer has an active lease")
 
     def _before_llm_call(descriptor: Any | None = None) -> str | None:
         reservation_id = uuid.uuid4().hex if descriptor is not None else None
@@ -1472,6 +1515,8 @@ def _build_execution_context(
             )
             adb.commit()
 
+    with maker() as scope_db:
+        subject = model_budget_subject(scope_db, session_id, case_id)
     return RuntimeExecutionContext(
         job_id=job_id,
         session_id=session_id,
@@ -1482,11 +1527,15 @@ def _build_execution_context(
         record_llm_outcome=_record_llm_outcome,
         emit_activity=_emit_activity,
         release_llm_reservation=_release_llm_reservation,
+        durable_scope=True,
+        budget_subject=subject,
     )
 
 
 @contextmanager
-def session_budget_context(session_id: str) -> Iterator[None]:
+def session_budget_context(
+    session_id: str, *, subject: str | None = None, expected_epoch: int | None = None
+) -> Iterator[None]:
     """Attach a lightweight session-level LLM budget context for legacy/manual API routes
     when no Supervisor worker execution context is already active."""
     from app.ai_core.telemetry import get_execution_context
@@ -1621,8 +1670,17 @@ def session_budget_context(session_id: str) -> Iterator[None]:
             state.updated_at = now
             rdb.commit()
 
-    def _noop_guard(_stage: str) -> None:
-        return None
+    def _check_session_epoch(_stage: str) -> None:
+        with maker() as db:
+            state = db.get(SupervisorState, session_id)
+            session = db.get(DemoSession, session_id)
+            if (
+                state is None
+                or state.world_epoch != active_epoch
+                or not session
+                or not session.is_active
+            ):
+                raise JobSupersededError("Session execution scope is stale")
 
     def _noop_emit(
         _kind: str,
@@ -1632,16 +1690,28 @@ def session_budget_context(session_id: str) -> Iterator[None]:
     ) -> None:
         return None
 
+    with maker() as scope_db:
+        scope_state = scope_db.get(SupervisorState, session_id)
+        if scope_state is None:
+            scope_state = ensure_supervisor_state(scope_db, session_id)
+            scope_db.commit()
+        active_epoch = scope_state.world_epoch
+        canonical_subject = model_budget_subject(scope_db, session_id, subject)
+    if expected_epoch is not None and active_epoch != expected_epoch:
+        raise JobSupersededError("Background investigation belongs to an earlier world")
+
     ctx = RuntimeExecutionContext(
         job_id="",
         session_id=session_id,
         claim_token="",
-        world_epoch=1,
-        check_guard=_noop_guard,
+        world_epoch=active_epoch,
+        check_guard=_check_session_epoch,
         before_llm_call=_before_llm_call,
         record_llm_outcome=_record_llm_outcome,
         emit_activity=_noop_emit,
         release_llm_reservation=_release_llm_reservation,
+        durable_scope=True,
+        budget_subject=canonical_subject,
     )
     tok = set_execution_context(ctx)
     try:
@@ -1830,6 +1900,14 @@ def process_next_supervisor_job(
     eff_worker = worker_id or f"sup-{uuid.uuid4().hex[:8]}"
     maker = get_sessionmaker()
 
+    from app.ai_core.adaptive_integration import (
+        enabled_for_case,
+        enqueue_material_continuations,
+        investigate,
+        run_cooperative_task,
+    )
+
+    verified_adaptive_proposal: tuple[str, str] | None = None
     claimed_job_id: str | None = None
     claimed_session_id = ""
     claimed_world_epoch = 1
@@ -1864,8 +1942,22 @@ def process_next_supervisor_job(
         if session_id is not None:
             stmt = stmt.where(SupervisorJob.session_id == session_id)
 
+        if not force_when_paused:
+            paused = select(SupervisorState.session_id).where(
+                SupervisorState.session_id == SupervisorJob.session_id,
+                SupervisorState.autopilot_enabled.is_(False),
+                SupervisorState.world_epoch == SupervisorJob.world_epoch,
+            )
+            stmt = stmt.where(
+                or_(
+                    ~paused.exists(),
+                    SupervisorJob.job_type == SupervisorJobType.EXECUTE_APPROVED_ACTION.value,
+                )
+            )
         try:
-            candidates = list(db.scalars(stmt.with_for_update(skip_locked=True)).all())
+            candidates = list(
+                db.scalars(stmt.limit(1).with_for_update(skip_locked=True, of=SupervisorJob)).all()
+            )
         except OperationalError:
             db.rollback()
             return None
@@ -1889,6 +1981,8 @@ def process_next_supervisor_job(
             break
 
         if target_job is None or target_state is None:
+            if not candidates:
+                enqueue_material_continuations(db, session_id)
             db.commit()
             return None
 
@@ -2011,8 +2105,25 @@ def process_next_supervisor_job(
                     "VERIFICATION_COMPLETED",
                     f"Verifier hoàn tất kiểm chứng hậu điều kiện: {verdict_val}",
                     f"Trạng thái hồ sơ sau kiểm chứng: {case_state_val}",
-                    {"verdict": verdict_val, "case_state": case_state_val},
+                    {
+                        "verdict": verdict_val,
+                        "case_state": case_state_val,
+                        **(
+                            {"recovery": "VERIFIED_RECOVERY"}
+                            if verdict_val == "PASSED"
+                            and case_state_val == CaseState.RESOLVED.value
+                            and outcome.proposal.params_json.get("recovery_skill")
+                            else {}
+                        ),
+                    },
                 )
+                if (
+                    outcome.proposal.case_id
+                    and verdict_val == "PASSED"
+                    and case_state_val == CaseState.RESOLVED.value
+                    and outcome.proposal.params_json.get("recovery_skill")
+                ):
+                    verified_adaptive_proposal = (outcome.proposal.case_id, prop_id)
                 if outcome.proposal.case_id and verdict_val == "PASSED":
                     # Update linked ChallengeRun ONLY for this Case (never close Incidents!)
                     linked_challenges = list(
@@ -2110,6 +2221,23 @@ def process_next_supervisor_job(
                         f"Đã gom nhóm {len(incident_ids)} sự cố chung theo bằng chứng nhân quả "
                         "và phân công Taskforce điều tra."
                     )
+            elif claimed_job_type == ADAPTIVE_TASK_JOB:
+                task_id = claimed_payload.get("adaptive_task_id")
+                if not isinstance(task_id, str) or claimed_case_id is None:
+                    raise PermissionError("ADAPTIVE_TASK_JOB_PAYLOAD")
+                run_id, decision_summary, task_model_calls = run_cooperative_task(
+                    exec_db, task_id, claimed_case_id
+                )
+                model_mode_val = "LLM_API" if task_model_calls else "DEMO_RULES"
+                is_fallback = False
+            elif claimed_case_id and enabled_for_case(exec_db, claimed_case_id, claimed_session_id):
+                adaptive = investigate(exec_db, claimed_case_id, claimed_session_id)
+                run_id = adaptive.run_id
+                steps_executed = len(adaptive.trace)
+                total_tokens_used = adaptive.accounted_tokens
+                model_mode_val = "LLM_API" if adaptive.llm_calls else "DEMO_RULES"
+                is_fallback = False
+                decision_summary = f"?i?u tra Coordinator: {adaptive.outcome}"
             elif claimed_case_id:
                 inv_started_at = datetime.now(UTC)
                 triage_route = str(claimed_payload.get("triage_route") or "")
@@ -2260,6 +2388,14 @@ def process_next_supervisor_job(
             return {"job_id": job.id, "status": "FENCED_STALE_WORKER"}
 
         now = datetime.now(UTC)
+        adaptive_task_id = claimed_payload.get("adaptive_task_id")
+
+        def retire_graph(reason: str) -> None:
+            if claimed_job_type == ADAPTIVE_TASK_JOB and isinstance(adaptive_task_id, str):
+                from app.ai_core.adaptive_tasks import retire_adaptive_job
+
+                retire_adaptive_job(fin_db, adaptive_task_id, job.id, claimed_session_id, reason)
+
         if (
             terminal_outcome == "SUPERSEDED"
             or sess is None
@@ -2269,6 +2405,7 @@ def process_next_supervisor_job(
         ):
             job.status = SupervisorJobStatus.SUPERSEDED.value
             job.claim_token = None
+            retire_graph("SUPERSEDED")
             job.error_message = exec_error or "Superseded by session reset or expiry"
             job.completed_at = now
             job.updated_at = now
@@ -2282,6 +2419,7 @@ def process_next_supervisor_job(
             in (SupervisorJobStatus.CANCELLING.value, SupervisorJobStatus.CANCELLED.value)
             or job.cancel_requested_at is not None
         ):
+            retire_graph("CANCELLED")
             job.status = SupervisorJobStatus.CANCELLED.value
             job.claim_token = None
             job.error_message = exec_error or "Cancelled cooperatively"
@@ -2327,6 +2465,7 @@ def process_next_supervisor_job(
             return {"job_id": job.id, "status": "CANCELLED"}
 
         if terminal_outcome in ("FAILED", "BUDGET_EXHAUSTED"):
+            retire_graph("DISPATCH_UNKNOWN" if terminal_outcome == "FAILED" else terminal_outcome)
             job.status = SupervisorJobStatus.FAILED.value
             job.claim_token = None
             job.error_message = (exec_error or terminal_outcome)[:1000]
@@ -2377,6 +2516,9 @@ def process_next_supervisor_job(
                 detail_vi=(exec_error or "")[:400],
                 metadata_json={"job_id": job.id, "outcome": terminal_outcome},
             )
+            if claimed_job_type == ADAPTIVE_TASK_JOB:
+                fin_db.flush()
+                recompute_supervisor_idle_status(fin_db, state)
             fin_db.commit()
             return {"job_id": job.id, "status": "FAILED", "error": exec_error}
 
@@ -2392,10 +2534,17 @@ def process_next_supervisor_job(
             "is_fallback": is_fallback,
             "incident_ids": incident_ids,
         }
+        if verified_adaptive_proposal is not None:
+            from app.ai_core.adaptive_tasks import record_verified_recovery
+
+            record_verified_recovery(fin_db, claimed_session_id, *verified_adaptive_proposal)
         state.jobs_processed_count += 1
         state.updated_at = now
 
-        if claimed_job_type != SupervisorJobType.EXECUTE_APPROVED_ACTION.value:
+        if claimed_job_type not in {
+            SupervisorJobType.EXECUTE_APPROVED_ACTION.value,
+            ADAPTIVE_TASK_JOB,
+        }:
             _finalize_challenge_and_case_outcome(
                 fin_db,
                 job=job,
@@ -2410,6 +2559,7 @@ def process_next_supervisor_job(
                 incident_ids=incident_ids,
             )
 
+        fin_db.flush()
         recompute_supervisor_idle_status(fin_db, state)
         fin_db.commit()
         return {

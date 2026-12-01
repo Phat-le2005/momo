@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "full_vs_semantic_wire": {
+    "paired_cases": 1,
+    "required_gate_pairs": 12,
+    "status": "CHARACTERIZATION_ONLY",
+    "fixture": "Finance runtime with synthetic claim, PostgreSQL, G1 parent claim and HTTPX MockTransport",
+    "observations": [
+      {
+        "semantic": false,
+        "fake_wire": [
+          {
+            "bytes": 11151,
+            "local_input_token_upper_bound": 11407,
+            "raw_claim_present": true
+          },
+          {
+            "bytes": 12679,
+            "local_input_token_upper_bound": 12935,
+            "raw_claim_present": true
+          }
+        ]
+      },
+      {
+        "semantic": true,
+        "fake_wire": [
+          {
+            "bytes": 11444,
+            "local_input_token_upper_bound": 11700,
+            "raw_claim_present": true
+          },
+          {
+            "bytes": 12594,
+            "local_input_token_upper_bound": 12850,
+            "raw_claim_present": true
+          }
+        ]
+      }
+    ],
+    "receipt_sha256": "92cf7e1321c75b2cf4efbdb22a97ce6d25ecb4c72d51355a6c215dacb5d7d3fa",
+    "unverified": [
+      "compound injection",
+      "authorized alias mapping",
+      "12-case mandatory recall",
+      "decision parity"
+    ]
+  },
+  "c14_scheduler_replay": {
+    "samples_measured_per_arm": 5,
+    "warmups_per_arm": 1,
+    "transport": "OFFLINE_POSTGRESQL_SIMULATOR",
+    "wall_time_ms": {
+      "B0r": {
+        "p50": 155.866,
+        "p95_nearest_rank": 164.177
+      },
+      "B1-S": {
+        "p50": 138.654,
+        "p95_nearest_rank": 145.951
+      },
+      "B1-P2": {
+        "p50": 101.094,
+        "p95_nearest_rank": 194.037
+      },
+      "B1-P3": {
+        "p50": 120.302,
+        "p95_nearest_rank": 134.052
+      },
+      "D-off": {
+        "p50": 111.545,
+        "p95_nearest_rank": 157.688
+      },
+      "D-on": {
+        "p50": 160.373,
+        "p95_nearest_rank": 168.681
+      }
+    },
+    "second_run_physical_reads": {
+      "D-off": [
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "D-on": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "receipt_sha256": "0917b9286a94cdb86ae3092ae7c14b7d6efcaca22de51aacd424331b39b48525"
+  },
+  "real_provider_requests": 0
+}

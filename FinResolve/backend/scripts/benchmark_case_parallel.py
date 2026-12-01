@@ -515,6 +515,8 @@ def main() -> int:
         "--rerun-ambiguous-b", action="store_true", help="Repeat the B arm after a local failure"
     )
     args = parser.parse_args()
+    if args.mode == "live":
+        parser.error("Historical live case benchmark requires durable research admission")
     if (args.remaining or args.rerun_ambiguous_b) and args.mode != "live":
         parser.error("Live fixture selection requires --mode live")
     if args.output.exists():

@@ -132,7 +132,7 @@ def test_09_1_cooperative_cancellation_of_running_job_and_no_completed_overwrite
     release_llm = threading.Event()
 
     def _slow_gemini(
-        self: LLMModelAdapter, _client: object, _sys: str, _usr: str
+        self: LLMModelAdapter, _client: object, _sys: str, _usr: str, **_kwargs: object
     ) -> tuple[str, int, int, int]:
         _ = (self, _client, _sys, _usr)
         entered_llm.set()
@@ -196,7 +196,7 @@ def test_09_1_session_expiry_during_running_job_aborts_with_superseded(
     release = threading.Event()
 
     def _slow_gemini(
-        self: LLMModelAdapter, _client: object, _sys: str, _usr: str
+        self: LLMModelAdapter, _client: object, _sys: str, _usr: str, **_kwargs: object
     ) -> tuple[str, int, int, int]:
         _ = (self, _client, _sys, _usr)
         entered.set()
@@ -318,7 +318,9 @@ def test_09_1_session_llm_budget_exhaustion_blocks_unauthorized_model_calls(
         provider_invoked = True
         return ("{}", 1, 1, 2)
 
-    monkeypatch.setattr(LLMModelAdapter, "_call_gemini", _never_called)
+    from app.ai_core import gemini_provider
+
+    monkeypatch.setattr(gemini_provider, "generate", _never_called)
 
     ch = client.post(
         "/api/v1/challenges",

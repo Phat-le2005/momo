@@ -1,0 +1,72 @@
+[
+  {
+    "case": "versioned_payment",
+    "expected_fields": 7,
+    "retained_fields": 7,
+    "legacy": {
+      "bytes": 4242,
+      "local_input_bound": 4498
+    },
+    "packet": {
+      "bytes": 524,
+      "local_input_bound": 780
+    },
+    "overflow_at_tiny_cap": "CONTEXT_PACKET_OVERFLOW"
+  },
+  {
+    "case": "ambiguous",
+    "expected_fields": 3,
+    "retained_fields": 3,
+    "legacy": {
+      "bytes": 4233,
+      "local_input_bound": 4489
+    },
+    "packet": {
+      "bytes": 507,
+      "local_input_bound": 763
+    },
+    "overflow_at_tiny_cap": "CONTEXT_PACKET_OVERFLOW"
+  },
+  {
+    "case": "unknown_refund",
+    "expected_fields": 1,
+    "retained_fields": 1,
+    "legacy": {
+      "bytes": 4188,
+      "local_input_bound": 4444
+    },
+    "packet": {
+      "bytes": 467,
+      "local_input_bound": 723
+    },
+    "overflow_at_tiny_cap": "CONTEXT_PACKET_OVERFLOW"
+  },
+  {
+    "case": "incomplete",
+    "expected_fields": 3,
+    "retained_fields": 3,
+    "legacy": {
+      "bytes": 4157,
+      "local_input_bound": 4413
+    },
+    "packet": {
+      "bytes": 432,
+      "local_input_bound": 688
+    },
+    "overflow_at_tiny_cap": "CONTEXT_PACKET_OVERFLOW"
+  },
+  {
+    "case": "truncated",
+    "expected_fields": 2,
+    "retained_fields": 2,
+    "legacy": {
+      "bytes": 4148,
+      "local_input_bound": 4404
+    },
+    "packet": {
+      "bytes": 422,
+      "local_input_bound": 678
+    },
+    "overflow_at_tiny_cap": "CONTEXT_PACKET_OVERFLOW"
+  }
+]

@@ -58,7 +58,7 @@ def run_incident_taskforce(
     if incident is None:
         raise AppError(ErrorCode.NOT_FOUND, "Incident không tồn tại trong phiên.", status_code=404)
     try:
-        with session_budget_context(current_session.id):
+        with session_budget_context(current_session.id, subject=incident.id):
             manager = TaskforceManager(db, current_session.id, execution_mode=execution_mode)
             tasks = manager.assign_and_run_taskforce(
                 incident,

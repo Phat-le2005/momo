@@ -12,8 +12,6 @@ import os
 import re
 import random
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,6 +23,8 @@ class GeminiGateway:
         self.model = model.removeprefix("models/")
         if not re.fullmatch(r"[A-Za-z0-9._-]+", self.model):
             raise ValueError("Invalid Gemini model identifier")
+        if post is None:
+            raise ValueError("Standalone Gemini requires an injected offline transport")
         self._key = api_key
         self.limits = limits
         self.path = Path(ledger_path)
@@ -47,27 +47,40 @@ class GeminiGateway:
         os.replace(tmp, self.path)
 
     def _post(self, operation, payload):
-        if self._post_override:
-            return self._post_override(operation, payload)
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:{operation}"
-        req = urllib.request.Request(url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers={"Content-Type": "application/json", "x-goog-api-key": self._key}, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as response:
-                return response.status, json.load(response)
-        except urllib.error.HTTPError as exc:
-            try:
-                err = json.loads(exc.read()).get("error", {})
-            except Exception:
-                err = {}
-            # Never persist error message/request headers/URL query credentials.
-            return exc.code, {"error": {"code": exc.code, "status": err.get("status", "PROVIDER_ERROR"),
-                "reasons": [d["reason"] for d in err.get("details", []) if d.get("reason")],
-                "message": str(err.get("message", "Provider request failed")).replace(self._key, "[REDACTED]")[:1200],
-                "quota_violations": [{k: v for k, v in violation.items() if k in {"quotaMetric", "quotaId", "quotaValue"}}
-                    for detail in err.get("details", []) for violation in detail.get("violations", [])],
-                "retry_delays": [d["retryDelay"] for d in err.get("details", []) if "retryDelay" in d]}}
-        except Exception as exc:
-            return 599, {"error": {"code": 599, "status": "NETWORK_ERROR", "error_type": type(exc).__name__, "message": "Provider transport outcome unknown"}}
+        status, response = self._post_override(operation, payload)
+        if status == 200:
+            return status, response
+        error = response.get("error", {})
+        details = error.get("details", [])
+        violations = error.get("quota_violations", []) + [
+            item for part in details for item in part.get("violations", [])
+        ]
+        safe_error = {
+            "code": status,
+            "status": error.get("status", "PROVIDER_ERROR"),
+            "quota_violations": [
+                {k: item[k] for k in ("quotaMetric", "quotaId", "quotaValue") if k in item}
+                for item in violations
+            ],
+            "retry_delays": error.get("retry_delays", []) + [
+                part["retryDelay"] for part in details if "retryDelay" in part
+            ],
+            "reasons": error.get("reasons", []) + [part["reason"] for part in details if "reason" in part],
+            "message": str(error.get("message", "Provider request failed"))[:1200],
+            "error_type": error.get("error_type"),
+        }
+        if self._key:
+            # Replace in every string before handing the error to reporting or retry logic.
+            def redact(value):
+                if isinstance(value, str):
+                    return value.replace(self._key, "[REDACTED]")
+                if isinstance(value, list):
+                    return [redact(item) for item in value]
+                if isinstance(value, dict):
+                    return {name: redact(item) for name, item in value.items()}
+                return value
+            safe_error = redact(safe_error)
+        return status, {"error": safe_error}
 
     def totals(self, trial_id=None):
         calls = [c for c in self.ledger["calls"] if trial_id is None or c["trial_id"] == trial_id]

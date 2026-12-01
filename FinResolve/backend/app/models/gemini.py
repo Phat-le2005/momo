@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import JSON, BigInteger, Boolean, Date, Float, Index, Integer, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
@@ -77,6 +78,18 @@ class GeminiAttempt(Base):
     provider_status: Mapped[int | None] = mapped_column(Integer)
     error: Mapped[str | None] = mapped_column(String(32))
     paid_estimate_usd: Mapped[Decimal | None] = mapped_column(Numeric(20, 10))
+    logical_turn_id: Mapped[str | None] = mapped_column(String(36))
+    budget_session_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    budget_subject: Mapped[str | None] = mapped_column(String(128), index=True)
+    budget_task_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    budget_epoch: Mapped[int | None] = mapped_column(Integer)
+    job_id: Mapped[str | None] = mapped_column(String(64))
+    reserved_output: Mapped[int | None] = mapped_column(Integer)
+    accounted_input: Mapped[int | None] = mapped_column(Integer)
+    accounted_output: Mapped[int | None] = mapped_column(Integer)
+    accounted_cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(20, 10))
+    price_snapshot: Mapped[dict[str, str | None] | None] = mapped_column(JSON)
+    outcome_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
 
 class GeminiBilling(Base):

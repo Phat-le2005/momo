@@ -111,6 +111,9 @@ class AgentTask(Base):
     allowed_tools: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     evidence_refs: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     handoff_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    # Null identifies legacy Taskforce rows.
+    adaptive_contract: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    adaptive_receipt: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
     )

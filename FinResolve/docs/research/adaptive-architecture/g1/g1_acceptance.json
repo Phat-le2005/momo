@@ -1,0 +1,637 @@
+{
+  "schema_version": 1,
+  "task": "FR-ADAPT-G1-R1",
+  "source_master": "FINRESOLVE_ADAPTIVE_AGENT_ARCHITECTURE_20261130/15_ACCEPTANCE_MATRIX.md",
+  "baseline_g0_sha": "e8de7cd309458e0b6f8dd65508640f0a5aba57c8",
+  "reviewed_main_sha": "d321538daafaa8dd6a8142df8d90d6b2d5abea17",
+  "candidate_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+  "status": "G1_PARTIAL",
+  "live_status": "NOT_RUN_NO_AUTHORIZATION",
+  "conditions": [
+    {
+      "id": "A01",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Flag off: legacy runtime và existing taskforce unchanged; no accidental external call in DEMO_RULES.",
+      "status": "PASS",
+      "evidence_refs": [
+        "./TEST_RESULTS.md#compose"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Default-off Gemini. Isolated Compose LOCAL_MOCK recovery and six-step rules; no provider key.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A02",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Enumerate every generation path incl repair/retry/fallback/role synthesis/report; all enter one gateway attempt boundary, no direct bypass.",
+      "status": "BLOCKED",
+      "evidence_refs": [
+        "./ADR_G1_DELTA.md",
+        "./GRAPHIFY.md"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "All FinResolve application sends route through one Gateway. The separately authorized benchmark harness still has its own transport and does not participate in the app global policy.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A03",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Worker running with real job_id/claim; nested independent runtime preserves outer fence and activity, no shadowing hooks.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_g0_characterization.py::test_nested_finance_preserves_job_fence_and_settles_cancelled_response"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Real job scope and claim preserved. Both physical-attempt activity events retain the same attempt ID.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A04",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Direct HTTP investigation and supervisor worker concurrent; shared PG Session/Incident/global caps; no extra local authority.",
+      "status": "BLOCKED",
+      "evidence_refs": [
+        "backend/tests/test_g0_characterization.py::test_g0_cross_process_last_cap"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "One worker context and one direct context contend from separate processes. The test does not send a request through the authenticated HTTP route in parallel with the worker.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A05",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Two agents race for last attempt; exactly one admitted, other BUDGET_EXHAUSTED, no HTTP for denied.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_g0_characterization.py::test_g0_cross_process_last_cap"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Two sibling executions race at one remaining call. One fake HTTP and one denied with zero sends.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A06",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Input cap hit despite total cap remaining; reject before dispatch.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_g1_durable_attempts.py::test_task_cap_denial_rolls_back_exact_dimension"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Input bound fails independently of total limit and rolls the transaction back.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A07",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Output incl thinking cap and cost cap checked independently, payload limits match reservation.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_g1_durable_attempts.py::test_task_cap_denial_rolls_back_exact_dimension",
+        "backend/tests/test_gemini_gateway.py::test_profile_bound_and_count_use_identical_payload"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Independent output and cost denials. Payload cap and authorized local output exposure both checked.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A08",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "One logical turn with transient retry and model fallback; each physical attempt has unique ID and one reservation/settlement; no nested retry multiplier.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_g0_characterization.py::test_session_model_fallback_settles_each_physical_attempt"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Physical primary failure and actual model fallback share a turn ID with two settled attempt IDs.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A09",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Same attempt settlement replay and out-of-order completions; no double charge or wrong reservation release.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_g1_durable_attempts.py::test_out_of_order_and_duplicate_receipts_match_only_their_attempt"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Out-of-order settlement and duplicate receipt cannot change the first settled counters.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A10",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Cancel before network, prove no send: release unused token/attempt reservation per semantics, audit.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_g1_durable_attempts.py::test_cancel_before_intent_releases_reservation"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Cancel after reserve and before intent yields no fake HTTP and releases exposure.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A11",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "ReadTimeout after send, missing usage: accounted uncertain exposure retained, no fabricated zero cost, bounded retry policy.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_g1_durable_attempts.py::test_timeout_keeps_exposure_and_durable_cap_blocks_next_transport"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "ReadTimeout retains conservative exposure and keeps reference amount unknown.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A12",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Crash after RESERVED before dispatch intent: reconcile/release only proof unsent.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_g1_durable_attempts.py::test_crash_recovery_preserves_only_intent_exposure"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Child exits with a committed RESERVED attempt and no dispatch intent. Store recreation releases it.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A13",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Crash after DISPATCH_INTENT before result: UNKNOWN, preserve reserve; no silent duplicate generation.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_g1_durable_attempts.py::test_crash_recovery_preserves_only_intent_exposure"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Child exits after persisted intent. Reconciliation marks UNKNOWN and preserves exposure.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A14",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Crash after response before settlement: recover durable result or uncertain; idempotent adjustment, not guessed usage.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_g1_durable_attempts.py::test_failed_receipt_transaction_keeps_dispatch_uncertain"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Injected transaction failure while settling a receipt leaves intent and no stored usage. Reconciliation records UNKNOWN.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A15",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Epoch reset/lease loss after success: settle usage; discard decision; no current evidence/financial write.",
+      "status": "BLOCKED",
+      "evidence_refs": [
+        "backend/tests/test_g0_characterization.py::test_nested_finance_preserves_job_fence_and_settles_cancelled_response"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Cancel during HTTP settles usage and suppresses the decision. Exact provider-success evidence for epoch reset or stolen claim still needs its own regression.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A16",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Exact Gemini prompt/candidate/thought/cached tokens fixture: normalized cost correct, cached subset not double billed.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_g1_usage.py::test_standard_text_reference_effective_boundary"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "110/20/40/30/180 produces USD 0.0003315 at published dated reference.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A17",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Missing thought breakdown and total delta: PARTIAL or documented semantics, not false EXACT.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_g1_usage.py::test_incomplete_report_preserves_safe_fields_without_pricing_as_exact"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Absent fields and contradictory metadata preserve known counts with partial coverage.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A18",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "MAX_TOKENS/invalid JSON with usage: request charged, task not successful, repair bounded.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_g0_characterization.py::test_gemini_usage_from_wire_to_accounting",
+        "backend/tests/test_g1_usage.py::test_truncation_retains_normalized_usage_and_model_identity"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "MAX_TOKENS plus invalid JSON retain evidence of physical usage while structured processing fails.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A19",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Price effective-date boundary 31/12/2026–01/01/2027 with test clock; dispatch pinned rate, settlement doesn't use later price.",
+      "status": "BLOCKED",
+      "evidence_refs": [
+        "backend/tests/test_g1_usage.py::test_standard_text_reference_effective_boundary",
+        "backend/tests/test_g1_durable_attempts.py::test_out_of_order_and_duplicate_receipts_match_only_their_attempt"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Dated reference vectors and persisted reservation rates are tested. The same physical attempt has not been settled across the effective-date transition using an injected clock.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A20",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Unknown paid model price/billing status: no live dispatch; free-only owner authorization required, no paid fallback.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_gemini_gateway.py::test_paid_route_without_dated_or_approved_price_stops_before_count",
+        "backend/tests/test_gemini_gateway.py::test_denial_precedes_count_and_generation"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Exact price/entitlement must be authorized before COUNT or GENERATE. Env pool cannot authorize paid work.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A21",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Same-project 2 keys share RPM/TPM/RPD; 429 not bypassed by rotation.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_gemini_gateway.py::test_project_quota_shared_between_worker_processes",
+        "backend/tests/test_gemini_gateway.py::test_only_service_failure_uses_authorized_backup"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "PG project quota race across two keys covers RPM, TPM and RPD. HTTP 429 forbids rotation.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A22",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Authorized project workloads isolated, quota and data class enforced; no unapproved failover.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_gemini_gateway.py::test_only_service_failure_uses_authorized_backup",
+        "backend/tests/test_gemini_gateway.py::test_denial_precedes_count_and_generation"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Explicit authorized project backup and synthetic policy fixture, with different projects and known quote caps.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A23",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Daily reset Pacific timezone + DST, rolling RPM/TPM, spend limit/unknown external use; no hardcoded VN time or phantom refunds.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_gemini_gateway.py::test_adapter_flag_and_dst",
+        "backend/tests/test_gemini_gateway.py::test_project_quota_shared_between_worker_processes"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "PACIFIC DST day, rolling request/token window and preserved uncertainty. Local accounting has no authority over external traffic.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A24",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "401/403 disable route, TLS failure fail closed, no verify=False, no credential leak.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_gemini_gateway.py::test_key_rejection_and_tls_failure_fail_closed",
+        "backend/tests/test_gemini_gateway.py::test_enrollment_deletion_and_secret_redaction"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "401/403 mark key rejected without leaked body. Injected TLS error sends once and fails closed.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A25",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "429 with Retry-After/unknown reason: typed defer/backpressure, deadline includes queue/retry.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_gemini_gateway.py::test_provider_count_preserves_system_and_quota_classification",
+        "backend/tests/test_gemini_gateway.py::test_legacy_quota_rejection_does_not_rotate"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Provider Retry-After and scoped quota classification, bounded queue, one retry owner.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A26",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "HTTP delay + semaphore wait exceeds deadline: late result discarded, usage preserved, no infinite wait.",
+      "status": "BLOCKED",
+      "evidence_refs": [
+        "backend/tests/test_gemini_gateway.py::test_late_reply_is_settled_without_returning_decision"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Late HTTP response preserves metering and rejects decision. Saturated shared permit plus late response as one experiment remains unmeasured.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A27",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Free-only request containing sensitive/customer data or secret: redaction/deny before network and cache.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_gemini_gateway.py::test_denial_precedes_count_and_generation"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Unknown and unapproved data classes fail closed. Recognizable synthetic credential marker blocked before any mock COUNT/GENERATE.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A28",
+      "master_priority": "P0",
+      "required_offline": true,
+      "requirement": "Concurrent unknown exposure reaches cap, additional attempts denied; no auto-reset by session/world reset.",
+      "status": "BLOCKED",
+      "evidence_refs": [
+        "backend/tests/test_g1_durable_attempts.py::test_timeout_keeps_exposure_and_durable_cap_blocks_next_transport"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Unknown exposure survives separate store instances and blocks the next fake call. Concurrent unknown responses combined with world reset remain untested.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A29",
+      "master_priority": "P1",
+      "required_offline": true,
+      "requirement": "Economy/balanced/deep routes choose eligible actual model/tier/config; unsupported profile rejected; direct stronger vs cascade counters.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_gemini_gateway.py::test_profile_bound_and_count_use_identical_payload",
+        "backend/tests/test_gemini_gateway.py::test_deep_profile_requires_matching_quota_and_model"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Economy and Deep wire output caps verified with eligible models, Balanced via planner, unsupported difficulty refused.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "A30",
+      "master_priority": "P1",
+      "required_offline": false,
+      "requirement": "Explicit/implicit cache hit/miss + storage costs captured; invalidated project/scope/TTL, no assumption cached.",
+      "status": "DEFERRED",
+      "evidence_refs": [
+        "./USAGE_PRICEBOOK.md"
+      ],
+      "test_sha": null,
+      "note": "Explicit cache storage/TTL/lifecycle remains planned P1. Normalized reported cache hit tokens are covered by A16."
+    },
+    {
+      "id": "A31",
+      "master_priority": "P1",
+      "required_offline": false,
+      "requirement": "Flex/Batch jobs async and isolated, no interactive 45s wait; partial batch result/accounting correct.",
+      "status": "DEFERRED",
+      "evidence_refs": [
+        "./GATEWAY_PROFILE_AND_QUOTA.md"
+      ],
+      "test_sha": null,
+      "note": "Flex, Priority and Batch execution remain outside Standard offline scope."
+    },
+    {
+      "id": "A32",
+      "master_priority": "P1",
+      "required_offline": true,
+      "requirement": "Saturated low-priority research queue does not starve online/verification; fairness/aging and queue bounds.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_gemini_gateway.py::test_queue_reserves_interactive_slot_and_ages_older_work"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Interactive queue slot, priority and aging verified under a saturated synthetic queue.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "R01",
+      "master_priority": null,
+      "required_offline": true,
+      "requirement": "G0-R ancestry: actual latest pinned main and accepted G0 both ancestors; B1/Finance inherited once; no lost new Gateway/Memory/workflow/Shared functionality.",
+      "status": "PASS",
+      "evidence_refs": [
+        "./G0_RECONCILIATION.md"
+      ],
+      "test_sha": null,
+      "note": "Merge parents checked with git. Shared ZaloPay migration and trust boundary retained."
+    },
+    {
+      "id": "R02",
+      "master_priority": null,
+      "required_offline": true,
+      "requirement": "Reproduce main Runtime scan HTTP 500 or demonstrate fixed exact replacement; root cause or bounded evidence; full runtime acceptance passes without lowering assertions.",
+      "status": "PASS",
+      "evidence_refs": [
+        "./G0_RECONCILIATION.md",
+        "./TEST_RESULTS.md#compose"
+      ],
+      "test_sha": null,
+      "note": "Bounded evidence from two fresh exact-main successes and merged successes. Prior scan 500 cause remains unresolved; separate window rollover fixed."
+    },
+    {
+      "id": "R03",
+      "master_priority": null,
+      "required_offline": true,
+      "requirement": "Upgrade disposable DB from main migration 0020 and fresh database; one Alembic head; historical price/usage unknown preserved; MiniStore 0007 unchanged.",
+      "status": "PASS",
+      "evidence_refs": [
+        "./DURABLE_ATTEMPT_PROOF.md"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Fresh 0021 via Compose; disposable 0020 upgrade preserves historic estimate and null fields. Alembic check clean, MiniStore 0007.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "R04",
+      "master_priority": null,
+      "required_offline": true,
+      "requirement": "Gateway managed and legacy success/invalid/truncated/timeout produce same normalized usage semantics; compatibility of old API/result and admin UI.",
+      "status": "BLOCKED",
+      "evidence_refs": [
+        "backend/tests/test_g0_characterization.py::test_gemini_usage_from_wire_to_accounting",
+        "backend/tests/test_gemini_gateway.py::test_parallel_model_routes_and_usage"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Both paths share a parser and old result fields. Application regressions, admin API and GUI build are separate from a full matched parity table across all provider errors and live browser admin actions.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "R05",
+      "master_priority": null,
+      "required_offline": true,
+      "requirement": "Managed registry specialist resolves through shared gateway when enabled; actual parent deadline/retry kwargs preserved, no direct credential bypass.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_gemini_gateway.py::test_managed_registry_honors_parent_deadline",
+        "backend/tests/test_g0_characterization.py::test_nested_finance_preserves_job_fence_and_settles_cancelled_response"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Managed registry resolves to existing managed adapter and deepest deadline wins before fake HTTP.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "R06",
+      "master_priority": null,
+      "required_offline": true,
+      "requirement": "COUNT admission denied under invalid scope/privacy/cancel/zero budget; separate counted HTTP and quota; no COUNT double-charge as generation; local/count strategy compare exact wire payload.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_gemini_gateway.py::test_profile_bound_and_count_use_identical_payload",
+        "backend/tests/test_gemini_gateway.py::test_denial_precedes_count_and_generation"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Provider count and local strategy measured as two vs one calls. Denied before COUNT with zero budget or invalid data.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "R07",
+      "master_priority": null,
+      "required_offline": true,
+      "requirement": "PG atomic project quota + ancestor budget; concurrent same-project/different-task requests race at last slot and rollback without leaked reservations; no transaction across network.",
+      "status": "BLOCKED",
+      "evidence_refs": [
+        "backend/tests/test_g0_characterization.py::test_g0_cross_process_last_cap",
+        "backend/tests/test_gemini_gateway.py::test_project_quota_shared_between_worker_processes"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Separate PG races for project quota and shared session budget are green. A single last-slot race exercising both dimensions and different task children in the same transaction remains unmeasured.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "R08",
+      "master_priority": null,
+      "required_offline": true,
+      "requirement": "Actual generation fallback success charges once; deterministic DEMO_RULES fallback no HTTP; attempt identity stable across legacy/managed/worker, no reservation leak.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_g0_characterization.py::test_session_model_fallback_settles_each_physical_attempt",
+        "./TEST_RESULTS.md#compose"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Real model fallback bills a physical attempt once. DEMO_RULES Compose remains provider-off.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "R09",
+      "master_priority": null,
+      "required_offline": true,
+      "requirement": "Env pool 3 dummy keys one local quota group; unknown verified project/billing cannot authorize live/paid; no auth or quota bypass; key masked in UI/log.",
+      "status": "PASS",
+      "evidence_refs": [
+        "backend/tests/test_gemini_gateway.py::test_env_pool_requires_no_adc_and_reports_shared_local_limits",
+        "backend/tests/test_gemini_gateway.py::test_env_pool_cannot_authorize_inference_without_verified_entitlement"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "Three distinct dummy keys have one unverified local quota group. Enrollment/catalog is mocked, inference refused.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "R10",
+      "master_priority": null,
+      "required_offline": true,
+      "requirement": "Managed gateway disabled/default offline, enabled fake route, B1 flags off/on, separate worker process; preserve case parallel and six-step memory workflow semantics.",
+      "status": "PASS",
+      "evidence_refs": [
+        "./TEST_RESULTS.md#compose"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "B1 flags off/on in separate worlds. Mock managed invocation inside Compose API image, separate worker process in normal runtime, five Memory/workflow rules cases per world.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "R11",
+      "master_priority": null,
+      "required_offline": true,
+      "requirement": "Full FinResolve PG, MiniStore hosted/shared regression and Benchmark v2 tests; frozen datasets/oracle/history; no live/holdout run; source trust and existing feature contracts maintained.",
+      "status": "PASS",
+      "evidence_refs": [
+        "./TEST_RESULTS.md"
+      ],
+      "test_sha": "9792e486b40747405a6fc8624eebd78629b37235",
+      "note": "455 FinResolve PostgreSQL tests on source candidate and separate added regressions, 40 MiniStore and 36 benchmark tests plus 20 subtests.",
+      "database": "PostgreSQL 16 / 0021; unit fixtures where applicable",
+      "transport": "MockTransport or local LOCAL_MOCK"
+    },
+    {
+      "id": "R12",
+      "master_priority": null,
+      "required_offline": true,
+      "requirement": "Exact final SHA CI and Runtime Acceptance success, manifest/handoff, Graphify local refreshed, local/remote equality, no main merge or public activation.",
+      "status": "NOT_RUN",
+      "evidence_refs": [
+        "./TEST_RESULTS.md#github"
+      ],
+      "test_sha": null,
+      "note": "The exact final GitHub workflows are checked after pushing the review commit. Linked Actions are the source of truth."
+    }
+  ],
+  "stop_marker": "STOP_FOR_G1_REVIEW"
+}

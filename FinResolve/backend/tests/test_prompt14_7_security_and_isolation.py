@@ -427,7 +427,7 @@ class _ScriptedAdapter147:
 
 
 def test_fix3_matching_tool_args_but_missing_returned_record_rejected_without_permanent_hold(
-    monkeypatch: pytest.MonkeyPatch,
+    install_commerce_record_transport,
 ) -> None:
     """If get_payment_record returns an unrelated payment record, provenance MUST fail
     WITHOUT falling back to unrelated evidence AND without creating a permanent HOLD_ACTION!
@@ -466,6 +466,13 @@ def test_fix3_matching_tool_args_but_missing_returned_record_rejected_without_pe
         db.commit()
 
         class _MismatchConn:
+            merchant_id = "MERCHANT_FINSHOP_01"
+            commerce_session_id = "CSESS_FINSHOP_DEFAULT_01"
+            world_epoch = 1
+
+            def with_timeout(self, timeout_seconds: float):
+                return self
+
             def get_order(self, order_id: str) -> dict[str, Any]:
                 return {
                     "endpoint": f"/api/v1/service/orders/{order_id}",
@@ -494,10 +501,7 @@ def test_fix3_matching_tool_args_but_missing_returned_record_rejected_without_pe
                     },
                 }
 
-        monkeypatch.setattr(
-            "app.monitoring.service.build_connector_for_binding",
-            lambda _b, **_kw: _MismatchConn(),
-        )
+        install_commerce_record_transport(_MismatchConn())
         adapter = _ScriptedAdapter147(
             [
                 {

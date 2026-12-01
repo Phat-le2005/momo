@@ -13,7 +13,6 @@ from pathlib import Path
 from .common import REPO, ROOT, digest, lines, read, source_hashes, utc, write
 from .grader import grade
 from .sandbox import Sandbox
-from .gemini_gateway import GeminiGateway
 
 
 class Worker:
@@ -153,7 +152,9 @@ def run_eval(args):
     if not tasks or args.trials < 1 or args.timeout <= 0:
         raise ValueError("Nonempty subset, positive trials and timeout required")
     hashes = source_hashes()
-    env = model_config(args.model_config) if args.mode == "agent" else {}
+    if args.mode == "agent" and args.allow_model_api:
+        raise ValueError("Standalone live execution is disabled pending a durable evaluator adapter")
+    env = {}
     image = subprocess.run(["docker", "image", "inspect", args.image, "--format", "{{.Id}}"], text=True, capture_output=True)
     config = {"data_id": manifest["data_id"], "split": args.split, "case_ids": [t["case_id"] for t in tasks],
         "trials": args.trials, "mode": args.mode, "seed": args.seed, "timeout": args.timeout,
@@ -165,6 +166,10 @@ def run_eval(args):
         "min_model_interval": args.model_interval,
         "provider_retries": args.provider_retries, "retry_base_seconds": args.retry_base_seconds,
         "allow_model_api": args.allow_model_api, "image": args.image, "image_id": image.stdout.strip() if image.returncode == 0 else None,
+        "parallel_tools_enabled": bool(getattr(args, "parallel_tools", False)),
+        "max_batch_tasks": int(getattr(args, "max_batch_tasks", 6)),
+        "max_graph_depth": int(getattr(args, "max_graph_depth", 3)),
+        "max_total_read_tools": int(getattr(args, "max_total_read_tools", 12)),
         "code_hash": digest(hashes), "model_provider": env.get("MODEL_PROVIDER") or None, "model_name": env.get("MODEL_NAME") or None}
     run_id = "run-" + digest(config)[:20]
     output = (args.output or ROOT / "runs" / run_id).resolve()
@@ -186,18 +191,7 @@ def run_eval(args):
     if image.returncode:
         reason = "NO_ADAPTER"
     if args.mode == "agent":
-        if not args.allow_model_api:
-            reason = "NOT_RUN_OPT_IN_REQUIRED"
-        elif not all(env.get(k) for k in ["MODEL_PROVIDER", "MODEL_NAME", "MODEL_API_KEY"]):
-            reason = "NOT_RUN_NO_MODEL_CONFIG"
-        elif env["MODEL_PROVIDER"].lower() not in {"gemini", "google", "google_gemini"}:
-            reason = "NO_ADAPTER_BUDGETED_GEMINI_ONLY"
-        elif not all(v is not None and v > 0 for v in [args.max_model_calls, args.max_tokens, args.max_cost, args.input_usd_per_million, args.output_usd_per_million]):
-            reason = "NOT_RUN_EXPLICIT_BUDGET_AND_PRICING_REQUIRED"
-        else:
-            gateway = GeminiGateway(env["MODEL_NAME"], env["MODEL_API_KEY"],
-                {k: config[k] for k in ["max_model_calls", "max_tokens", "max_cost", "input_usd_per_million", "output_usd_per_million", "max_output_tokens", "thinking_level", "thinking_budget", "min_model_interval", "provider_retries", "retry_base_seconds"]},
-                output / "provider_ledger.json", timeout=min(args.model_timeout, args.timeout))
+        reason = "NOT_RUN_OPT_IN_REQUIRED"
     try:
         for task in tasks:
             c = contracts[task["case_id"]]
@@ -224,6 +218,10 @@ def run_eval(args):
                             worker = Worker(config["image_id"], args.mode, args.timeout, worker_env)
                         result = worker.run(task, sandbox, {"mode": args.mode, "timeout": args.timeout,
                             "max_model_calls": args.max_model_calls, "max_tokens": args.max_tokens,
+                            "parallel_tools_enabled": config["parallel_tools_enabled"],
+                            "max_batch_tasks": config["max_batch_tasks"],
+                            "max_graph_depth": config["max_graph_depth"],
+                            "max_total_read_tools": config["max_total_read_tools"],
                             "seed": args.seed + int(task["case_id"][:6], 16) + trial_index}, gateway, trial_id)
                     except Exception as exc:
                         result = {"status": "TIMEOUT" if isinstance(exc, TimeoutError) else "INFRA_ERROR", "error_type": type(exc).__name__,

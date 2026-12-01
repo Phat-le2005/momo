@@ -39,7 +39,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import Engine, select
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -50,14 +50,21 @@ from app.ai_core.model_adapter import (
     StructuredJsonInvocationResult,
     get_model_adapter,
 )
+from app.ai_core.observation import (
+    ObservationKind,
+    classify_observation,
+    commerce_scope_expectation,
+)
+from app.ai_core.shared_reads import SharedReadAdmission, SharedReadScope
 from app.ai_core.telemetry import (
     BudgetExhaustedError,
     JobCancelledError,
     JobSupersededError,
     assert_execution_fencing_in_txn,
     get_execution_context,
+    get_investigation_deadline,
 )
-from app.connectors.read_tools import ReadToolRegistry
+from app.connectors.read_tools import ReadToolRegistry, ToolResult
 from app.core.config import ModelMode, get_settings
 from app.core.errors import AppError, ErrorCode
 from app.incidents.capabilities import CapabilityRegistry, ScopedRoleToolExecutor
@@ -383,6 +390,94 @@ class TaskforceManager:
         }
         return handlers[role](read_registry=read_registry, **kwargs)
 
+    def _role_read(
+        self,
+        executor: ScopedRoleToolExecutor,
+        tool: str,
+        args: dict[str, Any],
+        link: IncidentCase | None,
+    ) -> ToolResult:
+        settings = get_settings()
+        if not settings.agent_shared_reads_enabled:
+            return executor.execute_read_tool(tool, args)
+
+        def unavailable(code: str) -> ToolResult:
+            return ToolResult(
+                tool_name=tool,
+                status="ERROR",
+                source="SHARED_READ_ADMISSION",
+                source_ref=tool,
+                observed_at=datetime.now(UTC),
+                data={"error_code": code},
+            )
+
+        CapabilityRegistry.assert_tool_allowed(executor.role, tool)
+        bind = self._db.get_bind()
+        if link is None or not self._manage_transactions or not isinstance(bind, Engine):
+            return unavailable("TASKFORCE_SHARED_SCOPE_UNAVAILABLE")
+        execution = get_execution_context()
+        memory = current_memory_scope.get()
+        with Session(bind) as db:
+            case = db.get(Case, link.case_id)
+            state = db.get(SupervisorState, self._session_id)
+            if case is None or case.session_id != self._session_id:
+                return unavailable("TASKFORCE_SHARED_SCOPE_UNAVAILABLE")
+            epoch = state.world_epoch if state else 1
+            if execution is not None and (
+                execution.session_id != self._session_id or execution.world_epoch != epoch
+            ):
+                raise JobSupersededError("TASKFORCE_SHARED_SCOPE_REVOKED")
+            scope = SharedReadScope(
+                self._session_id,
+                case.id,
+                epoch,
+                memory.run_id if memory else (execution.job_id if execution else link.incident_id),
+                frozenset(executor.allowed_tools),
+                source_system=case.source_system,
+                source_binding_id=case.source_binding_id,
+                incident_id=link.incident_id,
+            )
+        admission = SharedReadAdmission(
+            bind, scope, logical_limit=settings.agent_max_total_read_tools
+        )
+        deadline = get_investigation_deadline()
+
+        def perform() -> ToolResult:
+            with Session(bind) as db:
+                registry = ReadToolRegistry(
+                    db,
+                    scope.session_id,
+                    case_id=scope.case_id,
+                    source_system=scope.source_system,
+                    source_binding_id=scope.source_binding_id,
+                )
+                return registry.execute(
+                    tool,
+                    args,
+                    timeout_seconds=None
+                    if deadline is None
+                    else max(0, deadline - time.monotonic()),
+                )
+
+        result = admission.execute(
+            tool, args, perform, deadline, execution.check_guard if execution else None
+        )
+        # Roles already treat NOT_FOUND as insufficient evidence. Keep its
+        # descriptive status so they can distinguish missing data from a tool error.
+        if result.status == "OK":
+            with Session(bind) as db:
+                expected = commerce_scope_expectation(db, scope.session_id, scope.source_binding_id)
+            kind = classify_observation(
+                tool,
+                result,
+                scope=expected,
+                expected_session=scope.session_id,
+                expected_source=scope.source_system,
+            )
+            if kind == ObservationKind.UNKNOWN:
+                return unavailable("TASKFORCE_READ_UNVERIFIED")
+        return result
+
     def _structured(
         self, system: str, payload: dict[str, Any], agent: str
     ) -> StructuredJsonInvocationResult | None:
@@ -465,6 +560,7 @@ class TaskforceManager:
                 .where(
                     AgentTask.session_id == self._session_id,
                     AgentTask.incident_id == incident_id,
+                    AgentTask.adaptive_contract.is_(None),
                 )
                 .order_by(AgentTask.created_at.asc())
             ).all()
@@ -947,6 +1043,7 @@ class TaskforceManager:
                 .where(
                     AgentTask.session_id == self._session_id,
                     AgentTask.incident_id == incident_id,
+                    AgentTask.adaptive_contract.is_(None),
                 )
                 .order_by(AgentTask.created_at.asc())
             ).all()
@@ -1097,7 +1194,9 @@ class TaskforceManager:
             pay_id = str(ic.causal_factors_json.get("payment_id") or "")
             ord_id = str(ic.causal_factors_json.get("order_id") or "")
             if pay_id:
-                pay_res = fin_exec.execute_read_tool("get_payment_record", {"payment_id": pay_id})
+                pay_res = self._role_read(
+                    fin_exec, "get_payment_record", {"payment_id": pay_id}, ic
+                )
                 checked_case_ids.append(ic.case_id)
                 p_status: str
                 if pay_res.status != "OK":
@@ -1136,8 +1235,8 @@ class TaskforceManager:
                     )
                 )
             elif ord_id:
-                cand_res = fin_exec.execute_read_tool(
-                    "find_payment_candidates", {"order_id": ord_id}
+                cand_res = self._role_read(
+                    fin_exec, "find_payment_candidates", {"order_id": ord_id}, ic
                 )
                 checked_case_ids.append(ic.case_id)
                 c_count = int(cand_res.data.get("candidate_count") or 0)
@@ -1259,8 +1358,8 @@ class TaskforceManager:
                 per_case_status[ic.case_id] = "UNKNOWN"
                 continue
 
-            ord_res = ops_exec.execute_read_tool("get_order", {"order_id": ord_id})
-            evt_res = ops_exec.execute_read_tool("get_order_events", {"order_id": ord_id})
+            ord_res = self._role_read(ops_exec, "get_order", {"order_id": ord_id}, ic)
+            evt_res = self._role_read(ops_exec, "get_order_events", {"order_id": ord_id}, ic)
             checked_case_ids.append(ic.case_id)
 
             o_status: str
@@ -1412,9 +1511,15 @@ class TaskforceManager:
                 per_case_status[ic.case_id] = "UNKNOWN"
                 continue
 
-            ref_res = risk_exec.execute_read_tool(
+            ref_res = self._role_read(
+                risk_exec,
                 "get_refund_history",
-                {"payment_id": pay_id, "order_id": ord_id},
+                {
+                    key: value
+                    for key, value in (("payment_id", pay_id), ("order_id", ord_id))
+                    if value
+                },
+                ic,
             )
             checked_case_ids.append(ic.case_id)
             refunds_list = list(ref_res.data.get("refunds") or [])
@@ -1512,7 +1617,9 @@ class TaskforceManager:
                 )
             )
 
-        pol_res = risk_exec.execute_read_tool("get_policy", {"action_type": "ORDER_SYNC"})
+        pol_res = self._role_read(
+            risk_exec, "get_policy", {"action_type": "ORDER_SYNC"}, next(iter(sampled_ics), None)
+        )
         risk_obs.append(
             ToolObservationSummary(
                 case_id=None,
@@ -1616,7 +1723,7 @@ class TaskforceManager:
         for ic in sampled_ics:
             ord_id = str(ic.causal_factors_json.get("order_id") or "")
             if ord_id:
-                ord_res = sup_exec.execute_read_tool("get_order", {"order_id": ord_id})
+                ord_res = self._role_read(sup_exec, "get_order", {"order_id": ord_id}, ic)
                 checked_case_ids.append(ic.case_id)
                 per_case_status[ic.case_id] = (
                     f"OBSERVED_ORDER_{ord_res.status}" if ord_res.status == "OK" else "UNKNOWN"
@@ -1636,7 +1743,9 @@ class TaskforceManager:
             else:
                 per_case_status[ic.case_id] = "UNKNOWN"
 
-        pol_res = sup_exec.execute_read_tool("get_policy", {"action_type": "ORDER_SYNC"})
+        pol_res = self._role_read(
+            sup_exec, "get_policy", {"action_type": "ORDER_SYNC"}, next(iter(sampled_ics), None)
+        )
         sup_obs.append(
             ToolObservationSummary(
                 case_id=None,

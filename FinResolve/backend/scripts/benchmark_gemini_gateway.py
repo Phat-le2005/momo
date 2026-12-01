@@ -25,7 +25,12 @@ TASKS = [
 EXPECTED = [{"result": 12}, {"result": 5}]
 
 
+def _require_durable_research() -> None:
+    raise RuntimeError("Historical Gemini benchmark requires durable research admission")
+
+
 def run(project: str | None, pairs: int) -> dict[str, Any]:
+    _require_durable_research()
     # No retry/failover for a benchmark. A provider rejection is a counted outcome.
     settings = get_settings().model_copy(update={"model_max_retries": 0})
     if not settings.gemini_gateway_enabled:

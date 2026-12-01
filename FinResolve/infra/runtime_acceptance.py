@@ -41,11 +41,15 @@ def _render_receipt_png(lines: list[str]) -> bytes:
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     raw = buf.getvalue()
-    assert b"tEXt" not in raw and b"iTXt" not in raw, "PNG must not contain embedded text metadata"
+    assert b"tEXt" not in raw and b"iTXt" not in raw, (
+        "PNG must not contain embedded text metadata"
+    )
     return raw
 
 
-def _wait_for_200(client: httpx.Client, url: str, *, timeout_s: float = 90.0) -> httpx.Response:
+def _wait_for_200(
+    client: httpx.Client, url: str, *, timeout_s: float = 90.0
+) -> httpx.Response:
     deadline = time.monotonic() + timeout_s
     last_err = ""
     while time.monotonic() < deadline:
@@ -57,7 +61,9 @@ def _wait_for_200(client: httpx.Client, url: str, *, timeout_s: float = 90.0) ->
         except Exception as exc:  # noqa: BLE001
             last_err = str(exc)
         time.sleep(2.0)
-    raise RuntimeError(f"Service did not become ready at {url} within {timeout_s}s ({last_err})")
+    raise RuntimeError(
+        f"Service did not become ready at {url} within {timeout_s}s ({last_err})"
+    )
 
 
 def run_acceptance(
@@ -86,10 +92,18 @@ def run_acceptance(
 
         com_ready = r_com.json()
         ocr_health = r_ocr.json()
-        assert com_ready.get("receipt_storage_writable") is True, f"Storage not writable: {com_ready}"
-        assert ocr_health.get("ocr_ready") is True, f"Tesseract OCR not ready: {ocr_health}"
-        assert "eng" in (ocr_health.get("languages") or []), f"Missing eng lang: {ocr_health}"
-        assert "vie" in (ocr_health.get("languages") or []), f"Missing vie lang: {ocr_health}"
+        assert com_ready.get("receipt_storage_writable") is True, (
+            f"Storage not writable: {com_ready}"
+        )
+        assert ocr_health.get("ocr_ready") is True, (
+            f"Tesseract OCR not ready: {ocr_health}"
+        )
+        assert "eng" in (ocr_health.get("languages") or []), (
+            f"Missing eng lang: {ocr_health}"
+        )
+        assert "vie" in (ocr_health.get("languages") or []), (
+            f"Missing vie lang: {ocr_health}"
+        )
 
         report["checks"]["readiness"] = {
             "finresolve_readyz": r_fin.json(),
@@ -109,7 +123,9 @@ def run_acceptance(
             f"{commerce_url}/api/v1/service/recovery/execute",
             json={"command": "REQUEST_ORDER_SYNC", "idempotency_key": "UNAUTH-PROBE-1"},
         )
-        assert r_unauth.status_code in (401, 403), f"Expected 401/403, got {r_unauth.status_code}"
+        assert r_unauth.status_code in (401, 403), (
+            f"Expected 401/403, got {r_unauth.status_code}"
+        )
         report["checks"]["security_unauth_recovery_status"] = r_unauth.status_code
 
         # 3. Experiment A: Healthy LOCAL_MOCK customer checkout & payment sync
@@ -123,7 +139,9 @@ def run_acceptance(
         assert cust_token, f"No customer token in {cust_body}"
         cust_headers = {"X-Customer-Token": cust_token}
 
-        r_prods = client.get(f"{commerce_url}/api/v1/store/products", headers=cust_headers)
+        r_prods = client.get(
+            f"{commerce_url}/api/v1/store/products", headers=cust_headers
+        )
         assert r_prods.status_code == 200
         products = r_prods.json()
         assert len(products) >= 1
@@ -209,28 +227,51 @@ def run_acceptance(
             "ocr_extraction_status": rcpt_body["ocr_extraction_status"],
             "provenance": rcpt_body["image_extracted"]["provenance"],
             "extracted_txn_ref": rcpt_body["image_extracted"]["extracted_txn_ref"],
-            "extracted_amount_vnd": rcpt_body["image_extracted"]["extracted_amount_vnd"],
+            "extracted_amount_vnd": rcpt_body["image_extracted"][
+                "extracted_amount_vnd"
+            ],
         }
 
-        # 5. Experiment B: Real HTTP traffic -> measured telemetry windows
-        for _ in range(10):
-            client.get(f"{commerce_url}/api/v1/store/products", headers=cust_headers)
+        # 5. Experiment B: Real HTTP traffic -> measured telemetry windows.
+        # Align the burst to a fixed bucket so a minute rollover cannot split its samples.
+        telemetry_url = f"{commerce_url}/api/v1/service/telemetry"
+        telemetry_headers = {
+            "X-Commerce-Service-Key": service_read_key,
+            "X-Merchant-Id": "MERCHANT_FINSHOP_01",
+            "X-Commerce-Session-Id": "CSESS_FINSHOP_DEFAULT_01",
+            "X-World-Epoch": "1",
+        }
 
-        r_tel = client.get(
-            f"{commerce_url}/api/v1/service/telemetry",
-            headers={
-                "X-Commerce-Service-Key": service_read_key,
-                "X-Merchant-Id": "MERCHANT_FINSHOP_01",
-                "X-Commerce-Session-Id": "CSESS_FINSHOP_DEFAULT_01",
-                "X-World-Epoch": "1",
-            },
-        )
-        assert r_tel.status_code == 200, r_tel.text
-        tel_data = r_tel.json()
+        def read_telemetry():
+            response = client.get(telemetry_url, headers=telemetry_headers)
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        before = read_telemetry()["windows"]["fixed_60s"]
+        remaining = (
+            datetime.fromisoformat(before["window_end"])
+            - datetime.fromisoformat(before["collected_at"])
+        ).total_seconds()
+        if remaining < 10:
+            time.sleep(max(0, remaining) + 0.25)
+            before = read_telemetry()["windows"]["fixed_60s"]
+
+        for _ in range(10):
+            response = client.get(
+                f"{commerce_url}/api/v1/store/products", headers=cust_headers
+            )
+            assert response.status_code == 200, response.status_code
+
+        tel_data = read_telemetry()
         w_fixed = (tel_data.get("windows") or {}).get("fixed_60s") or {}
         w_comp = (tel_data.get("windows") or {}).get("completed_fixed_60s") or {}
         assert tel_data.get("measured_from_real_requests") is True
-        assert int(w_fixed.get("request_count") or 0) >= 10
+        assert w_fixed.get("window_id") == before["window_id"], (
+            "Traffic crossed a telemetry window"
+        )
+        assert (
+            int(w_fixed.get("request_count") or 0) - int(before["request_count"]) >= 10
+        )
 
         report["checks"]["experiment_b_telemetry"] = {
             "measured_from_real_requests": tel_data.get("measured_from_real_requests"),
@@ -270,7 +311,9 @@ def run_acceptance(
             "operator_workspace_role": boot_data["session"]["workspace_role"],
         }
 
-        r_sup = client.get(f"{finresolve_url}/api/v1/supervisor/status", headers=fin_headers)
+        r_sup = client.get(
+            f"{finresolve_url}/api/v1/supervisor/status", headers=fin_headers
+        )
         assert r_sup.status_code == 200, r_sup.text
         sup_body = r_sup.json()
         report["checks"]["finresolve_supervisor_health"] = {
@@ -309,7 +352,9 @@ def run_acceptance(
         pay_d_id = r_pay_d.json()["payment"]["id"]
 
         # Trigger FinResolve Continuous Monitor scan & wait for autonomous supervisor + recovery
-        r_scan = client.post(f"{finresolve_url}/api/v1/experience/scan", headers=fin_headers)
+        r_scan = client.post(
+            f"{finresolve_url}/api/v1/experience/scan", headers=fin_headers
+        )
         assert r_scan.status_code == 200, r_scan.text
         scan_body = r_scan.json()
         assert scan_body.get("scanned") is True, scan_body
@@ -329,13 +374,17 @@ def run_acceptance(
                     break
             time.sleep(2.0)
 
-        r_ov = client.get(f"{finresolve_url}/api/v1/experience/overview", headers=fin_headers)
+        r_ov = client.get(
+            f"{finresolve_url}/api/v1/experience/overview", headers=fin_headers
+        )
         assert r_ov.status_code == 200, r_ov.text
         ov_data = r_ov.json()
 
         # Verify causal chain for Experiment D: anomaly -> case -> recovery_command -> CONFIRMED
         matching_anoms = [
-            a for a in (ov_data.get("anomalies") or []) if a.get("affected_order_id") == order_d_id
+            a
+            for a in (ov_data.get("anomalies") or [])
+            if a.get("affected_order_id") == order_d_id
         ]
         matching_cmds = [
             c
@@ -346,7 +395,8 @@ def run_acceptance(
             bool(matching_anoms)
             and bool(matching_anoms[0].get("linked_case_id"))
             and bool(matching_cmds)
-            and matching_cmds[0].get("execution_certainty") == "COMMAND_EXECUTION_VERIFIED"
+            and matching_cmds[0].get("execution_certainty")
+            == "COMMAND_EXECUTION_VERIFIED"
         )
 
         recovery_attribution = (
@@ -364,8 +414,12 @@ def run_acceptance(
             "final_order_status": ord_d_status,
             "recovered": recovered_d,
             "causal_chain_verified": causal_chain_verified,
-            "linked_case_id": matching_anoms[0].get("linked_case_id") if matching_anoms else None,
-            "recovery_command_id": matching_cmds[0].get("id") if matching_cmds else None,
+            "linked_case_id": matching_anoms[0].get("linked_case_id")
+            if matching_anoms
+            else None,
+            "recovery_command_id": matching_cmds[0].get("id")
+            if matching_cmds
+            else None,
             "execution_certainty": (
                 matching_cmds[0].get("execution_certainty") if matching_cmds else None
             ),
@@ -400,7 +454,9 @@ def run_acceptance(
         }
 
         # 9. Experiment G: Independent window verification & sustained order health
-        r_ov_final = client.get(f"{finresolve_url}/api/v1/experience/overview", headers=fin_headers)
+        r_ov_final = client.get(
+            f"{finresolve_url}/api/v1/experience/overview", headers=fin_headers
+        )
         assert r_ov_final.status_code == 200
         report["checks"]["experiment_g_sustained_recovery"] = {
             "status": "PARTIAL",
@@ -412,7 +468,9 @@ def run_acceptance(
             "order_d_confirmed": recovered_d,
             "completed_window_tracked": w_comp.get("window_id") is not None
             or w_fixed.get("window_id") is not None,
-            "guardian_visual_state": r_ov_final.json().get("guardian", {}).get("visual_state"),
+            "guardian_visual_state": r_ov_final.json()
+            .get("guardian", {})
+            .get("visual_state"),
         }
 
     report["overall_status"] = "PASSED"
@@ -420,7 +478,9 @@ def run_acceptance(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run live Docker Compose runtime acceptance.")
+    parser = argparse.ArgumentParser(
+        description="Run live Docker Compose runtime acceptance."
+    )
     parser.add_argument("--finresolve-url", default="http://127.0.0.1:8000")
     parser.add_argument("--commerce-url", default="http://127.0.0.1:8100")
     parser.add_argument("--finresolve-web-url", default="http://127.0.0.1:3000")

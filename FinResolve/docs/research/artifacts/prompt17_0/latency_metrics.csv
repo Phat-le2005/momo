@@ -1,0 +1,4 @@
+mode,completed_runs,p50_latency_ms,p95_latency_ms,max_latency_ms
+deterministic,72,33.95,63.38,83.05
+existing_taskforce,72,12.29,21.14,23.61
+single_agent_llm,0,,,

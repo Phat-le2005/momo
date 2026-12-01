@@ -14,7 +14,7 @@ import google.auth
 import httpx
 from google.auth.transport.requests import Request as GoogleRequest
 
-from app.ai_core.gemini_types import GatewayError, Generation, Usage
+from app.ai_core.gemini_types import GatewayError, Generation, TaskProfile, Usage
 
 API = "https://generativelanguage.googleapis.com/v1beta/models"
 MODEL_PATTERN = r"^gemini-[a-z0-9][a-z0-9.-]{0,91}$"
@@ -82,10 +82,18 @@ def _request(
     url: str,
     key: str,
     payload: dict[str, Any] | None = None,
+    *,
+    timeout_seconds: float | None = None,
 ) -> dict[str, Any]:
     try:
+        kwargs: dict[str, Any] = {"timeout": timeout_seconds} if timeout_seconds is not None else {}
         response = client.request(
-            method, url, headers={"x-goog-api-key": key}, json=payload, follow_redirects=False
+            method,
+            url,
+            headers={"x-goog-api-key": key},
+            json=payload,
+            follow_redirects=False,
+            **kwargs,
         )
     except httpx.TimeoutException:
         raise GatewayError("PROVIDER_TIMEOUT") from None
@@ -139,16 +147,30 @@ def check_models(client: httpx.Client, key: str, models: list[str]) -> None:
             raise GatewayError("MODEL_UNAVAILABLE")
 
 
-def generation_payload(model: str, system: str, message: str) -> dict[str, Any]:
+def thinking_configuration(model: str, level: str = "LOW") -> dict[str, Any] | None:
+    if model in {
+        "gemini-3.6-flash",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+    }:
+        return {"thinkingLevel": level}
+    if model in {"gemini-2.5-flash", "gemini-2.5-pro"}:
+        return {"thinkingBudget": 256}
+    return None
+
+
+def generation_payload(
+    model: str, system: str, message: str, profile: TaskProfile | None = None
+) -> dict[str, Any]:
     config: dict[str, Any] = {
         "temperature": 0.1,
-        "maxOutputTokens": OUTPUT_LIMIT,
+        "maxOutputTokens": profile.max_output if profile else OUTPUT_LIMIT,
         "responseMimeType": "application/json",
     }
-    if model.startswith("gemini-3"):
-        config["thinkingConfig"] = {"thinkingLevel": "LOW"}
-    elif model.startswith("gemini-2.5"):
-        config["thinkingConfig"] = {"thinkingBudget": 256}
+    thinking = thinking_configuration(model, profile.thinking_level if profile else "LOW")
+    if thinking is not None:
+        config["thinkingConfig"] = thinking
     return {
         "systemInstruction": {"parts": [{"text": system}]},
         "contents": [{"role": "user", "parts": [{"text": message}]}],
@@ -156,13 +178,21 @@ def generation_payload(model: str, system: str, message: str) -> dict[str, Any]:
     }
 
 
-def count_input(client: httpx.Client, key: str, model: str, payload: dict[str, Any]) -> int:
+def count_input(
+    client: httpx.Client,
+    key: str,
+    model: str,
+    payload: dict[str, Any],
+    *,
+    timeout_seconds: float | None = None,
+) -> int:
     body = _request(
         client,
         "POST",
         f"{API}/{model}:countTokens",
         key,
         {"generateContentRequest": {"model": f"models/{model}", **payload}},
+        timeout_seconds=timeout_seconds,
     )
     count = body.get("totalTokens")
     if type(count) is not int or not 0 < count <= 2_147_483_647:
@@ -170,30 +200,50 @@ def count_input(client: httpx.Client, key: str, model: str, payload: dict[str, A
     return count
 
 
-def _nonnegative_int(value: Any) -> int | None:
-    return value if type(value) is int and 0 <= value <= 2_147_483_647 else None
-
-
-def generate(client: httpx.Client, key: str, model: str, payload: dict[str, Any]) -> Generation:
-    body = _request(client, "POST", f"{API}/{model}:generateContent", key, payload)
-    metadata = body.get("usageMetadata") or {}
-    if not isinstance(metadata, dict):
-        metadata = {}
-    usage = Usage(
-        input=_nonnegative_int(metadata.get("promptTokenCount")),
-        cached=_nonnegative_int(metadata.get("cachedContentTokenCount")),
-        output=_nonnegative_int(metadata.get("candidatesTokenCount")),
-        thinking=_nonnegative_int(metadata.get("thoughtsTokenCount")),
-        total=_nonnegative_int(metadata.get("totalTokenCount")),
+def generate(
+    client: httpx.Client,
+    key: str,
+    model: str,
+    payload: dict[str, Any],
+    *,
+    timeout_seconds: float | None = None,
+) -> Generation:
+    if not re.fullmatch(MODEL_PATTERN, model):
+        raise GatewayError("INVALID_MODEL")
+    body = _request(
+        client,
+        "POST",
+        f"{API}/{model}:generateContent",
+        key,
+        payload,
+        timeout_seconds=timeout_seconds,
     )
+    return parse_generation(body)
+
+
+def parse_generation(body: dict[str, Any]) -> Generation:
+    usage = Usage.from_metadata(body.get("usageMetadata"))
+    raw_model = body.get("modelVersion")
+    version = (
+        raw_model if isinstance(raw_model, str) and re.fullmatch(MODEL_PATTERN, raw_model) else None
+    )
+    reason = None
     try:
         candidate = body["candidates"][0]
-        if candidate.get("finishReason") == "MAX_TOKENS":
-            return Generation("", usage, "OUTPUT_TRUNCATED")
+        raw_reason = candidate.get("finishReason")
+        if isinstance(raw_reason, str) and re.fullmatch(r"[A-Z_]{1,32}", raw_reason):
+            reason = raw_reason
+        if reason == "MAX_TOKENS":
+            return Generation("", usage, "OUTPUT_TRUNCATED", version, reason)
         parts = candidate["content"]["parts"]
         text = "".join(p["text"] for p in parts if "text" in p and not p.get("thought"))
         if text.strip():
-            return Generation(text, usage)
+            return Generation(text, usage, model_version=version, finish_reason=reason)
     except (KeyError, IndexError, TypeError, AttributeError):
         pass
-    return Generation("", usage, "EMPTY_OUTPUT")
+    return Generation("", usage, "EMPTY_OUTPUT", version, reason)
+
+
+def local_input_bound(payload: dict[str, Any]) -> int:
+    """Conservative plain-text exposure bound over wire bytes and fixed framing allowance."""
+    return len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) + 256

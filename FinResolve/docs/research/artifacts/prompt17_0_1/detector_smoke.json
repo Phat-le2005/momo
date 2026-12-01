@@ -1,0 +1,8 @@
+{
+  "detected_codes": [
+    "D01",
+    "D08"
+  ],
+  "signal_outbox_lag": 15.0,
+  "count": 2
+}

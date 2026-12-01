@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 INSECURE_DEFAULT_SECRETS: frozenset[str] = frozenset(
@@ -57,6 +58,16 @@ class ModelMode(StrEnum):
     LLM_API = "LLM_API"
 
 
+class GeminiProjectPolicy(BaseModel):
+    """Operator-approved workload scope for an exact provider project and model set."""
+
+    billing: Literal["FREE_ONLY", "PAID_APPROVED"]
+    data_class: Literal["SYNTHETIC", "REDACTED_TEXT"] = "SYNTHETIC"
+    models: frozenset[str]
+    evidence_ref: str = Field(min_length=1, max_length=120)
+    max_output_exposure_tokens: int | None = Field(default=None, gt=0, le=100_000)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -88,6 +99,7 @@ class Settings(BaseSettings):
     model_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
     model_max_retries: int = Field(default=2, ge=0, le=5)
     model_budget_tokens: int = Field(default=20000, ge=0)
+    gemini_gateway_research_enabled: bool = False
     gemini_gateway_enabled: bool = False
     gemini_gateway_env_pool: bool = False
     gemini_gateway_env_rpm: int = Field(default=5, ge=1, le=100)
@@ -97,9 +109,36 @@ class Settings(BaseSettings):
     gemini_gateway_encryption_key: SecretStr = SecretStr("")
     gemini_gateway_queue_seconds: float = Field(default=4, gt=0, le=20)
     gemini_gateway_queue_size: int = Field(default=64, ge=1, le=1000)
+    gemini_budget_global_generations: int = Field(default=1000, ge=0)
+    gemini_budget_global_count_requests: int = Field(default=1000, ge=0)
+    gemini_budget_global_catalog_requests: int = Field(default=120, ge=0)
+    gemini_budget_subject_generations: int = Field(default=30, ge=0)
+    gemini_budget_global_input_tokens: int = Field(default=1_000_000, ge=0)
+    gemini_budget_global_output_tokens: int = Field(default=1_000_000, ge=0)
+    gemini_budget_global_usd: Decimal = Field(default=Decimal("10"), ge=0)
+    gemini_gateway_project_policies: dict[str, GeminiProjectPolicy] = Field(default_factory=dict)
+    gemini_gateway_data_class: Literal["UNCLASSIFIED", "SYNTHETIC", "REDACTED_TEXT"] = (
+        "UNCLASSIFIED"
+    )
+    gemini_gateway_count_strategy: Literal["PROVIDER_COUNT", "LOCAL_BOUND"] = "PROVIDER_COUNT"
     gemini_gateway_count_rpm: int = Field(default=60, ge=1, le=600)
     gemini_gateway_health_ttl_seconds: int = Field(default=86400, ge=60, le=604800)
     gemini_gateway_quota_ttl_seconds: int = Field(default=604800, ge=60, le=2592000)
+
+    # Research B1 — Adaptive Parallel Read-Tool Calling (disabled by default to preserve B0)
+    agent_parallel_tools_enabled: bool = False
+    agent_specialist_b1_enabled: bool = False
+    agent_shared_reads_enabled: bool = False
+    adaptive_coordinator_enabled: bool = False
+    agent_semantic_context_enabled: bool = False
+    agent_max_parallel_reads: int = Field(default=3, ge=1, le=8)
+    agent_max_batch_tasks: int = Field(default=6, ge=1, le=12)
+    agent_max_graph_depth: int = Field(default=3, ge=1, le=6)
+    agent_max_total_read_tools: int = Field(default=12, ge=1, le=50)
+    # Process-local shared concurrency limits across concurrent investigations in this process
+    agent_max_global_parallel_reads: int = Field(default=6, ge=1, le=32)
+    agent_max_source_parallel_reads: int = Field(default=4, ge=1, le=16)
+    agent_scheduler_mode: Literal["dependency_ready", "wave"] = "dependency_ready"
 
     demo_max_scenario_runs_per_session: int = Field(default=10, ge=1, le=200)
     demo_stale_run_timeout_seconds: int = Field(default=120, ge=1, le=3600)
@@ -139,6 +178,7 @@ class Settings(BaseSettings):
     commerce_public_storefront_url: str = "http://localhost:3100"
     experience_operator_token: SecretStr = SecretStr("")
     sandbox_dedicated_mode: bool = False
+    enable_independent_agent_runtime: bool = False
     autonomous_recovery_enabled: bool = True
     commerce_write_key: SecretStr = SecretStr("")
     command_auth_signing_secret: SecretStr = SecretStr("")

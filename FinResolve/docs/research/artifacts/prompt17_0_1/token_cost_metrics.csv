@@ -1,0 +1,3 @@
+mode,total_llm_calls,total_tool_calls,duplicate_tool_calls,input_tokens,output_tokens,thinking_tokens,total_llm_cost_usd,cost_per_incident_usd,cost_per_verified_recovery_usd
+deterministic,288,219,0,0,0,0,,,NOT_APPLICABLE
+existing_taskforce,0,360,0,0,0,0,,,NOT_APPLICABLE

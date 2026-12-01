@@ -21,6 +21,17 @@ from app.models.enums import ActionType, RiskLevel
 POLICY_VERSION = "FinResolve-Policy-v1.2"
 
 
+class RecoverySkillBinding(BaseModel):
+    """Versioned binding for a simulator-only verified recovery workflow."""
+
+    model_config = ConfigDict(extra="forbid")
+    version: str = Field(default="LOCAL_MOCK_ORDER_SYNC_V1", pattern=r"^[A-Z0-9_]{1,64}$")
+    world_epoch: int = Field(ge=1)
+    incident_id: str = Field(min_length=1, max_length=64)
+    payment_verified_at: str = Field(min_length=1, max_length=64)
+    webhook_event_id: str | None = Field(default=None, max_length=64)
+
+
 class OrderSyncActionParams(BaseModel):
     """Strict parameter contract for ORDER_SYNC / SYNC_PAID_ORDER."""
 
@@ -32,6 +43,8 @@ class OrderSyncActionParams(BaseModel):
     currency: str = Field(default="VND", pattern=r"^(VND|USD)$")
     expected_order_version: int = Field(default=1, ge=1, le=1_000_000)
     merchant_id: str = Field(default="MERCHANT_MOCK_01", min_length=3, max_length=64)
+
+    recovery_skill: RecoverySkillBinding | None = None
 
     @field_validator("amount", "expected_order_version", mode="before")
     @classmethod

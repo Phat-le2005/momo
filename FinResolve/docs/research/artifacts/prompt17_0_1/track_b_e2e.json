@@ -1,0 +1,12 @@
+{
+  "track": "Track_B_End_to_End",
+  "detected_codes": [
+    "D01"
+  ],
+  "negative_control_clean": true,
+  "triage_route": "SAFE_AUTOMATIC_RECOVERY",
+  "recovery_verdict": "VERIFIED_RECOVERY",
+  "post_order_status": "CONFIRMED",
+  "mttd_ms": 2.19,
+  "mttr_ms": 31.944
+}

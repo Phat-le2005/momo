@@ -78,6 +78,7 @@ class GeminiMeter:
         raise BudgetExhaustedError(reason)
 
     def handle(self, req: httpx.Request) -> httpx.Response:
+        _require_durable_research()
         endpoint = f"{GEMINI}/{self.model}"
         if req.method != "POST" or str(req.url) != endpoint + ":generateContent":
             self.stop("GEMINI_ENDPOINT_MISMATCH")
@@ -275,7 +276,12 @@ def run_arm(test: TestClient, meter: GeminiMeter, name: str) -> dict[str, Any]:
     return result
 
 
+def _require_durable_research() -> None:
+    raise RuntimeError("Historical live Gemini driver requires durable research admission")
+
+
 def main() -> int:
+    _require_durable_research()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-config", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)

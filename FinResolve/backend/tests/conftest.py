@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 from collections.abc import Iterator
@@ -18,6 +19,25 @@ os.environ["APP_ENV"] = "test"
 os.environ["DATABASE_URL"] = TEST_DB_URL
 os.environ["WEB_ORIGIN"] = "http://localhost:3000"
 os.environ["SOURCE_MODE"] = "MOCK"
+os.environ["GEMINI_GATEWAY_DATA_CLASS"] = "SYNTHETIC"
+os.environ["GEMINI_GATEWAY_PROJECT_POLICIES"] = json.dumps(
+    {
+        "legacy-env": {
+            "billing": "FREE_ONLY",
+            "models": [
+                "gemini-3.6-flash",
+                "gemini-fixture-fallback",
+                "gemini-2.5-pro",
+                "gemini-2.5-flash",
+                "gemini-2.0-flash",
+                "gemini-3.8-flash",
+                "gemini-3.5-flash-lite",
+                "gemini-3.1-flash-lite",
+            ],
+            "evidence_ref": "offline-test-transport",
+        },
+    }
+)
 for _key in ("MODEL_PROVIDER", "MODEL_NAME", "MODEL_API_KEY"):
     os.environ[_key] = ""
 os.environ.setdefault("COMMAND_AUTH_SIGNING_SECRET", secrets.token_hex(32))
@@ -105,3 +125,41 @@ def active_session(client: TestClient) -> dict[str, str]:
         "token": data["token"],
         "manager_token": mgr_token,
     }
+
+
+@pytest.fixture
+def install_commerce_record_transport(monkeypatch):
+    """Run record-shaped test fixtures behind the real bound HTTP connector."""
+    import httpx
+
+    from app.connectors.commerce import CommerceReadConnector
+
+    def install(records):
+        def build(binding, **_kwargs):
+            def handler(request):
+                assert request.method == "GET"
+                assert request.headers["x-commerce-service-key"] == "offline-fixture"
+                assert request.headers["x-merchant-id"] == binding.merchant_id
+                assert request.headers["x-commerce-session-id"] == binding.commerce_session_id
+                assert request.headers["x-world-epoch"] == str(binding.commerce_world_epoch)
+                resource, _, identifier = request.url.path.removeprefix(
+                    "/api/v1/service/"
+                ).partition("/")
+                if resource == "orders" and identifier:
+                    return httpx.Response(200, json=records.get_order(identifier)["data"])
+                if resource == "payments" and identifier:
+                    return httpx.Response(200, json=records.get_payment(identifier)["data"])
+                raise AssertionError("Unexpected fixture route")
+
+            return CommerceReadConnector(
+                base_url=binding.base_url,
+                service_key="offline-fixture",
+                merchant_id=binding.merchant_id,
+                commerce_session_id=binding.commerce_session_id,
+                world_epoch=binding.commerce_world_epoch,
+                transport=httpx.MockTransport(handler),
+            )
+
+        monkeypatch.setattr("app.monitoring.service.build_connector_for_binding", build)
+
+    return install

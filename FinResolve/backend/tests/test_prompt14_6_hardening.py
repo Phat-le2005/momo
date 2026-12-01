@@ -517,7 +517,7 @@ class _ScriptedAdapter:
 
 
 def test_fix1_fix2_fix5_commerce_http_exact_version_and_provenance(
-    monkeypatch: pytest.MonkeyPatch,
+    install_commerce_record_transport,
 ) -> None:
     """Verify stale version rejection, missing version rejection, alias contradiction,
     incomplete provenance rejection, and strict OrderSyncActionParams contract compliance.
@@ -542,6 +542,13 @@ def test_fix1_fix2_fix5_commerce_http_exact_version_and_provenance(
         db.commit()
 
         class _FakeConn:
+            merchant_id = "MERCHANT_FINSHOP_01"
+            commerce_session_id = "CSESS_FINSHOP_DEFAULT_01"
+            world_epoch = 1
+
+            def with_timeout(self, timeout_seconds: float):
+                return self
+
             def get_order(self, order_id: str) -> dict[str, Any]:
                 return {
                     "endpoint": f"/api/v1/service/orders/{order_id}",
@@ -570,10 +577,7 @@ def test_fix1_fix2_fix5_commerce_http_exact_version_and_provenance(
                     },
                 }
 
-        monkeypatch.setattr(
-            "app.monitoring.service.build_connector_for_binding",
-            lambda _b, **_kw: _FakeConn(),
-        )
+        install_commerce_record_transport(_FakeConn())
 
         # Case A: Stale version (Agent proposes version=1, authoritative=2) -> REJECTED!
         stale_adapter = _ScriptedAdapter(

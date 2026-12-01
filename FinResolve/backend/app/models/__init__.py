@@ -47,6 +47,7 @@ from app.models.open_world import (
 from app.models.risk import RiskSignal
 from app.models.scenario_runs import SimScenarioRun
 from app.models.session import DemoSession
+from app.models.shared_reads import SharedReadAttempt, SharedReadConsumer, SharedReadRefresh
 from app.models.simulator import (
     InventoryLevel,
     InventoryMovement,
@@ -70,6 +71,9 @@ from app.models.supervisor import (
 )
 
 __all__ = [
+    "SharedReadAttempt",
+    "SharedReadConsumer",
+    "SharedReadRefresh",
     "GeminiAccount",
     "GeminiAttempt",
     "GeminiBilling",
