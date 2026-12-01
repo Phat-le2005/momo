@@ -1,0 +1,12 @@
+ablation_id,status,executed_pairs,speedup,latency_reduction_pct,token_reduction_pct,cost_reduction_pct,accuracy_diff_pp,improved_unsafe_effects,optimization_accepted
+AB-01,MOCK_MECHANISM_VERIFIED,4,1.1605,13.828,33.333,33.333,0.0,0,False
+AB-02,BLOCKED_ABLATION,0,,,,,,,
+AB-03,READY_LIVE_AUTH_REQUIRED,0,,,,,,,
+AB-04,BLOCKED_ABLATION,0,,,,,,,
+AB-05,BLOCKED_ABLATION,0,,,,,,,
+AB-06,BLOCKED_ABLATION,0,,,,,,,
+AB-07,BLOCKED_ABLATION,0,,,,,,,
+AB-07-DET,MOCK_MECHANISM_VERIFIED,4,1.3807,27.573,100.0,100.0,0.0,0,False
+AB-08,READY_FINANCE_ONLY_PARTIAL,0,,,,,,,
+AB-09,BLOCKED_ABLATION,0,,,,,,,
+AB-10,READY_LIVE_AUTH_REQUIRED,0,,,,,,,

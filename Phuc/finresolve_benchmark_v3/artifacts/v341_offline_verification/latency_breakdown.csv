@@ -1,0 +1,8 @@
+component_id,invocations,inclusive_ms,exclusive_ms,queue_wait_ms
+deterministic_runtime,4,236.157,236.157,0.0
+model_provider,40,191.534,191.534,0.0
+tool_execution,36,77.511,61.816,0.0
+lead_agent,4,332.334,197.146,0.0
+b1_scheduler,4,358.643,315.297,0.0
+finance_agent,4,30.299,9.091,0.0
+adaptive_coordinator,4,0.104,0.104,0.0
