@@ -4,10 +4,12 @@ import multiprocessing
 import time
 from dataclasses import replace
 from datetime import UTC, datetime
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy import select
 
+from app.ai_core import shared_reads
 from app.ai_core.agents.registry import build_default_agent_registry
 from app.ai_core.agents.runtime import PlannerTurnResult
 from app.ai_core.agents.schemas import AgentStepDecision
@@ -109,22 +111,23 @@ def _process_read(sid, role, entered, release, ready, observations):
                 raise TimeoutError("fixture barrier")
         return _read_order(sid, case_id)
 
-    checks = 0
+    try_lock = shared_reads._try_lock
 
-    def guard(_stage):
-        nonlocal checks
-        checks += 1
-        if checks >= 2:
+    def observe_lock(conn, key):
+        acquired = try_lock(conn, key)
+        if role != "finance" and not acquired:
             ready.set()
+        return acquired
 
     try:
-        result = service.read(
-            "get_order",
-            {"order_id": ORDER_ID},
-            perform,
-            deadline=time.monotonic() + 24,
-            guard=guard,
-        )
+        with patch.object(shared_reads, "_try_lock", observe_lock):
+            result = service.read(
+                "get_order",
+                {"order_id": ORDER_ID},
+                perform,
+                deadline=time.monotonic() + 24,
+                guard=None,
+            )
         observations.put((result.shared_use, result.shared_attempt_id, result.observed_at))
     except Exception as exc:
         observations.put(("error", repr(exc)))

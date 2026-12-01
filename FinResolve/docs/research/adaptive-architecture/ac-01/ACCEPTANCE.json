@@ -41,7 +41,8 @@
       "required": "Triage existing PG exhaustion, record disposition; final backend CI truthful and passing",
       "evidence": [
         "baseline Actions job 142484735335: PostgreSQL too many clients already during named node setup",
-        "FinResolve/backend/tests/test_g2_shared_reads.py: all 37 passed on disposable PostgreSQL"
+        "FinResolve/backend/tests/test_g2_shared_reads.py: all 37 passed on disposable PostgreSQL",
+        "Candidate CI 46613660245 reached completed pytest and exposed single-flight fixture ordering, which is now synchronized on actual lock contention."
       ],
       "blocker": "Exact-SHA backend CI must establish cumulative behavior."
     },
@@ -55,7 +56,8 @@
         "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_competing_incident_routes_only_enqueue_once",
         "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_owned_case_manual_api_returns_real_queue_status",
         "FinResolve/backend/tests/test_incident_taskforce_prompt05.py",
-        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_recorrelation_unlink_keeps_case_in_adaptive_ownership"
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_recorrelation_unlink_keeps_case_in_adaptive_ownership",
+        "Supplemental PostgreSQL probe: two exact scopes, one shared budget, exactly three physical reads at cap three."
       ],
       "blocker": null
     },
