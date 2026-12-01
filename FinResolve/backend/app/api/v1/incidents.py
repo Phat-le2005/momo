@@ -13,6 +13,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.rate_limit import enforce_ai_investigation_rate_limit
 from app.core.session import get_current_session
 from app.db.session import get_db
+from app.incidents.adaptive_routing import incident_route
 from app.incidents.capabilities import CapabilityRegistry
 from app.incidents.correlator import (
     IncidentCorrelator,
@@ -40,6 +41,7 @@ router = APIRouter(prefix="/incidents", tags=["incidents"])
 @router.post("/{incident_id}/taskforce", response_model=list[AgentTaskItemResponse])
 def run_incident_taskforce(
     incident_id: str,
+    response: Response,
     execution_mode: Literal["SEQUENTIAL", "PARALLEL"] | None = None,
     resume_run_id: Annotated[str | None, Query(pattern=r"^RUN-TF-[0-9a-f]{20}$")] = None,
     _rate_limit: None = Depends(enforce_ai_investigation_rate_limit),
@@ -57,6 +59,26 @@ def run_incident_taskforce(
     )
     if incident is None:
         raise AppError(ErrorCode.NOT_FOUND, "Incident không tồn tại trong phiên.", status_code=404)
+    route = incident_route(db, incident.id, current_session.id, enqueue=resume_run_id is None)
+    if not route.legacy:
+        db.commit()
+        if resume_run_id is not None:
+            raise AppError(
+                ErrorCode.CONFLICT, "Adaptive routing owns this incident.", status_code=409
+            )
+        response.headers["X-Incident-Route"] = route.owner
+        if route.jobs:
+            response.status_code = status.HTTP_202_ACCEPTED
+        tasks = db.scalars(
+            select(AgentTask)
+            .where(
+                AgentTask.incident_id == incident.id,
+                AgentTask.session_id == current_session.id,
+                AgentTask.adaptive_contract.is_not(None),
+            )
+            .order_by(AgentTask.created_at)
+        ).all()
+        return [_to_task_response(task) for task in tasks]
     try:
         with session_budget_context(current_session.id, subject=incident.id):
             manager = TaskforceManager(db, current_session.id, execution_mode=execution_mode)
@@ -325,8 +347,11 @@ def correlate_session_incidents(
             tf_manager = TaskforceManager(
                 db, current_session.id, manage_transactions=True, execution_mode=execution_mode
             )
-            for inc in outcome.incidents:
-                tf_manager.assign_and_run_taskforce(inc, force_rerun=True)
+            for inc in sorted(outcome.incidents, key=lambda item: item.id):
+                route = incident_route(db, inc.id, current_session.id)
+                db.commit()
+                if route.legacy:
+                    tf_manager.assign_and_run_taskforce(inc, force_rerun=True)
     except BudgetExhaustedError as exc:
         raise AppError(
             ErrorCode.RATE_LIMITED,
@@ -358,7 +383,9 @@ def seed_incident_scenario(
         source_mode="MOCK",
         model_mode="DEMO_RULES",
         configured_model_mode=get_settings().model_mode.value,
-        taskforce_execution_mode="DETERMINISTIC_TASKFORCE_RULES",
+        taskforce_execution_mode=seeded.pop(
+            "taskforce_execution_mode", "DETERMINISTIC_TASKFORCE_RULES"
+        ),
         llm_invoked=False,
         **seeded,
     )

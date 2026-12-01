@@ -30,7 +30,7 @@ from app.models.enums import AgentTaskState
 class InvestigationContract(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    version: int = Field(default=1, ge=1, le=1)
+    version: int = Field(default=1, ge=1, le=2)
     objective_code: str = Field(min_length=1, max_length=64)
     objective_revision: int = Field(ge=1)
     case_revision: int = Field(ge=1)
@@ -152,6 +152,7 @@ def claim_investigation(
             contract.objective_revision,
             contract.material_identity,
             contract.source_revision,
+            *(() if contract.version == 1 else (contract.version,)),
         )
     )
     task_id = "ADP-" + key[:56]
@@ -238,7 +239,14 @@ def complete_investigation(
     )
 
 
-def record_verified_recovery(db: Session, session_id: str, case_id: str, proposal_id: str) -> None:
+def record_verified_recovery(
+    db: Session,
+    session_id: str,
+    case_id: str,
+    proposal_id: str,
+    *,
+    verdict: Literal["VERIFIED_RECOVERY", "RECOVERY_REVIEW_REQUIRED"] = "VERIFIED_RECOVERY",
+) -> None:
     tasks = db.scalars(
         select(AgentTask)
         .where(
@@ -252,10 +260,12 @@ def record_verified_recovery(db: Session, session_id: str, case_id: str, proposa
         .with_for_update()
     )
     for task in tasks:
-        task.state = AgentTaskState.COMPLETED
+        if verdict == "VERIFIED_RECOVERY":
+            task.state = AgentTaskState.COMPLETED
         task.adaptive_receipt = {
             **(task.adaptive_receipt or {}),
-            "stop_reason": "VERIFIED_RECOVERY",
+            "stop_reason": verdict,
+            "action_ready": False,
         }
 
 
@@ -267,6 +277,8 @@ class CooperativeRead(BaseModel):
     kind: Literal["READ", "REASON"] = "READ"
     tool: str = Field(min_length=1, max_length=64)
     alternative: str | None = None
+    capability_version: int = Field(default=1, ge=1)
+    obligation: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_]{1,48}$")
     agent_id: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{2,63}$")
     depends_on: tuple[str, ...] = ()
     when: Literal["ALWAYS", "CONFLICT", "CONSISTENT"] = "ALWAYS"
@@ -417,18 +429,36 @@ def retire_adaptive_job(
 def checkpoint_tasks(
     db: Session, task_id: str, ctx: RuntimeExecutionContext, nodes: tuple[CooperativeRead, ...]
 ) -> None:
+    root_task = _lock_investigation(db, task_id, ctx)
+    append_tasks(db, root_task, nodes)
+
+
+def append_tasks(db: Session, root_task: AgentTask, nodes: tuple[CooperativeRead, ...]) -> None:
     from app.ai_core.shadow_safety import ShadowRead, ShadowRole, permits_shadow_read
 
-    root_task = _lock_investigation(db, task_id, ctx)
     if any(
         not permits_shadow_read(ShadowRole(node.role), ShadowRead(tool))
         for node in nodes
         for tool in node.tools
     ):
         raise PermissionError("ADAPTIVE_TASK_GRANT_INVALID")
-    children = {}
-    for node in plan_order(nodes):
-        node_id = "ADN-" + digest((task_id, node.name))[:56]
+    db.flush()
+    children = child_tasks(db, root_task)
+    previous = tuple(
+        CooperativeRead.model_validate_json(json.dumps((child.adaptive_contract or {})["node"]))
+        for child in children.values()
+    )
+    planned = plan_order(previous + nodes)
+    for node in planned:
+        if node.name in children:
+            continue
+        key = (root_task.id, node.name)
+        node_id = (
+            "ADN-"
+            + digest((*key, node.capability_version, node.obligation) if node.obligation else key)[
+                :56
+            ]
+        )
         child = AgentTask(
             id=node_id,
             session_id=root_task.session_id,
@@ -442,7 +472,7 @@ def checkpoint_tasks(
             handoff_json={},
             adaptive_contract={
                 "kind": "COOPERATIVE_TASK",
-                "root_id": task_id,
+                "root_id": root_task.id,
                 "job_id": None,
                 "node": node.model_dump(),
                 "dispatch_claim": None,

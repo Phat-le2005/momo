@@ -29,6 +29,23 @@ from tests import test_g2_shared_reads as g2
 from tests.test_g0_characterization import gemini_fixture
 from tests.test_prompt27_agent_console import headers
 
+
+@pytest.fixture(autouse=True)
+def exercise_g7_compatibility(monkeypatch):
+    """Preserve historical G7 research scenarios independently of the AC-01 route tests."""
+    from app.ai_core.adaptive_integration import enabled_for_case
+    from app.incidents import adaptive_routing
+
+    route = adaptive_routing.case_incident_route
+
+    def compatibility(db, case_id, session_id):
+        if enabled_for_case(db, case_id, session_id):
+            return adaptive_routing.IncidentRoute("V1_COMPAT")
+        return route(db, case_id, session_id)
+
+    monkeypatch.setattr(adaptive_routing, "case_incident_route", compatibility)
+
+
 subject = g2.subject
 
 

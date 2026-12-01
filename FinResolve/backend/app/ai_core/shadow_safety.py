@@ -462,6 +462,7 @@ class ShadowAccess:
         budget: BudgetNode,
         agent_id: str | None = None,
         conflict: bool = False,
+        obligation_context: tuple[str, ...] = (),
     ) -> AgentStepDecision:
         self.guard("shadow_model")
         if offered not in _READ_GRANTS[role]:
@@ -480,6 +481,7 @@ class ShadowAccess:
                 "role": role.value,
                 "payment_verified": payment_verified,
                 "conflicting_evidence": conflict,
+                "obligation_context": obligation_context,
                 "offered_tool_calls": offers,
             }
         )

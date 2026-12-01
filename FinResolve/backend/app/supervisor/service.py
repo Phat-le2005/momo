@@ -1901,11 +1901,11 @@ def process_next_supervisor_job(
     maker = get_sessionmaker()
 
     from app.ai_core.adaptive_integration import (
-        enabled_for_case,
         enqueue_material_continuations,
         investigate,
         run_cooperative_task,
     )
+    from app.incidents.adaptive_routing import case_incident_route, incident_route
 
     verified_adaptive_proposal: tuple[str, str] | None = None
     claimed_job_id: str | None = None
@@ -2078,6 +2078,13 @@ def process_next_supervisor_job(
     try:
         exec_ctx.check_guard("phase2_start")
         with maker() as exec_db:
+            case_route = (
+                case_incident_route(exec_db, claimed_case_id, claimed_session_id)
+                if claimed_case_id and claimed_job_type == SupervisorJobType.INVESTIGATE_CASE.value
+                else None
+            )
+            if case_route is not None:
+                exec_db.commit()
             if claimed_job_type == SupervisorJobType.EXECUTE_APPROVED_ACTION.value:
                 prop_id = str(claimed_payload.get("proposal_id") or "")
                 idemp_key = str(
@@ -2188,9 +2195,16 @@ def process_next_supervisor_job(
                 corr_res = correlator.correlate_session_cases()
                 incident_ids = [inc.id for inc in corr_res.incidents]
                 exec_ctx.check_guard("after_correlation")
+                exec_db.commit()
                 tf_manager = TaskforceManager(exec_db, claimed_session_id)
-                for inc in corr_res.incidents:
+                adaptive_seen = False
+                for inc in sorted(corr_res.incidents, key=lambda item: item.id):
                     exec_ctx.check_guard(f"before_taskforce_{inc.id}")
+                    route = incident_route(exec_db, inc.id, claimed_session_id)
+                    exec_db.commit()
+                    if not route.legacy:
+                        adaptive_seen = True
+                        continue
                     exec_ctx.emit_activity(
                         "TASKFORCE_ACTIVATED",
                         f"Kích hoạt Taskforce đa vai trò cho Incident {inc.id}",
@@ -2201,7 +2215,13 @@ def process_next_supervisor_job(
                     if any(bool((t.handoff_json or {}).get("llm_invoked")) for t in tf_tasks):
                         model_mode_val = ModelMode.LLM_API.value
                         is_fallback = False
-                if claimed_case_id:
+                representative = (
+                    case_incident_route(exec_db, claimed_case_id, claimed_session_id)
+                    if claimed_case_id
+                    else None
+                )
+                exec_db.commit()
+                if claimed_case_id and representative and representative.legacy:
                     exec_ctx.check_guard("before_rep_case_investigation")
                     inv_res = _run_case_with_honest_fallback(
                         exec_db,
@@ -2217,10 +2237,16 @@ def process_next_supervisor_job(
                     decision_summary = inv_res.decision_summary
                 else:
                     run_id = f"RUN-CORR-{uuid.uuid4().hex[:8].upper()}"
-                    decision_summary = (
-                        f"Đã gom nhóm {len(incident_ids)} sự cố chung theo bằng chứng nhân quả "
-                        "và phân công Taskforce điều tra."
-                    )
+                    if adaptive_seen:
+                        decision_summary = (
+                            "Incident routing accepted or held by Adaptive Coordinator."
+                        )
+
+                    else:
+                        decision_summary = (
+                            f"Đã gom nhóm {len(incident_ids)} sự cố chung theo bằng chứng nhân quả "
+                            "và phân công Taskforce điều tra."
+                        )
             elif claimed_job_type == ADAPTIVE_TASK_JOB:
                 task_id = claimed_payload.get("adaptive_task_id")
                 if not isinstance(task_id, str) or claimed_case_id is None:
@@ -2230,14 +2256,21 @@ def process_next_supervisor_job(
                 )
                 model_mode_val = "LLM_API" if task_model_calls else "DEMO_RULES"
                 is_fallback = False
-            elif claimed_case_id and enabled_for_case(exec_db, claimed_case_id, claimed_session_id):
-                adaptive = investigate(exec_db, claimed_case_id, claimed_session_id)
+            elif claimed_case_id and case_route and case_route.owner in {"ADAPTIVE", "V1_COMPAT"}:
+                adaptive = (
+                    investigate(exec_db, claimed_case_id, claimed_session_id, obligation_route=True)
+                    if case_route.owner == "ADAPTIVE"
+                    else investigate(exec_db, claimed_case_id, claimed_session_id)
+                )
                 run_id = adaptive.run_id
                 steps_executed = len(adaptive.trace)
                 total_tokens_used = adaptive.accounted_tokens
                 model_mode_val = "LLM_API" if adaptive.llm_calls else "DEMO_RULES"
                 is_fallback = False
-                decision_summary = f"?i?u tra Coordinator: {adaptive.outcome}"
+                decision_summary = f"Điều tra Coordinator: {adaptive.outcome}"
+            elif claimed_case_id and case_route and not case_route.legacy:
+                decision_summary = "ADAPTIVE_OWNERSHIP_HELD"
+                is_fallback = False
             elif claimed_case_id:
                 inv_started_at = datetime.now(UTC)
                 triage_route = str(claimed_payload.get("triage_route") or "")
@@ -2466,6 +2499,21 @@ def process_next_supervisor_job(
 
         if terminal_outcome in ("FAILED", "BUDGET_EXHAUSTED"):
             retire_graph("DISPATCH_UNKNOWN" if terminal_outcome == "FAILED" else terminal_outcome)
+            failed_proposal = claimed_payload.get("proposal_id")
+            if (
+                claimed_job_type == SupervisorJobType.EXECUTE_APPROVED_ACTION.value
+                and claimed_case_id is not None
+                and isinstance(failed_proposal, str)
+            ):
+                from app.ai_core.adaptive_tasks import record_verified_recovery
+
+                record_verified_recovery(
+                    fin_db,
+                    claimed_session_id,
+                    claimed_case_id,
+                    failed_proposal,
+                    verdict="RECOVERY_REVIEW_REQUIRED",
+                )
             job.status = SupervisorJobStatus.FAILED.value
             job.claim_token = None
             job.error_message = (exec_error or terminal_outcome)[:1000]

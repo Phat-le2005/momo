@@ -315,6 +315,15 @@ class TaskforceManager:
     def assign_and_run_taskforce(
         self, incident: Incident, *, force_rerun: bool = False, resume_run_id: str | None = None
     ) -> list[AgentTask]:
+        from app.incidents.adaptive_routing import incident_route
+
+        route = incident_route(
+            self._db, incident.id, self._session_id, enqueue=False, protect_legacy=True
+        )
+        if self._manage_transactions:
+            self._db.commit()
+        if not route.legacy:
+            return []
         anchor = self._db.scalar(
             select(IncidentCase.case_id)
             .where(

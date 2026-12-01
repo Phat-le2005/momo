@@ -8,6 +8,12 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from app.ai_core.adaptive_obligations import (
+    Capability,
+    Evaluation,
+    evaluate_payment,
+    payment_capabilities,
+)
 from app.ai_core.adaptive_tasks import CooperativeRead
 from app.ai_core.agents.budget import BudgetLimits, BudgetNode
 from app.ai_core.agents.finance.evidence import extract_financial_bundle
@@ -17,6 +23,7 @@ from app.ai_core.agents.state import AgentEvidenceKind, AuthoritativeObservation
 from app.ai_core.context_packet import DecisionObligation
 from app.ai_core.shadow_safety import ShadowAccess, ShadowRead, ShadowRole
 from app.ai_core.task_graph import ValidatedTaskGraph
+from app.connectors.read_tools import ToolResult
 from app.models import Case
 from app.monitoring.detectors import DetectedAnomaly
 
@@ -51,6 +58,8 @@ class Objective:
     evaluate_tasks: Callable[[dict[str, str]], str] | None = None
     allow_order_only: bool = False
     reasoning_tasks: tuple[CooperativeRead, ...] = ()
+    evaluator: Callable[[dict[ShadowRead, ToolResult]], Evaluation] | None = None
+    capabilities: tuple[Capability, ...] = ()
 
     def signal(self, order_id: str, payment_id: str | None) -> DetectedAnomaly:
         return DetectedAnomaly(
@@ -80,6 +89,12 @@ class ObjectiveRegistry:
             for rule in self._rules
         ):
             raise ValueError("INCOMPLETE_COOPERATIVE_OBJECTIVE")
+        for rule in self._rules:
+            caps = rule.objective.capabilities
+            if caps and rule.objective.evaluator is None:
+                raise ValueError("CAPABILITIES_REQUIRE_EVALUATOR")
+            if len({cap.id for cap in caps}) != len(caps):
+                raise ValueError("DUPLICATE_ADAPTIVE_CAPABILITY")
         codes = [rule.objective.code for rule in self._rules]
         if len(set(codes)) != len(codes):
             raise ValueError("DUPLICATE_ADAPTIVE_OBJECTIVE")
@@ -373,6 +388,8 @@ DEFAULT_OBJECTIVES = ObjectiveRegistry(
                 "PAYMENT_SYNC_MISMATCH",
                 "HIGH",
                 workflow=workflow_for_detector("D01"),
+                evaluator=evaluate_payment,
+                capabilities=payment_capabilities(),
                 allow_order_only=True,
             ),
             lambda case, targets: _payment_case(case) and not _delivery(targets),
@@ -386,6 +403,8 @@ DEFAULT_OBJECTIVES = ObjectiveRegistry(
                 "CRITICAL",
                 workflow=workflow_for_detector("D08"),
                 reasoning_tasks=DELIVERY_REVIEW_TASKS,
+                evaluator=partial(evaluate_payment, delivery=True),
+                capabilities=payment_capabilities(diagnostic=True),
             ),
             lambda case, targets: _payment_case(case) and _delivery(targets),
         ),
@@ -400,6 +419,8 @@ DEFAULT_OBJECTIVES = ObjectiveRegistry(
                 recovery_skill=None,
                 task_generator=refund_review_tasks,
                 evaluate_tasks=review_refund_tasks,
+                evaluator=partial(evaluate_payment, refund_review=True),
+                capabilities=payment_capabilities(),
             ),
             lambda case, _: case.type == "REFUND_REQUEST",
         ),
