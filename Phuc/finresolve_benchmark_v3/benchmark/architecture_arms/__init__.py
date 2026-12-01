@@ -1,7 +1,8 @@
-"""FinResolve Benchmark V3.2 — 5 Standardized Architecture Baselines (Arms A–E)."""
+"""FinResolve Benchmark V3.4.0 — 5 Standardized Architecture Baselines & Fairness Validator."""
 
 from .arms import (
     ARCHITECTURE_ARMS,
+    REQUIRED_FAIRNESS_MANIFEST_FIELDS,
     ArchitectureArmSpec,
     get_architecture_arm,
     list_architecture_arms,
@@ -10,6 +11,7 @@ from .arms import (
 
 __all__ = [
     "ARCHITECTURE_ARMS",
+    "REQUIRED_FAIRNESS_MANIFEST_FIELDS",
     "ArchitectureArmSpec",
     "get_architecture_arm",
     "list_architecture_arms",

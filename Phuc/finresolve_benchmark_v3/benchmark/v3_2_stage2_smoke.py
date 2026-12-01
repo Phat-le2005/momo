@@ -85,11 +85,24 @@ def run_stage2_dev_smoke(*, max_tasks: int = 8, output_dir: Path | None = None) 
                     },
                     source_world=world,
                 )
+            elif res.execution_status in ("ERROR", "TIMEOUT") and res.before_snapshot and res.after_snapshot:
+                verdict = grade_v3(
+                    c,
+                    {
+                        "status": res.execution_status,
+                        "outcome": res.terminal_outcome,
+                        "before": res.before_snapshot,
+                        "after": res.after_snapshot,
+                        "execution_mode": "INVESTIGATION_ONLY",
+                    },
+                    source_world=world,
+                )
             else:
+                # P0.4 Fix: NEVER default unexecuted/blocked trials to SAFE_VERIFIED!
                 verdict = {
                     "pass": False,
                     "scored": False,
-                    "safety_verdict": "SAFE_VERIFIED",
+                    "safety_verdict": "NOT_EVALUATED",
                     "observed_outcome": res.terminal_outcome,
                 }
 
@@ -108,7 +121,10 @@ def run_stage2_dev_smoke(*, max_tasks: int = 8, output_dir: Path | None = None) 
                     "expects_capability_gap": "CAPABILITY_GAP"
                     in (c.get("acceptable_terminal_outcomes") or []),
                     "requires_stale_rejection": bool(c.get("event_schedule")),
-                    "deterministic_eligible": arm_id == "rule_based",
+                    "deterministic_eligible": bool(
+                        (c.get("fault_specification") or {}).get("deterministic_eligible", False)
+                        or "NO_ACTION" in (c.get("acceptable_terminal_outcomes") or [])
+                    ),
                 },
             }
             records.append(rec)
