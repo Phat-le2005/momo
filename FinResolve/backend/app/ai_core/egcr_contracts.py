@@ -1,5 +1,6 @@
 """Closed wire vocabulary for the first EGCR reasoning protocol."""
 
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -10,7 +11,33 @@ HypothesisCode = Literal["CALLBACK_RECORDED", "CALLBACK_NOT_RECORDED", "PROCESSI
 FindingCode = Literal[
     "CALLBACK_RECEIVED", "CALLBACK_ABSENT_IN_COVERED_HISTORY", "AMOUNT_OR_CURRENCY_CONFLICT"
 ]
-RequestCode = Literal["INSPECT_DELIVERY_HISTORY", "INTERPRET_DELIVERY", "CHECK_FINANCIAL_CONFLICT"]
+RequestCode = Literal[
+    "INSPECT_DELIVERY_HISTORY",
+    "INTERPRET_DELIVERY",
+    "CHECK_FINANCIAL_CONFLICT",
+    "INSPECT_REFUND_EXPOSURE",
+]
+DiagnosticRead = Literal["INSPECT_DELIVERY_HISTORY", "INSPECT_REFUND_EXPOSURE"]
+
+
+@dataclass(frozen=True)
+class ResidualQuestion:
+    """Registered choice of one useful diagnostic, when no domain rule ranks the options."""
+
+    key: str
+    choices: tuple[DiagnosticRead, ...] = ("INSPECT_DELIVERY_HISTORY", "INSPECT_REFUND_EXPOSURE")
+    version: int = 1
+
+    def __post_init__(self) -> None:
+        import re
+
+        if (
+            re.fullmatch(r"[a-z][a-z0-9_]{0,31}", self.key) is None
+            or self.version < 1
+            or set(self.choices) != {"INSPECT_DELIVERY_HISTORY", "INSPECT_REFUND_EXPOSURE"}
+            or len(self.choices) != 2
+        ):
+            raise ValueError("INVALID_RESIDUAL_DIAGNOSTIC")
 
 
 class HypothesisProposal(BaseModel):

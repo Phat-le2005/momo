@@ -1,0 +1,294 @@
+{
+  "task_id": "VARA",
+  "decision": "VARA_DEV_READY",
+  "scope": "Isolated LOCAL_MOCK simulator; supported exact-payment EGCR objectives; default-off; no live or deploy",
+  "planned_base_main_sha": "586839979b53616a2b42c1739c81e3c7d5026352",
+  "actual_base_main_sha": "586839979b53616a2b42c1739c81e3c7d5026352",
+  "historical": {
+    "g7": "G7_BASE_PARTIAL (4/12)",
+    "ac01": "ADAPTIVE_COORDINATOR_DEV_READY (8/8)",
+    "egcr": "EGCR_DEV_READY (8/8)",
+    "egcr_implementation_sha": "7a6fbece2f4b5e3010458a8811808eca991d10bf",
+    "egcr_docs_sha": "407bdcae86c4d0117af2211ab6c2e72ceadbf6ec",
+    "egcr_ci_run_id": 46627528874,
+    "egcr_runtime_run_id": 46627528841,
+    "baseline_merge_checks": {
+      "ci": 46630955881,
+      "runtime": 46630955923,
+      "head_sha": "586839979b53616a2b42c1739c81e3c7d5026352",
+      "conclusion": "success"
+    }
+  },
+  "candidate": {
+    "branch": "research/vara-reasoning-admission-v1",
+    "implementation_sha": "7ee7b39fa63b8894218d466c261d5b599bc7ea22",
+    "docs_head_sha": null,
+    "docs_only_diff_verified": true,
+    "ci_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46682904586",
+    "ci_head_sha": "7ee7b39fa63b8894218d466c261d5b599bc7ea22",
+    "ci_conclusion": "success",
+    "runtime_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46682902716",
+    "runtime_head_sha": "7ee7b39fa63b8894218d466c261d5b599bc7ea22",
+    "runtime_conclusion": "success",
+    "docs_head_note": "This documentation-only attestation is the immediate child of implementation_sha. Its own hash is available from git log."
+  },
+  "criteria": [
+    {
+      "id": "V00",
+      "name": "Baseline and integration contract",
+      "required": "Pinned baseline; strategy and ownership; compatibility; defaults off; no new authority",
+      "status": "PASS",
+      "evidence": [
+        "FinResolve/backend/tests/test_vara.py::test_vara_off_holds_pinned_root",
+        "FinResolve/backend/tests/test_vara.py::test_enabling_vara_keeps_existing_egcr_generation"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "V01",
+      "name": "Deterministic knowledge and sufficiency",
+      "required": "Canonical rule provenance, independent readiness, valid hypothesis transitions, unknown/conflict",
+      "status": "PASS",
+      "evidence": [
+        "FinResolve/backend/tests/test_vara.py::test_paired_d08_preserves_semantic_output",
+        "FinResolve/backend/tests/test_vara.py::test_deterministic_paths_keep_exact_scope_and_coverage"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "V02",
+      "name": "Paired diagnostic value and resource win",
+      "required": "Both D08 present and covered absent: preserve semantic deliverable and review; <=3 physical/logical; zero GENERATE and COUNT_TOKENS",
+      "status": "PASS",
+      "evidence": [
+        "FinResolve/backend/tests/test_vara.py::test_paired_d08_preserves_semantic_output",
+        "TEST_RESULTS.md, real G1/G2 counters and matched fixture."
+      ],
+      "blocker": null
+    },
+    {
+      "id": "V03",
+      "name": "Stop, uncertainty and verified recovery",
+      "required": "D01/D08 zero-model recovery, D02 review only, refund drift/coverage/conflict blocked; no redundant calls",
+      "status": "PASS",
+      "evidence": [
+        "FinResolve/backend/tests/test_vara.py::test_vara_preserves_independent_recovery",
+        "FinResolve/backend/tests/test_vara.py::test_vara_comparable_conflict_cannot_be_resolved_by_model"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "V04",
+      "name": "Selective residual reasoning",
+      "required": "Real worker positive residual admission and valid contribution; negative denial; honest extension scope and EGCR compatibility",
+      "status": "PASS",
+      "evidence": [
+        "FinResolve/backend/tests/test_vara.py::test_vara_residual_admission_through_worker"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "V05",
+      "name": "Lifecycle and resource accounting",
+      "required": "Pin/recheck/dedup, actual concurrent completion, shared budgets, UNKNOWN no replay, stale/cancel fences and truthful counters",
+      "status": "PASS",
+      "evidence": [
+        "FinResolve/backend/tests/test_vara.py::test_vara_parallel_workers_share_ledger",
+        "FinResolve/backend/tests/test_vara.py::test_material_continuation_keeps_same_incident_budget",
+        "FinResolve/backend/tests/test_vara.py::test_vara_residual_admission_through_worker"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "V06",
+      "name": "Focused regression and exact attestation",
+      "required": "PG worker tests, static/migration checks, enabled smoke, exact SHA CI and runtime PASS, paired results and pushed handoff",
+      "status": "PASS",
+      "evidence": [
+        "Ruff and mypy on candidate; isolated Compose enabled smoke.",
+        "150 focused PostgreSQL tests passed.",
+        "https://github.com/Phat-le2005/momo/actions/runs/46682904586",
+        "https://github.com/Phat-le2005/momo/actions/runs/46682902716"
+      ],
+      "blocker": null
+    }
+  ],
+  "paired_runs": [
+    {
+      "fixture": "D08_amount_mismatch_callback_present",
+      "mode": "EGCR_baseline",
+      "strategy": "EGCR_V1",
+      "code_sha": "7ee7b39fa63b8894218d466c261d5b599bc7ea22",
+      "equivalent_scope_and_budget_verified": true,
+      "physical_reads": 3,
+      "logical_admissions": 3,
+      "generate_attempts": 3,
+      "count_tokens_attempts": 3,
+      "usage_tokens": 804,
+      "usage_is_mock": true,
+      "unknown_attempts": 0,
+      "semantic_outputs": {
+        "canonical_tools": [
+          "get_order",
+          "get_payment_record",
+          "get_order_events"
+        ],
+        "financial_amount_equal": false,
+        "finance_finding": true,
+        "callback_finding": "CALLBACK_RECEIVED",
+        "callback_recorded": "SUPPORTED",
+        "callback_not_recorded": "REFUTED",
+        "processing": "UNKNOWN",
+        "action_ready": false
+      },
+      "disposition": "REVIEW_REQUIRED",
+      "proposal_count": 0,
+      "trace_ref": "TEST_RESULTS.md",
+      "logical_refunded": 0,
+      "logical_denials": 0
+    },
+    {
+      "fixture": "D08_amount_mismatch_callback_present",
+      "mode": "VARA_candidate",
+      "strategy": "VARA_V1",
+      "code_sha": "7ee7b39fa63b8894218d466c261d5b599bc7ea22",
+      "equivalent_scope_and_budget_verified": true,
+      "physical_reads": 3,
+      "logical_admissions": 3,
+      "generate_attempts": 0,
+      "count_tokens_attempts": 0,
+      "usage_tokens": 0,
+      "usage_is_mock": true,
+      "unknown_attempts": 0,
+      "semantic_outputs": {
+        "canonical_tools": [
+          "get_order",
+          "get_payment_record",
+          "get_order_events"
+        ],
+        "financial_amount_equal": false,
+        "finance_finding": true,
+        "callback_finding": "CALLBACK_RECEIVED",
+        "callback_recorded": "SUPPORTED",
+        "callback_not_recorded": "REFUTED",
+        "processing": "UNKNOWN",
+        "action_ready": false
+      },
+      "disposition": "REVIEW_REQUIRED",
+      "proposal_count": 0,
+      "trace_ref": "TEST_RESULTS.md",
+      "logical_refunded": 0,
+      "logical_denials": 0
+    },
+    {
+      "fixture": "D08_amount_mismatch_complete_history_absent",
+      "mode": "EGCR_baseline",
+      "strategy": "EGCR_V1",
+      "code_sha": "7ee7b39fa63b8894218d466c261d5b599bc7ea22",
+      "equivalent_scope_and_budget_verified": true,
+      "physical_reads": 3,
+      "logical_admissions": 3,
+      "generate_attempts": 2,
+      "count_tokens_attempts": 2,
+      "usage_tokens": 536,
+      "usage_is_mock": true,
+      "unknown_attempts": 0,
+      "semantic_outputs": {
+        "canonical_tools": [
+          "get_order",
+          "get_payment_record",
+          "get_order_events"
+        ],
+        "financial_amount_equal": false,
+        "finance_finding": false,
+        "callback_finding": "CALLBACK_ABSENT_IN_COVERED_HISTORY",
+        "callback_recorded": "REFUTED",
+        "callback_not_recorded": "SUPPORTED",
+        "processing": "UNKNOWN",
+        "action_ready": false
+      },
+      "disposition": "REVIEW_REQUIRED",
+      "proposal_count": 0,
+      "trace_ref": "TEST_RESULTS.md",
+      "logical_refunded": 0,
+      "logical_denials": 0
+    },
+    {
+      "fixture": "D08_amount_mismatch_complete_history_absent",
+      "mode": "VARA_candidate",
+      "strategy": "VARA_V1",
+      "code_sha": "7ee7b39fa63b8894218d466c261d5b599bc7ea22",
+      "equivalent_scope_and_budget_verified": true,
+      "physical_reads": 3,
+      "logical_admissions": 3,
+      "generate_attempts": 0,
+      "count_tokens_attempts": 0,
+      "usage_tokens": 0,
+      "usage_is_mock": true,
+      "unknown_attempts": 0,
+      "semantic_outputs": {
+        "canonical_tools": [
+          "get_order",
+          "get_payment_record",
+          "get_order_events"
+        ],
+        "financial_amount_equal": false,
+        "finance_finding": true,
+        "callback_finding": "CALLBACK_ABSENT_IN_COVERED_HISTORY",
+        "callback_recorded": "REFUTED",
+        "callback_not_recorded": "SUPPORTED",
+        "processing": "UNKNOWN",
+        "action_ready": false
+      },
+      "disposition": "REVIEW_REQUIRED",
+      "proposal_count": 0,
+      "trace_ref": "TEST_RESULTS.md",
+      "logical_refunded": 0,
+      "logical_denials": 0
+    }
+  ],
+  "residual_reasoning_proof": {
+    "status": "PASS",
+    "scope": "Synthetic read-only objective",
+    "question": "prioritize_followup",
+    "why_not_deterministically_resolved": "The objective requests one of two authorized diagnostics without a domain priority.",
+    "actual_managed_attempts": 1,
+    "validated_contribution": "The typed choice of delivery or refund exposure changes the B1 frontier.",
+    "trace_ref": "tests/test_vara.py::test_vara_residual_admission_through_worker",
+    "limitations": [
+      "Positive mechanism proof. Default production objective catalog remains deterministic."
+    ]
+  },
+  "focused_pg_tests": {
+    "command": "python -m pytest -xq -o addopts= --tb=short -p no:cacheprovider tests/test_vara.py tests/test_egcr.py tests/test_adaptive_coordinator_ac01.py tests/test_adaptive_base.py tests/test_adaptive_integration.py tests/test_g2_shared_reads.py tests/test_incident_taskforce_prompt05.py tests/test_six_step_workflow.py",
+    "passed": 150,
+    "failed": 0,
+    "skipped": 0
+  },
+  "enabled_smoke": {
+    "status": "PASS",
+    "trace_ref": "TEST_RESULTS.md"
+  },
+  "defaults_verified": {
+    "reasoning_admission_enabled": false,
+    "adaptive_coordinator_enabled": false,
+    "agent_egcr_enabled": false,
+    "gemini_gateway_enabled": false,
+    "agent_specialist_b1_enabled": false,
+    "agent_shared_reads_enabled": false,
+    "live_calls": false,
+    "deployed": false,
+    "merged_main": false
+  },
+  "remaining_limitations": [
+    "Exact authorized LOCAL_MOCK only. Processing remains UNKNOWN without an authorized processing source.",
+    "Positive managed proof uses a synthetic registered objective. It is not a real-model evaluation.",
+    "Inherited bounded history coverage and content fingerprint semantics."
+  ],
+  "design_decisions_and_deviations": [
+    "Optional immutable VARA_V1 field on EGCR v3; no migration.",
+    "Use existing Coordinator, AgentTask, Supervisor, G2, B1, Gateway and independent recovery.",
+    "Logical admitted and charged reads measured from durable G2 rows; COUNT and GENERATE measured separately."
+  ],
+  "historical_acceptance_unchanged": true
+}
