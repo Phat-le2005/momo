@@ -24,12 +24,13 @@
     "docs_only_diff_verified": true,
     "ci_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46705831117",
     "ci_head_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
-    "ci_conclusion": null,
+    "ci_conclusion": "success",
     "runtime_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46705832138",
     "runtime_head_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
     "runtime_conclusion": "success",
-    "ci_status": "in_progress",
-    "runtime_status": "completed"
+    "ci_status": "completed",
+    "runtime_status": "completed",
+    "ci_job_count": 5
   },
   "criteria": [
     {

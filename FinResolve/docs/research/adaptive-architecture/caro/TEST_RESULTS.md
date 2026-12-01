@@ -38,6 +38,6 @@ Docker Compose CARO-on có 9/9 service healthy khi kết thúc. Hai project CARO
 
 [Runtime Acceptance](https://github.com/Phat-le2005/momo/actions/runs/46705832138) thành công cho cả hai cấu hình B1 trên SHA `ce6ecad5b35bf683ce91be01b92888d5534005d8`. Workflow này kiểm tra đường mặc định CARO-off. Bằng chứng CARO-on dựa vào Compose, PostgreSQL và Chromium riêng ở trên.
 
-[CI](https://github.com/Phat-le2005/momo/actions/runs/46705831117) đang chạy ở thời điểm lập handoff trên cùng SHA nguồn.
+[CI](https://github.com/Phat-le2005/momo/actions/runs/46705831117) thành công trên cùng SHA nguồn, 5/5 job.
 
 Các gate và workflow đối chiếu SHA nằm trong [ACCEPTANCE.json](ACCEPTANCE.json).
