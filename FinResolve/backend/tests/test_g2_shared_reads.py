@@ -1159,3 +1159,127 @@ def test_finance_keeps_refund_exposure_on_conflicting_unversioned_history():
     assert projection.status == "UNKNOWN"
     assert projection.amount_minor == 1000
     assert projection.evidence_id == "OBS-PENDING"
+
+
+def _race_service(sid, run):
+    return SharedReadAdmission(
+        get_engine(),
+        SharedReadScope(sid, "CASE-G2", 1, run, frozenset({"get_order"})),
+        logical_limit=2,
+    )
+
+
+def _race_read(service, perform):
+    return service.read("get_order", {"order_id": ORDER_ID}, perform, deadline=None, guard=None)
+
+
+def _block_at_commit(sid, reached, resume):
+    engine = get_engine()
+
+    from sqlalchemy import event
+
+    @event.listens_for(engine, "after_cursor_execute")
+    def block_update(_conn, _cursor, statement, _parameters, _context, _executemany):
+        if statement.startswith("UPDATE shared_read_attempts") and "result_json=" in statement:
+            reached.set()
+            resume.wait(12)
+
+    _race_read(_race_service(sid, "will-crash"), lambda: _read_order(sid))
+
+
+def test_crash_after_publish_before_commit(subject):
+    from datetime import timedelta
+
+    ctx = multiprocessing.get_context("spawn")
+    entered, resume = ctx.Event(), ctx.Event()
+    worker = ctx.Process(target=_block_at_commit, args=(subject, entered, resume))
+    worker.start()
+    try:
+        assert entered.wait(12), "publish SQL not reached"
+        with get_sessionmaker()() as db:
+            (current,) = db.scalars(select(SharedReadAttempt)).all()
+            assert current.state == "RUNNING" and current.result_json is None
+        worker.terminate()
+        worker.join(5)
+        assert worker.exitcode not in (None, 0)
+    finally:
+        if worker.is_alive():
+            resume.set()
+            worker.terminate()
+            worker.join(5)
+
+    service = _race_service(subject, "retry")
+
+    def perform():
+        return _read_order(subject)
+
+    with pytest.raises(PermissionError, match="SHARED_READ_PRIOR_OWNER_UNCERTAIN"):
+        _race_read(service, perform)
+    with get_sessionmaker().begin() as db:
+        (original,) = db.scalars(select(SharedReadAttempt)).all()
+        assert original.state == "RUNNING" and original.result_json is None
+        original.started_at = datetime.now(UTC) - timedelta(seconds=31)
+    again = _race_read(service, perform)
+    assert again.shared_use == "PHYSICAL"
+    with get_sessionmaker()() as db:
+        states = sorted(db.scalars(select(SharedReadAttempt.state)))
+        assert states == ["COMPLETE", "UNKNOWN"]
+        uses = sorted(db.scalars(select(SharedReadConsumer.use_kind)))
+        assert uses == ["PHYSICAL", "PHYSICAL", "REFUNDED_NOT_STARTED"]
+
+
+def test_owner_connection_loss_does_not_release_physical_authority(subject):
+    import threading
+    from queue import Queue
+
+    from sqlalchemy import text
+
+    from app.ai_core.shared_reads import _lock_key
+
+    entered, resume = threading.Event(), threading.Event()
+    result = Queue()
+
+    def physical_owner():
+        observation = _read_order(subject)
+        entered.set()
+        assert resume.wait(10)
+        return observation
+
+    def run():
+        try:
+            result.put(_race_read(_race_service(subject, "prior-owner"), physical_owner))
+        except Exception as exc:
+            result.put(exc)
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    try:
+        assert entered.wait(10)
+        with get_sessionmaker().begin() as db:
+            (attempt,) = db.scalars(select(SharedReadAttempt)).all()
+            lock = _lock_key(("g2-flight", attempt.read_key)) & ((1 << 64) - 1)
+            (owner,) = db.scalars(
+                text("""
+                SELECT pid FROM pg_locks
+                WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                  AND locktype='advisory' AND objsubid=1 AND granted
+                  AND classid::bigint=:hi AND objid::bigint=:lo
+            """),
+                {"hi": lock >> 32, "lo": lock & 0xFFFFFFFF},
+            ).all()
+            assert db.scalar(text("SELECT pg_terminate_backend(:owner)"), {"owner": owner})
+        other = _race_service(subject, "new-owner")
+        with pytest.raises(PermissionError, match="SHARED_READ_PRIOR_OWNER_UNCERTAIN"):
+            _race_read(other, lambda: pytest.fail("duplicate physical dispatch"))
+    finally:
+        resume.set()
+        worker.join(10)
+    assert not worker.is_alive()
+    assert isinstance(result.get(timeout=2), Exception)
+    with get_sessionmaker()() as db:
+        (attempt,) = db.scalars(select(SharedReadAttempt)).all()
+        assert attempt.state == "LATE" and attempt.expires_at is None
+        assert attempt.result_json["observation_kind"] == "UNKNOWN"
+        assert attempt.result_json["data"] == {}
+        uses = sorted(db.scalars(select(SharedReadConsumer.use_kind)))
+        assert uses == ["PHYSICAL", "REFUNDED_NOT_STARTED"]

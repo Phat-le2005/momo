@@ -462,7 +462,9 @@ class TaskforceManager:
         result = admission.execute(
             tool, args, perform, deadline, execution.check_guard if execution else None
         )
-        if result.status in ("OK", "NOT_FOUND"):
+        # Roles already treat NOT_FOUND as insufficient evidence. Keep its
+        # descriptive status so they can distinguish missing data from a tool error.
+        if result.status == "OK":
             with Session(bind) as db:
                 expected = commerce_scope_expectation(db, scope.session_id, scope.source_binding_id)
             kind = classify_observation(

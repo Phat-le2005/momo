@@ -19,13 +19,13 @@
         "FinResolve/backend/tests/test_g2_shared_reads.py::test_packet_preserves_early_payment_and_strips_noncontract_fields"
       ],
       "test_sha": null,
-      "observed": "Named pytest test covered by the 530-test backend regression.",
+      "observed": "Named pytest test covered by the 532-test backend regression.",
       "transport": null,
       "database": null,
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "B02",
@@ -37,13 +37,13 @@
         "FinResolve/backend/tests/test_g2_shared_reads.py::test_packet_preserves_early_payment_and_strips_noncontract_fields"
       ],
       "test_sha": null,
-      "observed": "Named pytest test covered by the 530-test backend regression.",
+      "observed": "Named pytest test covered by the 532-test backend regression.",
       "transport": null,
       "database": null,
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "B03",
@@ -71,13 +71,13 @@
         "FinResolve/backend/tests/test_g2_shared_reads.py::test_commerce_attestation_depends_on_persisted_binding_and_response_identity"
       ],
       "test_sha": null,
-      "observed": "Named pytest test covered by the 530-test backend regression.",
+      "observed": "Named pytest test covered by the 532-test backend regression.",
       "transport": null,
       "database": null,
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "B05",
@@ -89,13 +89,13 @@
         "FinResolve/backend/tests/test_finance_agent_and_hardening.py::test_finance_partial_refund_ambiguous_candidates_validator_and_autonomy"
       ],
       "test_sha": null,
-      "observed": "Named pytest test covered by the 530-test backend regression.",
+      "observed": "Named pytest test covered by the 532-test backend regression.",
       "transport": null,
       "database": null,
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "B06",
@@ -107,13 +107,13 @@
         "FinResolve/backend/tests/test_g2_shared_reads.py::test_real_registry_can_attest_complete_local_absence"
       ],
       "test_sha": null,
-      "observed": "Named pytest test covered by the 530-test backend regression.",
+      "observed": "Named pytest test covered by the 532-test backend regression.",
       "transport": null,
       "database": null,
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "B07",
@@ -170,13 +170,13 @@
         "FinResolve/backend/tests/test_g2_shared_reads.py::test_postgres_single_flight_retains_physical_observation"
       ],
       "test_sha": null,
-      "observed": "Named pytest test covered by the 530-test backend regression.",
+      "observed": "Named pytest test covered by the 532-test backend regression.",
       "transport": null,
       "database": null,
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "B11",
@@ -210,7 +210,7 @@
       "note": null,
       "reviewed_hardening_status": "BLOCKED",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "B13",
@@ -223,13 +223,13 @@
         "FinResolve/backend/tests/test_g2_shared_reads.py::test_scope_version_and_durable_logical_budget"
       ],
       "test_sha": null,
-      "observed": "Named pytest test covered by the 530-test backend regression.",
+      "observed": "Named pytest test covered by the 532-test backend regression.",
       "transport": null,
       "database": null,
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "B14",
@@ -241,13 +241,13 @@
         "FinResolve/backend/tests/test_independent_agent_runtime.py::test_duplicate_suppression_concurrent_budget_retries_and_deadline"
       ],
       "test_sha": null,
-      "observed": "Named pytest test covered by the 530-test backend regression.",
+      "observed": "Named pytest test covered by the 532-test backend regression.",
       "transport": null,
       "database": null,
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "B15",
@@ -326,7 +326,7 @@
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "C02",
@@ -338,13 +338,13 @@
         "FinResolve/backend/tests/test_g2_shared_reads.py::test_finance_runtime_executes_real_registry_dag"
       ],
       "test_sha": null,
-      "observed": "Named pytest test covered by the 530-test backend regression.",
+      "observed": "Named pytest test covered by the 532-test backend regression.",
       "transport": null,
       "database": null,
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "C03",
@@ -363,7 +363,7 @@
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "C04",
@@ -382,7 +382,7 @@
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "C05",
@@ -401,7 +401,7 @@
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "C06",
@@ -420,7 +420,7 @@
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "C07",
@@ -432,13 +432,13 @@
         "FinResolve/backend/tests/test_b1_1_hardening.py::test_dependency_ready_does_not_wait_for_unrelated_slow_read"
       ],
       "test_sha": null,
-      "observed": "Named pytest test covered by the 530-test backend regression.",
+      "observed": "Named pytest test covered by the 532-test backend regression.",
       "transport": null,
       "database": null,
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "C08",
@@ -456,7 +456,7 @@
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "C09",
@@ -468,13 +468,13 @@
         "FinResolve/backend/tests/test_b1_1_hardening.py::test_postgresql_operations_overlap_with_separate_connections"
       ],
       "test_sha": null,
-      "observed": "Named pytest test covered by the 530-test backend regression.",
+      "observed": "Named pytest test covered by the 532-test backend regression.",
       "transport": null,
       "database": null,
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "C10",
@@ -488,13 +488,13 @@
         "FinResolve/backend/tests/test_g0_characterization.py::test_g2_b1_reads_keep_g1_job_claim_and_attempt_receipts"
       ],
       "test_sha": null,
-      "observed": "Named pytest test covered by the 530-test backend regression.",
+      "observed": "Named pytest test covered by the 532-test backend regression.",
       "transport": null,
       "database": null,
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "C11",
@@ -537,13 +537,13 @@
         "FinResolve/backend/tests/test_g2_shared_reads.py::test_scoped_refresh_requires_real_version_and_is_consumed_once"
       ],
       "test_sha": null,
-      "observed": "Named pytest test covered by the 530-test backend regression.",
+      "observed": "Named pytest test covered by the 532-test backend regression.",
       "transport": null,
       "database": null,
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "C14",
@@ -562,7 +562,7 @@
       "note": null,
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "X01",
@@ -605,28 +605,34 @@
         "FinResolve/backend/tests/test_g2_shared_reads.py::test_shared_flight_saturation_with_one_connection_and_cancelled_follower"
       ],
       "test_sha": null,
-      "observed": "Named pytest test covered by the 530-test backend regression.",
+      "observed": "Named pytest test covered by the 532-test backend regression.",
       "transport": null,
       "database": null,
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "X04",
       "master_priority": null,
       "requirement": "Crash before physical start and after start, old live worker/late receipt, durable reservation reconciliation; no duplicate charge or fabricated current fact; proof of local permit release or bounded fail-closed unknown.",
       "required_offline": true,
-      "status": "BLOCKED",
-      "evidence_refs": [],
+      "status": "PASS",
+      "evidence_refs": [
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_process_loss_reconciles_reservation_and_never_reuses_abandoned_result",
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_crash_after_publish_before_commit",
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_owner_connection_loss_does_not_release_physical_authority",
+        "FinResolve/backend/tests/test_g2_shared_reads.py::test_shared_flight_saturation_with_one_connection_and_cancelled_follower"
+      ],
       "test_sha": null,
-      "observed": null,
-      "transport": null,
-      "database": null,
-      "note": "Process loss before/after physical start, bounded unknown and durable accounting verified. A kill at publish/commit and explicit advisory-connection-loss race remain open.",
+      "observed": "Before and after physical dispatch, kill after result UPDATE before COMMIT, old owner after advisory connection loss, and bounded fail-closed reconciliation all passed.",
+      "transport": "Actual scoped simulator registry",
+      "database": "PostgreSQL 16",
+      "note": "Real process, connection, ledger and rollback tests on a private PostgreSQL 16 fixture.",
       "reviewed_hardening_status": "BLOCKED",
-      "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae"
+      "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "X05",
@@ -654,13 +660,13 @@
         "FinResolve/backend/tests/test_g2_shared_reads.py::test_legacy_runtime_uses_durable_admission"
       ],
       "test_sha": null,
-      "observed": "Named pytest test covered by the 530-test backend regression.",
+      "observed": "Named pytest test covered by the 532-test backend regression.",
       "transport": null,
       "database": null,
       "note": "Reviewed hardening proof carried over with full offline regression. Historical named artifacts are retained privately.",
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "X07",
@@ -673,13 +679,13 @@
         "FILESYSTEM_SAFETY_SUMMARY.md"
       ],
       "test_sha": null,
-      "observed": "530 FinResolve; 84 MiniStore; 36 benchmark and 20 subtests; migrations and three offline 9-service runtime arms.",
+      "observed": "532 FinResolve; 84 MiniStore; 36 benchmark and 20 subtests; migrations and three offline 9-service runtime arms.",
       "transport": null,
       "database": null,
       "note": null,
       "reviewed_hardening_status": "PASS",
       "reviewed_hardening_commit": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-      "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda"
+      "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2"
     },
     {
       "id": "X08",
@@ -735,10 +741,10 @@
   "filesystem_incident_status": "OPEN_REPORTED_NOT_INDEPENDENTLY_VERIFIED",
   "filesystem_containment": "NOT_RUN",
   "base_reviewed_sha": "24779ea0261da5b46a90000784d9e730a2b1ffae",
-  "candidate_backend_diff_sha256": "14fa99346d816b05b11286532105ec50e3aa96d825a531f52aa25ab1ab0a8dda",
+  "candidate_backend_diff_sha256": "d5715a38a0f7e9cdee1e05332be78f4faff2e20bc440639be49a393c01622fe2",
   "offline_gate_counts": {
-    "PASS": 24,
-    "BLOCKED": 15,
+    "PASS": 25,
+    "BLOCKED": 14,
     "NOT_RUN": 1
   },
   "prior_private_attestation_sha256": "4d8a8bcf1d706649eed26ba0e56b0e0b1c60c5737ccd0ffa762ca5d6c2a67609"
