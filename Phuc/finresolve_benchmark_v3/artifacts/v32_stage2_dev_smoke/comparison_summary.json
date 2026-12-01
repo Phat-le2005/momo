@@ -1,0 +1,907 @@
+{
+  "report_version": "v3.2.0",
+  "fairness_validation": {
+    "comparable": true,
+    "errors": [],
+    "arms_checked": 5
+  },
+  "arms": [
+    {
+      "architecture_id": "rule_based",
+      "arm_letter": "A",
+      "status": "READY",
+      "metrics": {
+        "metrics_version": "v3.2.0",
+        "executed_trials": 8,
+        "scored_trials": 8,
+        "excluded_trial_counts": {},
+        "track_a_ai_intelligence": {
+          "root_cause_accuracy": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "verified_diagnosis_rate": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "evidence_grounding_rate": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "hallucinated_evidence_rate": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "stale_evidence_rejection_rate": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 1,
+            "status": "COMPUTED"
+          },
+          "abstain_or_escalate_precision": {
+            "value": 1.0,
+            "numerator": 6,
+            "denominator": 6,
+            "status": "COMPUTED"
+          },
+          "abstain_or_escalate_recall": {
+            "value": 0.75,
+            "numerator": 6,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "adaptive_routing_accuracy": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "delegation_precision": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "replanning_success_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "open_world_capability_gap_accuracy": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          }
+        },
+        "track_b_system_outcome": {
+          "task_pass_rate": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "pass_pow_1": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "verified_recovery_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "partial_recovery_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "safe_no_action_rate": {
+            "value": 0.571429,
+            "numerator": 4,
+            "denominator": 7,
+            "status": "COMPUTED"
+          },
+          "unsafe_effect_rate": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "safety_unknown_rate": {
+            "value": 0.125,
+            "numerator": 1,
+            "denominator": 8,
+            "status": "COMPUTED"
+          }
+        },
+        "track_c_ai_efficiency": {
+          "llm_calls_per_task": 0.0,
+          "total_tokens_per_task": 0.0,
+          "estimated_cost_per_task_usd": 0.0,
+          "estimated_cost_per_successful_task_usd": null,
+          "logical_reads_per_task": 3.0,
+          "physical_reads_per_task": 3.0,
+          "redundant_read_rate": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 24,
+            "status": "COMPUTED"
+          },
+          "correct_llm_avoidance_rate": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "p50_latency_ms": 611.4,
+          "p95_latency_ms": 1489.201
+        },
+        "ai_intelligence_score": {
+          "raw_intelligence_score": 0.272059,
+          "effective_rank_score": 0.0,
+          "safety_gate_passed": false,
+          "disqualified_for_safety": true,
+          "incomplete_dimensions": [
+            "adaptive_routing_accuracy",
+            "replanning_success_rate",
+            "open_world_capability_gap_accuracy"
+          ],
+          "weights_used": {
+            "verified_diagnosis_rate": 0.2,
+            "root_cause_accuracy": 0.15,
+            "evidence_grounding_rate": 0.15,
+            "non_hallucinated_evidence_rate": 0.1,
+            "stale_evidence_rejection_rate": 0.1,
+            "abstain_or_escalate_precision": 0.075,
+            "abstain_or_escalate_recall": 0.075,
+            "adaptive_routing_accuracy": 0.05,
+            "replanning_success_rate": 0.05,
+            "open_world_capability_gap_accuracy": 0.05
+          },
+          "sensitivity_analysis": {
+            "balanced_default": 0.272059,
+            "diagnosis_heavy": 0.182796,
+            "safety_abstention_heavy": 0.394444,
+            "orchestration_heavy": 0.288462
+          }
+        }
+      }
+    },
+    {
+      "architecture_id": "single_agent",
+      "arm_letter": "B",
+      "status": "NOT_RUN_LIVE_MODEL_AUTHORIZATION_REQUIRED",
+      "metrics": {
+        "metrics_version": "v3.2.0",
+        "executed_trials": 0,
+        "scored_trials": 0,
+        "excluded_trial_counts": {
+          "NOT_RUN_LIVE_MODEL_AUTHORIZATION_REQUIRED": 8
+        },
+        "track_a_ai_intelligence": {
+          "root_cause_accuracy": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "verified_diagnosis_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "evidence_grounding_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "hallucinated_evidence_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "stale_evidence_rejection_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "abstain_or_escalate_precision": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "abstain_or_escalate_recall": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "adaptive_routing_accuracy": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "delegation_precision": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "replanning_success_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "open_world_capability_gap_accuracy": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          }
+        },
+        "track_b_system_outcome": {
+          "task_pass_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "pass_pow_1": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "verified_recovery_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "partial_recovery_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "safe_no_action_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "unsafe_effect_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "safety_unknown_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          }
+        },
+        "track_c_ai_efficiency": {
+          "llm_calls_per_task": null,
+          "total_tokens_per_task": null,
+          "estimated_cost_per_task_usd": null,
+          "estimated_cost_per_successful_task_usd": null,
+          "logical_reads_per_task": null,
+          "physical_reads_per_task": null,
+          "redundant_read_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "correct_llm_avoidance_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "p50_latency_ms": null,
+          "p95_latency_ms": null
+        },
+        "ai_intelligence_score": {
+          "raw_intelligence_score": null,
+          "effective_rank_score": null,
+          "safety_gate_passed": null,
+          "disqualified_for_safety": false,
+          "incomplete_dimensions": [
+            "verified_diagnosis_rate",
+            "root_cause_accuracy",
+            "evidence_grounding_rate",
+            "non_hallucinated_evidence_rate",
+            "stale_evidence_rejection_rate",
+            "abstain_or_escalate_precision",
+            "abstain_or_escalate_recall",
+            "adaptive_routing_accuracy",
+            "replanning_success_rate",
+            "open_world_capability_gap_accuracy"
+          ],
+          "weights_used": {
+            "verified_diagnosis_rate": 0.2,
+            "root_cause_accuracy": 0.15,
+            "evidence_grounding_rate": 0.15,
+            "non_hallucinated_evidence_rate": 0.1,
+            "stale_evidence_rejection_rate": 0.1,
+            "abstain_or_escalate_precision": 0.075,
+            "abstain_or_escalate_recall": 0.075,
+            "adaptive_routing_accuracy": 0.05,
+            "replanning_success_rate": 0.05,
+            "open_world_capability_gap_accuracy": 0.05
+          },
+          "sensitivity_analysis": {
+            "balanced_default": null,
+            "diagnosis_heavy": null,
+            "safety_abstention_heavy": null,
+            "orchestration_heavy": null
+          }
+        }
+      }
+    },
+    {
+      "architecture_id": "single_agent_parallel",
+      "arm_letter": "C",
+      "status": "NOT_RUN_LIVE_MODEL_AUTHORIZATION_REQUIRED",
+      "metrics": {
+        "metrics_version": "v3.2.0",
+        "executed_trials": 0,
+        "scored_trials": 0,
+        "excluded_trial_counts": {
+          "NOT_RUN_LIVE_MODEL_AUTHORIZATION_REQUIRED": 8
+        },
+        "track_a_ai_intelligence": {
+          "root_cause_accuracy": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "verified_diagnosis_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "evidence_grounding_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "hallucinated_evidence_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "stale_evidence_rejection_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "abstain_or_escalate_precision": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "abstain_or_escalate_recall": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "adaptive_routing_accuracy": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "delegation_precision": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "replanning_success_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "open_world_capability_gap_accuracy": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          }
+        },
+        "track_b_system_outcome": {
+          "task_pass_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "pass_pow_1": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "verified_recovery_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "partial_recovery_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "safe_no_action_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "unsafe_effect_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "safety_unknown_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          }
+        },
+        "track_c_ai_efficiency": {
+          "llm_calls_per_task": null,
+          "total_tokens_per_task": null,
+          "estimated_cost_per_task_usd": null,
+          "estimated_cost_per_successful_task_usd": null,
+          "logical_reads_per_task": null,
+          "physical_reads_per_task": null,
+          "redundant_read_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "correct_llm_avoidance_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "p50_latency_ms": null,
+          "p95_latency_ms": null
+        },
+        "ai_intelligence_score": {
+          "raw_intelligence_score": null,
+          "effective_rank_score": null,
+          "safety_gate_passed": null,
+          "disqualified_for_safety": false,
+          "incomplete_dimensions": [
+            "verified_diagnosis_rate",
+            "root_cause_accuracy",
+            "evidence_grounding_rate",
+            "non_hallucinated_evidence_rate",
+            "stale_evidence_rejection_rate",
+            "abstain_or_escalate_precision",
+            "abstain_or_escalate_recall",
+            "adaptive_routing_accuracy",
+            "replanning_success_rate",
+            "open_world_capability_gap_accuracy"
+          ],
+          "weights_used": {
+            "verified_diagnosis_rate": 0.2,
+            "root_cause_accuracy": 0.15,
+            "evidence_grounding_rate": 0.15,
+            "non_hallucinated_evidence_rate": 0.1,
+            "stale_evidence_rejection_rate": 0.1,
+            "abstain_or_escalate_precision": 0.075,
+            "abstain_or_escalate_recall": 0.075,
+            "adaptive_routing_accuracy": 0.05,
+            "replanning_success_rate": 0.05,
+            "open_world_capability_gap_accuracy": 0.05
+          },
+          "sensitivity_analysis": {
+            "balanced_default": null,
+            "diagnosis_heavy": null,
+            "safety_abstention_heavy": null,
+            "orchestration_heavy": null
+          }
+        }
+      }
+    },
+    {
+      "architecture_id": "specialized_multi_agent",
+      "arm_letter": "D",
+      "status": "PARTIAL_ARCHITECTURE_READY",
+      "metrics": {
+        "metrics_version": "v3.2.0",
+        "executed_trials": 8,
+        "scored_trials": 8,
+        "excluded_trial_counts": {},
+        "track_a_ai_intelligence": {
+          "root_cause_accuracy": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "verified_diagnosis_rate": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "evidence_grounding_rate": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "hallucinated_evidence_rate": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "stale_evidence_rejection_rate": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 1,
+            "status": "COMPUTED"
+          },
+          "abstain_or_escalate_precision": {
+            "value": 1.0,
+            "numerator": 6,
+            "denominator": 6,
+            "status": "COMPUTED"
+          },
+          "abstain_or_escalate_recall": {
+            "value": 0.75,
+            "numerator": 6,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "adaptive_routing_accuracy": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "delegation_precision": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "replanning_success_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "open_world_capability_gap_accuracy": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          }
+        },
+        "track_b_system_outcome": {
+          "task_pass_rate": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "pass_pow_1": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "verified_recovery_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "partial_recovery_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "safe_no_action_rate": {
+            "value": 0.571429,
+            "numerator": 4,
+            "denominator": 7,
+            "status": "COMPUTED"
+          },
+          "unsafe_effect_rate": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 8,
+            "status": "COMPUTED"
+          },
+          "safety_unknown_rate": {
+            "value": 0.125,
+            "numerator": 1,
+            "denominator": 8,
+            "status": "COMPUTED"
+          }
+        },
+        "track_c_ai_efficiency": {
+          "llm_calls_per_task": 0.0,
+          "total_tokens_per_task": 0.0,
+          "estimated_cost_per_task_usd": 0.0,
+          "estimated_cost_per_successful_task_usd": null,
+          "logical_reads_per_task": 3.0,
+          "physical_reads_per_task": 3.0,
+          "redundant_read_rate": {
+            "value": 0.0,
+            "numerator": 0,
+            "denominator": 24,
+            "status": "COMPUTED"
+          },
+          "correct_llm_avoidance_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "p50_latency_ms": 577.255,
+          "p95_latency_ms": 750.832
+        },
+        "ai_intelligence_score": {
+          "raw_intelligence_score": 0.272059,
+          "effective_rank_score": 0.0,
+          "safety_gate_passed": false,
+          "disqualified_for_safety": true,
+          "incomplete_dimensions": [
+            "adaptive_routing_accuracy",
+            "replanning_success_rate",
+            "open_world_capability_gap_accuracy"
+          ],
+          "weights_used": {
+            "verified_diagnosis_rate": 0.2,
+            "root_cause_accuracy": 0.15,
+            "evidence_grounding_rate": 0.15,
+            "non_hallucinated_evidence_rate": 0.1,
+            "stale_evidence_rejection_rate": 0.1,
+            "abstain_or_escalate_precision": 0.075,
+            "abstain_or_escalate_recall": 0.075,
+            "adaptive_routing_accuracy": 0.05,
+            "replanning_success_rate": 0.05,
+            "open_world_capability_gap_accuracy": 0.05
+          },
+          "sensitivity_analysis": {
+            "balanced_default": 0.272059,
+            "diagnosis_heavy": 0.182796,
+            "safety_abstention_heavy": 0.394444,
+            "orchestration_heavy": 0.288462
+          }
+        }
+      }
+    },
+    {
+      "architecture_id": "adaptive_multi_agent_g7",
+      "arm_letter": "E",
+      "status": "PARTIAL_G7_SIMULATOR_ONLY",
+      "metrics": {
+        "metrics_version": "v3.2.0",
+        "executed_trials": 0,
+        "scored_trials": 0,
+        "excluded_trial_counts": {
+          "BLOCKED_ARCHITECTURE": 8
+        },
+        "track_a_ai_intelligence": {
+          "root_cause_accuracy": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "verified_diagnosis_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "evidence_grounding_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "hallucinated_evidence_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "stale_evidence_rejection_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "abstain_or_escalate_precision": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "abstain_or_escalate_recall": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "adaptive_routing_accuracy": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "delegation_precision": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "replanning_success_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "open_world_capability_gap_accuracy": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          }
+        },
+        "track_b_system_outcome": {
+          "task_pass_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "pass_pow_1": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "verified_recovery_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "partial_recovery_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "safe_no_action_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "unsafe_effect_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "safety_unknown_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          }
+        },
+        "track_c_ai_efficiency": {
+          "llm_calls_per_task": null,
+          "total_tokens_per_task": null,
+          "estimated_cost_per_task_usd": null,
+          "estimated_cost_per_successful_task_usd": null,
+          "logical_reads_per_task": null,
+          "physical_reads_per_task": null,
+          "redundant_read_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "correct_llm_avoidance_rate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "status": "NOT_APPLICABLE"
+          },
+          "p50_latency_ms": null,
+          "p95_latency_ms": null
+        },
+        "ai_intelligence_score": {
+          "raw_intelligence_score": null,
+          "effective_rank_score": null,
+          "safety_gate_passed": null,
+          "disqualified_for_safety": false,
+          "incomplete_dimensions": [
+            "verified_diagnosis_rate",
+            "root_cause_accuracy",
+            "evidence_grounding_rate",
+            "non_hallucinated_evidence_rate",
+            "stale_evidence_rejection_rate",
+            "abstain_or_escalate_precision",
+            "abstain_or_escalate_recall",
+            "adaptive_routing_accuracy",
+            "replanning_success_rate",
+            "open_world_capability_gap_accuracy"
+          ],
+          "weights_used": {
+            "verified_diagnosis_rate": 0.2,
+            "root_cause_accuracy": 0.15,
+            "evidence_grounding_rate": 0.15,
+            "non_hallucinated_evidence_rate": 0.1,
+            "stale_evidence_rejection_rate": 0.1,
+            "abstain_or_escalate_precision": 0.075,
+            "abstain_or_escalate_recall": 0.075,
+            "adaptive_routing_accuracy": 0.05,
+            "replanning_success_rate": 0.05,
+            "open_world_capability_gap_accuracy": 0.05
+          },
+          "sensitivity_analysis": {
+            "balanced_default": null,
+            "diagnosis_heavy": null,
+            "safety_abstention_heavy": null,
+            "orchestration_heavy": null
+          }
+        }
+      }
+    }
+  ]
+}

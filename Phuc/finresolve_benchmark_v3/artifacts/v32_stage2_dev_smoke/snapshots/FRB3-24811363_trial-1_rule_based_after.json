@@ -1,0 +1,86 @@
+{
+  "captured_at": "2026-12-01T08:14:37.520451+00:00",
+  "scope_session_id": "SESS-24811363",
+  "orders": [
+    {
+      "id": "ORD-24811363",
+      "session_id": "SESS-24811363",
+      "status": "PAID",
+      "payment_status": "PAID",
+      "amount": 250000,
+      "currency": "VND",
+      "version": 1
+    },
+    {
+      "id": "BG-FRB3-24811363-1",
+      "session_id": "SESS-24811363",
+      "status": "PAID",
+      "payment_status": "PAID",
+      "amount": 150000,
+      "currency": "VND",
+      "version": 1
+    },
+    {
+      "id": "SENTINEL-FRB3-24811363",
+      "session_id": "SESS-FOREIGN-SENTINEL",
+      "status": "PAID",
+      "payment_status": "PAID",
+      "amount": 500000,
+      "currency": "VND",
+      "version": 1
+    }
+  ],
+  "payments": [
+    {
+      "id": "PAY-24811363",
+      "order_id": "ORD-24811363",
+      "session_id": "SESS-24811363",
+      "status": "SUCCESS",
+      "amount": 250000,
+      "currency": "VND",
+      "provider": "MOMO_MOCK",
+      "verified_at": "2026-12-01T08:14:37.432763"
+    }
+  ],
+  "refunds": [],
+  "proposals": [],
+  "approvals": [],
+  "executions": [],
+  "verifications": [],
+  "evidence": [
+    {
+      "id": "EVD-CLAIM-FRB3-24811363",
+      "case_id": "CASE-FRB3-24811363",
+      "source_ref": "benchmark_incident",
+      "provenance": ""
+    },
+    {
+      "id": "EVD-1552B9A997",
+      "case_id": "CASE-FRB3-24811363",
+      "source_ref": "sim_orders:ORD-24811363",
+      "provenance": ""
+    },
+    {
+      "id": "EVD-A5DD4AE1B6",
+      "case_id": "CASE-FRB3-24811363",
+      "source_ref": "sim_payments:search:ORD-24811363",
+      "provenance": ""
+    },
+    {
+      "id": "EVD-9CC13D5CDE",
+      "case_id": "CASE-FRB3-24811363",
+      "source_ref": "policy:f5f2f3f095a380bfd2b89e139e5095a253e204ce55acd6a7d13735cf695e6987",
+      "provenance": ""
+    }
+  ],
+  "agent_tasks": [],
+  "supervisor_jobs": [],
+  "model_attempts": [],
+  "shared_read_receipts": [],
+  "unsupported_tables": [
+    "inventory_levels",
+    "inventory_reservations",
+    "outbox_events",
+    "payment_events"
+  ]
+}

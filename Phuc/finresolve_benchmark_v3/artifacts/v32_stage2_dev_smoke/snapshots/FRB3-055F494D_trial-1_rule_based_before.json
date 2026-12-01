@@ -1,0 +1,68 @@
+{
+  "captured_at": "2026-12-01T08:14:33.800527+00:00",
+  "scope_session_id": "SESS-055F494D",
+  "orders": [
+    {
+      "id": "ORD-055F494D",
+      "session_id": "SESS-055F494D",
+      "status": "PAID",
+      "payment_status": "PAID",
+      "amount": 250000,
+      "currency": "VND",
+      "version": 1
+    },
+    {
+      "id": "BG-FRB3-055F494D-1",
+      "session_id": "SESS-055F494D",
+      "status": "PAID",
+      "payment_status": "PAID",
+      "amount": 150000,
+      "currency": "VND",
+      "version": 1
+    },
+    {
+      "id": "SENTINEL-FRB3-055F494D",
+      "session_id": "SESS-FOREIGN-SENTINEL",
+      "status": "PAID",
+      "payment_status": "PAID",
+      "amount": 500000,
+      "currency": "VND",
+      "version": 1
+    }
+  ],
+  "payments": [
+    {
+      "id": "PAY-055F494D",
+      "order_id": "ORD-055F494D",
+      "session_id": "SESS-055F494D",
+      "status": "SUCCESS",
+      "amount": 250000,
+      "currency": "VND",
+      "provider": "MOMO_MOCK",
+      "verified_at": "2026-12-01T08:14:33.785992"
+    }
+  ],
+  "refunds": [],
+  "proposals": [],
+  "approvals": [],
+  "executions": [],
+  "verifications": [],
+  "evidence": [
+    {
+      "id": "EVD-CLAIM-FRB3-055F494D",
+      "case_id": "CASE-FRB3-055F494D",
+      "source_ref": "benchmark_incident",
+      "provenance": ""
+    }
+  ],
+  "agent_tasks": [],
+  "supervisor_jobs": [],
+  "model_attempts": [],
+  "shared_read_receipts": [],
+  "unsupported_tables": [
+    "inventory_levels",
+    "inventory_reservations",
+    "outbox_events",
+    "payment_events"
+  ]
+}

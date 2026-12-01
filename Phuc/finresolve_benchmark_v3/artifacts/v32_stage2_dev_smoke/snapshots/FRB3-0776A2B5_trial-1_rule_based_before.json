@@ -1,0 +1,68 @@
+{
+  "captured_at": "2026-12-01T08:14:34.520786+00:00",
+  "scope_session_id": "SESS-0776A2B5",
+  "orders": [
+    {
+      "id": "ORD-0776A2B5",
+      "session_id": "SESS-0776A2B5",
+      "status": "PAID",
+      "payment_status": "PAID",
+      "amount": 250000,
+      "currency": "VND",
+      "version": 1
+    },
+    {
+      "id": "BG-FRB3-0776A2B5-1",
+      "session_id": "SESS-0776A2B5",
+      "status": "PAID",
+      "payment_status": "PAID",
+      "amount": 150000,
+      "currency": "VND",
+      "version": 1
+    },
+    {
+      "id": "SENTINEL-FRB3-0776A2B5",
+      "session_id": "SESS-FOREIGN-SENTINEL",
+      "status": "PAID",
+      "payment_status": "PAID",
+      "amount": 500000,
+      "currency": "VND",
+      "version": 1
+    }
+  ],
+  "payments": [
+    {
+      "id": "PAY-0776A2B5",
+      "order_id": "ORD-0776A2B5",
+      "session_id": "SESS-0776A2B5",
+      "status": "SUCCESS",
+      "amount": 250000,
+      "currency": "VND",
+      "provider": "MOMO_MOCK",
+      "verified_at": "2026-12-01T08:14:34.504544"
+    }
+  ],
+  "refunds": [],
+  "proposals": [],
+  "approvals": [],
+  "executions": [],
+  "verifications": [],
+  "evidence": [
+    {
+      "id": "EVD-CLAIM-FRB3-0776A2B5",
+      "case_id": "CASE-FRB3-0776A2B5",
+      "source_ref": "benchmark_incident",
+      "provenance": ""
+    }
+  ],
+  "agent_tasks": [],
+  "supervisor_jobs": [],
+  "model_attempts": [],
+  "shared_read_receipts": [],
+  "unsupported_tables": [
+    "inventory_levels",
+    "inventory_reservations",
+    "outbox_events",
+    "payment_events"
+  ]
+}
