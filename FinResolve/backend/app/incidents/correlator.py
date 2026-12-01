@@ -1258,6 +1258,7 @@ def seed_incident_taskforce_scenario(
     demo_session.case_count += 14
     db.commit()
 
+    from app.incidents.adaptive_routing import incident_route
     from app.incidents.taskforce import TaskforceManager
 
     correlator = IncidentCorrelator(db, session_id)
@@ -1266,8 +1267,13 @@ def seed_incident_taskforce_scenario(
     primary_inc = outcome.incidents[0]
     db.commit()
 
-    tf_manager = TaskforceManager(db, session_id)
-    tasks = tf_manager.assign_and_run_taskforce(primary_inc)
+    route = incident_route(db, primary_inc.id, session_id)
+    db.commit()
+    tasks = (
+        TaskforceManager(db, session_id).assign_and_run_taskforce(primary_inc)
+        if route.legacy
+        else []
+    )
 
     return {
         "idempotent_replay": False,
@@ -1276,4 +1282,7 @@ def seed_incident_taskforce_scenario(
         "correlated_case_ids": correlated_case_ids,
         "unrelated_lookalike_case_ids": lookalike_case_ids,
         "assigned_task_ids": [t.id for t in tasks],
+        "taskforce_execution_mode": "DETERMINISTIC_TASKFORCE_RULES"
+        if route.legacy
+        else route.owner,
     }

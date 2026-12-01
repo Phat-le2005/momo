@@ -16,8 +16,14 @@ class ContextPacketOverflowError(ValueError):
 @dataclass(frozen=True)
 class DecisionObligation:
     predicate: str
-    state: Literal["SATISFIED", "MISSING", "AMBIGUOUS", "UNAVAILABLE", "CONFLICT"]
+    state: Literal[
+        "SATISFIED", "MISSING", "AMBIGUOUS", "UNAVAILABLE", "CONFLICT", "STALE", "NOT_APPLICABLE"
+    ]
     support_refs: tuple[str, ...] = ()
+    required_for: Literal["DIAGNOSIS", "ACTION", "BOTH"] = "BOTH"
+    blocking: bool = True
+    reason_code: str | None = None
+    conflict_refs: tuple[str, ...] = ()
 
 
 # Canonical identifiers needed for scoped read tools stay in the packet.

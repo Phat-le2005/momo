@@ -530,6 +530,14 @@ class ScenarioRegistry:
                     for cid in linked_ids:
                         if cid not in observable_incident_case_ids:
                             observable_incident_case_ids.append(cid)
+                    from app.incidents.adaptive_routing import incident_route
+
+                    route = incident_route(db, inc.id, session_id)
+                    db.commit()
+                    if not route.legacy:
+                        incident_ids.append(inc.id)
+                        taskforce_mode = route.owner
+                        continue
                     tf_tasks = tf_manager.assign_and_run_taskforce(inc)
                     db.commit()
                     refreshed_inc = db.get(Incident, inc.id)
@@ -568,6 +576,13 @@ class ScenarioRegistry:
                 db.commit()
 
             # Stage 4: Optional selected-exception AI investigation in an INDEPENDENT DB session
+            if investigate_selected_exception and recommended_ids:
+                from app.incidents.adaptive_routing import case_incident_route
+
+                selected_route = case_incident_route(db, recommended_ids[0], session_id)
+                db.commit()
+                investigate_selected_exception = selected_route.legacy
+
             if investigate_selected_exception and recommended_ids:
                 check_run = db.get(SimScenarioRun, run_id)
                 if check_run is None or check_run.status != "RUNNING":

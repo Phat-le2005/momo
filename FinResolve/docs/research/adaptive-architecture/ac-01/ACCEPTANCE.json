@@ -1,0 +1,155 @@
+{
+  "task_id": "AC-01",
+  "decision": "ADAPTIVE_COORDINATOR_DEV_READY",
+  "scope": "isolated MOCK simulator; eligible incidents only; default-off; no live activation",
+  "baseline_main_sha": "2807aeca8aa0449a6cf4c153bf86fffe432f9932",
+  "g7_code_baseline_sha": "a06b3cd1f52e180b71af68e0afd58069179b6986",
+  "historical_g7": {
+    "decision": "G7_BASE_PARTIAL",
+    "base_rollups_pass": 4,
+    "base_rollups_total": 12,
+    "master_conditions": 112,
+    "g2_gates": 40
+  },
+  "baseline_ci": {
+    "run_id": 46601833538,
+    "conclusion": "failure",
+    "failed_job_id": 142484735335,
+    "failure": "test_crash_after_publish_before_commit setup: PostgreSQL too many clients already",
+    "root_cause": "Connection exhaustion verified from job logs. Test fixture now disposes cached pools before clearing them. The complete original connection accumulation was not reproduced locally."
+  },
+  "baseline_runtime": {
+    "run_id": 46601833534,
+    "conclusion": "success"
+  },
+  "candidate": {
+    "branch": "research/adaptive-coordinator-obligation-v1",
+    "implementation_sha": "e11041602e783abdcfc7d5846ec3b975c231ccde",
+    "docs_sha": null,
+    "ci_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46615216735",
+    "ci_head_sha": "e11041602e783abdcfc7d5846ec3b975c231ccde",
+    "ci_conclusion": "success",
+    "runtime_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46615216678",
+    "runtime_head_sha": "e11041602e783abdcfc7d5846ec3b975c231ccde",
+    "runtime_conclusion": "success",
+    "docs_sha_note": "This documentation-only attestation is the child of implementation_sha. Its own hash is available from git log."
+  },
+  "criteria": [
+    {
+      "id": "A00",
+      "name": "Baseline CI hygiene",
+      "status": "PASS",
+      "required": "Triage existing PG exhaustion, record disposition; final backend CI truthful and passing",
+      "evidence": [
+        "baseline Actions job 142484735335: PostgreSQL too many clients already during named node setup",
+        "FinResolve/backend/tests/test_g2_shared_reads.py: all 37 passed on disposable PostgreSQL",
+        "Candidate CI 46613660245 reached completed pytest and exposed single-flight fixture ordering, which is now synchronized on actual lock contention.",
+        "https://github.com/Phat-le2005/momo/actions/runs/46615216735"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "A01",
+      "name": "Exclusive routing and compatibility",
+      "status": "PASS",
+      "required": "Worker/API/seed routes; atomic ownership, no duplicate Taskforce; multi-case scope; flag-off and unsupported safety",
+      "evidence": [
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_correlation_owns_two_cases_and_api_cannot_fall_back",
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_competing_incident_routes_only_enqueue_once",
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_owned_case_manual_api_returns_real_queue_status",
+        "FinResolve/backend/tests/test_incident_taskforce_prompt05.py",
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_recorrelation_unlink_keeps_case_in_adaptive_ownership",
+        "Supplemental PostgreSQL probe: two exact scopes, one shared budget, exactly three physical reads at cap three."
+      ],
+      "blocker": null
+    },
+    {
+      "id": "A02",
+      "name": "Obligations and deterministic early exit",
+      "status": "PASS",
+      "required": "Current grounded obligations, zero-model sufficient path, no fixed role count, no unsafe proposal",
+      "evidence": [
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_receipts_append_new_capability_and_verified_recovery",
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_refund_and_conflict_are_review_only",
+        "Coordinator-on Compose receipt: three physical reads, zero model calls, WAITING_APPROVAL"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "A03",
+      "name": "Dynamic capability selection and progress",
+      "status": "PASS",
+      "required": "Receipt-driven new task not precreated, distinct evidence selects distinct frontier, dedup/stop, registered extension, D02 review-only",
+      "evidence": [
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_receipts_append_new_capability_and_verified_recovery",
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_new_obligation_registration_uses_actual_worker",
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_obligation_selects_managed_handoff_or_critic"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "A04",
+      "name": "Managed reasoning and handoff",
+      "status": "PASS",
+      "required": "G1/B1 typed plan and useful handoff, conditional critic, reject invalid scope/grants/refs, bounded wire",
+      "evidence": [
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_obligation_selects_managed_handoff_or_critic",
+        "FinResolve/backend/tests/test_adaptive_base.py::test_dependency_rejects_cross_case_receipt_without_dispatch",
+        "FinResolve/backend/tests/test_adaptive_base.py: managed plan safety and resume cases"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "A05",
+      "name": "Concurrency, budgets and lifecycle",
+      "status": "PASS",
+      "required": "Actual two-process overlap and last-slot, append/apply dedup, safe resume, stale/cancel/UNKNOWN fence, bounded material wake",
+      "evidence": [
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_parallel_receipts_append_one_new_frontier",
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_material_change_resumes_once_with_existing_budget",
+        "FinResolve/backend/tests/test_adaptive_base.py::test_cooperative_refund_workers_overlap_and_share_read_cap",
+        "FinResolve/backend/tests/test_adaptive_base.py::test_cooperative_claim_restart_keeps_ambiguous_dispatch_unknown",
+        "FinResolve/backend/tests/test_g2_shared_reads.py: fencing and durable budgets"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "A06",
+      "name": "Adaptive verified recovery",
+      "status": "PASS",
+      "required": "Multi-wave adaptive path to actual single proposal, explicit approval/executor/independent PASSED, unsafe/stale/refund deny",
+      "evidence": [
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_receipts_append_new_capability_and_verified_recovery[False]",
+        "FinResolve/backend/tests/test_adaptive_coordinator_ac01.py::test_receipts_append_new_capability_and_verified_recovery[True]"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "A07",
+      "name": "Targeted regression and handoff",
+      "status": "PASS",
+      "required": "Focused PG tests, relevant regression, migration/lint/typecheck as applicable, enabled simulator smoke, exact final CI/runtime and docs",
+      "evidence": [
+        "Focused PostgreSQL regression; Alembic upgrade/check; explicit-path Ruff; mypy; Coordinator-on Compose and legacy tests",
+        "https://github.com/Phat-le2005/momo/actions/runs/46615216735",
+        "https://github.com/Phat-le2005/momo/actions/runs/46615216678"
+      ],
+      "blocker": null
+    }
+  ],
+  "defaults_verified": {
+    "adaptive_coordinator_enabled": false,
+    "gemini_gateway_enabled": false,
+    "agent_specialist_b1_enabled": false,
+    "agent_shared_reads_enabled": false,
+    "live_calls": false,
+    "deployed": false,
+    "merged_main": false
+  },
+  "remaining_limitations": [
+    "Isolated LOCAL_MOCK simulator only.",
+    "Capacity without an authoritative wake signal holds for review.",
+    "Readiness is for isolated simulator development. The GitHub workflows exercised default-off compatibility. Separate local Compose exercised the enabled route on the same application tree."
+  ],
+  "unmodified_historical_acceptance": true
+}

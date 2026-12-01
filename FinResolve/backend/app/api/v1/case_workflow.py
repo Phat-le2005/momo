@@ -109,8 +109,14 @@ def _event(db: Session, case: Case, kind: str, payload: dict[str, Any]) -> None:
 
 
 def investigate_fixture(case_id: str, sid: str, run_id: str, timeout: bool) -> None:
+    from app.incidents.adaptive_routing import case_incident_route
+
     with get_sessionmaker()() as db:
         try:
+            route = case_incident_route(db, case_id, sid, enqueue=True)
+            db.commit()
+            if not route.legacy:
+                return
             BoundedAgentRuntime(
                 db, adapter=DeterministicDemoAdapter(), max_steps=8
             ).investigate_case(

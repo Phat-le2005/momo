@@ -24,6 +24,23 @@ from tests.test_adaptive_integration import enqueue, finish
 from tests.test_g0_characterization import adapter_for, gemini_fixture
 from tests.test_shadow_safety import claim
 
+
+@pytest.fixture(autouse=True)
+def exercise_g7_compatibility(monkeypatch):
+    """Preserve historical G7 research scenarios independently of the AC-01 route tests."""
+    from app.ai_core.adaptive_integration import enabled_for_case
+    from app.incidents import adaptive_routing
+
+    route = adaptive_routing.case_incident_route
+
+    def compatibility(db, case_id, session_id):
+        if enabled_for_case(db, case_id, session_id):
+            return adaptive_routing.IncidentRoute("V1_COMPAT")
+        return route(db, case_id, session_id)
+
+    monkeypatch.setattr(adaptive_routing, "case_incident_route", compatibility)
+
+
 subject = g2.subject
 gateway_env = gateway_fixtures.gateway_env
 

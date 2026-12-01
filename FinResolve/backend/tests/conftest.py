@@ -50,6 +50,8 @@ def _clear_caches() -> None:
     from app.db.session import get_engine, get_sessionmaker
 
     get_settings.cache_clear()
+    if get_engine.cache_info().currsize:
+        get_engine().dispose()
     get_engine.cache_clear()
     get_sessionmaker.cache_clear()
     reset_rate_limiter()
