@@ -1,0 +1,398 @@
+{
+  "task_id": "CARO",
+  "decision": "CARO_PARTIAL",
+  "scope": "Isolated MiniStore Commerce HTTP + independent FinResolve and MiniStore PostgreSQL; LOCAL_MOCK; authorized controlled demo; synthetic/merchant-imported reconciliation only; no live/deploy",
+  "planned_base_main_sha": "4c4abbeb53b308aa594e925a18de1c66316a344e",
+  "actual_base_main_sha": "4c4abbeb53b308aa594e925a18de1c66316a344e",
+  "baseline_verified_at_task_authoring": {
+    "ci_run_id": 46688574138,
+    "runtime_run_id": 46688574262,
+    "head_sha": "4c4abbeb53b308aa594e925a18de1c66316a344e",
+    "conclusion": "success"
+  },
+  "historical": {
+    "g7": "G7_BASE_PARTIAL (4/12)",
+    "ac01": "ADAPTIVE_COORDINATOR_DEV_READY (8/8)",
+    "egcr": "EGCR_DEV_READY (8/8)",
+    "vara": "VARA_DEV_READY (7/7)"
+  },
+  "historical_acceptance_unchanged": true,
+  "candidate": {
+    "branch": "research/caro-commerce-operations-v1",
+    "implementation_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
+    "docs_head_sha": null,
+    "docs_only_diff_verified": true,
+    "ci_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46705831117",
+    "ci_head_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
+    "ci_conclusion": null,
+    "runtime_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46705832138",
+    "runtime_head_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
+    "runtime_conclusion": "success",
+    "ci_status": "in_progress",
+    "runtime_status": "completed"
+  },
+  "criteria": [
+    {
+      "id": "C00",
+      "name": "Baseline and product contract",
+      "required": "Pinned main, worktree, contract and compatibility; preserve historical gates.",
+      "spec_files": [
+        "01_BASELINE_PRODUCT_CONTRACT.md"
+      ],
+      "status": "PASS",
+      "evidence": [
+        "TEST_RESULTS.md#baseline",
+        "ARCHITECTURE_AND_CONTRACTS.md"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "C01",
+      "name": "Commerce-bound Adaptive Runtime",
+      "required": "Actual COMMERCE_HTTP source/ownership/receipts, EGCR and VARA, scoped revision/coverage, no dual route, zero-model D01.",
+      "spec_files": [
+        "02_COMMERCE_ADAPTIVE_RUNTIME.md"
+      ],
+      "status": "PASS",
+      "evidence": [
+        "TEST_RESULTS.md#compose-caro-on",
+        "FinResolve/infra/caro_acceptance.py"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "C02",
+      "name": "Grounded Business Diagnosis",
+      "required": "Real Commerce complaint/residual, validated conditional model delta -> B1 receipt -> useful knowledge, deterministic/ambiguous path, grounding/fences.",
+      "spec_files": [
+        "03_GROUNDED_DIAGNOSIS.md"
+      ],
+      "status": "PARTIAL",
+      "evidence": [
+        "TEST_RESULTS.md#compose-caro-on"
+      ],
+      "blocker": "Khiếu nại OCR đi qua MiniStore và tạo công việc bổ sung. Chưa có complaint đa ứng viên với G1 mock → B1 → knowledge delta."
+    },
+    {
+      "id": "C03",
+      "name": "Composable Verified Resolution",
+      "required": "Two registered executable Commerce skills, signed receiver, existing policy/approval and independent verification, safe work alternatives and unknown outcome.",
+      "spec_files": [
+        "04_VERIFIED_RESOLUTION.md"
+      ],
+      "status": "PARTIAL",
+      "evidence": [
+        "TEST_RESULTS.md#compose-caro-on",
+        "MiniStore/backend/tests/test_prompt13_recovery.py"
+      ],
+      "blocker": "Đã xác minh sync thật. Chưa có CARO skill redelivery thứ hai và probe UNKNOWN/reconciliation đủ trên đường CARO."
+    },
+    {
+      "id": "C04",
+      "name": "Actionable Merchant Workspace",
+      "required": "Durable scoped Work Item lifecycle, impact-aware priority, authorized merchant action in context, verified outcome and actual browser evidence.",
+      "spec_files": [
+        "05_MERCHANT_WORKSPACE.md"
+      ],
+      "status": "PASS",
+      "evidence": [
+        "FinResolve/infra/caro_acceptance.py",
+        "FinResolve/infra/caro_browser.cjs",
+        "TEST_RESULTS.md#compose-caro-on"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "C05",
+      "name": "Evidence-based Incident Correlation",
+      "required": "Source-backed common cause and lookalike controls, shared service evidence once with grants/lineage, distinct per-case authority and budgets.",
+      "spec_files": [
+        "06_INCIDENT_CORRELATION.md"
+      ],
+      "status": "PARTIAL",
+      "evidence": [
+        "FinResolve/backend/tests/test_caro.py::test_weak_or_foreign_traces_never_become_common_cause"
+      ],
+      "blocker": "Ứng viên scoped trace có rule và lookalike test. Chưa xác minh common cause nguồn thực, dùng chung B1/G2, hoặc phục hồi từng member trong fixture batch."
+    },
+    {
+      "id": "C06",
+      "name": "Financial Reconciliation Intelligence",
+      "required": "Actual statement/bank-credit imports, exact scoped linking and discrepancy arithmetic, explicit trust and coverage, work item lifecycle; no financial mutation.",
+      "spec_files": [
+        "07_FINANCIAL_RECONCILIATION.md"
+      ],
+      "status": "PASS",
+      "evidence": [
+        "FinResolve/infra/caro_acceptance.py",
+        "FinResolve/infra/caro_browser.cjs"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "C07",
+      "name": "Business-aware Monitoring and Impact",
+      "required": "Coverage/cursor semantics, regime-aware actual business rates/backlog/SLA/refund, report with unique entity counts and truthful attribution.",
+      "spec_files": [
+        "08_BUSINESS_MONITORING_AND_REPORTS.md"
+      ],
+      "status": "PARTIAL",
+      "evidence": [
+        "FinResolve/backend/tests/test_caro.py",
+        "TEST_RESULTS.md#compose-caro-on"
+      ],
+      "blocker": "Thiếu đối chứng time windows LIVE/NORMAL hoàn chỉnh, refund >1 trang trên fixture và báo cáo impact dedup theo nhóm."
+    },
+    {
+      "id": "C08",
+      "name": "Integrated Acceptance and Handoff",
+      "required": "Required journeys, enabled real Compose and worker proof, focused regression, exact implementation SHA CI/runtime, migrations and handoff.",
+      "spec_files": [
+        "09_IMPLEMENTATION_ACCEPTANCE.md"
+      ],
+      "status": "PARTIAL",
+      "evidence": [
+        "TEST_RESULTS.md",
+        "FinResolve/infra/caro_acceptance.py",
+        "FinResolve/infra/caro_browser.cjs"
+      ],
+      "blocker": "Compose và browser không bao phủ đầy đủ J-B, J-D, J-F và J-G."
+    }
+  ],
+  "journeys": [
+    {
+      "id": "J-A",
+      "name": "Zero-model Commerce order sync",
+      "status": "PASS",
+      "source_scope": "LOCAL_MOCK COMMERCE_HTTP",
+      "fixture_ref": "caro_acceptance.py D01",
+      "trace_refs": [
+        "ADP-49aba5ed…",
+        "3 canonical G2 refs"
+      ],
+      "actual_outcome": "VERIFIED_RECOVERY, CONFIRMED, 0 model calls",
+      "blocker": null
+    },
+    {
+      "id": "J-B",
+      "name": "Grounded ambiguous complaint",
+      "status": "PARTIAL",
+      "source_scope": "MiniStore receipt upload",
+      "fixture_ref": "Tesseract synthetic receipt",
+      "trace_refs": [
+        "CLAIM_VERIF → REQUEST_INFORMATION"
+      ],
+      "actual_outcome": "CLAIM_CONTRADICTED, PIXEL_OCR_EXTRACTED, INSUFFICIENT_EVIDENCE",
+      "blocker": "Chưa có lựa chọn của model làm phát sinh B1 read trong ca nhiều ứng viên."
+    },
+    {
+      "id": "J-C",
+      "name": "Human work lifecycle",
+      "status": "PASS",
+      "source_scope": "LOCAL_MOCK D03",
+      "fixture_ref": "caro_acceptance.py + caro_browser.cjs",
+      "trace_refs": [
+        "ACKNOWLEDGED → SHIPPED → VERIFIED_RECOVERY"
+      ],
+      "actual_outcome": "Tiếp nhận trước independently verified source, DONE sau monitor readback",
+      "blocker": null
+    },
+    {
+      "id": "J-D",
+      "name": "Shared batch diagnosis and lookalikes",
+      "status": "PARTIAL",
+      "source_scope": "Scoped event trace",
+      "fixture_ref": "test_caro.py",
+      "trace_refs": [
+        "CANDIDATE_COMMON_CAUSE"
+      ],
+      "actual_outcome": "Có ứng viên từ trace dùng chung và loại lookalike",
+      "blocker": "Chưa có common check canonical B1/G2 trên nhiều Commerce Case."
+    },
+    {
+      "id": "J-E",
+      "name": "Imported settlement reconciliation",
+      "status": "PASS",
+      "source_scope": "LOCAL_MOCK exact ledger + imported VND",
+      "fixture_ref": "caro_acceptance.py + caro_browser.cjs",
+      "trace_refs": [
+        "−200 VND → 0 VND"
+      ],
+      "actual_outcome": "Upload, discrepancy, idempotent import/ack, corrected evidence -> DONE",
+      "blocker": null
+    },
+    {
+      "id": "J-F",
+      "name": "Business health and coverage",
+      "status": "PARTIAL",
+      "source_scope": "MiniStore monitor and reporting",
+      "fixture_ref": "caro_acceptance.py + test_caro.py",
+      "trace_refs": [
+        "COMPLETE, LIVE, MONITORING_LOW_VOLUME"
+      ],
+      "actual_outcome": "Cohort LIVE đầy đủ, 7/10 failed qua 7 thanh toán LOCAL_MOCK; 1 payment chưa kết thúc tách riêng.",
+      "blocker": "Thiếu đủ đối chứng thực tế và refund pagination fixture."
+    },
+    {
+      "id": "J-G",
+      "name": "Recovery alternatives and fences",
+      "status": "PARTIAL",
+      "source_scope": "MiniStore scoped recovery",
+      "fixture_ref": "test_prompt13_recovery.py + caro_acceptance.py",
+      "trace_refs": [
+        "COMMAND_EXECUTION_VERIFIED"
+      ],
+      "actual_outcome": "Signed receiver và các assertion version/scope/idempotency baseline",
+      "blocker": "Chưa có real CARO redelivery path, stale-after-proposal/unknown suite riêng."
+    }
+  ],
+  "enabled_stack": {
+    "status": "PARTIAL",
+    "compose_project": "finresolve-caro-candidate",
+    "implementation_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
+    "flags": {
+      "agent_commerce_adaptive_enabled": true,
+      "adaptive_coordinator_enabled": true,
+      "agent_egcr_enabled": true,
+      "agent_reasoning_admission_enabled": true,
+      "agent_specialist_b1_enabled": true,
+      "gemini_gateway_enabled": false
+    },
+    "actual_source_system": "COMMERCE_HTTP",
+    "source_db_separate": true,
+    "journeys_proven": [
+      "J-A",
+      "J-C",
+      "J-E"
+    ],
+    "browser_test_refs": [
+      "FinResolve/infra/caro_browser.cjs"
+    ],
+    "worker_trace_refs": [
+      "FinResolve/infra/caro_acceptance.py",
+      "ADP-49aba5ed…",
+      "TEST_RESULTS.md#compose-caro-on"
+    ]
+  },
+  "focused_regression": {
+    "commands": [
+      "FinResolve pytest -o addopts= -q -p no:cacheprovider tests/test_caro.py tests/test_vara.py tests/test_egcr.py tests/test_prompt12_continuous_monitor.py",
+      "MiniStore pytest -o addopts= -q -p no:cacheprovider tests/test_prompt13_recovery.py tests/test_commerce_acceptance.py"
+    ],
+    "passed": 61,
+    "failed": 0,
+    "skipped": 0,
+    "test_refs": [
+      "TEST_RESULTS.md#postgresql-và-kiểm-tra-tĩnh",
+      "FinResolve/backend/tests/test_caro.py"
+    ],
+    "finresolve_migration_head": "0026_caro_workspace",
+    "ministore_migration_head": "0be2b6131290",
+    "static_checks": [
+      "Ruff changed paths",
+      "mypy on both applications",
+      "Next production TypeScript build",
+      "git diff --check"
+    ],
+    "rerun_caro_test_count": 6
+  },
+  "measurements": {
+    "paired_commerce_runs": [
+      {
+        "fixture": "LOCAL_MOCK paid and unsynced through actual MiniStore checkout",
+        "status": "CARO_ON_ONLY_MEASURED",
+        "result": "VERIFIED_RECOVERY",
+        "physical_reads": 3,
+        "logical_reads": 3,
+        "model_count_attempts": 0,
+        "model_generate_attempts": 0,
+        "paired_baseline_available": false,
+        "notes": "Revision checks, recovery policy planning and independent read-back add source HTTP calls outside this logical read ledger."
+      }
+    ],
+    "positive_reasoning": {
+      "proof_kind": "G1 real adapter + HTTP mock (no real-model performance claim)",
+      "status": "NOT_VERIFIED",
+      "business_objective": "Multi-candidate Commerce complaint",
+      "why_not_deterministically_resolved": "Chưa có nghiệm thu nhiều cách điều tra độc lập trên một complaint Commerce.",
+      "validated_contribution": null,
+      "actual_b1_receipt_ref": null,
+      "count_attempts": null,
+      "generate_attempts": null,
+      "usage_tokens": null,
+      "usage_is_mock": true
+    },
+    "common_cause": {
+      "fixture_scope": null,
+      "affected_expected": null,
+      "affected_actual": null,
+      "lookalikes_false_admitted": null,
+      "shared_service_physical_reads": null,
+      "authorized_consumers": null,
+      "member_exact_reads": null,
+      "baseline_comparable": null
+    },
+    "reconciliation": {
+      "currency": "VND",
+      "source_trust": "SYNTHETIC / MERCHANT_IMPORTED",
+      "expected_net_minor": 273000,
+      "reported_payout_minor": 273000,
+      "imported_matched_credit_minor": 272800,
+      "provider_delta_minor": 0,
+      "bank_delta_minor": -200,
+      "coverage": "IMPORTED_SCOPE_ONLY",
+      "source_mutations": 0
+    },
+    "business_health": [
+      {
+        "regime": "LIVE",
+        "terminal": 3,
+        "unresolved": 1,
+        "rate": null,
+        "coverage": "COMPLETE",
+        "state": "MONITORING_LOW_VOLUME"
+      },
+      {
+        "regime": "LIVE",
+        "terminal": 10,
+        "failed": 7,
+        "unresolved": 1,
+        "payment_failure_rate": 0.7,
+        "coverage": "COMPLETE",
+        "state": "OBSERVED",
+        "source": "actual MiniStore checkout + LOCAL_MOCK failed callbacks"
+      }
+    ]
+  },
+  "defaults_verified": {
+    "agent_commerce_adaptive_enabled": false,
+    "adaptive_coordinator_enabled": false,
+    "agent_egcr_enabled": false,
+    "agent_reasoning_admission_enabled": false,
+    "gemini_gateway_enabled": false,
+    "agent_specialist_b1_enabled": false,
+    "agent_shared_reads_enabled": false,
+    "live_calls": false,
+    "deployed": false,
+    "merged_main": false
+  },
+  "design_decisions_and_deviations": [
+    "COMMERCE_HTTP uses a v4 source/material contract. Older simulator source contracts are retained.",
+    "Work and statement imports have a separate additive FinResolve migration.",
+    "Shared traces are displayed as candidates without new cross-case authority.",
+    "The candidate does not claim a verified replacement for the legacy redelivery path."
+  ],
+  "remaining_limitations": [
+    "Khiếu nại OCR đi qua MiniStore và tạo công việc bổ sung. Chưa có complaint đa ứng viên với G1 mock → B1 → knowledge delta.",
+    "Đã xác minh sync thật. Chưa có CARO skill redelivery thứ hai và probe UNKNOWN/reconciliation đủ trên đường CARO.",
+    "Ứng viên scoped trace có rule và lookalike test. Chưa xác minh common cause nguồn thực, dùng chung B1/G2, hoặc phục hồi từng member trong fixture batch.",
+    "Thiếu đối chứng time windows LIVE/NORMAL hoàn chỉnh, refund >1 trang trên fixture và báo cáo impact dedup theo nhóm.",
+    "Compose và browser không bao phủ đầy đủ J-B, J-D, J-F và J-G."
+  ],
+  "notes": [
+    "Enabled-mode proof is from an internal Compose project with two PostgreSQL instances, actual HTTP and LOCAL_MOCK.",
+    "Workflow runs are attached to the exact implementation SHA. An attestation commit may add text artifacts only.",
+    "Historical G7, AC-01, EGCR and VARA acceptance files retain their prior evidence.",
+    "Focused rerun passed 6 CARO tests. The 61 count is the combined FinResolve/Commerce focused groups without counting reruns."
+  ]
+}

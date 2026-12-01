@@ -1,0 +1,11 @@
+# CARO — Cấu trúc và hợp đồng
+
+- MiniStore cung cấp snapshot thanh toán, đơn, giữ hàng và exposure hoàn tiền theo service principal. PostgreSQL REPEATABLE READ giữ các phần của cùng snapshot nhất quán. Revision SHA-256 bao phủ dữ liệu nghiệp vụ. Snapshot không chứa dữ liệu khách hàng.
+- Monitor → AnomalyObservation → Case → SupervisorJob. Routing gắn một Incident độc quyền khi đủ bằng chứng LOCAL_MOCK. Root v4 ghi source pin và material revision, tái sử dụng AgentTask, B1, G2, EGCR và VARA. Read receipt gắn binding, scope, task và revision. Việc thiếu dữ liệu giữ trạng thái chờ hoặc review. Root v1–v3 áp dụng hợp đồng cũ.
+- D01 chỉ đủ điều kiện xem xét sync khi thanh toán LOCAL_MOCK đã xác nhận, đơn chờ thanh toán, số tiền khớp, giữ hàng còn hạn và exposure hoàn tiền bằng 0. Worker kiểm tra lại revision trước khi chuyển sang pipeline recovery hiện có. PolicyEngine, signed receiver và verifier độc lập giữ quyền quyết định và kiểm chứng. Transport outcome chưa rõ đi theo reconciliation hiện có.
+- C04 lưu riêng công việc, phiên bản và audit của chuyển trạng thái. Tiếp nhận việc và kết quả nghiệp vụ là hai trường khác nhau. Monitoring chỉ hoàn tất công việc nghiệp vụ sau verdict xác minh cùng occurrence.
+- C06 lưu chứng từ bất biến theo binding, epoch và statement ref. Nhập lại cùng nội dung là idempotent. Bản chỉnh sửa có ref mới và khai báo bản bị thay thế. Phép so sánh số nguyên VND chỉ có giá trị trong phạm vi khai báo. Chứng từ nhập và dữ liệu kiểm thử giữ nhãn riêng so với bản ghi MiniStore.
+- C05 hiện chỉ chiếu ứng viên chung trace theo cửa sổ giới hạn. Trace chung chưa chứng minh nguyên nhân và chưa dùng làm quyền xử lý thành viên.
+- C07 công bố độ phủ của pagination, cohort đã có kết quả, tỷ lệ và đơn chậm đồng bộ. Mẫu nhỏ, nguồn quá hạn hoặc thiếu độ phủ để trống tỷ lệ. Đo cohort tích lũy trong commerce world hiện tại. Guardian dùng các cửa sổ telemetry hiện có và tách regime LIVE/NORMAL khi lịch hoạt động phủ trọn cửa sổ. Cửa sổ chuyển trạng thái hoặc thiếu nguồn giữ UNKNOWN.
+
+Flag CARO mặc định tắt. Scope bật thử chỉ dùng LOCAL_MOCK. Gateway, refund và hosted provider giữ nguyên quyền hạn. Xem [Runbook](MERCHANT_RUNBOOK.md) để bật và dừng môi trường riêng.
