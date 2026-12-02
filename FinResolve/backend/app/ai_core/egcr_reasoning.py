@@ -104,8 +104,8 @@ def discover_authorized_capabilities(
     benchmark metadata.
     """
     registry = build_default_agent_registry()
-    active_roles = {
-        defn.role.value
+    active_agents = {
+        defn.agent_id
         for defn in registry.list_definitions()
         if defn.activation_state != AgentActivationState.DISABLED
     }
@@ -117,7 +117,7 @@ def discover_authorized_capabilities(
         if node.name in seen_nodes or node.tool in knowledge.facts:
             continue
         role_val = node.role.value if isinstance(node.role, ShadowRole) else str(node.role)
-        if active_roles and role_val not in active_roles and role_val != ShadowRole.LEAD.value:
+        if active_agents and role_val not in active_agents and role_val != ShadowRole.LEAD.value:
             continue
         try:
             shadow_role = ShadowRole(role_val)
