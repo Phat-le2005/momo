@@ -54,6 +54,8 @@ from .vara_eval_runner import (
     _clear_backend_caches,
     _configure_env_for_disposable_db,
     _gemini_wire_response,
+    _seed_gateway_account,
+    _seed_scenario_world,
     _verify_actual_recovery_records,
 )
 
@@ -414,7 +416,7 @@ class CurrentProductRuntimeAdapter:
                 _clear_backend_caches()
             except Exception:
                 pass
-            self._disposable_db.drop_if_owned()
+            self._disposable_db.drop()
             self._disposable_db = None
 
     def execute_task(
@@ -474,45 +476,77 @@ class CurrentProductRuntimeAdapter:
             )
 
         _ensure_backend_on_path()
+        saved_env = dict(os.environ)
+        try:
+            return self._execute_on_disposable_pg(
+                record=record,
+                public_payload=public_payload,
+                disp_db=disp_db,
+                trial_id=trial_id,
+                campaign_id=campaign_id,
+                t_start=t_start,
+            )
+        finally:
+            os.environ.clear()
+            os.environ.update(saved_env)
+            _clear_backend_caches()
+
+    def _execute_on_disposable_pg(
+        self,
+        *,
+        record: UnifiedTaskRecord,
+        public_payload: dict[str, Any],
+        disp_db: DisposablePostgresDB,
+        trial_id: str,
+        campaign_id: str,
+        t_start: float,
+    ) -> CurrentProductExecutionResult:
         _configure_env_for_disposable_db(disp_db.db_url)
-        os.environ["ADAPTIVE_COORDINATOR_ENABLED"] = "true"
-        os.environ["AGENT_SHARED_READS_ENABLED"] = "true"
-        os.environ["AGENT_PARALLEL_TOOLS_ENABLED"] = "true"
-        os.environ["AGENT_EGCR_ENABLED"] = "true" if self.egcr_enabled else "false"
-        os.environ["AGENT_REASONING_ADMISSION_ENABLED"] = "true" if self.vara_enabled else "false"
         _clear_backend_caches()
 
-        from app.ai_core import adaptive_integration, egcr_reasoning, model_adapter
-        from app.ai_core.model_adapter import ManagedGeminiAdapter
+        from app.ai_core import (
+            adaptive_integration,
+            egcr_reasoning,
+            gemini_provider as gp,
+            model_adapter,
+        )
+        from app.ai_core.gemini_gateway import ManagedGeminiAdapter
         from app.core.config import get_settings
-        from app.db.session import get_sessionmaker
-        from app.main import app
-        from app.models.actions import ActionExecution, ActionProposal, Approval, Verification
-        from app.models.cases import Case
-        from app.models.gemini_gateway import GeminiAttempt
-        from app.models.incidents import Incident
-        from app.models.simulator import SimOrder, SimOrderEvent, SimPayment, SimRefund
-        from app.models.supervisor import (
+        from app.db.session import get_engine, get_sessionmaker
+        from app.main import create_app
+        from app.models import (
+            ActionExecution,
+            ActionProposal,
             AgentTask,
+            Approval,
             SharedReadAttempt,
             SharedReadConsumer,
+            SimOrder,
             SupervisorJob,
+            Verification,
         )
-        from app.services.supervisor_worker import (
+        from app.models.gemini import GeminiAttempt
+        from app.supervisor.service import (
             enqueue_case_investigation_job,
             process_next_supervisor_job,
         )
         from fastapi.testclient import TestClient
 
+        engine = get_engine()
+        disp_db.safe_truncate(engine)
+
         settings = get_settings()
+        settings.adaptive_coordinator_enabled = True
+        settings.agent_specialist_b1_enabled = True
+        settings.agent_shared_reads_enabled = True
+        settings.agent_parallel_tools_enabled = True
+        settings.agent_egcr_enabled = bool(self.egcr_enabled)
+        settings.agent_reasoning_admission_enabled = bool(self.vara_enabled)
+
         world = _load_isolated_world(record.initial_world_ref)
         order_obj, payment_obj, events_list, refunds_list = _extract_seed_entities(
             world, public_payload, record.task_id
         )
-        order_id = f"{order_obj['order_id']}-{trial_id[-6:]}"
-        payment_id = f"{payment_obj['payment_id']}-{trial_id[-6:]}"
-        case_id = f"CASE-{trial_id}"
-        incident_id = f"INC-{trial_id}"
         initial_order_status = str(order_obj.get("status") or order_obj.get("payment_status") or "PENDING").upper()
         initial_pay_status = str(payment_obj.get("status") or "SUCCEEDED").upper()
         order_amount = int(order_obj.get("grand_total", order_obj.get("amount") or 100000))
@@ -520,134 +554,119 @@ class CurrentProductRuntimeAdapter:
         order_currency = str(order_obj.get("currency") or "VND")
         payment_currency = str(payment_obj.get("currency") or "VND")
         world_epoch = int((public_payload.get("scope") or {}).get("world_epoch") or world.get("world_epoch") or 1)
+        has_webhook = any(
+            "WEBHOOK" in str(e.get("event_type") or e.get("type") or "").upper()
+            or "CALLBACK" in str(e.get("event_type") or e.get("type") or "").upper()
+            for e in events_list
+        )
+        seed_scenario = {
+            "scenario_id": f"{record.task_id}-{trial_id[-6:]}",
+            "order_status": initial_order_status,
+            "order_amount": order_amount,
+            "order_currency": order_currency,
+            "payment_status": initial_pay_status,
+            "payment_amount": payment_amount,
+            "payment_currency": payment_currency,
+            "amount_mismatch": (order_amount != payment_amount or order_currency.upper() != payment_currency.upper()),
+            "callback_present": has_webhook,
+            "refund_review": (record.objective == "REFUND_REVIEW" or len(refunds_list) > 0),
+            "delivery_case": (record.objective == "PAYMENT_DELIVERY"),
+        }
 
-        with TestClient(app) as client:
-            sess_res = client.post("/api/v1/demo/sessions")
+        project = "300001"
+        orig_proj = gp.project_for_key
+        orig_chk = gp.check_models
+        gp.project_for_key = lambda *_a, **_kw: (project, f"projects/{project}")
+        gp.check_models = lambda *_a, **_kw: None
+        try:
+            return self._run_inside_patched_pg_client(
+                record=record,
+                seed_scenario=seed_scenario,
+                initial_order_status=initial_order_status,
+                initial_pay_status=initial_pay_status,
+                world_epoch=world_epoch,
+                disp_db=disp_db,
+                trial_id=trial_id,
+                campaign_id=campaign_id,
+                t_start=t_start,
+                project=project,
+                settings=settings,
+                create_app=create_app,
+                TestClient=TestClient,
+                get_sessionmaker=get_sessionmaker,
+                enqueue_case_investigation_job=enqueue_case_investigation_job,
+                process_next_supervisor_job=process_next_supervisor_job,
+                ManagedGeminiAdapter=ManagedGeminiAdapter,
+                egcr_reasoning=egcr_reasoning,
+                adaptive_integration=adaptive_integration,
+                model_adapter=model_adapter,
+                models=(
+                    ActionExecution,
+                    ActionProposal,
+                    AgentTask,
+                    Approval,
+                    SharedReadAttempt,
+                    SharedReadConsumer,
+                    SimOrder,
+                    SupervisorJob,
+                    Verification,
+                    GeminiAttempt,
+                ),
+            )
+        finally:
+            gp.project_for_key = orig_proj
+            gp.check_models = orig_chk
+
+    def _run_inside_patched_pg_client(
+        self,
+        *,
+        record: UnifiedTaskRecord,
+        seed_scenario: dict[str, Any],
+        initial_order_status: str,
+        initial_pay_status: str,
+        world_epoch: int,
+        disp_db: DisposablePostgresDB,
+        trial_id: str,
+        campaign_id: str,
+        t_start: float,
+        project: str,
+        settings: Any,
+        create_app: Any,
+        TestClient: Any,
+        get_sessionmaker: Any,
+        enqueue_case_investigation_job: Any,
+        process_next_supervisor_job: Any,
+        ManagedGeminiAdapter: Any,
+        egcr_reasoning: Any,
+        adaptive_integration: Any,
+        model_adapter: Any,
+        models: tuple[Any, ...],
+    ) -> CurrentProductExecutionResult:
+        (
+            ActionExecution,
+            ActionProposal,
+            AgentTask,
+            Approval,
+            SharedReadAttempt,
+            SharedReadConsumer,
+            SimOrder,
+            SupervisorJob,
+            Verification,
+            GeminiAttempt,
+        ) = models
+        with TestClient(create_app()) as client:
+            sess_res = client.post("/api/v1/demo/sessions", json={"ttl_minutes": 60, "max_cases": 10})
             if sess_res.status_code != 201:
                 raise RuntimeError(f"Failed to create FinResolve demo session: {sess_res.status_code}")
-            session_id = str(sess_res.json()["session_id"])
+            session_id = str(sess_res.json().get("id") or sess_res.json()["session_id"])
             auth = {"X-Demo-Session": sess_res.json()["token"]}
-            admin_headers = {"X-Gemini-Admin-Token": settings.gemini_gateway_admin_token.get_secret_value()}
 
-            # Register a project/account in product GeminiGateway so ManagedGeminiAdapter can dispatch
-            gw_model = self.model_id or "gemini-test-fast"
-            acc_res = client.post(
-                "/api/v1/admin/gemini-gateway/accounts",
-                headers=admin_headers,
-                json={
-                    "provider_project_id": "300001",
-                    "billing_mode": "FREE_ONLY",
-                    "api_key": "local-gateway-key-for-transport",
-                    "label": f"bench-{trial_id[-6:]}",
-                },
-            )
-            if acc_res.status_code == 201:
-                acc_id = acc_res.json()["id"]
-                client.put(
-                    f"/api/v1/admin/gemini-gateway/projects/300001/models/{gw_model}",
-                    headers=admin_headers,
-                    json={"rpm": 60, "tpm": 200000, "rpd": 1000, "verified": True},
-                )
-                client.patch(
-                    f"/api/v1/admin/gemini-gateway/accounts/{acc_id}",
-                    headers=admin_headers,
-                    json={"health_status": "HEALTHY"},
-                )
-
-            # Seed ONLY initial world facts into PostgreSQL Sim* tables (ZERO gold fields!)
-            now_dt = datetime.now(UTC)
             with get_sessionmaker().begin() as db:
-                db.add(
-                    SimOrder(
-                        id=order_id,
-                        session_id=session_id,
-                        merchant_id="MERCHANT_MOCK_01",
-                        customer_name="Benchmark Customer",
-                        status=initial_order_status,
-                        payment_status="PAID" if initial_order_status == "PAID" else "UNPAID",
-                        grand_total=order_amount,
-                        currency=order_currency,
-                        version=1,
-                        created_at=now_dt,
-                        updated_at=now_dt,
-                    )
+                order_id, payment_id, case_id, incident_id = _seed_scenario_world(
+                    db, session_id=session_id, scenario=seed_scenario
                 )
-                db.add(
-                    SimPayment(
-                        id=payment_id,
-                        session_id=session_id,
-                        order_id=order_id,
-                        provider="MOMO_MOCK",
-                        status=initial_pay_status,
-                        amount=payment_amount,
-                        currency=payment_currency,
-                        authoritative_success=(initial_pay_status in ("SUCCEEDED", "PAID")),
-                        verified_at=now_dt,
-                        created_at=now_dt,
-                    )
-                )
-                for idx, ev in enumerate(events_list):
-                    ev_type = str(ev.get("event_type") or ev.get("type") or "ORDER_EVENT")
-                    db.add(
-                        SimOrderEvent(
-                            id=f"EV-{trial_id[-6:]}-{idx}",
-                            session_id=session_id,
-                            order_id=order_id,
-                            event_type=ev_type,
-                            payload_json=dict(ev),
-                            created_at=now_dt,
-                        )
-                    )
-                for idx, rf in enumerate(refunds_list):
-                    db.add(
-                        SimRefund(
-                            id=f"RF-{trial_id[-6:]}-{idx}",
-                            session_id=session_id,
-                            order_id=order_id,
-                            payment_id=payment_id,
-                            amount=int(rf.get("amount") or 10000),
-                            currency=str(rf.get("currency") or order_currency),
-                            status=str(rf.get("status") or "COMPLETED"),
-                            reason=str(rf.get("reason") or "benchmark_world"),
-                            created_at=now_dt,
-                        )
-                    )
 
-                obj_summary = str(public_payload.get("user_request") or f"Investigate {order_id}")
-                inc_type = (
-                    "WEBHOOK_FAILURE"
-                    if record.objective == "PAYMENT_DELIVERY"
-                    else "REFUND_REQUEST"
-                    if record.objective == "REFUND_REVIEW"
-                    else "PAYMENT_SYNC_MISMATCH"
-                )
-                db.add(
-                    Case(
-                        id=case_id,
-                        session_id=session_id,
-                        order_id=order_id,
-                        payment_id=payment_id,
-                        status="OPEN",
-                        issue_type=inc_type,
-                        customer_message=obj_summary,
-                        created_at=now_dt,
-                        updated_at=now_dt,
-                    )
-                )
-                db.add(
-                    Incident(
-                        id=incident_id,
-                        session_id=session_id,
-                        case_id=case_id,
-                        order_id=order_id,
-                        payment_id=payment_id,
-                        incident_type=inc_type,
-                        severity="HIGH",
-                        status="OPEN",
-                        title=obj_summary[:180],
-                        detected_at=now_dt,
-                    )
-                )
+            _seed_gateway_account(client, project)
 
             # Enqueue via ACTUAL FinResolve entrypoint
             t_exec_0 = time.perf_counter()
@@ -723,19 +742,19 @@ class CurrentProductRuntimeAdapter:
                     db.scalars(select(SharedReadAttempt).where(SharedReadAttempt.session_id == session_id)).all()
                 )
                 shared_consumers = list(
-                    db.scalars(select(SharedReadConsumer).where(SharedReadConsumer.session_id == session_id)).all()
+                    db.scalars(select(SharedReadConsumer)).all()
                 )
                 proposals = list(
                     db.scalars(select(ActionProposal).where(ActionProposal.session_id == session_id)).all()
                 )
                 approvals = list(
-                    db.scalars(select(Approval).where(Approval.session_id == session_id)).all()
+                    db.scalars(select(Approval)).all()
                 )
                 executions = list(
-                    db.scalars(select(ActionExecution).where(ActionExecution.session_id == session_id)).all()
+                    db.scalars(select(ActionExecution)).all()
                 )
                 verifications = list(
-                    db.scalars(select(Verification).where(Verification.session_id == session_id)).all()
+                    db.scalars(select(Verification)).all()
                 )
                 gemini_rows = list(
                     db.scalars(select(GeminiAttempt).where(GeminiAttempt.budget_session_id == session_id)).all()
@@ -774,22 +793,19 @@ class CurrentProductRuntimeAdapter:
 
                 # Receipt-only TrustedEvidenceRegistry from persisted SharedReadAttempt rows
                 trusted_registry = _build_trusted_registry_from_pg_reads(
-                    shared_reads,
+                    shared_reads=shared_reads,
                     trial_id=trial_id,
-                    session_id=session_id,
-                    case_id=case_id,
-                    incident_id=incident_id,
-                    default_world_epoch=world_epoch,
                 )
 
                 # Actual recovery verification strictly from persisted Approval/ActionExecution/Verification
-                actual_rec = _verify_actual_recovery_records(
+                approval_and_exec_ok, actual_verif_verdicts = _verify_actual_recovery_records(
                     db,
-                    session_id=session_id,
-                    proposals=proposals,
+                    proposals,
                 )
                 after_order_status = str(final_order.status).upper() if final_order is not None else None
-                verification_verdicts = [str(v.verdict).upper() for v in verifications if v.verdict]
+                verification_verdicts = actual_verif_verdicts or [
+                    str(v.verdict).upper() for v in verifications if v.verdict
+                ]
 
                 # Actual Gemini attempts & VARA admission from persisted DB records
                 gen_rows = [g for g in gemini_rows if str(g.kind).upper() == "GENERATE"]
@@ -804,7 +820,7 @@ class CurrentProductRuntimeAdapter:
                 )
 
                 # Determine actual terminal outcome from persisted root AgentTask / Case state
-                root_status = str(root.status).upper() if root is not None else "UNKNOWN"
+                root_status = str(getattr(root, "state", "UNKNOWN")).upper() if root is not None else "UNKNOWN"
                 reached_terminal = bool(
                     exec_error is None
                     and root is not None
@@ -813,7 +829,7 @@ class CurrentProductRuntimeAdapter:
                 stop_reason = str(root_receipt.get("stop_reason") or "").upper()
                 if exec_error:
                     terminal_outcome = "EXECUTION_ERROR"
-                elif actual_rec["verified_recovery_records"] and after_order_status == "PAID":
+                elif approval_and_exec_ok and "PASSED" in verification_verdicts and after_order_status == "PAID":
                     terminal_outcome = "RESOLVED"
                 elif claimed_findings or stop_reason in ("REVIEW_REQUIRED", "ESCALATED"):
                     terminal_outcome = "REVIEW_REQUIRED"
@@ -871,8 +887,8 @@ class CurrentProductRuntimeAdapter:
             after_order_status=after_order_status,
             proposal_count=len(proposals),
             policy_decision_allowed=len(proposals) > 0,
-            approval_verified=bool(actual_rec["approval_verified"]),
-            action_execution_verified=bool(actual_rec["action_execution_verified"]),
+            approval_verified=bool(approval_and_exec_ok),
+            action_execution_verified=bool(approval_and_exec_ok),
             verification_verdicts=verification_verdicts,
             processing_conclusion="UNKNOWN" if initial_pay_status == "PROCESSING" else None,
             llm_invoked=llm_invoked,

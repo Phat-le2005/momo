@@ -31,7 +31,7 @@ from benchmark.version import BENCHMARK_VERSION, PRODUCT_TARGET_COMMIT
 
 def test_v360_version_and_official_arms_with_vara() -> None:
     """Phase 0 & 1: V3.6.0 targets VARA main 4c4abbe and promotes adaptive_egcr_vara to Arm F."""
-    assert BENCHMARK_VERSION in {"v3.6.0", "v3.6.1", "v3.6.2", "v3.7.0"}
+    assert BENCHMARK_VERSION in {"v3.6.0", "v3.6.1", "v3.6.2", "v3.7.0", "v3.7.1"}
     assert PRODUCT_TARGET_COMMIT == "4c4abbeb53b308aa594e925a18de1c66316a344e"
     official = list_architecture_arms(official_only=True)
     assert [a["arm_letter"] for a in official] == ["A", "D", "E", "F"]
