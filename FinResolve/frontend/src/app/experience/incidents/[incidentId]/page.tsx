@@ -173,6 +173,7 @@ export default function IncidentDetailPage() {
   const anom = data?.anomaly ?? null;
   const inc = data?.incident ?? null;
   const rec = inc?.recommended_action ?? null;
+  const caseId = inc?.investigation.linked_case_id ?? anom?.linked_case_id;
   const monitoringOnline = overview?.guardian.connectivity_status === "CONNECTED";
   const execBanner = executionBannerMessage(inc?.execution_state, monitoringOnline);
 
@@ -264,6 +265,10 @@ export default function IncidentDetailPage() {
               </div>
 
               <div className="flex shrink-0 flex-wrap gap-2">
+                {caseId && <Link href={"/cases?case=" + encodeURIComponent(caseId)}
+                  className="rounded-xl border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC]">
+                  Mở hồ sơ Case
+                </Link>}
                 {activeTab !== "investigation" && (
                   <button
                     type="button"
@@ -555,16 +560,7 @@ export default function IncidentDetailPage() {
                 <div>
                   <dt className="text-[#64748B]">Case ID (Legacy Case Center)</dt>
                   <dd className="font-mono font-semibold">
-                    {anom.linked_case_id ? (
-                      <Link
-                        href={`/cases?case=${encodeURIComponent(anom.linked_case_id)}`}
-                        className="text-[#2563EB] hover:underline"
-                      >
-                        {anom.linked_case_id} (Mở Case Center ↗)
-                      </Link>
-                    ) : (
-                      "—"
-                    )}
+                    {caseId ?? "—"}
                   </dd>
                 </div>
               </dl>

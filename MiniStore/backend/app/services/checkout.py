@@ -364,6 +364,7 @@ def _validate_idempotent_replay(
             existing_order.recipient_name != recipient_name.strip()
             or existing_order.recipient_phone != recipient_phone.strip()
             or existing_order.shipping_address != shipping_address.strip()
+            or existing_order.payment_method != payment_method
             or (existing_order.voucher_code or None)
             != (voucher_code.strip().upper() if voucher_code and voucher_code.strip() else None)
         ):
@@ -371,7 +372,7 @@ def _validate_idempotent_replay(
                 ErrorCode.CONFLICT,
                 (
                     "CHECKOUT_IDEMPOTENCY_CONFLICT: Khóa idempotency_key đã được dùng cho "
-                    "một đơn hàng khác với thông tin nhận hàng/voucher khác."
+                    "một đơn hàng khác với thông tin nhận hàng, voucher hoặc phương thức khác."
                 ),
                 status_code=409,
             )

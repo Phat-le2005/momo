@@ -1,11 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { forgetSession, getOrCreateSession } from "./demo-session";
+import { existingSession, forgetSession, getOrCreateSession } from "./demo-session";
 import type { DemoSession } from "./api";
 import { readableError } from "./api";
 
-export function useDemoSession() {
+async function loadSession(existingOnly: boolean): Promise<DemoSession> {
+  if (!existingOnly) return getOrCreateSession();
+  const found = existingSession();
+  if (!found) throw new Error("Hồ sơ cần phiên làm việc ban đầu. Quay lại Quản lý sự cố để mở đúng hồ sơ.");
+  return found;
+}
+
+export function useDemoSession({ existingOnly = false } = {}) {
   const [session, setSession] = useState<DemoSession | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -14,15 +21,15 @@ export function useDemoSession() {
     setError(null);
     try {
       if (forceNew) forgetSession();
-      setSession(await getOrCreateSession());
+      setSession(await loadSession(existingOnly && !forceNew));
     } catch (err) {
       setSession(null);
       setError(readableError(err));
     } finally { setLoading(false); }
-  }, []);
+  }, [existingOnly]);
   useEffect(() => {
     let active = true;
-    void getOrCreateSession()
+    void loadSession(existingOnly)
       .then((next) => {
         if (active) {
           setSession(next);
@@ -39,6 +46,6 @@ export function useDemoSession() {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, []);
+  }, [existingOnly]);
   return { session, loading, error, reload };
 }

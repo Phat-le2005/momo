@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
   acknowledgeMerchantWork,
   getMerchantOperations,
   importSettlement,
   type MerchantWork,
 } from "@/lib/experience-api";
+import { ApiError } from "@/lib/api";
 import { useExperienceSession } from "@/providers/ExperienceSessionProvider";
 
 const labels: Record<string, string> = {
@@ -27,9 +28,24 @@ const display = (number: number | null | undefined, format: Intl.NumberFormat) =
 const fieldStyle = "block w-full rounded border p-2";
 
 export default function MerchantOperationsPage() {
-  const { sessionToken, worldEpoch } = useExperienceSession();
+  const { sessionToken, worldEpoch, isReadOnlyPreview } = useExperienceSession();
+  return <MerchantOperations key={JSON.stringify([sessionToken, worldEpoch, isReadOnlyPreview])}
+    sessionToken={sessionToken} isReadOnlyPreview={isReadOnlyPreview} />;
+}
+
+function MerchantOperations({ sessionToken, isReadOnlyPreview }: {
+  sessionToken: string | null; isReadOnlyPreview: boolean;
+}) {
   const [data, setData] = useState<Awaited<ReturnType<typeof getMerchantOperations>>>();
-  const [error, setError] = useState("");
+  const [readError, setReadError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [canRefresh, setCanRefresh] = useState(true);
+  const pendingRef = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [pending, setPending] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -38,39 +54,60 @@ export default function MerchantOperationsPage() {
     if (!sessionToken) return;
     const controller = new AbortController();
     getMerchantOperations(sessionToken, controller.signal, offset).then((value) => {
-      if (!controller.signal.aborted) { setData(value); setError(""); }
-    }).catch(() => {
-      if (!controller.signal.aborted) {
-        setData(undefined);
-        setError("Cần phiên điều khiển MiniStore đã được cấp quyền và bật CARO.");
-      }
+      if (!controller.signal.aborted) { setData(value); setReadError(""); }
+    }).catch((err: unknown) => {
+      if (controller.signal.aborted) return;
+      const code = err instanceof ApiError ? err.status : null;
+      if (code === 401 || code === 403 || code === 404) setData(undefined);
+      setCanRefresh(code !== 403 && code !== 404);
+      setReadError(code === 404 ? "CARO chưa được bật cho phiên này. Quay lại Quản lý kinh doanh."
+        : code === 403 ? "Cần phiên điều khiển MiniStore được cấp quyền để xem công việc."
+        : code === 401 ? "Phiên đã hết hạn. Mở lại phiên làm việc hợp lệ."
+        : "Chưa đọc lại được dữ liệu vận hành. Hãy thử tải lại.");
     });
     return () => controller.abort();
-  }, [sessionToken, worldEpoch, refresh, offset]);
+  }, [sessionToken, refresh, offset]);
 
   async function acknowledge(item: MerchantWork) {
-    if (!sessionToken || pending) return;
+    if (!sessionToken || isReadOnlyPreview || pendingRef.current || item.state !== "OPEN") return;
+    pendingRef.current = true;
     setPending(true);
+    setNotice("");
     try {
       await acknowledgeMerchantWork(sessionToken, item);
+      if (mounted.current) {
+        setNotice("Đã tiếp nhận công việc. Kết quả nghiệp vụ sẽ cập nhật khi có bằng chứng.");
+        setRefresh((value) => value + 1);
+      }
+    } catch (err) {
+      if (!mounted.current) return;
+      setNotice(err instanceof ApiError && err.status === 409
+        ? "Công việc đã thay đổi. Đang tải trạng thái mới để bạn kiểm tra."
+        : "Chưa xác nhận được kết quả tiếp nhận. Đang đọc lại từ nguồn.");
       setRefresh((value) => value + 1);
-    } catch {
-      setError("Không thể tiếp nhận công việc. Tải lại để kiểm tra trạng thái và quyền truy cập.");
     } finally {
-      setPending(false);
+      pendingRef.current = false;
+      if (mounted.current) setPending(false);
     }
   }
 
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!sessionToken || pending) return;
+    if (!sessionToken || isReadOnlyPreview || pendingRef.current) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
     const file = fields.get("file");
     if (!(file instanceof File) || file.size === 0 || file.size > 65536) {
-      setError("Chọn tệp CSV có dung lượng từ 1 đến 65.536 byte.");
+      setNotice("Chọn tệp CSV có dung lượng từ 1 đến 65.536 byte.");
       return;
     }
+    const start = String(fields.get("period_start") ?? "");
+    const end = String(fields.get("period_end") ?? "");
+    if (!start || !end || start > end) {
+      setNotice("Kiểm tra ngày bắt đầu và ngày kết thúc kỳ đối soát.");
+      return;
+    }
+    pendingRef.current = true;
     setPending(true);
     try {
       await importSettlement(sessionToken, {
@@ -79,12 +116,21 @@ export default function MerchantOperationsPage() {
         period_start: fields.get("period_start"), period_end: fields.get("period_end"),
         replaces: fields.get("replaces") || null, csv_text: await file.text(),
       });
-      form.reset();
-      setRefresh((value) => value + 1);
-    } catch {
-      setError("Không thể nhập chứng từ. Kiểm tra định dạng, kỳ đối soát, mã thay thế và quyền điều khiển.");
+      if (mounted.current) {
+        form.reset();
+        setNotice("Đã tiếp nhận chứng từ để đối chiếu trong phạm vi nhập.");
+        setRefresh((value) => value + 1);
+      }
+    } catch (err) {
+      if (mounted.current) {
+        setNotice(err instanceof ApiError && err.status < 500
+          ? "Chứng từ bị từ chối. Kiểm tra định dạng, kỳ đối soát và quyền điều khiển."
+          : "Chưa xác định kết quả nhập. Đọc lại danh sách chứng từ trước khi gửi lại.");
+        setRefresh((value) => value + 1);
+      }
     } finally {
-      setPending(false);
+      pendingRef.current = false;
+      if (mounted.current) setPending(false);
     }
   }
 
@@ -92,8 +138,15 @@ export default function MerchantOperationsPage() {
     <main className="space-y-6">
       <Link href="/experience/business" className="text-sm font-medium text-blue-700">Quản lý kinh doanh</Link>
       <h1 className="text-2xl font-semibold">Công việc và đối soát</h1>
-      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
-      {!data && !error && <p role="status">Đang tải dữ liệu vận hành</p>}
+      {notice && <p role="status" className="rounded-lg bg-slate-100 p-3">{notice}</p>}
+      {readError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">
+        {readError} {data && "Đang hiển thị dữ liệu của lần đọc trước."}
+      </p>}
+      {canRefresh && sessionToken && <button type="button" disabled={pending}
+        className="text-sm font-semibold text-blue-700" onClick={() => setRefresh((value) => value + 1)}>
+        Tải lại công việc và đối soát
+      </button>}
+      {!data && !readError && <p role="status">Đang tải dữ liệu vận hành</p>}
       {data && (
         <>
           <section className="space-y-3 rounded-xl border bg-white p-5" aria-labelledby="caro-work">
@@ -108,7 +161,7 @@ export default function MerchantOperationsPage() {
                 </div>
                 <div className="flex gap-3">
                   {item.anomaly_id && <Link href={"/experience/incidents/" + encodeURIComponent(item.anomaly_id)} className="text-sm text-blue-700">Xem sự cố</Link>}
-                  {item.state === "OPEN" && <button disabled={pending} onClick={() => void acknowledge(item)} className="rounded-lg border px-3 py-1 text-sm">Tiếp nhận</button>}
+                  {!isReadOnlyPreview && item.state === "OPEN" && <button disabled={pending || !!readError} onClick={() => void acknowledge(item)} className="rounded-lg border px-3 py-1 text-sm">Tiếp nhận</button>}
                 </div>
               </article>
             ))}

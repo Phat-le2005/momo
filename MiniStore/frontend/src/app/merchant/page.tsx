@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
+  CommerceApiError,
   type CommerceEventDTO,
   type ComplaintDTO,
   type LiveSessionDTO,
@@ -17,6 +18,8 @@ import {
   getStoredMerchantToken,
   loginMerchant,
   logoutMerchant,
+  mutationOutcomeUnknown,
+  subscribeMerchantSession,
 } from "@/lib/commerce-api";
 import {
   formatVnd,
@@ -48,7 +51,32 @@ const SIDEBAR_TABS: Array<{ key: TabKey; label: string }> = [
   { key: "events", label: "Nhật ký & Outbox" },
 ];
 
+type DataKey = Exclude<TabKey, "inventory"> | "complaints";
+type DataStatus = "loading" | "refreshing" | "ready" | "stale" | "error";
+const sectionKeys: Record<TabKey, DataKey[]> = {
+  overview: ["overview"], products: ["products"], inventory: ["products"],
+  orders: ["orders"], payments: ["payments"], refunds: ["refunds", "complaints"],
+  vouchers: ["vouchers"], live: ["live"], events: ["events"],
+};
+const writeReads: Record<TabKey, DataKey[]> = {
+  ...sectionKeys, orders: ["orders", "overview"], payments: ["payments", "orders", "overview"],
+  refunds: ["refunds", "payments", "overview"],
+};
+
+const visible = (status?: DataStatus) => status === "ready" || status === "stale" || status === "refreshing";
+
 export default function MerchantCenterPage() {
+  const token = useSyncExternalStore(subscribeMerchantSession, getStoredMerchantToken, () => null);
+  const [signOutNotice, setSignOutNotice] = useState("");
+  return <MerchantCenter key={token ?? "anonymous"} storedToken={token}
+    signOutNotice={signOutNotice} setSignOutNotice={setSignOutNotice} />;
+}
+
+function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
+  storedToken: string | null;
+  signOutNotice: string;
+  setSignOutNotice: (text: string) => void;
+}) {
   const [tab, setTab] = useState<TabKey>("overview");
   const [merchantToken, setMerchantToken] = useState<string | null>(null);
   const [operatorId, setOperatorId] = useState<string>("");
@@ -74,6 +102,16 @@ export default function MerchantCenterPage() {
   const [live, setLive] = useState<LiveSessionDTO | null>(null);
   const [events, setEvents] = useState<CommerceEventDTO[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  const [statuses, setStatuses] = useState<Partial<Record<DataKey, DataStatus>>>({});
+  const [authRevision, setAuthRevision] = useState(0);
+  const [busyWrites, setBusyWrites] = useState<string[]>([]);
+  const [complaintDraft, setComplaintDraft] = useState<Record<string, string>>({});
+  const [refundDraft, setRefundDraft] = useState<Record<string, string>>({});
+  const orderQuery = useRef("");
+  const requests = useRef(new Map<DataKey, AbortController>());
+  const writes = useRef(new Set<string>());
+  const uncertainWrites = useRef(new Set<string>());
+  const authWrite = useRef(false);
 
   // Create product form
   const [pTitle, setPTitle] = useState("");
@@ -87,95 +125,177 @@ export default function MerchantCenterPage() {
   const [vTitle, setVTitle] = useState("");
   const [vValue, setVValue] = useState("20000");
 
-  async function refreshAll(tok: string, q?: string) {
-    const orderUrl = q && q.trim()
-      ? `/api/v1/merchant/orders?q=${encodeURIComponent(q.trim())}`
-      : "/api/v1/merchant/orders";
-    const [ov, prods, ords, pays, refs, cmps, vchs, lv, evs] = await Promise.all([
-      commerceFetch<MerchantOverviewDTO>("/api/v1/merchant/overview", { merchantToken: tok }),
-      commerceFetch<ProductDTO[]>("/api/v1/merchant/products", { merchantToken: tok }),
-      commerceFetch<OrderDTO[]>(orderUrl, { merchantToken: tok }),
-      commerceFetch<PaymentDTO[]>("/api/v1/merchant/payments", { merchantToken: tok }),
-      commerceFetch<RefundRequestDTO[]>("/api/v1/merchant/refunds", { merchantToken: tok }),
-      commerceFetch<ComplaintDTO[]>("/api/v1/merchant/complaints", { merchantToken: tok }),
-      commerceFetch<VoucherDTO[]>("/api/v1/merchant/vouchers", { merchantToken: tok }),
-      commerceFetch<LiveSessionDTO>("/api/v1/store/live"),
-      commerceFetch<CommerceEventDTO[]>("/api/v1/merchant/events", { merchantToken: tok }),
-    ]);
-    setOverview(ov);
-    setProducts(prods);
-    setOrders(ords);
-    setPayments(pays);
-    setRefunds(refs);
-    setComplaints(cmps);
-    setVouchers(vchs);
-    setLive(lv);
-    setEvents(evs);
-  }
+  const loadSection = useCallback(async (part: DataKey, token: string): Promise<boolean> => {
+    if (getStoredMerchantToken() !== token) return false;
+    requests.current.get(part)?.abort();
+    const controller = new AbortController();
+    requests.current.set(part, controller);
+    const current = () => !controller.signal.aborted && getStoredMerchantToken() === token;
+    const get = <T,>(path: string) => commerceFetch<T>(path, {
+      merchantToken: path.startsWith("/api/v1/merchant/") ? token : null,
+      customerToken: null,
+      signal: controller.signal,
+    });
+    const read = async <T,>(path: string, apply: (value: T) => void) => {
+      const value = await get<T>(path);
+      if (current()) apply(value);
+    };
+    setStatuses((previous) => ({
+      ...previous, [part]: visible(previous[part]) ? "refreshing" : "loading",
+    }));
+    try {
+      switch (part) {
+        case "overview": await read<MerchantOverviewDTO>("/api/v1/merchant/overview", setOverview); break;
+        case "products": await read<ProductDTO[]>("/api/v1/merchant/products", setProducts); break;
+        case "orders": {
+          const query = orderQuery.current;
+          const path = "/api/v1/merchant/orders" + (query ? "?q=" + encodeURIComponent(query) : "");
+          await read<OrderDTO[]>(path, setOrders);
+          break;
+        }
+        case "payments": await read<PaymentDTO[]>("/api/v1/merchant/payments", setPayments); break;
+        case "refunds": await read<RefundRequestDTO[]>("/api/v1/merchant/refunds", setRefunds); break;
+        case "complaints": await read<ComplaintDTO[]>("/api/v1/merchant/complaints", setComplaints); break;
+        case "vouchers": await read<VoucherDTO[]>("/api/v1/merchant/vouchers", setVouchers); break;
+        case "live": await read<LiveSessionDTO>("/api/v1/store/live", setLive); break;
+        case "events": await read<CommerceEventDTO[]>("/api/v1/merchant/events", setEvents); break;
+      }
+      if (!current()) return false;
+      setStatuses((previous) => ({ ...previous, [part]: "ready" }));
+      return true;
+    } catch (err) {
+      if (!current()) return false;
+      if (err instanceof CommerceApiError && err.status === 401) {
+        clearStoredMerchantToken();
+      } else {
+        setStatuses((previous) => ({
+          ...previous, [part]: visible(previous[part]) ? "stale" : "error",
+        }));
+      }
+      return false;
+    }
+  }, []);
 
   useEffect(() => {
-    let mounted = true;
+    const active = requests.current;
+    return () => { active.forEach((request) => request.abort()); };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
     async function checkExistingSession() {
-      const existing = getStoredMerchantToken();
-      if (!existing) {
-        if (mounted) setAuthChecking(false);
+      if (!storedToken) {
+        setAuthChecking(false);
         return;
       }
+      setAuthChecking(true);
+      setLoginError(null);
       try {
         const me = await commerceFetch<{ operator_id: string }>("/api/v1/merchant/auth/me", {
-          merchantToken: existing,
+          merchantToken: storedToken, signal: controller.signal,
         });
-        if (!mounted) return;
-        setMerchantToken(existing);
+        if (controller.signal.aborted || getStoredMerchantToken() !== storedToken) return;
+        setMerchantToken(storedToken);
         setOperatorId(me.operator_id);
-        await refreshAll(existing);
-      } catch {
-        clearStoredMerchantToken();
+      } catch (err) {
+        if (controller.signal.aborted || getStoredMerchantToken() !== storedToken) return;
+        if (err instanceof CommerceApiError && err.status === 401) clearStoredMerchantToken();
+        else setLoginError(err instanceof Error ? err.message : "Chưa đọc được phiên người bán.");
       } finally {
-        if (mounted) setAuthChecking(false);
+        if (!controller.signal.aborted) setAuthChecking(false);
       }
     }
     void checkExistingSession();
-    return () => {
-      mounted = false;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [storedToken, authRevision]);
+
+  useEffect(() => {
+    if (!merchantToken) return;
+    const start = window.setTimeout(() => void loadSection("overview", merchantToken), 0);
+    return () => window.clearTimeout(start);
+  }, [merchantToken, loadSection]);
+
+  useEffect(() => {
+    if (!merchantToken || tab === "overview") return;
+    const start = window.setTimeout(() => {
+      void Promise.all(sectionKeys[tab].map((part) => loadSection(part, merchantToken)));
+    }, 0);
+    return () => window.clearTimeout(start);
+  }, [merchantToken, tab, loadSection]);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
+    if (authWrite.current || storedToken) return;
+    authWrite.current = true;
     setLoginError(null);
+    setSignOutNotice("");
     setLoggingIn(true);
     try {
-      const res = await loginMerchant(loginUsername.trim(), loginPassword);
-      setMerchantToken(res.merchant_token);
-      setOperatorId(res.operator_id);
-      setLoginPassword("");
-      await refreshAll(res.merchant_token);
+      await loginMerchant(loginUsername.trim(), loginPassword);
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : "Đăng nhập thất bại");
     } finally {
+      authWrite.current = false;
       setLoggingIn(false);
     }
   }
 
   async function handleLogout() {
-    await logoutMerchant();
-    setMerchantToken(null);
-    setOperatorId("");
-    setOverview(null);
-    setNotice(null);
-  }
-
-  async function runAction(fn: () => Promise<void>, successMsg: string) {
-    if (!merchantToken) return;
+    if (authWrite.current) return;
+    authWrite.current = true;
     try {
-      await fn();
-      setNotice(successMsg);
-      await refreshAll(merchantToken, orderSearch);
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Thao tác thất bại");
+      const revoked = await logoutMerchant();
+      setSignOutNotice(revoked ? "Đã đăng xuất." : "Đã đăng xuất trên trình duyệt; chưa xác nhận thu hồi phiên trên máy chủ.");
+    } finally {
+      authWrite.current = false;
     }
   }
+
+  async function runAction(fn: () => Promise<unknown>, successMsg: string, resource: string = tab, parts: DataKey[] = writeReads[tab]) {
+    const token = merchantToken;
+    if (!token || getStoredMerchantToken() !== token || writes.current.has(resource)) return;
+    if (uncertainWrites.current.has(resource) && !window.confirm(
+      "Kết quả thao tác trước chưa xác định. Chỉ tiếp tục nếu đã đọc lại và muốn gửi một thao tác mới.",
+    )) return;
+    writes.current.add(resource);
+    setBusyWrites(Array.from(writes.current));
+    setNotice(null);
+    try {
+      await fn();
+      if (getStoredMerchantToken() !== token) return;
+      uncertainWrites.current.delete(resource);
+    } catch (err) {
+      if (getStoredMerchantToken() !== token) return;
+      if (mutationOutcomeUnknown(err)) {
+        uncertainWrites.current.add(resource);
+        setNotice("Chưa xác định kết quả thao tác. Đang đọc lại từ nguồn.");
+        await Promise.all(parts.map((key) => loadSection(key, token)));
+      } else {
+        setNotice(err instanceof Error ? err.message : "Thao tác bị từ chối.");
+        if (err instanceof CommerceApiError && err.status === 409) {
+          await Promise.all(parts.map((key) => loadSection(key, token)));
+        }
+      }
+      writes.current.delete(resource);
+      setBusyWrites(Array.from(writes.current));
+      return;
+    }
+    if (getStoredMerchantToken() !== token) return;
+    try {
+      setNotice(successMsg);
+      const refreshed = await Promise.all(parts.map((key) => loadSection(key, token)));
+      if (getStoredMerchantToken() === token && refreshed.some((ok) => !ok)) {
+        setNotice(successMsg + " Chưa tải lại được một phần dữ liệu. Dùng nút tải lại.");
+      }
+    } finally {
+      writes.current.delete(resource);
+      setBusyWrites(Array.from(writes.current));
+    }
+  }
+
+  const activeSections = sectionKeys[tab];
+  const partialRead = activeSections.some((key) => statuses[key] === "stale" || statuses[key] === "error");
+  const showPanel = activeSections.some((key) => visible(statuses[key]));
 
   if (authChecking) {
     return (
@@ -207,7 +327,13 @@ export default function MerchantCenterPage() {
             </div>
           )}
 
-          <form onSubmit={handleLogin} className="mt-5 space-y-3.5">
+          {signOutNotice && <p role="status" className="text-xs text-slate-600">{signOutNotice}</p>}
+          {storedToken ? (
+            <div className="mt-4 flex gap-3 text-sm">
+              <button className="underline" onClick={() => setAuthRevision(value => value + 1)}>Kiểm tra lại phiên</button>
+              <button className="underline" onClick={() => void handleLogout()}>Đăng xuất</button>
+            </div>
+          ) : <form onSubmit={handleLogin} className="mt-5 space-y-3.5">
             <label className="block text-xs font-bold text-slate-700">
               Tên đăng nhập
               <input
@@ -237,7 +363,7 @@ export default function MerchantCenterPage() {
             >
               {loggingIn ? "Đang xác thực..." : "Đăng nhập Kênh Người Bán"}
             </button>
-          </form>
+          </form>}
 
           <div className="mt-5 rounded-xl bg-slate-50 p-3 text-[11px] text-slate-600">
             <p className="font-bold text-slate-800">Lưu ý môi trường thử nghiệm</p>
@@ -324,8 +450,16 @@ export default function MerchantCenterPage() {
         </aside>
 
         <main className="space-y-4">
+          <button type="button" className="rounded-xl border bg-white px-3 py-2 text-xs font-semibold"
+            onClick={() => void Promise.all(activeSections.map((key) => loadSection(key, merchantToken)))}>
+            Tải lại mục này
+          </button>
+          {partialRead && <p role="alert" className="text-xs text-rose-700">
+            Chưa tải lại được một phần dữ liệu. Nếu thấy dữ liệu cũ, hãy tải lại trước khi thao tác.
+          </p>}
+          {!partialRead && !showPanel && <p role="status" className="text-xs text-slate-600">Đang tải dữ liệu…</p>}
           {notice && (
-            <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-2xs">
+            <div role="status" className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-2xs">
               {notice}
             </div>
           )}
@@ -362,7 +496,7 @@ export default function MerchantCenterPage() {
             </div>
           )}
 
-          {tab === "products" && (
+          {showPanel && tab === "products" && (
             <div className="space-y-4">
               <form
                 onSubmit={(e) => {
@@ -442,12 +576,14 @@ export default function MerchantCenterPage() {
             </div>
           )}
 
-          {tab === "orders" && (
+          {showPanel && tab === "orders" && (
             <div className="space-y-3">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (merchantToken) void refreshAll(merchantToken, orderSearch);
+                  orderQuery.current = orderSearch.trim();
+                  setOrders([]);
+                  void loadSection("orders", merchantToken);
                 }}
                 className="flex gap-2 rounded-2xl border border-slate-200 bg-white p-3"
               >
@@ -465,7 +601,7 @@ export default function MerchantCenterPage() {
                 </button>
               </form>
 
-              {orders.length === 0 ? (
+              {statuses.orders === "ready" && orders.length === 0 ? (
                 <div className="rounded-2xl bg-white p-6 text-center text-xs text-slate-500">
                   Chưa có đơn hàng nào.
                 </div>
@@ -522,6 +658,7 @@ export default function MerchantCenterPage() {
                                   },
                                 ),
                               `Đã đánh dấu hoàn tất đối soát cho đơn ${o.order_code}`,
+                              o.id,
                             )
                           }
                           className="rounded-lg bg-amber-600 px-3 py-1.5 font-bold text-white"
@@ -532,6 +669,7 @@ export default function MerchantCenterPage() {
                       {o.status === "CONFIRMED" && (
                         <button
                           type="button"
+                          disabled={busyWrites.includes(o.id)}
                           onClick={() =>
                             void runAction(
                               () =>
@@ -541,6 +679,7 @@ export default function MerchantCenterPage() {
                                   body: JSON.stringify({ status: "PROCESSING" }),
                                 }),
                               `Đơn ${o.order_code} -> Đang đóng gói`,
+                              o.id,
                             )
                           }
                           className="rounded-lg bg-[#161823] px-3 py-1.5 font-bold text-white"
@@ -551,6 +690,7 @@ export default function MerchantCenterPage() {
                       {o.status === "PROCESSING" && (
                         <button
                           type="button"
+                          disabled={busyWrites.includes(o.id)}
                           onClick={() =>
                             void runAction(
                               () =>
@@ -560,6 +700,7 @@ export default function MerchantCenterPage() {
                                   body: JSON.stringify({ status: "SHIPPED" }),
                                 }),
                               `Đơn ${o.order_code} -> Đang giao hàng`,
+                              o.id,
                             )
                           }
                           className="rounded-lg bg-[#fe2c55] px-3 py-1.5 font-bold text-white"
@@ -570,6 +711,7 @@ export default function MerchantCenterPage() {
                       {o.status === "SHIPPED" && (
                         <button
                           type="button"
+                          disabled={busyWrites.includes(o.id)}
                           onClick={() =>
                             void runAction(
                               () =>
@@ -579,6 +721,7 @@ export default function MerchantCenterPage() {
                                   body: JSON.stringify({ status: "DELIVERED" }),
                                 }),
                               `Đơn ${o.order_code} -> Đã giao thành công`,
+                              o.id,
                             )
                           }
                           className="rounded-lg bg-emerald-600 px-3 py-1.5 font-bold text-white"
@@ -593,7 +736,7 @@ export default function MerchantCenterPage() {
             </div>
           )}
 
-          {tab === "inventory" && (
+          {showPanel && tab === "inventory" && (
             <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
@@ -642,7 +785,7 @@ export default function MerchantCenterPage() {
             </div>
           )}
 
-          {tab === "payments" && (
+          {showPanel && tab === "payments" && (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex gap-1.5">
@@ -775,7 +918,7 @@ export default function MerchantCenterPage() {
                                       `/api/v1/merchant/payments/${p.id}/query-history`, { merchantToken },
                                     );
                                     setSharedHistory({ id: p.id, rows });
-                                  }, "Đã tải lịch sử Query (demo)")}>
+                                  }, "Đã tải lịch sử Query (demo)", p.id, [])}>
                                   Lịch sử Query
                                 </button>
                                 {sharedHistory?.id === p.id && (
@@ -812,10 +955,10 @@ export default function MerchantCenterPage() {
             </div>
           )}
 
-          {tab === "refunds" && (
+          {showPanel && tab === "refunds" && (
             <div className="space-y-4">
               <section className="space-y-2">
-                <h2 className="text-sm font-extrabold">Yêu cầu hoàn tiền ({refunds.length})</h2>
+                <h2 className="text-sm font-extrabold">Yêu cầu hoàn tiền ({visible(statuses.refunds) ? refunds.length : "chưa rõ"})</h2>
                 {refunds.map((r) => (
                   <div
                     key={r.id}
@@ -825,21 +968,31 @@ export default function MerchantCenterPage() {
                       <p className="font-bold">
                         {r.id} · Yêu cầu hoàn {formatVnd(r.requested_amount_vnd)} ({r.status})
                       </p>
+                      <p className="text-slate-600">Đơn {r.order_id} · Thanh toán {r.payment_id}</p>
                       <p className="text-slate-600">Lý do: {r.reason}</p>
+                      {r.merchant_note && <p>Phản hồi: {r.merchant_note}</p>}
+                      {r.status === "REQUESTED" && <textarea
+                        aria-label={"Phản hồi yêu cầu " + r.id} maxLength={500}
+                        className="mt-2 w-full rounded-lg border p-2"
+                        value={refundDraft[r.id] ?? r.merchant_note}
+                        onChange={(event) => setRefundDraft((draft) => ({ ...draft, [r.id]: event.target.value }))}
+                      />}
                     </div>
                     {r.status === "REQUESTED" && (
                       <div className="flex gap-2">
                         <button
                           type="button"
+                          disabled={busyWrites.includes(r.id)}
                           onClick={() =>
                             void runAction(
                               () =>
                                 commerceFetch(`/api/v1/merchant/refunds/${r.id}/decision`, {
                                   method: "POST",
                                   merchantToken,
-                                  body: JSON.stringify({ decision: "APPROVE" }),
+                                  body: JSON.stringify({ decision: "APPROVE", merchant_note: refundDraft[r.id]?.trim() || "" }),
                                 }),
-                              `Đã duyệt & hoàn tiền MOCK cho ${r.id}`,
+                              `Đã ghi nhận quyết định duyệt yêu cầu ${r.id}; xem kết quả trong thanh toán.`,
+                              r.id,
                             )
                           }
                           className="rounded-lg bg-[#fe2c55] px-3 py-1.5 font-bold text-white"
@@ -848,15 +1001,17 @@ export default function MerchantCenterPage() {
                         </button>
                         <button
                           type="button"
+                          disabled={busyWrites.includes(r.id)}
                           onClick={() =>
                             void runAction(
                               () =>
                                 commerceFetch(`/api/v1/merchant/refunds/${r.id}/decision`, {
                                   method: "POST",
                                   merchantToken,
-                                  body: JSON.stringify({ decision: "REJECT" }),
+                                  body: JSON.stringify({ decision: "REJECT", merchant_note: refundDraft[r.id]?.trim() || "" }),
                                 }),
                               `Đã từ chối yêu cầu ${r.id}`,
+                              r.id,
                             )
                           }
                           className="rounded-lg border border-slate-300 px-3 py-1.5 font-bold"
@@ -870,7 +1025,7 @@ export default function MerchantCenterPage() {
               </section>
 
               <section className="space-y-2">
-                <h2 className="text-sm font-extrabold">Khiếu nại khách hàng ({complaints.length})</h2>
+                <h2 className="text-sm font-extrabold">Khiếu nại khách hàng ({visible(statuses.complaints) ? complaints.length : "chưa rõ"})</h2>
                 {complaints.map((c) => (
                   <div
                     key={c.id}
@@ -887,35 +1042,39 @@ export default function MerchantCenterPage() {
                         </p>
                       )}
                     </div>
-                    {c.status !== "RESOLVED" && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void runAction(
-                            () =>
-                              commerceFetch(`/api/v1/merchant/complaints/${c.id}`, {
-                                method: "PATCH",
-                                merchantToken,
-                                body: JSON.stringify({
-                                  status: "RESOLVED",
-                                  merchant_response: "Người bán đã kiểm tra và phản hồi.",
-                                }),
-                              }),
-                            `Đã xử lý khiếu nại ${c.id}`,
-                          )
-                        }
-                        className="rounded-lg bg-emerald-600 px-3 py-1.5 font-bold text-white"
-                      >
-                        Đánh dấu đã xử lý
-                      </button>
-                    )}
+                    <div className="space-y-2">
+                      <p>Đơn {c.order_id}</p>
+                      {c.merchant_response && <p>Phản hồi đã lưu: {c.merchant_response}</p>}
+                      {c.status !== "RESOLVED" && c.status !== "CLOSED" && (
+                        <form className="space-y-2" onSubmit={(event) => {
+                          event.preventDefault();
+                          const response = complaintDraft[c.id]?.trim();
+                          if (!response) return;
+                          const close = new FormData(event.currentTarget).has("resolve");
+                          void runAction(() => commerceFetch("/api/v1/merchant/complaints/" + encodeURIComponent(c.id), {
+                            method: "PATCH", merchantToken,
+                            body: JSON.stringify({ status: close ? "RESOLVED" : c.status, merchant_response: response }),
+                          }), "Đã lưu phản hồi cho " + c.id + ".", c.id, ["complaints", "overview"]);
+                        }}>
+                          <textarea required maxLength={2000} aria-label={"Phản hồi khiếu nại " + c.id}
+                            className="w-full rounded-lg border p-2"
+                            value={complaintDraft[c.id] ?? c.merchant_response}
+                            onChange={(event) => setComplaintDraft((draft) => ({ ...draft, [c.id]: event.target.value }))} />
+                          <label className="block"><input type="checkbox" name="resolve" /> Đánh dấu khiếu nại đã xử lý sau khi phản hồi</label>
+                          <button type="submit" disabled={busyWrites.includes(c.id)}
+                            className="rounded-lg bg-emerald-600 px-3 py-1.5 font-bold text-white disabled:opacity-50">
+                            Lưu phản hồi
+                          </button>
+                        </form>
+                      )}
+                    </div>
                   </div>
                 ))}
               </section>
             </div>
           )}
 
-          {tab === "vouchers" && (
+          {showPanel && tab === "vouchers" && (
             <div className="space-y-4">
               <form
                 onSubmit={(e) => {
@@ -990,7 +1149,7 @@ export default function MerchantCenterPage() {
             </div>
           )}
 
-          {tab === "live" && live && (
+          {showPanel && tab === "live" && live && (
             <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
               <h2 className="text-sm font-extrabold">{live.title}</h2>
               <p className="text-xs text-slate-500">{live.media_label_vi}</p>
@@ -1038,7 +1197,7 @@ export default function MerchantCenterPage() {
             </div>
           )}
 
-          {tab === "events" && (
+          {showPanel && tab === "events" && (
             <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
               <h2 className="text-sm font-extrabold">
                 Nhật ký sự kiện nghiệp vụ & Outbox ({events.length})

@@ -38,13 +38,15 @@ export function paymentStatusLabelVi(status: string, provider?: string, scope?: 
     if (status === "SUCCEEDED") return "Đã xác nhận bằng Query (demo)";
     if (status === "PENDING" || status === "UNKNOWN") return "Chờ đối soát (demo)";
   }
-  if (status === "SUCCEEDED" && (provider === "STRIPE_SANDBOX" || provider === "ZALOPAY_SANDBOX")) {
-    return "Đã thanh toán Sandbox";
+  if (status === "SUCCEEDED") {
+    if (provider === "LOCAL_MOCK") return "Đã thanh toán (MOCK)";
+    if (provider === "VNPAY_SANDBOX") return "Đã thanh toán VNPAY Sandbox";
+    if (provider === "STRIPE_SANDBOX" || provider === "ZALOPAY_SANDBOX") return "Đã thanh toán Sandbox";
+    return "Đã ghi nhận thanh toán";
   }
   const map: Record<string, string> = {
     INITIATED: "Chờ thanh toán",
     PENDING: "Đang chờ xác nhận",
-    SUCCEEDED: "Đã thanh toán (MOCK)",
     FAILED: "Thanh toán thất bại",
     UNKNOWN: "Chưa xác định (UNKNOWN)",
     PARTIALLY_REFUNDED: "Đã hoàn tiền một phần",

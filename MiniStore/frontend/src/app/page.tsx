@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { StoreShell } from "@/components/StoreShell";
 import {
   type CartDTO,
@@ -10,10 +10,18 @@ import {
   type ProductDTO,
   commerceFetch,
   ensureCustomerBootstrap,
+  getStoredCustomerToken,
+  mutationOutcomeUnknown,
+  subscribeCustomerSession,
 } from "@/lib/commerce-api";
 import { formatCountdown, formatDiscountBadge, formatVnd } from "@/lib/commerce-utils";
 
 export default function HomePage() {
+  const token = useSyncExternalStore(subscribeCustomerSession, getStoredCustomerToken, () => null);
+  return <ShopHome key={token ?? "guest"} />;
+}
+
+function ShopHome() {
   const [products, setProducts] = useState<ProductDTO[]>([]);
   const [recommended, setRecommended] = useState<ProductDTO[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
@@ -24,6 +32,10 @@ export default function HomePage() {
   const [cart, setCart] = useState<CartDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const adding = useRef(false);
+  const search = useRef<AbortController | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -32,66 +44,92 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    let mounted = true;
+    const controller = new AbortController();
     async function init() {
       try {
         const { bootstrap, activeCustomer } = await ensureCustomerBootstrap();
-        if (!mounted) return;
+        const customerToken = activeCustomer.session_token;
+        const isCurrent = () => !controller.signal.aborted && getStoredCustomerToken() === customerToken;
+        if (!isCurrent()) return;
+        const opts = { customerToken, signal: controller.signal };
         setCustomer(activeCustomer);
         setCategories(["Tất cả", ...bootstrap.categories]);
 
         const [prods, recs, live, cartData] = await Promise.all([
-          commerceFetch<ProductDTO[]>("/api/v1/store/products"),
-          commerceFetch<ProductDTO[]>("/api/v1/store/products?recommended=true"),
-          commerceFetch<LiveSessionDTO>("/api/v1/store/live"),
-          commerceFetch<CartDTO>("/api/v1/store/cart"),
+          commerceFetch<ProductDTO[]>("/api/v1/store/products", opts),
+          commerceFetch<ProductDTO[]>("/api/v1/store/products?recommended=true", opts),
+          commerceFetch<LiveSessionDTO>("/api/v1/store/live", opts),
+          commerceFetch<CartDTO>("/api/v1/store/cart", opts),
         ]);
-        if (!mounted) return;
+        if (!isCurrent()) return;
+        setLoadError(null);
         setProducts(prods);
         setRecommended(recs);
         setLiveSession(live);
         setCart(cartData);
       } catch (err) {
-        if (mounted) setToast(err instanceof Error ? err.message : "Không tải được cửa hàng");
+        if (!controller.signal.aborted) setLoadError(err instanceof Error ? err.message : "Không tải được cửa hàng");
       } finally {
-        if (mounted) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
     void init();
     return () => {
-      mounted = false;
+      controller.abort();
+      search.current?.abort();
     };
-  }, []);
+  }, [revision]);
 
   async function runFilter(cat: string, query: string) {
     setSelectedCategory(cat);
+    search.current?.abort();
+    const controller = new AbortController();
+    search.current = controller;
     const params = new URLSearchParams();
     if (cat && cat !== "Tất cả") params.set("category", cat);
     if (query.trim()) params.set("q", query.trim());
     const qs = params.toString() ? `?${params.toString()}` : "";
     try {
-      const list = await commerceFetch<ProductDTO[]>(`/api/v1/store/products${qs}`);
-      setProducts(list);
+      const list = await commerceFetch<ProductDTO[]>("/api/v1/store/products" + qs, { signal: controller.signal });
+      if (!controller.signal.aborted) setProducts(list);
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Lỗi tìm kiếm sản phẩm");
+      if (!controller.signal.aborted) setToast(err instanceof Error ? err.message : "Lỗi tìm kiếm sản phẩm");
     }
   }
 
   async function quickAddToCart(variantId: string, liveSessionId?: string) {
+    const customerToken = customer?.session_token;
+    if (!customerToken || getStoredCustomerToken() !== customerToken || adding.current) return;
+    adding.current = true;
     try {
       const updated = await commerceFetch<CartDTO>("/api/v1/store/cart/items", {
         method: "POST",
+        customerToken,
         body: JSON.stringify({
           variant_id: variantId,
           quantity: 1,
           live_session_id: liveSessionId ?? null,
         }),
       });
+      if (getStoredCustomerToken() !== customerToken) return;
       setCart(updated);
       setToast("Đã thêm vào giỏ hàng!");
       setTimeout(() => setToast(null), 2200);
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Không thể thêm vào giỏ");
+      if (getStoredCustomerToken() !== customerToken) return;
+      if (mutationOutcomeUnknown(err)) {
+        setToast("Chưa rõ kết quả. Hãy kiểm tra giỏ trước khi thêm lại.");
+        try {
+          const data = await commerceFetch<CartDTO>("/api/v1/store/cart", { customerToken });
+          if (getStoredCustomerToken() === customerToken) setCart(data);
+        } catch {
+          setCart(null);
+        }
+      } else {
+        setToast(err instanceof Error ? err.message : "Không thể thêm vào giỏ");
+      }
+    } finally {
+      adding.current = false;
     }
   }
 
@@ -104,6 +142,14 @@ export default function HomePage() {
           {toast}
         </div>
       )}
+
+      {loadError && <div role="alert" className="mb-4 rounded-xl border p-3 text-sm">
+        {loadError}{" "}
+        <button className="underline" disabled={loading} onClick={() => {
+          setLoading(true);
+          setRevision((value) => value + 1);
+        }}>Tải lại cửa hàng</button>
+      </div>}
 
       {/* Search Bar */}
       <form
