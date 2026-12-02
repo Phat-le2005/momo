@@ -140,9 +140,19 @@ export default function MerchantOperationsPage() {
               </dl>
             )}
             {data.health.correlation_candidates?.map((group) => (
-              <div key={`${group.level}:${group.order_refs.join(",")}`} className="rounded border p-3">
+              <div key={group.batch_id ?? `${group.level}:${group.order_refs.join(",")}`} className="rounded border p-3">
                 <p className="font-medium">{group.member_count} đơn {group.level === "OBSERVED_SHARED_DELIVERY_FAILURE" ? "cùng gặp lỗi chuyển sự kiện" : "có dấu vết chung"}</p>
-                <p className="text-sm text-slate-600">Cần xác minh nguyên nhân · {group.order_refs.join(", ")}</p>
+                {group.members ? (
+                  <>
+                    <p className="text-sm text-slate-600">
+                      {group.delivery_status === "CONFIRMED" ? "Đã xác minh lỗi chuyển sự kiện" : "Đang đối chiếu lỗi chuyển sự kiện"}
+                      {" · "}{group.status === "RESOLVED" ? "Đã xác minh từng đơn" : `Còn ${group.unresolved_count} đơn cần kiểm tra`}
+                    </p>
+                    <ul className="mt-2 text-sm">{group.members.map((member) => (
+                      <li key={member.order_ref}>{member.order_ref} · {({ VERIFIED: "Đã xác minh", REVIEW: "Cần xem xét", UNKNOWN: "Chưa có kết quả" })[member.state]}</li>
+                    ))}</ul>
+                  </>
+                ) : <p className="text-sm text-slate-600">Cần xác minh nguyên nhân · {group.order_refs.join(", ")}</p>}
               </div>
             ))}
           </section>

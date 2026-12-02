@@ -1340,7 +1340,12 @@ export type SettlementStatement = {
 type CaroHealth = {
   status: string; coverage: string; payment_failure_rate?: number | null;
   refund_payment_rate?: number | null; aged_unsynced_orders_or_payments?: number | null;
-  correlation_candidates?: { level: string; member_count: number; order_refs: string[] }[];
+  correlation_candidates?: {
+    level: string; member_count: number; order_refs: string[];
+    batch_id?: string; status?: "PARTIAL" | "RESOLVED"; delivery_status?: "CONFIRMED" | "UNVERIFIED";
+    unresolved_count?: number;
+    members?: { order_ref: string; case_id?: string | null; state: "VERIFIED" | "REVIEW" | "UNKNOWN" }[];
+  }[];
   window?: {
     status: string; coverage: string; regime: string; start?: string; end?: string;
     payment_failure_rate?: number | null; refund_payment_rate?: number | null;
@@ -1351,6 +1356,20 @@ type CaroHealth = {
     unique_command_verified_orders: number; verified_observations: number;
     work_items_by_state: Record<string, number>;
     verified_observations_by_source: Record<string, number>;
+    resources: {
+      logical_reads: number | null; physical_reads: number | null;
+      count_attempts: number | null; generate_attempts: number | null;
+      generate_usage_tokens: number | null; generate_usage_unknown_attempts: number | null;
+      mode: string;
+    };
+    first_decision_latency_ms: { samples: number; without_sample: number; median_ms: number | null };
+    transaction_values: {
+      unit: "VND"; coverage: string;
+      total_vnd: number | null; verified_vnd: number | null; unverified_vnd: number | null;
+      unknown_value_payment_count: number;
+    };
+    work_overdue: number;
+    work_due_within_hour: number;
   };
 };
 

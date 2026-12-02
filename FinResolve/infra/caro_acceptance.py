@@ -16,6 +16,7 @@ def run() -> dict:
     if os.getenv("CARO_ACCEPTANCE_PROJECT") not in {
         "finresolve-caro-proof",
         "finresolve-caro-candidate",
+        "finresolve-caro-integration",
     }:
         raise SystemExit("requires the isolated CARO Compose project")
     fin = "http://api:8000/api/v1/experience"

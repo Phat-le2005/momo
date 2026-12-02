@@ -26,7 +26,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
@@ -2154,13 +2154,9 @@ def _run_binding_scan_locked(
         )
 
         if settings.agent_commerce_adaptive_enabled:
-            from app.monitoring.caro_correlation import (
-                correlated_payment_candidates,
-                observed_delivery_batches,
-            )
+            from app.monitoring.caro_correlation import correlated_payment_candidates
 
             coverage["caro_health"]["correlation_candidates"] = [
-                *observed_delivery_batches(remote_events, epoch=binding.commerce_world_epoch),
                 *correlated_payment_candidates(
                     candidates,
                     remote_events,
@@ -2544,7 +2540,23 @@ def _run_binding_scan_locked(
         ]
         summary.anomalies_detected = len(all_candidates) + len(d06_candidates)
 
+        report_payments = (
+            {
+                payment["payment_id"]: payment
+                for payment in payments
+                if isinstance(payment.get("payment_id"), str)
+            }
+            if settings.agent_commerce_adaptive_enabled
+            else {}
+        )
         for cand in all_candidates:
+            payment = report_payments.get(cand.affected_payment_id or "")
+            if payment is not None:
+                from app.monitoring.caro_workspace import payment_report_evidence
+
+                report_evidence = payment_report_evidence(cand, payment)
+                if report_evidence is not None:
+                    cand = replace(cand, evidence_refs=[*cand.evidence_refs, report_evidence])
             _, created_case = record_or_update_anomaly(
                 db,
                 binding=binding,
@@ -2591,7 +2603,7 @@ def _run_binding_scan_locked(
                 summary.recoveries_verified += 1
 
         if settings.agent_commerce_adaptive_enabled:
-            from app.monitoring.caro_workspace import monitor_work
+            from app.monitoring.caro_workspace import enrich_delivery_value_reports, monitor_work
 
             scoped_observations = db.scalars(
                 select(AnomalyObservation)
@@ -2601,9 +2613,29 @@ def _run_binding_scan_locked(
                 )
                 .order_by(AnomalyObservation.last_observed_at.desc())
                 .limit(200)
-            )
+            ).all()
             for observation in scoped_observations:
                 monitor_work(db, binding, observation)
+            if report_payments:
+                _assert_binding_lease_in_txn(
+                    db,
+                    binding_id=binding.id,
+                    lease_token=lease_token,
+                    expected_world_epoch=expected_world_epoch,
+                )
+                enrich_delivery_value_reports(
+                    db, binding, list(scoped_observations), report_payments
+                )
+                db.commit()
+
+        if settings.agent_commerce_adaptive_enabled:
+            from app.monitoring.caro_correlation import reconcile_delivery_batches
+
+            groups = reconcile_delivery_batches(db, binding, conn)
+            coverage["caro_health"]["correlation_candidates"] = [
+                *groups,
+                *coverage["caro_health"]["correlation_candidates"],
+            ]
 
         # Step 8: Fenced telemetry & connectivity update
         locked = _assert_binding_lease_in_txn(

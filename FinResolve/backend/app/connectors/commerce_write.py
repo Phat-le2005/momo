@@ -68,6 +68,7 @@ CONFIRMED_409_REJECTION_CODES: frozenset[str] = frozenset(
         "SCOPE_MISMATCH",
         "INVALID_AUTHORIZATION",
         "OUTBOX_REVISION_CHANGED",
+        "ORDER_SYNC_REQUIRES_MANUAL_REVIEW",
     }
 )
 

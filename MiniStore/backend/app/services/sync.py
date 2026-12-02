@@ -151,7 +151,10 @@ def sync_single_confirmed_payment_to_order(
             or (order.reconciliation_status != ReconciliationStatus.NONE.value)
         ):
             raise CommerceError(
-                ErrorCode.CONFLICT, "ORDER_SYNC_REQUIRES_MANUAL_REVIEW", status_code=409
+                ErrorCode.CONFLICT,
+                "ORDER_SYNC_REQUIRES_MANUAL_REVIEW",
+                status_code=409,
+                details={"reason_code": "ORDER_SYNC_REQUIRES_MANUAL_REVIEW"},
             )
 
     reservations = list(

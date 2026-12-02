@@ -323,6 +323,14 @@ class CommerceReadConnector:
             "data": data,
         }
 
+    def get_delivery_batch_receipt(self, batch_id: str) -> tuple[dict[str, Any], datetime]:
+        if not re.fullmatch(r"CEVT-[A-F0-9]+", batch_id):
+            raise CommerceConnectorError("Invalid batch receipt ID", retryable=False)
+        data, at = self._request_json(f"/api/v1/service/delivery-batch-receipts/{batch_id}")
+        if not isinstance(data, dict):
+            raise CommerceConnectorError("Invalid batch receipt", retryable=False)
+        return data, at
+
     def get_redelivery_events(self, event_id: str | None = None) -> list[dict[str, Any]]:
         data, _ = self._request_json(
             "/api/v1/service/redelivery-events",

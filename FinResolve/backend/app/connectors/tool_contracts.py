@@ -77,6 +77,7 @@ for _tool in ("get_payment_record", "find_payment_candidates"):
 
 
 COMMERCE_HTTP_READ_TOOL_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
+    "get_delivery_batch_receipt": _schema(("batch_id", "revision"), ("batch_id",)),
     "get_order": _schema(
         ("order_id", "customer_phone"),
         ("order_id", "customer_phone", "amount"),

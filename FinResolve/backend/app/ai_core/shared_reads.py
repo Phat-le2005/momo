@@ -104,6 +104,14 @@ class SharedReadScope:
     order_projection: str | None = None
     incident_id: str | None = None
 
+    def receipt_partition(self, tool: str, args: dict[str, object]) -> tuple[object, ...] | None:
+        return None
+
+    def receipt_projection(
+        self, tool: str, args: dict[str, object], result: ToolResult
+    ) -> dict[str, object] | None:
+        return None
+
     def diagnostic_projection(
         self, tool: str, args: dict[str, object], result: ToolResult
     ) -> dict[str, object] | None:
@@ -383,13 +391,14 @@ class SharedReadAdmission:
             raise PermissionError("SHARED_READ_NOT_GRANTED")
         deadline = min(deadline if deadline is not None else float("inf"), time.monotonic() + 30)
         self._check(deadline, guard)
+        partition = self._scope.receipt_partition(tool, args)
         request_id = uuid.uuid4().hex
         with Session(self._engine) as db, db.begin():
             subject, version = self._admit(db, tool, args, request_id)
         key = digest(
             (
                 "g2-contract-v2",
-                subject,
+                partition or subject,
                 self._scope.order_projection
                 if version is not None and self._scope.order_projection
                 else sorted(self._scope.grants),
@@ -397,7 +406,9 @@ class SharedReadAdmission:
                 args,
                 version,
                 request_id
-                if self._fresh_only or version is None or refresh_ticket is not None
+                if self._fresh_only
+                or (version is None and partition is None)
+                or refresh_ticket is not None
                 else None,
             )
         )
@@ -538,7 +549,11 @@ class SharedReadAdmission:
                 attestation = ReadScopeAttestation.model_validate(
                     cached.result_json.get("read_scope")
                 )
-                if (
+                result._scope = attestation
+                if self._scope.receipt_partition(tool, args) is not None:
+                    if self._scope.receipt_projection(tool, args, result) is None:
+                        raise PermissionError("SHARED_CACHE_SCOPE_UNAVAILABLE")
+                elif (
                     attestation.session_id != self._scope.session_id
                     or attestation.source_system != "SIMULATOR"
                     or result.tool_name != tool
@@ -547,7 +562,6 @@ class SharedReadAdmission:
                 ):
                     raise PermissionError("SHARED_CACHE_SCOPE_UNAVAILABLE")
                 self._check(deadline, guard)
-                result._scope = attestation
                 result._shared_attempt_id = cached.id
                 result._shared_use = "FLIGHT_FOLLOWER" if followed else "CACHE_HIT"
                 self._link(db, request_id, cached.id, result._shared_use)
@@ -693,15 +707,30 @@ class SharedReadAdmission:
                     projection = self._scope.diagnostic_projection(tool, args, result)
                     if projection is not None:
                         record["diagnostic_projection"] = projection
+                batch_projection = (
+                    self._scope.receipt_projection(tool, args, result)
+                    if record is not None
+                    and result is not None
+                    and outcome == "COMPLETE"
+                    and not self._fresh_only
+                    and observation_kind == ObservationKind.OBSERVED_FACT
+                    else None
+                )
+                expires_at = (
+                    result.observed_at + timedelta(seconds=30)
+                    if reusable and result is not None
+                    else None
+                )
+                if batch_projection is not None and record is not None and result is not None:
+                    record["data"] = batch_projection
+                    expires_at = result.observed_at + timedelta(hours=24)
                 published = db.scalar(
                     update(SharedReadAttempt)
                     .where(SharedReadAttempt.id == attempt_id, SharedReadAttempt.state == "RUNNING")
                     .values(
                         state=outcome,
                         completed_at=datetime.now(UTC),
-                        expires_at=result.observed_at + timedelta(seconds=30)
-                        if reusable and result is not None
-                        else None,
+                        expires_at=expires_at,
                         result_json=record,
                     )
                     .returning(SharedReadAttempt.id)

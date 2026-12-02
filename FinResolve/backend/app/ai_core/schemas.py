@@ -31,6 +31,7 @@ ALLOWED_READ_TOOLS: frozenset[str] = frozenset(
         "get_policy",
         "get_order_events",
         "get_operational_telemetry",
+        "get_delivery_batch_receipt",
         "get_incident_experience",
     }
 )

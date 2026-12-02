@@ -765,6 +765,33 @@ def service_get_recent_events(
     }
 
 
+@router.get("/delivery-batch-receipts/{batch_id}")
+def service_delivery_batch_receipt(
+    batch_id: str,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    event = db.scalar(
+        select(CommerceEvent).where(
+            CommerceEvent.event_id == batch_id,
+            CommerceEvent.event_type == "OUTBOX_BATCH_DESTINATION_FAILURE",
+            CommerceEvent.source_mode == "MOCK",
+            CommerceEvent.merchant_id == principal.merchant_id,
+            CommerceEvent.commerce_session_id == principal.commerce_session_id,
+            CommerceEvent.world_epoch == principal.world_epoch,
+        )
+    )
+    if event is None:
+        raise CommerceError(ErrorCode.NOT_FOUND, "Batch receipt unavailable", status_code=404)
+    return {
+        "event_id": event.event_id,
+        "event_type": event.event_type,
+        "source_mode": event.source_mode,
+        "world_epoch": event.world_epoch,
+        "payload": event.payload_json,
+    }
+
+
 @router.get("/redelivery-events")
 def service_redelivery_events(
     event_id: str | None = Query(default=None, max_length=128),
