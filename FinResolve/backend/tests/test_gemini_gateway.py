@@ -259,6 +259,15 @@ def test_key_only_rejects_unclassified_data_and_shares_caps_across_models(
 
     with httpx.Client(transport=httpx.MockTransport(transport)) as remote:
         assert sync_projects(settings, {1: KEY_A, 2: KEY_B}, remote)["ready"]
+        task_evidence = GeminiRoutingEvidence(
+            model=KEY_ONLY_BACKUP, task="ROLE_SYNTHESIS", difficulty=2, samples=10,
+            correct=10, unsafe=0, median_latency_ms=100, evidence_ref="test/key-only-scoring",
+        )
+        adaptive = settings.model_copy(update={"gemini_routing_evidence": [task_evidence]})
+        routes = GeminiStore(adaptive).routes(
+            GeminiTask.ROLE_SYNTHESIS, 2, workload=RoutingWorkload(2, 256, 1024, False)
+        )
+        assert routes[0].model == KEY_ONLY_BACKUP
         unsafe = settings.model_copy(update={"gemini_gateway_data_class": "UNCLASSIFIED"})
         with pytest.raises(GatewayError, match="PAYLOAD_CLASS_NOT_APPROVED"):
             GeminiGateway(unsafe, remote).run(GeminiTask.STRUCTURED, 1, "Test", "Return JSON")

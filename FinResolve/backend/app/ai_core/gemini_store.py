@@ -163,20 +163,7 @@ class GeminiStore:
                     for account, limit in eligible
                     if account.project != ENV_SHARED_PROJECT
                 ]
-            if key_only:
-                local_routes = []
-                for account, limit in eligible:
-                    catalog = (account.model_catalog or {}).get(limit.model)
-                    if not catalog or (workload is not None and not workload.fits(catalog, limit)):
-                        continue
-                    route = self._route(account, limit)
-                    rates = budget.reference_rates(route, now)
-                    if rates is not None:
-                        local_routes.append(
-                            (rates.input + rates.output, account.priority, limit.model, route)
-                        )
-                return [row[-1] for row in sorted(local_routes, key=lambda row: row[:-1])]
-            if workload is not None:
+            if workload is not None and not key_only:
                 eligible = [
                     (account, limit)
                     for account, limit in eligible
@@ -186,14 +173,14 @@ class GeminiStore:
                 ]
             # Primary account priority selects the project. Within it prefer the least
             # expensive eligible model. Explicit backups may serve after an eligible failure.
-            preferred_project = eligible[0][0].project if eligible else None
+            if not eligible:
+                return []
+            preferred_project = eligible[0][0].project
             eligible = [
                 (account, limit)
                 for account, limit in eligible
                 if account.project == preferred_project or account.failover
             ]
-            if not eligible:
-                return []
             day_start, _ = pacific_window(now)
             minute = quota_footprint(now - 60)
             runtime_metrics: tuple[ColumnElement[Any], ...] = ()
@@ -270,8 +257,11 @@ class GeminiStore:
                         continue
                     route = self._route(account, limit)
                     rates = budget.reference_rates(route, now)
+                    if key_only and rates is None:
+                        continue
                     thinking = thinking_configuration(limit.model, budget=workload.thinking_budget)
-                    configured_exposure = policies[limit.project].max_output_exposure_tokens
+                    policy = policies.get(limit.project) if not key_only else None
+                    configured_exposure = policy.max_output_exposure_tokens if policy else None
                     if thinking and "thinkingLevel" in thinking:
                         thinking_bound = (
                             workload.output_tokens
@@ -294,7 +284,7 @@ class GeminiStore:
                         output_rate=rates.output if rates else None,
                         thinking_bound=thinking_bound,
                         recent_latency_ms=recent_latency.get((limit.project, limit.model)),
-                        free_tier=policies[limit.project].billing == "FREE_ONLY",
+                        free_tier=policy is not None and policy.billing == "FREE_ONLY",
                     )
                     if score is None:
                         continue
