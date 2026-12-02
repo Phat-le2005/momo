@@ -15,6 +15,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -1006,7 +1007,7 @@ class ReceivedRecoveryCommand(Base):
     target_order_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     target_payment_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     target_event_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    expected_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    expected_version: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     authorization_digest: Mapped[str | None] = mapped_column(String(128), nullable=True)
     credential_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="EXECUTING", nullable=False)

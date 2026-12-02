@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import distinct, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
@@ -14,9 +14,15 @@ from app.models import (
     CommerceSourceBinding,
     MerchantWorkEvent,
     MerchantWorkItem,
+    RecoveryCommand,
 )
 
 WORK_TYPES = {
+    "COMMERCE_COHORT_DEGRADATION": (
+        "OPERATIONS_REVIEW",
+        5,
+        "Kiểm tra thanh toán và hàng chờ đồng bộ",
+    ),
     "ORDER_STALLED": ("FULFILLMENT", 20, "Kiểm tra đơn và chuẩn bị giao hàng"),
     "LATE_PAYMENT_ON_CANCELLED_ORDER": ("FINANCE_REVIEW", 0, "Kiểm tra tiền đến sau khi hủy"),
     "FINANCIAL_EVIDENCE_CONFLICT": ("FINANCE_REVIEW", 0, "Đối chiếu bằng chứng thanh toán"),
@@ -174,4 +180,58 @@ def list_work(
             }
             for work, obs in rows[:limit]
         ],
+    }
+
+
+def commerce_impact(db: Session, binding: CommerceSourceBinding) -> dict[str, Any]:
+    scope = (
+        AnomalyObservation.source_binding_id == binding.id,
+        AnomalyObservation.world_epoch == binding.world_epoch,
+    )
+    orders, payments, recovered = db.execute(
+        select(
+            func.count(distinct(AnomalyObservation.affected_order_id)),
+            func.count(distinct(AnomalyObservation.affected_payment_id)),
+            func.count().filter(AnomalyObservation.verification_verdict == "VERIFIED_RECOVERY"),
+        ).where(*scope)
+    ).one()
+    verified_orders = db.scalar(
+        select(func.count(distinct(RecoveryCommand.target_order_id))).where(
+            RecoveryCommand.source_binding_id == binding.id,
+            RecoveryCommand.world_epoch == binding.world_epoch,
+            RecoveryCommand.command == "REQUEST_ORDER_SYNC",
+            RecoveryCommand.state == "VERIFIED",
+            RecoveryCommand.execution_certainty == "COMMAND_EXECUTION_VERIFIED",
+        )
+    )
+    work_counts = dict(
+        db.execute(
+            select(MerchantWorkItem.state, func.count())
+            .where(*work_scope(binding))
+            .group_by(MerchantWorkItem.state)
+        )
+        .tuples()
+        .all()
+    )
+    verified_by_source = dict(
+        db.execute(
+            select(AnomalyObservation.recovery_source, func.count())
+            .where(
+                *scope,
+                AnomalyObservation.verification_verdict == "VERIFIED_RECOVERY",
+                AnomalyObservation.recovery_source.is_not(None),
+            )
+            .group_by(AnomalyObservation.recovery_source)
+        )
+        .tuples()
+        .all()
+    )
+    return {
+        "scope": "CURRENT_FINRESOLVE_WORLD_OBSERVED",
+        "verified_observations_by_source": verified_by_source,
+        "unique_affected_orders": orders,
+        "unique_affected_payments": payments,
+        "verified_observations": recovered,
+        "unique_command_verified_orders": verified_orders,
+        "work_items_by_state": work_counts,
     }

@@ -2247,6 +2247,54 @@ def process_next_supervisor_job(
                             f"Đã gom nhóm {len(incident_ids)} sự cố chung theo bằng chứng nhân quả "
                             "và phân công Taskforce điều tra."
                         )
+            elif (
+                claimed_job_type == SupervisorJobType.INVESTIGATE_CASE.value
+                and claimed_case_id
+                and isinstance(claimed_payload.get("caro_complaint"), str)
+            ):
+                from app.ai_core.caro_complaint_reasoning import investigate_candidates
+
+                run_id = f"RUN-CARO-{uuid.uuid4().hex[:12]}"
+                decision_summary, used_model = investigate_candidates(
+                    exec_db,
+                    claimed_case_id,
+                    str(claimed_payload["caro_complaint"]),
+                    run_id,
+                    transport=commerce_transport,
+                )
+                model_mode_val = (
+                    ModelMode.LLM_API.value if used_model else ModelMode.DEMO_RULES.value
+                )
+                is_fallback = False
+            elif (
+                claimed_job_type == SupervisorJobType.INVESTIGATE_CASE.value
+                and claimed_case_id
+                and claimed_payload.get("caro_delivery") == "COMMERCE_EVENT_REDELIVERY_V1"
+            ):
+                run_id = f"RUN-DELIVERY-{uuid.uuid4().hex[:12]}"
+                if get_settings().agent_commerce_adaptive_enabled and claimed_payload.get(
+                    "anomaly_id"
+                ):
+                    decision_summary = (
+                        _run_commerce_post_investigation_recovery(
+                            exec_db,
+                            case_id=claimed_case_id,
+                            session_id=claimed_session_id,
+                            run_id=run_id,
+                            job_id=claimed_job_id,
+                            claim_token=claim_token,
+                            expected_world_epoch=claimed_world_epoch,
+                            commerce_transport=commerce_transport,
+                            anomaly_id=str(claimed_payload["anomaly_id"]),
+                            is_fallback_mode=True,
+                            required_command="REQUEST_EVENT_REDELIVERY",
+                        )
+                        or "DELIVERY_NO_ACTION"
+                    )
+                else:
+                    decision_summary = "DELIVERY_DISABLED_HOLD"
+                model_mode_val = ModelMode.DEMO_RULES.value
+                is_fallback = False
             elif claimed_job_type == ADAPTIVE_TASK_JOB:
                 task_id = claimed_payload.get("adaptive_task_id")
                 if not isinstance(task_id, str) or claimed_case_id is None:
@@ -2887,6 +2935,24 @@ def _run_commerce_post_investigation_recovery(
         db, binding=binding, obs=obs, connector=reader
     )
 
+    if required_command == "REQUEST_EVENT_REDELIVERY":
+        from app.monitoring.caro_delivery import DELIVERY_SKILL, inbox_delivery
+
+        facts = obs.affected_entities_json or {}
+        if (
+            obs.detector_code != "D06"
+            or obs.linked_case_id != case_id
+            or obs.source_binding_id != binding.id
+            or facts.get("delivery_skill") != DELIVERY_SKILL
+            or type(facts.get("expected_version")) is not int
+        ):
+            db.rollback()
+            return "DELIVERY_SCOPE_CHANGED"
+        if inbox_delivery(db, binding, str(facts.get("event_id") or "")):
+            db.rollback()
+            return "DELIVERY_NO_ACTION"
+        required_version = facts["expected_version"]
+
     if required_command is not None and (
         agent_action_prop is not None
         or safety_plan.proposed_command != required_command
@@ -2955,6 +3021,8 @@ def _run_commerce_post_investigation_recovery(
             if safety_plan.expected_version is not None
             else {}
         )
+        if proposed_cmd == "REQUEST_EVENT_REDELIVERY":
+            action_params["event_id"] = (obs.affected_entities_json or {}).get("event_id")
         supporting_ev_ids = obs_ev_ids
         prop_exp_ver = safety_plan.expected_version
         prop_id = f"PROP-FB-{uuid.uuid4().hex[:10].upper()}"

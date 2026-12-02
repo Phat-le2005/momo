@@ -319,6 +319,33 @@ def build_evidence_driven_recovery_plan(
             uncertainty_note = "Provider settlement status not yet finalized."
             postconditions = ["Order remains PENDING_PAYMENT until authoritative confirmation"]
             rationale = "Payment is NOT confirmed; refusing order sync and flagging observation."
+    elif (obs.affected_entities_json or {}).get("delivery_skill"):
+        from app.monitoring.caro_delivery import delivery_args, inbox_delivery
+
+        facts = obs.affected_entities_json
+        event_id = str(facts.get("event_id") or "")
+        if inbox_delivery(db, binding, event_id):
+            proposed_cmd = "WAIT_FOR_OBSERVATION"
+            rationale = "The scoped event is already present. No redelivery is necessary."
+        else:
+            try:
+                events = connector.get_redelivery_events(event_id)
+                args = delivery_args(events[0]) if len(events) == 1 else None
+            except (CommerceConnectorError, ValueError):
+                args = None
+            if (
+                args
+                and args.event_id == event_id
+                and args.expected_version == facts.get("expected_version")
+            ):
+                proposed_cmd = "REQUEST_EVENT_REDELIVERY"
+                requires_approval = False
+                preconditions_met = True
+                expected_version = args.expected_version
+                risk_level = "LOW"
+                evidence_refs.append("/api/v1/service/redelivery-events")
+                postconditions = ["One exact authenticated event in the inbox"]
+                rationale = "The current failed outbox revision requires scoped redelivery."
     elif (obs.affected_entities_json or {}).get("event_id"):
         hypotheses.append(
             {
@@ -640,6 +667,14 @@ def validate_and_execute_agent_proposal(
                 status_code=403,
             )
     elif norm_cmd == "REQUEST_EVENT_REDELIVERY":
+        facts = obs.affected_entities_json or {}
+        if facts.get("delivery_skill") and (
+            eff_event_id != facts.get("event_id")
+            or expected_version != facts.get("expected_version")
+            or eff_order_id is not None
+            or eff_payment_id is not None
+        ):
+            raise AppError(ErrorCode.CONFLICT, "OUTBOX_PROPOSAL_SCOPE_CHANGED", status_code=409)
         if not eff_event_id and not eff_order_id:
             raise AppError(
                 ErrorCode.FORBIDDEN,

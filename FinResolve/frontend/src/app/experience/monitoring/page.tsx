@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BusinessCharts } from "@/components/BusinessCharts";
 import { SectionErrorBoundary } from "@/components/SectionErrorBoundary";
@@ -28,6 +29,11 @@ export default function ExperienceMonitoringPage() {
         className="rounded-3xl border border-[#E2E8F0] bg-white p-5 text-xs shadow-xs"
       >
         <h2 className="text-sm font-bold text-[#0B1739]">Tình trạng nguồn dữ liệu giám sát</h2>
+        {overview?.caro_available && (
+          <Link href="/experience/business/caro" className="mt-2 inline-block font-semibold text-blue-700">
+            Cửa sổ nghiệp vụ và công việc MiniStore
+          </Link>
+        )}
         <div className="mt-3 grid gap-3 sm:grid-cols-3">
           <div className="rounded-2xl bg-[#F8FAFC] p-3.5">
             <p className="text-[#64748B]">Kết nối cửa hàng</p>

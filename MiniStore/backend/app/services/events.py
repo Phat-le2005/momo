@@ -54,6 +54,8 @@ class _ClaimedOutboxItem:
     source_mode: str
     schema_version: str
     merchant_id: str
+    commerce_session_id: str
+    source_world_epoch: int
     world_epoch: int
     order_id: str | None
     payment_id: str | None
@@ -241,6 +243,8 @@ def _claim_outbox_batch(
                 source_mode=ev.source_mode,
                 schema_version=ev.schema_version,
                 merchant_id=ev.merchant_id,
+                commerce_session_id=ev.commerce_session_id,
+                source_world_epoch=ev.world_epoch,
                 world_epoch=effective_epoch,
                 order_id=ev.order_id,
                 payment_id=ev.payment_id,
@@ -292,6 +296,7 @@ def dispatch_pending_outbox_events(
     }
     max_attempts = settings.outbox_max_attempts
 
+    failures: dict[tuple[str, str, int, int], list[dict[str, str | None]]] = {}
     for item in claimed:
         # Phase 2: External HTTP call with ZERO database row locks held
         body = {
@@ -385,5 +390,52 @@ def dispatch_pending_outbox_events(
                 row.next_attempt_at = now + timedelta(seconds=backoff_s)
 
         db.commit()
+        if (
+            item.source_mode == "MOCK"
+            and item.order_id
+            and status_code is not None
+            and 500 <= status_code <= 599
+        ):
+            key = (item.merchant_id, item.commerce_session_id, item.source_world_epoch, status_code)
+            failures.setdefault(key, []).append(
+                {
+                    "event_id": item.event_id,
+                    "order_id": item.order_id,
+                    "payment_id": item.payment_id,
+                }
+            )
 
+    for (merchant, session, epoch, code), members in failures.items():
+        if len({member["order_id"] for member in members}) < 2:
+            continue
+        record_commerce_event(
+            db,
+            merchant_id=merchant,
+            commerce_session_id=session,
+            world_epoch=epoch,
+            event_type="OUTBOX_BATCH_DESTINATION_FAILURE",
+            payload={
+                "signature": "FINRESOLVE_INBOX_HTTP_5XX",
+                "http_status": code,
+                "members": members,
+            },
+            provenance={"source_mode": "MOCK"},
+        )
+    if failures:
+        db.commit()
     return delivered
+
+
+def redelivery_revision(row: EventOutbox) -> int:
+    """Bind a signed redelivery to the exact observed retry state."""
+    import hashlib
+
+    material = (
+        row.event_id,
+        row.status,
+        row.attempts,
+        row.next_attempt_at.isoformat(),
+        row.updated_at.isoformat(),
+        row.claim_token,
+    )
+    return int.from_bytes(hashlib.sha256(repr(material).encode()).digest()[:6], "big") + 1

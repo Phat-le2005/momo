@@ -263,11 +263,66 @@ def run() -> dict:
             if item["id"] == work_id
         )
         assert row["state"] == "DONE" and row["business_outcome"] is None
+
+        request(
+            "POST",
+            shop + "/cart/items",
+            customer_headers,
+            json={"variant_id": variant, "quantity": 1},
+        )
+        lookalike = request(
+            "POST",
+            shop + "/checkout",
+            customer_headers,
+            json={
+                "recipient_name": "Caro fixture",
+                "recipient_phone": "0901234567",
+                "shipping_address": "Synthetic test address only",
+                "payment_method": "LOCAL_MOCK",
+                "idempotency_key": f"CARO-LOOKALIKE-{alias}",
+            },
+        )["order"]
+        complaint_url = shop + f"/orders/{lookalike['id']}/complaints"
+        complaint = request(
+            "POST",
+            complaint_url,
+            customer_headers,
+            json={"description": "Synthetic complaint with two possible payments"},
+        )
+        request("POST", fin + "/scan", headers)
+        work = request("GET", fin + "/caro/work?limit=100", headers)["items"]
+        needed = next(item for item in work if item["target_ref"] == complaint["id"])
+        assert needed["state"] == "OPEN" and needed["kind"] == "REQUEST_INFORMATION"
+        request(
+            "POST",
+            complaint_url + f"/{complaint['id']}/transaction-reference",
+            customer_headers,
+            json={"reference": pay["id"]},
+        )
+        request("POST", fin + "/scan", headers)
+        work = request("GET", fin + "/caro/work?limit=100", headers)["items"]
+        assert (
+            next(item for item in work if item["id"] == needed["id"])["state"] == "DONE"
+        )
+        with get_sessionmaker()() as db:
+            exact = next(
+                obs
+                for obs in db.scalars(
+                    select(AnomalyObservation).where(
+                        AnomalyObservation.session_id == sid,
+                        AnomalyObservation.anomaly_type == "COMMERCE_COMPLAINT",
+                        AnomalyObservation.affected_payment_id == pay["id"],
+                    )
+                )
+                if obs.affected_entities_json.get("complaint_id") == complaint["id"]
+            )
+            assert exact.affected_order_id == order["id"]
         return {
             "order_state": state,
             "runtime": receipt,
             "work_state": row["state"],
             "fulfillment": fulfillment,
+            "complaint_identity": "ASK_INFORMATION_THEN_EXACT",
             "comparison": difference["comparison"],
             "correction": matched["comparison"],
             "health": request("GET", fin + "/caro/health", headers),

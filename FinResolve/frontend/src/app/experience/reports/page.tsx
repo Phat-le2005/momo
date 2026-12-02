@@ -74,6 +74,13 @@ export default function ExperienceReportsPage() {
           </div>
         </div>
 
+        {impact?.commerce && (
+          <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-3" aria-label="Ảnh hưởng MiniStore">
+            <div><dt>Đơn bị ảnh hưởng</dt><dd>{impact.commerce.unique_affected_orders}</dd></div>
+            <div><dt>Thanh toán bị ảnh hưởng</dt><dd>{impact.commerce.unique_affected_payments}</dd></div>
+            <div><dt>Đơn đã xác minh đồng bộ qua lệnh</dt><dd>{impact.commerce.unique_command_verified_orders}</dd></div>
+          </dl>
+        )}
         {impact?.metadata.statistical_note && (
           <p className="mt-4 text-[11px] text-[#64748B]">{impact.metadata.statistical_note}</p>
         )}

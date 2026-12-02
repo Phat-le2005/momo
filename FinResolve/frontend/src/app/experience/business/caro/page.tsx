@@ -125,9 +125,23 @@ export default function MerchantOperationsPage() {
               <div><dt>Tỷ lệ thanh toán đã hoàn</dt><dd>{display(data.health.refund_payment_rate, percent)}</dd></div>
               <div><dt>Đơn chậm đồng bộ</dt><dd>{data.health.aged_unsynced_orders_or_payments ?? "Chưa xác định"}</dd></div>
             </dl>
+            {data.health.window && (
+              <dl className="grid gap-3 rounded border p-3 sm:grid-cols-3" aria-label="Cửa sổ nghiệp vụ">
+                <div><dt>Khung quan sát</dt><dd>{data.health.window.end ? new Date(data.health.window.end).toLocaleString("vi-VN") : "Chưa xác định"}</dd></div>
+                <div><dt>Tỷ lệ thất bại trong khung</dt><dd>{display(data.health.window.payment_failure_rate, percent)}</dd></div>
+                <div><dt>Tỷ lệ hoàn của nhóm thanh toán</dt><dd>{display(data.health.window.refund_payment_rate, percent)}</dd></div>
+              </dl>
+            )}
+            {data.health.impact && (
+              <dl className="grid gap-3 sm:grid-cols-3" aria-label="Ảnh hưởng đã ghi nhận">
+                <div><dt>Đơn bị ảnh hưởng</dt><dd>{data.health.impact.unique_affected_orders}</dd></div>
+                <div><dt>Thanh toán bị ảnh hưởng</dt><dd>{data.health.impact.unique_affected_payments}</dd></div>
+                <div><dt>Đơn đã xác minh đồng bộ qua lệnh</dt><dd>{data.health.impact.unique_command_verified_orders}</dd></div>
+              </dl>
+            )}
             {data.health.correlation_candidates?.map((group) => (
-              <div key={group.order_refs.join(",")} className="rounded border p-3">
-                <p className="font-medium">{group.member_count} đơn có dấu vết chung</p>
+              <div key={`${group.level}:${group.order_refs.join(",")}`} className="rounded border p-3">
+                <p className="font-medium">{group.member_count} đơn {group.level === "OBSERVED_SHARED_DELIVERY_FAILURE" ? "cùng gặp lỗi chuyển sự kiện" : "có dấu vết chung"}</p>
                 <p className="text-sm text-slate-600">Cần xác minh nguyên nhân · {group.order_refs.join(", ")}</p>
               </div>
             ))}

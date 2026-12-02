@@ -109,3 +109,54 @@ def classify_regime(sessions: object, start: datetime, end: datetime) -> str:
             return "UNKNOWN"
         live = True
     return "LIVE" if live else "NORMAL"
+
+
+def window_health(
+    source: dict[str, Any], *, regime: str, observed_backlog: int | None
+) -> dict[str, Any]:
+    from app.ai_core.shared_reads import digest
+
+    result: dict[str, Any] = {
+        "source": "MINISTORE_TERMINAL_PAYMENT_EVENTS",
+        "scope": "LOCAL_MOCK_TERMINAL_COHORT_SAME_WINDOW_REFUNDS",
+        "coverage": "INCOMPLETE",
+        "status": "UNKNOWN",
+        "regime": regime,
+        "payment_failure_rate": None,
+        "refund_payment_rate": None,
+    }
+    keys = ("terminal", "failed", "paid", "refunded_in_paid_cohort", "refund_activity_payments")
+    counts = [source.get(key) for key in keys]
+    if source.get("complete") is not True or any(
+        type(count) is not int or count < 0 for count in counts
+    ):
+        return result
+    terminal, failed, paid, refunded, activity = [int(source[key]) for key in keys]
+    if (
+        terminal != failed + paid
+        or refunded > min(paid, activity)
+        or any(not isinstance(source.get(key), str) for key in ("start", "end", "revision"))
+    ):
+        return result
+    rate = failed / terminal if terminal >= 10 else None
+    status = (
+        "UNKNOWN"
+        if regime == "UNKNOWN" or observed_backlog is None
+        else "MONITORING_LOW_VOLUME"
+        if rate is None
+        else "DEGRADED"
+        if rate >= 0.2 and observed_backlog > 0
+        else "OBSERVED"
+    )
+    return {
+        **result,
+        **dict(zip(keys, counts, strict=True)),
+        "coverage": "COMPLETE",
+        "status": status,
+        "start": source["start"],
+        "end": source["end"],
+        "observed_aged_backlog": observed_backlog,
+        "payment_failure_rate": rate,
+        "refund_payment_rate": refunded / paid if paid >= 10 else None,
+        "revision": digest((source["revision"], regime, observed_backlog)),
+    }

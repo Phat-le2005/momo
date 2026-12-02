@@ -18,7 +18,13 @@ from app.core.session import get_current_session
 from app.db.session import get_db
 from app.models import CommerceSourceBinding, DemoSession, MerchantWorkItem, SettlementImport
 from app.monitoring.caro_finance import ImportRequest, Movement, compare_batch, parse_import
-from app.monitoring.caro_workspace import ensure_work, list_work, transition, work_scope
+from app.monitoring.caro_workspace import (
+    commerce_impact,
+    ensure_work,
+    list_work,
+    transition,
+    work_scope,
+)
 from app.monitoring.service import build_connector_for_binding
 from app.supervisor.service import ensure_supervisor_state
 
@@ -263,4 +269,6 @@ def business_health(db: Db, current: Current) -> dict[str, Any]:
     if datetime.now(UTC) - binding.last_successful_scan_at > timedelta(seconds=fresh_for):
         return {"status": "UNKNOWN", "coverage": "STALE_SCAN"}
     health = coverage.get("caro_health")
-    return health if isinstance(health, dict) else {"status": "UNKNOWN", "coverage": "NOT_SCANNED"}
+    if not isinstance(health, dict):
+        return {"status": "UNKNOWN", "coverage": "NOT_SCANNED"}
+    return {**health, "impact": commerce_impact(db, binding)}

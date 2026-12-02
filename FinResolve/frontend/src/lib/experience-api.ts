@@ -341,6 +341,7 @@ export interface ExperienceAnalyticsTimeseriesResponse {
 }
 
 export interface ExperienceGuardianImpactResponse {
+  commerce?: CaroHealth["impact"];
   metadata: {
     source: string;
     session_id: string;
@@ -1339,7 +1340,18 @@ export type SettlementStatement = {
 type CaroHealth = {
   status: string; coverage: string; payment_failure_rate?: number | null;
   refund_payment_rate?: number | null; aged_unsynced_orders_or_payments?: number | null;
-  correlation_candidates?: { member_count: number; order_refs: string[] }[];
+  correlation_candidates?: { level: string; member_count: number; order_refs: string[] }[];
+  window?: {
+    status: string; coverage: string; regime: string; start?: string; end?: string;
+    payment_failure_rate?: number | null; refund_payment_rate?: number | null;
+    refund_activity_payments?: number; observed_aged_backlog?: number | null;
+  };
+  impact?: {
+    unique_affected_orders: number; unique_affected_payments: number;
+    unique_command_verified_orders: number; verified_observations: number;
+    work_items_by_state: Record<string, number>;
+    verified_observations_by_source: Record<string, number>;
+  };
 };
 
 export async function getMerchantOperations(token: string, signal: AbortSignal, offset: number) {

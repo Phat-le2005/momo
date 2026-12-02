@@ -558,7 +558,34 @@ def execute_recovery_command(
             if payload.order_id:
                 stmt = stmt.where(CommerceEvent.order_id == payload.order_id)
 
+            scoped_delivery = (
+                payload.expected_version is not None
+                and payload.order_id is None
+                and payload.payment_id is None
+            )
+            if scoped_delivery:
+                stmt = stmt.where(
+                    CommerceEvent.source_mode == "MOCK",
+                    EventOutbox.finresolve_mapped_type.is_not(None),
+                )
             rows = list(db.scalars(stmt.limit(25).with_for_update()).all())
+            if scoped_delivery:
+                from app.services.events import redelivery_revision
+
+                if (
+                    not payload.event_id
+                    or len(rows) != 1
+                    or rows[0].status != OutboxStatus.FAILED.value
+                    or rows[0].claim_token is not None
+                    or rows[0].target_finresolve_world_epoch != principal.world_epoch
+                    or redelivery_revision(rows[0]) != payload.expected_version
+                ):
+                    raise CommerceError(
+                        ErrorCode.CONFLICT,
+                        "OUTBOX_REVISION_CHANGED",
+                        status_code=409,
+                        details={"reason_code": "OUTBOX_REVISION_CHANGED"},
+                    )
             redelivered = 0
             for row in rows:
                 row.status = OutboxStatus.PENDING.value

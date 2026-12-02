@@ -25,6 +25,7 @@ OBJECTIVES = {
     "PAYMENT_SYNC_MISMATCH": "COMMERCE_PAYMENT_SYNC",
     "LATE_PAYMENT_ON_CANCELLED_ORDER": "COMMERCE_PAYMENT_REVIEW",
     "FINANCIAL_EVIDENCE_CONFLICT": "COMMERCE_PAYMENT_REVIEW",
+    "COMMERCE_COMPLAINT": "COMMERCE_PAYMENT_REVIEW",
 }
 
 
@@ -41,6 +42,8 @@ class CommercePin(BaseModel):
     payment_id: str
     anomaly_id: str
     occurrence: int = Field(ge=1)
+    complaint_id: str | None = None
+    complaint_revision: str | None = None
 
     def partition(self) -> tuple[str | int, ...]:
         return (
@@ -194,8 +197,17 @@ def source_pin(db: Session, case: Case, epoch: int) -> CommercePin | None:
         )
     ):
         return None
+    facts = obs.affected_entities_json or {}
+    complaint_id = facts.get("complaint_id") if obs.anomaly_type == "COMMERCE_COMPLAINT" else None
+    complaint_revision = facts.get("complaint_revision") if complaint_id else None
+    if obs.anomaly_type == "COMMERCE_COMPLAINT" and not (
+        isinstance(complaint_id, str) and isinstance(complaint_revision, str)
+    ):
+        return None
     return CommercePin(
         binding_id=binding.id,
+        complaint_id=complaint_id,
+        complaint_revision=complaint_revision,
         merchant_id=binding.merchant_id,
         commerce_session_id=binding.commerce_session_id,
         commerce_epoch=binding.commerce_world_epoch,
@@ -294,6 +306,15 @@ def fetch_snapshot(
     if timeout is not None:
         reader = reader.with_timeout(timeout)
     try:
+        if pin.complaint_id is not None:
+            selection = reader.get_complaint_candidates(pin.complaint_id)["data"]
+            if (
+                selection.get("identity") != "EXACT"
+                or selection.get("revision") != pin.complaint_revision
+                or selection.get("exact")
+                != {"order_id": pin.order_id, "payment_id": pin.payment_id}
+            ):
+                raise PermissionError("COMPLAINT_IDENTITY_REVISION_CHANGED")
         envelope = reader.get_investigation_snapshot(pin.payment_id)
         snapshot = CommerceSnapshot.model_validate_json(json.dumps(envelope["data"]))
     except (CommerceConnectorError, ValidationError) as error:

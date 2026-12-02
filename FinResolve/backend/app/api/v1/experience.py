@@ -1508,7 +1508,25 @@ def get_experience_guardian_impact(
         p95_idx = min(len(durations_ms) - 1, int(round(0.95 * (len(durations_ms) - 1))))
         p95_ms = durations_ms[p95_idx]
 
+    commerce: dict[str, Any] | None = None
+    settings = get_settings()
+    if settings.agent_commerce_adaptive_enabled:
+        from app.monitoring.caro_workspace import commerce_impact
+
+        binding = db.scalar(
+            select(CommerceSourceBinding).where(
+                CommerceSourceBinding.session_id == sid,
+                CommerceSourceBinding.world_epoch == epoch,
+                CommerceSourceBinding.merchant_id == settings.commerce_merchant_id,
+                CommerceSourceBinding.commerce_session_id == settings.commerce_session_id,
+                CommerceSourceBinding.is_enabled.is_(True),
+                CommerceSourceBinding.world_reset_required.is_(False),
+            )
+        )
+        if binding:
+            commerce = commerce_impact(db, binding)
     return {
+        **({"commerce": commerce} if commerce is not None else {}),
         "metadata": {
             "source": "FINRESOLVE_DETERMINISTIC_AUDIT_TABLES",
             "session_id": sid,

@@ -81,4 +81,13 @@ COMMERCE_ORDER_SYNC = RecoverySkill(
     LOCAL_ORDER_SYNC.required_preconditions,
     source_system="COMMERCE_HTTP",
 )
-DEFAULT_RECOVERY_SKILLS = RecoverySkillRegistry((LOCAL_ORDER_SYNC, COMMERCE_ORDER_SYNC))
+COMMERCE_REDELIVERY = RecoverySkill(
+    "COMMERCE_EVENT_REDELIVERY_V1",
+    "REQUEST_EVENT_REDELIVERY",
+    "MOCK",
+    frozenset({"exact_failed_outbox_revision", "scoped_inbox_event_missing"}),
+    source_system="COMMERCE_HTTP",
+)
+DEFAULT_RECOVERY_SKILLS = RecoverySkillRegistry(
+    (LOCAL_ORDER_SYNC, COMMERCE_ORDER_SYNC, COMMERCE_REDELIVERY)
+)

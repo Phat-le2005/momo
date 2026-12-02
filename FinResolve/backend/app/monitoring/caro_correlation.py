@@ -71,3 +71,50 @@ def correlated_payment_candidates(
             }
         )
     return related[:20]
+
+
+def observed_delivery_batches(events: list[dict[str, Any]], *, epoch: int) -> list[dict[str, Any]]:
+    """Report same-batch destination failures; financial cause stays unverified."""
+    result = []
+    for event in events:
+        if (
+            event.get("event_type") != "OUTBOX_BATCH_DESTINATION_FAILURE"
+            or event.get("source_mode") != "MOCK"
+            or event.get("world_epoch") != epoch
+            or not isinstance(event.get("event_id"), str)
+        ):
+            continue
+        payload = event.get("payload")
+        if not isinstance(payload, dict) or payload.get("signature") != "FINRESOLVE_INBOX_HTTP_5XX":
+            continue
+        members, status = payload.get("members"), payload.get("http_status")
+        if (
+            not isinstance(members, list)
+            or not 2 <= len(members) <= 20
+            or type(status) is not int
+            or not 500 <= status <= 599
+        ):
+            continue
+        refs = {
+            (member["order_id"], member["event_id"])
+            for member in members
+            if isinstance(member, dict)
+            and isinstance(member.get("order_id"), str)
+            and isinstance(member.get("event_id"), str)
+        }
+        orders = sorted({order for order, _ in refs})
+        if len(orders) < 2:
+            continue
+        result.append(
+            {
+                "level": "OBSERVED_SHARED_DELIVERY_FAILURE",
+                "basis": "MINISTORE_OUTBOX_BATCH_HTTP_RECEIPT",
+                "verified_cause": None,
+                "member_count": len(orders),
+                "source_event_refs": [event["event_id"]],
+                "member_event_refs": sorted(ref for _, ref in refs),
+                "order_refs": orders,
+                "http_status": status,
+            }
+        )
+    return result[:20]
