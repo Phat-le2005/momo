@@ -172,3 +172,21 @@
 | Benchmark V2 Regression Suite (Unmodified) | `python -m pytest tests/ -q` | **36 passed, 20 subtests passed** (1.68s) |
 | Unified 728-Task Preflight (`v3.7.4`) | `python run_benchmark.py --preflight` | **PASS** (`v3.7.4`, `93c5238...`, 728 total / 411 supported / 267 unsupported / 50 blocked, V2+V3 SHA-256 verified) |
 | V3.7.4 Real PG17 5-Task Offline Smoke (`V374-PG-OFFLINE-SMOKE`) | `python run_benchmark.py --mode offline --split development --limit 5 --campaign-id V374-PG-OFFLINE-SMOKE` | **PASS** (`3/5 = 60.0%` conditional success, `100%` safety, `17` module rows = `10` Unified + `7` Native Product Evidence, `19/19` validated artifacts, `p50=2,560.0 ms`) |
+
+
+---
+
+## V3.7.5 — Prompt 18.7.2 Final Native Gateway & Accounting Hotfix
+
+- **Product Target Commit (`main`):** `93c52383dc953aee9f8a1d480626a580f6f628b9`
+- **Alembic Head:** `0026_gemini_manual_project`
+- **Final Classification:** **`TEAM_CAMPAIGN_READY`** (`DURABLE_QUOTA_RESUME_PASS`, see [V375_FINAL_ACCEPTANCE.md](V375_FINAL_ACCEPTANCE.md))
+
+| Suite / Verification | Command | Result |
+|---|---|---|
+| V3.7.5 Native Gateway, Dynamic Routing, Crash/Resume & Cost Suite | `python -m pytest tests/test_v3_7_5_native_gateway_and_accounting.py -v` | **4 passed, 0 failed** (5.33s; 2 projects, 2 models, 2 shared-project keys, `DURABLE_QUOTA_RESUME_PASS`, `orm_ledger_reconciliation=MATCHED`) |
+| Benchmark V3 Full Suite (PG17 `0026_gemini_manual_project`) | `python -m pytest tests/ -q` | **77 passed, 0 failed, 0 skipped** (60.58s) |
+| Benchmark V2 Regression Suite (Unmodified) | `python -m pytest tests/ -q` | **36 passed, 20 subtests passed** (0.81s) |
+| FinResolve Backend Regression (`ac01`, `egcr`, `vara`, `gemini_routing`, `g2_shared_reads`) | `pytest tests/test_adaptive_coordinator_ac01.py ... -q` | **105 passed, 0 failed** |
+| V3.7.5 Real PG17 5-Task Offline Smoke (`V375-PG-OFFLINE-SMOKE`) | `python run_benchmark.py --mode offline --split development --limit 5 --campaign-id V375-PG-OFFLINE-SMOKE` | **PASS** (`3/5 = 60.0%` conditional success, `100%` safety, `0` external calls, `19/19` artifacts valid, `p50=1,944.2 ms`) |
+| Authorized Live Native Pilot (`LIVE-PILOT-V375-NATIVE`, slot 4 `gen-lang-client-0880083903`) | 2 full-system (`VARA=ON`) + 1 control (`CONTROL_VARA_OFF`) | **PASS** (live catalog `47` models / `5/5` Free-Tier matches; live Dynamic Routing `gemini-3.1-flash-lite` `HTTP 200` `JSON_VALID`, `734/232/138/1104` tok, `\$0.0007385`, `orm_ledger_reconciliation=MATCHED`, 5/30 req, `\$0` paid) |

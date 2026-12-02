@@ -1,11 +1,11 @@
-# FinResolve Final Evaluation Report — Judge-Ready Evidence (`v3.7.4`)
+# FinResolve Final Evaluation Report — Judge-Ready Evidence (`v3.7.5`)
 
 - **Repository:** `https://github.com/Phat-le2005/momo`
 - **Branch:** `research/benchmark-v3-2-agentic-ai-evaluation`
 - **Product Target Commit (`main`):** `93c52383dc953aee9f8a1d480626a580f6f628b9` (PR #9 — Dynamic Model Routing, Adaptive Thinking, Gemini Gateway Reliability, Project-based Quota, HTTP Connection Pool, Bounded Evidence Review, Shared Reads SQL Optimization, Alembic head `0026_gemini_manual_project`)
-- **Benchmark Version:** `v3.7.4` (`oracle_v3.7.4`, `metrics_version = v3.7.4`, unified product pricebook `product-pricebook-2026-12-02`)
+- **Benchmark Version:** `v3.7.5` (`oracle_v3.7.5`, `metrics_version = v3.7.5`, unified product pricebook `product-pricebook-2026-12-02`)
 - **Runtime Profile:** `FINRESOLVE_FULL_EVALUATION_PROFILE` (`adaptive_coordinator_enabled=True`, `agent_egcr_enabled=True`, `agent_reasoning_admission_enabled=True`, `agent_parallel_tools_enabled=True`, `agent_shared_reads_enabled=True`, `gemini_gateway_enabled=True`, `source_mode=MOCK`, disposable PostgreSQL 17.11, Alembic `0026_gemini_manual_project`)
-- **Handoff Status:** **`MAIN_SYNC_READY_FOR_TEAM_HANDOFF`** | **Live Status:** **`LIVE_PILOT_PARTIAL`** (5-task live pilot `LIVE-PILOT-V373-G31FL-DEV5` verified on `4c4abbe` + `V374-PG-OFFLINE-SMOKE` verified on `93c5238`; full live campaign on `93c5238` ready for teammates)
+- **Handoff Status:** **`TEAM_CAMPAIGN_READY`** (see [V375_FINAL_ACCEPTANCE.md](V375_FINAL_ACCEPTANCE.md))
 - **Merge Status:** **`NOT_MERGED`**
 
 > **Nguyên tắc tách bạch nguồn bằng chứng (Anti-Conflation Policy):**

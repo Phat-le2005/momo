@@ -1,9 +1,10 @@
-# Hướng dẫn nhanh chạy FinResolve Unified Live Benchmark `v3.7.4` (Windows & Linux)
+# Hướng dẫn nhanh chạy FinResolve Unified Live Benchmark `v3.7.5` (Windows & Linux)
 
-Tài liệu này giúp đồng đội pull repository, thiết lập môi trường (đồng bộ với `main` `93c5238` và Alembic head `0026_gemini_manual_project`), cấu hình Gemini Free Tier local và chạy benchmark 728 nhiệm vụ mà không cần chỉnh sửa mã nguồn.
+Tài liệu này giúp đồng đội pull repository, thiết lập môi trường (đồng bộ với `main` `93c5238` và Alembic head `0026_gemini_manual_project`), cấu hình Native Gemini Gateway Free Tier local (từ mẫu không chứa secret [`.env.gemini.example`](.env.gemini.example)) và chạy benchmark 728 nhiệm vụ mà không cần chỉnh sửa mã nguồn.
 
+- **Hướng dẫn bàn giao đầy đủ 23 mục cho AI Agent / Đồng đội:** [README_AGENT_HANDOFF.md](README_AGENT_HANDOFF.md)
+- **Báo cáo nghiệm thu cuối cùng (`TEAM_CAMPAIGN_READY`):** [reports/V375_FINAL_ACCEPTANCE.md](reports/V375_FINAL_ACCEPTANCE.md)
 - **Báo cáo tổng hợp 3 phần (Unified Benchmark / Native Product Experiments / Historical Ablations):** [reports/FINRESOLVE_FINAL_EVALUATION.md](reports/FINRESOLVE_FINAL_EVALUATION.md)
-- **Hướng dẫn bàn giao chi tiết:** [README_AGENT_HANDOFF.md](README_AGENT_HANDOFF.md)
 
 ---
 
