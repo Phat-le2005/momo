@@ -502,7 +502,11 @@ class CurrentProductRuntimeAdapter:
         gemini_env_path: Path | None = None,
         allow_unmapped_discovery: bool = False,
         allow_key_only: bool = False,
+        evaluation_arm: str = "V6",
     ) -> None:
+        if evaluation_arm not in {"V0", "V1", "V6"}:
+            raise ValueError("UNSUPPORTED_MATCHED_EVALUATION_ARM")
+        self.evaluation_arm = evaluation_arm
         self.provider_mode = provider_mode
         self.live_gateway = live_gateway
         self.model_id = model_id
@@ -674,6 +678,15 @@ class CurrentProductRuntimeAdapter:
         settings.agent_parallel_tools_enabled = True
         settings.agent_egcr_enabled = bool(self.egcr_enabled)
         settings.agent_reasoning_admission_enabled = bool(self.vara_enabled)
+        if self.evaluation_arm in {"V0", "V1"}:
+            settings.adaptive_coordinator_enabled = False
+            settings.agent_specialist_b1_enabled = False
+            settings.agent_shared_reads_enabled = False
+            settings.agent_parallel_tools_enabled = False
+            settings.agent_egcr_enabled = False
+            settings.agent_reasoning_admission_enabled = False
+            settings.gemini_dynamic_routing_enabled = False
+            settings.gemini_gateway_enabled = self.evaluation_arm == "V1"
 
         world = _load_isolated_world(record.initial_world_ref)
         (
@@ -1341,7 +1354,7 @@ class CurrentProductRuntimeAdapter:
 
             # Offline mock mode seeds synthetic gemini-test-fast account; LIVE mode uses native
             # product gateway & Dynamic Model Routing without injecting gemini-test-fast (Section 5.1-5.2)
-            if self.provider_mode != "LIVE_FREE_ONLY":
+            if self.provider_mode != "LIVE_FREE_ONLY" and self.evaluation_arm != "V0":
                 _seed_gateway_account(client, project)
 
             # Enqueue via ACTUAL FinResolve entrypoint
@@ -1355,7 +1368,7 @@ class CurrentProductRuntimeAdapter:
             sandbox_approval_ok = bool(
                 self.allow_demo_approval_for_proposals or seed_scenario.get("world_has_approval_grant")
             )
-            if sandbox_approval_ok:
+            if sandbox_approval_ok and self.evaluation_arm == "V6":
                 route_res = client.post(f"/api/v1/incidents/{incident_id}/taskforce", headers=auth)
                 route_header = route_res.headers.get("X-Incident-Route", "UNKNOWN")
             else:
@@ -1381,7 +1394,11 @@ class CurrentProductRuntimeAdapter:
                     )
                 else:
                     native_route_status = "NO_VERIFIED_ROUTE:MISSING_ENV_PROJECT_MAPPING"
-            prod_adapter = ManagedGeminiAdapter(settings, transport_client)
+            prod_adapter = (
+                model_adapter.DeterministicDemoAdapter()
+                if self.evaluation_arm == "V0"
+                else ManagedGeminiAdapter(settings, transport_client)
+            )
             orig_egcr = egcr_reasoning.get_model_adapter
             orig_ai = adaptive_integration.get_model_adapter
             orig_ma = model_adapter.get_model_adapter
@@ -1627,6 +1644,28 @@ class CurrentProductRuntimeAdapter:
                         if isinstance(item, dict) and item.get("tool")
                     }
                 )
+                legacy_completion = {}
+                if self.evaluation_arm in {"V0", "V1"}:
+                    from app.models import CaseEvent, Evidence
+
+                    case_reads = db.scalars(
+                        select(Evidence).where(
+                            Evidence.session_id == session_id, Evidence.case_id == case_id,
+                        )
+                    ).all()
+                    observed_tools = sorted(set(observed_tools) | {
+                        event.payload_json["tool_name"]
+                        for event in case_reads
+                        if isinstance((event.payload_json or {}).get("tool_name"), str)
+                    })
+                    done = db.scalar(
+                        select(CaseEvent).where(
+                            CaseEvent.session_id == session_id,
+                            CaseEvent.case_id == case_id,
+                            CaseEvent.type == "INVESTIGATION_COMPLETED",
+                        ).order_by(CaseEvent.created_at.desc()).limit(1)
+                    )
+                    legacy_completion = dict(done.payload_json or {}) if done else {}
                 # Actual routed agents from persisted AgentTask.role (never hardcoded!)
                 routed_agents = sorted({str(t.role) for t in all_tasks if t.role})
 
@@ -1676,7 +1715,9 @@ class CurrentProductRuntimeAdapter:
                 # Determine actual terminal outcome preserving ALL 7 raw product states (Prompt 19.0 Section 5)
                 root_status = str(getattr(root, "state", "UNKNOWN")).upper() if root is not None else "UNKNOWN"
                 case_disposition = str(getattr(final_case, "state", "UNKNOWN")).upper() if final_case is not None else "UNKNOWN"
-                stop_reason = str(root_receipt.get("stop_reason") or "").upper()
+                stop_reason = str(
+                    root_receipt.get("stop_reason") or legacy_completion.get("stop_reason") or ""
+                ).upper()
                 explicit_stop_outcomes = {
                     "WAITING_EVIDENCE",
                     "WAITING_APPROVAL",
@@ -1712,6 +1753,15 @@ class CurrentProductRuntimeAdapter:
                     terminal_outcome = "REVIEW_REQUIRED"
                 else:
                     terminal_outcome = "INCOMPLETE"
+
+                if self.evaluation_arm in {"V0", "V1"} and legacy_completion and not exec_error:
+                    # The classic case runtime records completion on the Case, not on an AgentTask.
+                    reached_terminal = case_disposition in {
+                        "RESOLVED", "NO_ACTION", "CLOSED", "ESCALATED",
+                        "WAITING_EVIDENCE", "WAITING_APPROVAL", "REVIEW_REQUIRED",
+                    }
+                    if reached_terminal:
+                        terminal_outcome = case_disposition
 
                 terminal_state_breakdown = {
                     "agent_task_state": root_status,
@@ -1863,6 +1913,9 @@ class CurrentProductRuntimeAdapter:
                     "cached_tokens": cached_tok,
                     "vara_reasoning_admission": vara_admission_receipt,
                     "stop_reason": stop_reason or None,
+                    "evaluation_arm": self.evaluation_arm,
+                    "legacy_model_mode": legacy_completion.get("model_mode"),
+                    "legacy_adapter_name": legacy_completion.get("adapter_name"),
                     "actual_runtime_flags": {
                         "adaptive_coordinator_enabled": bool(settings.adaptive_coordinator_enabled),
                         "agent_egcr_enabled": bool(settings.agent_egcr_enabled),

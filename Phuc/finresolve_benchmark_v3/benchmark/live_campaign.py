@@ -415,8 +415,13 @@ def run_unified_campaign(
     gemini_env_path: Path | None = None,
     allow_unmapped_discovery: bool = False,
     allow_key_only: bool = False,
+    evaluation_arm: str = "V6",
 ) -> dict[str, Any]:
     """Run or resume a unified FINRESOLVE_CURRENT_LIVE benchmark campaign."""
+    if evaluation_arm not in {"V0", "V1", "V6"}:
+        raise ValueError("UNSUPPORTED_MATCHED_EVALUATION_ARM")
+    if evaluation_arm == "V0" and provider_mode != "OFFLINE_MOCK_SMOKE":
+        raise ValueError("RULES_ARM_REQUIRES_OFFLINE_PROVIDER")
     if int(concurrency) != 1:
         raise ValueError(
             f"CONCURRENCY_UNSUPPORTED_WITH_GLOBAL_ADAPTER_PATCHING: requested concurrency={concurrency}; "
@@ -450,6 +455,7 @@ def run_unified_campaign(
         model_config={"model_id": model_id},
         dataset_meta=catalog_meta,
     )
+    prov_manifest["evaluation_arm"] = evaluation_arm
     (camp_dir / "provenance_manifest.json").write_text(
         json.dumps(prov_manifest, indent=2, ensure_ascii=False), encoding="utf-8"
     )
@@ -477,6 +483,7 @@ def run_unified_campaign(
         gemini_env_path=gemini_env_path,
         allow_unmapped_discovery=allow_unmapped_discovery,
         allow_key_only=allow_key_only,
+        evaluation_arm=evaluation_arm,
     )
 
     cfg_hash = hashlib.sha256(
@@ -484,6 +491,7 @@ def run_unified_campaign(
             {
                 "dataset": dataset,
                 "split": split,
+                **({"evaluation_arm": evaluation_arm} if evaluation_arm != "V6" else {}),
                 "provider_mode": provider_mode,
                 "model_id": model_id,
                 "concurrency": concurrency,
