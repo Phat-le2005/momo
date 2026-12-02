@@ -45,7 +45,7 @@ jobs:
       - name: Install backend & benchmark dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e "FinResolve/backend[dev]" matplotlib
+          pip install -e "FinResolve/backend[dev]" -r Phuc/finresolve_benchmark_v3/requirements.txt
       - name: Migrate CI PostgreSQL test database to Alembic head
         working-directory: FinResolve/backend
         run: python -m alembic upgrade head

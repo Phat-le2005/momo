@@ -1,11 +1,11 @@
-"""Unified Version & Provenance Contract for FinResolve Benchmark V3.7.0."""
+"""Unified Version & Provenance Contract for FinResolve Benchmark V3.7.1."""
 
 from __future__ import annotations
 
-BENCHMARK_VERSION = "v3.7.0"
-ORACLE_VERSION = "oracle_v3.7.0"
-METRICS_VERSION = "v3.7.0"
-TELEMETRY_SCHEMA_VERSION = "span_v1.4.0"
+BENCHMARK_VERSION = "v3.7.1"
+ORACLE_VERSION = "oracle_v3.7.1"
+METRICS_VERSION = "v3.7.1"
+TELEMETRY_SCHEMA_VERSION = "span_v1.4.1"
 DATASET_VERSION = "finresolve_benchmark_v3.2.0"
 PRODUCT_TARGET_COMMIT = "4c4abbeb53b308aa594e925a18de1c66316a344e"
 PRICEBOOK_VERSION = "gemini-ref-2026-12-02"
@@ -22,4 +22,5 @@ VERSION_HISTORY = (
     "v3.6.1 (pre-merge hardening; superseded by v3.6.2 hotfix for CI python -m pytest, independent runtime receipt extraction, zero hardcoded merge gates, and all live paths fail-closed)",
     "v3.6.2 (final pre-merge hotfix: GitHub CI python -m pytest + PG17, strict receipt-only TrustedEvidenceRegistry + actual Approval/ActionExecution verification, zero hardcoded M01..M12 gates, all benchmark live paths disabled fail-closed)",
     "v3.7.0 (unified 728-task FINRESOLVE_CURRENT_LIVE benchmark: actual V2+V3 task registry, capability matrix, authorized Gemini Free-Tier Live Gateway, quota-aware persistent ledger, SQLite checkpoint/resume, hardened Oracle, comprehensive AI metrics, cross-platform setup & launcher)",
+    "v3.7.1 (real PostgreSQL product runtime replacing synthetic adapter, real Gemini response consumed by product reasoning loop, ledger-restored QuotaGuard + model-specific pricebook, M01-M10 telemetry & targeted paired evaluations, CI jsonschema fix)",
 )

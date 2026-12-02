@@ -34,7 +34,7 @@ from benchmark.version import BENCHMARK_VERSION, PRODUCT_TARGET_COMMIT
 
 
 def _check_dependencies() -> dict[str, bool]:
-    pkgs = ("pytest", "httpx", "pydantic", "matplotlib")
+    pkgs = ("pytest", "httpx", "pydantic", "matplotlib", "jsonschema")
     out: dict[str, bool] = {}
     for p in pkgs:
         try:
@@ -62,7 +62,7 @@ def _check_git_repo() -> dict[str, Any]:
 
 def run_setup(*, auto_generate_v2: bool = True, run_smoke: bool = True) -> dict[str, Any]:
     py_ver = sys.version_info
-    py_ok = py_ver >= (3, 11)
+    py_ok = py_ver >= (3, 12)
     deps = _check_dependencies()
     git_info = _check_git_repo()
     docker_ok = shutil.which("docker") is not None
