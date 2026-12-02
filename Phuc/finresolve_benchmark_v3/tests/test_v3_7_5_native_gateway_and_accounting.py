@@ -72,6 +72,10 @@ def test_key_only_runner_uses_native_pool_without_campaign_request_cap(
 
     def handle(request: httpx.Request) -> httpx.Response:
         calls.append(request.extensions["timeout"]["read"])
+        if len(calls) == 2:
+            return httpx.Response(
+                429, headers={"Retry-After": "60"}, json={"error": {"message": "daily quota"}}
+            )
         return httpx.Response(200, json={"usageMetadata": {
             "promptTokenCount": 1, "candidatesTokenCount": 2, "thoughtsTokenCount": 3,
         }})
@@ -84,13 +88,17 @@ def test_key_only_runner_uses_native_pool_without_campaign_request_cap(
             gateway, campaign_id="test", task_id="task", trial_id="trial",
         )
         with httpx.Client(transport=transport) as client:
-            response = client.post(
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent",
-                headers={"x-goog-api-key": "synthetic-test-key"}, json={}, timeout=0.5,
-            )
+            endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent"
+            headers = {"x-goog-api-key": "synthetic-test-key"}
+            response = client.post(endpoint, headers=headers, json={}, timeout=0.5)
+            daily_limit = client.post(endpoint, headers=headers, json={}, timeout=0.5)
     assert response.status_code == 200
-    assert len(calls) == 1 and 0 < calls[0] <= 0.5
-    assert ledger.load_entries()[0]["thinking_tokens"] == 3
+    assert daily_limit.status_code == 429 and daily_limit.headers["Retry-After"] == "60"
+    assert gateway.quota_exhausted_reason == "PROVIDER_HTTP_429_DAILY_QUOTA_EXHAUSTED"
+    assert len(calls) == 2 and all(0 < timeout <= 0.5 for timeout in calls)
+    entries = ledger.load_entries()
+    assert entries[0]["thinking_tokens"] == 3
+    assert entries[1]["retry_reason"] == "DAILY_QUOTA_EXHAUSTED"
 
 
 def _pg_admin_url() -> str:

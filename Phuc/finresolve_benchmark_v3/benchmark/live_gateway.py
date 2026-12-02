@@ -1404,6 +1404,7 @@ class AuthorizedGeminiLiveGateway:
             project_id=project_id or self.auth.project_scope,
             model_id=actual_model_id,
         )
+        quota_error = classify_http_429(resp.text, dict(resp.headers)) if resp.status_code == 429 else None
         est_cost, _ = estimate_model_cost_usd(
             actual_model_id,
             input_tokens=in_tok,
@@ -1433,7 +1434,7 @@ class AuthorizedGeminiLiveGateway:
                 output_tokens=out_tok,
                 total_tokens=tot_tok,
                 latency_ms=latency_ms,
-                retry_reason=classify_http_429(resp.text, dict(resp.headers)) if resp.status_code == 429 else None,
+                retry_reason=quota_error,
                 usage_status=usage_status,
                 estimated_cost=est_cost,
                 billing_status="FREE_TIER_STATUS_OPERATOR_DECLARED",
@@ -1442,7 +1443,8 @@ class AuthorizedGeminiLiveGateway:
             ),
             quota_snapshot=q_snap,
         )
-        if resp.status_code == 429 and classify_http_429(resp.text, dict(resp.headers)) == "DAILY_QUOTA_EXHAUSTED":
+        if quota_error == "DAILY_QUOTA_EXHAUSTED":
             self.quota_exhausted_reason = "PROVIDER_HTTP_429_DAILY_QUOTA_EXHAUSTED"
-            raise DailyQuotaExhaustedError(self.quota_exhausted_reason)
+            if not self.auth.native_key_only_mode:
+                raise DailyQuotaExhaustedError(self.quota_exhausted_reason)
         return resp
