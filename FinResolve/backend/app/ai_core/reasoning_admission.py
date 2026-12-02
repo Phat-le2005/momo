@@ -339,6 +339,96 @@ def assess_resolution(
                 choices=authorized,
             )
         return decision(ResolutionMode.REVIEW, "RESIDUAL_CAPABILITY_UNAVAILABLE")
+
+    # Prompt 22.0 Phase 2 & 5: Generalized Evidence-Driven Reasoning Admission & Bounded Replanning.
+    # Triggered strictly by unresolved knowledge state + unexplored authorized capabilities + budget,
+    # NEVER on clear deterministic cases (NO_ACTION / action_ready) and NEVER by task_id/ground truth.
+    settings = get_settings()
+    if settings.agent_generalized_reasoning_enabled and state["finance"] is not None:
+        diag_codes = ("INSPECT_DELIVERY_HISTORY", "INSPECT_REFUND_EXPOSURE")
+        registered = {code: _read_node(code) for code in diag_codes}
+        unexplored = {
+            code: node
+            for code, node in registered.items()
+            if node.name not in seen
+            and node.tool not in knowledge.facts
+            and permits_shadow_read(ShadowRole(node.role), ShadowRead(node.tool))
+        }
+        # First, if a validated Gemini reasoning turn already proposed an unexplored authorized read, dispatch it!
+        if state["requests"]:
+            requested = tuple(
+                unexplored[code]
+                for code in sorted(unexplored.keys() & state["requests"].keys())
+            )
+            if requested:
+                return decision(
+                    ResolutionMode.READ,
+                    "VALIDATED_DIAGNOSTIC_HANDOFF",
+                    (requested[0],),
+                )
+        # Otherwise, if unresolved evidence remains AND unexplored authorized read capabilities exist:
+        unresolved_problem = hard_block or any(
+            o.state in {"UNAVAILABLE", "CONFLICT", "MISSING"} for o in assessment.obligations
+        )
+        if unresolved_problem and unexplored and read_capacity:
+            gen_tasks = [
+                (name, t) for name, t in children.items() if name.startswith("generalized_reason_r")
+            ]
+            gen_rounds = len(gen_tasks)
+            max_rounds = (
+                settings.agent_max_reasoning_rounds
+                if settings.agent_dynamic_replanning_enabled
+                else 1
+            )
+            prior_digests = {
+                str(
+                    (t.adaptive_receipt or {}).get("state_digest")
+                    or ((t.adaptive_receipt or {}).get("egcr_delta") or {}).get("state_digest")
+                    or ""
+                )
+                for name, t in gen_tasks
+                if name != dispatching
+            }
+            already_reasoned_this_state = state["digest"] in prior_digests
+            authorized = frozenset(unexplored.keys())
+            if model_available and gen_rounds < max_rounds and not already_reasoned_this_state:
+                round_idx = gen_rounds + 1 if not dispatching else gen_rounds
+                node_name = dispatching or f"generalized_reason_r{round_idx}"
+                admission = digest(
+                    (
+                        "generalized-v22",
+                        contract.objective_code,
+                        contract.objective_revision,
+                        node_name,
+                        contract.source_revision,
+                        state["digest"],
+                        sorted(authorized),
+                    )
+                )
+                return decision(
+                    ResolutionMode.REASON,
+                    "GENERALIZED_EVIDENCE_DRIVEN_ADMISSION",
+                    (
+                        CooperativeRead(
+                            name=node_name,
+                            role=ShadowRole.LEAD,
+                            kind="REASON",
+                            tool=ShadowRead.ORDER,
+                            alternative=ShadowRead.PAYMENT,
+                            admission_id=admission,
+                            obligation=node_name,
+                            capability_version=1,
+                        ),
+                    ),
+                    choices=authorized,
+                    score=len(authorized),
+                )
+            if not model_available:
+                return decision(
+                    ResolutionMode.REVIEW if hard_block else ResolutionMode.WAIT,
+                    "GENERALIZED_REASONING_MODEL_UNAVAILABLE",
+                )
+
     if hard_block:
         return decision(
             ResolutionMode.REVIEW, "KNOWN_CONFLICT_REVIEW" if hard_conflict else "REVIEW_REQUIRED"

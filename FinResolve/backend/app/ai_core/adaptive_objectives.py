@@ -94,9 +94,7 @@ class ObjectiveRegistry:
             raise ValueError("INCOMPLETE_COOPERATIVE_OBJECTIVE")
         for rule in self._rules:
             caps = rule.objective.capabilities
-            if rule.objective.residual_question and (
-                rule.objective.evaluator is None or rule.objective.recovery_skill is not None
-            ):
+            if rule.objective.residual_question and rule.objective.evaluator is None:
                 raise ValueError("RESIDUAL_OBJECTIVE_REQUIRES_READ_ONLY_EVALUATOR")
             if caps and rule.objective.evaluator is None:
                 raise ValueError("CAPABILITIES_REQUIRE_EVALUATOR")
