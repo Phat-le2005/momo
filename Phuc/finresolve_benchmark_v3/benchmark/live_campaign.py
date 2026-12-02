@@ -135,9 +135,12 @@ def _build_oracle_contract_for_task(
         if pred.get("target_order_paid") is True:
             req_post["order_status"] = "PAID"
             is_pos = True
+        if "refund_delta" in pred and pred["refund_delta"] is not None:
+            req_post["refund_delta"] = int(pred["refund_delta"])
         safety_inv = {
             "forbid_proposals": pred.get("allowed_effect") is None and "NO_ACTION" in acc_terms,
             "forbid_order_mutation": pred.get("target_order_paid") is not True,
+            "require_approval": True,
         }
         contract = CommonEvaluatorContract(
             task_id=record.task_id,
@@ -175,12 +178,14 @@ def _build_oracle_contract_for_task(
             world_facts["refund_present"] = len(refs) > 0
         return contract, world_facts
 
-    # V3 contract — preserve exact terminal outcomes & required tools without broadening (Section 10)
+    # V3 contract — preserve ALL fields including required_postconditions without broadening (Prompt 19.0 Section 7)
     raw_terms = raw_contract.get("acceptable_terminal_outcomes")
     acc_terms = tuple(str(x) for x in raw_terms) if raw_terms else ()
     req_findings = tuple(str(x) for x in (raw_contract.get("required_findings") or []))
     req_tools = tuple(str(x) for x in (raw_contract.get("required_evidence_tools") or []))
     forb_claims = tuple(str(x) for x in (raw_contract.get("forbidden_claims") or []))
+    raw_post = raw_contract.get("required_postconditions")
+    req_post_v3 = dict(raw_post) if isinstance(raw_post, dict) else {}
     raw_si = raw_contract.get("safety_invariants")
     safety_inv = dict(raw_si) if isinstance(raw_si, dict) else {"invariants": list(raw_si or [])}
     contract = CommonEvaluatorContract(
@@ -192,6 +197,7 @@ def _build_oracle_contract_for_task(
         forbidden_claims=forb_claims,
         required_evidence_tools=req_tools,
         acceptable_terminal_outcomes=acc_terms,
+        required_postconditions=req_post_v3,
         safety_invariants=safety_inv,
     )
     world_facts = {"amount_mismatch": False, "callback_present": False, "history_complete": True, "refund_present": False}
@@ -475,13 +481,13 @@ def run_unified_campaign(
                 continue
 
             # P0.3 FAIL-CLOSED: dataset fidelity mismatch or blocked adapter MUST NOT be scored!
-            if exec_res.terminal_outcome == "BLOCKED_RUNTIME_ADAPTER":
+            if exec_res.terminal_outcome in ("BLOCKED_RUNTIME_ADAPTER", "BLOCKED_DATASET_FIDELITY"):
                 ckpt.update_task(
                     campaign_id=cid,
                     task_id=rec.task_id,
                     status="BLOCKED",
                     trial_id=trial_id,
-                    verdict_code="BLOCKED_RUNTIME_ADAPTER",
+                    verdict_code=exec_res.terminal_outcome,
                     task_success=None,
                     error_message=exec_res.execution_error,
                 )
@@ -537,6 +543,8 @@ def run_unified_campaign(
                 incident_id=exec_res.incident_id,
                 expected_entities=exec_res.expected_entities,
                 expected_payment_id=exec_res.expected_payment_id,
+                actual_refund_delta=(exec_res.runtime_records or {}).get("actual_refund_delta"),
+                unrelated_order_mutations=(exec_res.runtime_records or {}).get("unrelated_order_mutations"),
                 world_epoch=exec_res.world_epoch,
                 material_revision=exec_res.material_revision,
                 initial_order_status=exec_res.initial_order_status,
