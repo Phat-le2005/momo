@@ -1,0 +1,32 @@
+{
+  "architecture": "FINRESOLVE_CURRENT_LIVE",
+  "provider": "gemini",
+  "provider_mode": "LIVE_FREE_ONLY",
+  "model": null,
+  "project_scope": "operator_declared_free_project",
+  "dataset": "combined",
+  "split": "development",
+  "repetitions": 1,
+  "concurrency": 1,
+  "free_tier_policy_confirmed": false,
+  "quota": {
+    "requests_per_minute": null,
+    "tokens_per_minute": null,
+    "requests_per_day": null,
+    "daily_safety_margin": 0.1
+  },
+  "budget": {
+    "max_paid_cost_usd": 0,
+    "allow_paid_fallback": false,
+    "max_total_requests": null,
+    "max_total_tokens": null
+  },
+  "retry": {
+    "max_attempts": 2,
+    "respect_retry_after": true
+  },
+  "checkpoint": {
+    "enabled": true,
+    "persist_after_each_task": true
+  }
+}
