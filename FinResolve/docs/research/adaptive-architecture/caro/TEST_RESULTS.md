@@ -60,3 +60,18 @@ FinResolve 25 test tập trung và MiniStore 8 test tập trung đạt, ngoài v
 Actions trên đúng SHA triển khai hoàn tất. FinResolve CI đạt 5/5 job. Runtime Acceptance đạt 2/2 cấu hình B1 on/off với CARO-off. Các kết quả Compose CARO-on được kiểm chứng riêng như bảng trên.
 
 Phép thử thêm cho UNKNOWN-after-dispatch trên bộ dữ liệu đã tích lũy bị giữ ở bước enqueue do giới hạn Case. Không ghi nhận lần đó như một lệnh đã gửi hay một lần đối soát UNKNOWN thành công. Thử đối chứng refund theo cửa sổ Compose bị dừng khi fixture hết tồn kho. Test PostgreSQL vẫn xác nhận phép phân biệt số refund theo thời gian với tỷ lệ theo cohort.
+
+
+## Nghiệm thu critical path
+
+Candidate `d3bb5bd65f87c42675b6ca4b4229d5294ca36efc`. [CI 5/5](https://github.com/Phat-le2005/momo/actions/runs/46819350806) · [Runtime Acceptance 2/2, B1 on/off](https://github.com/Phat-le2005/momo/actions/runs/46819355510). Runtime workflow kiểm tra cấu hình CARO-off mặc định. Các journey bên dưới chạy với CARO-on và fixture riêng.
+
+| Journey | Bằng chứng |
+| --- | --- |
+| J-D | Batch MiniStore trả 503 cho 3 đơn. Hai đối chứng trả 202 và không vào nhóm. Một lượt đọc vật lý, ba lượt đọc logic và hai cache hit. Cả ba Case dùng Commerce v4; hai sync được xác minh, một dừng ở REVIEW_REQUIRED vì refund exposure. Chromium hiển thị nhóm PARTIAL và từng kết quả. |
+| J-F | LIVE khỏe 0/15 thất bại, backlog 0. LIVE suy giảm 9/12 và backlog 3 tạo work OPEN. Refund activity 2→3 khi mẫu tăng 10→15, tỷ lệ giữ 20%. Mẫu nhỏ/rỗng và thiếu G1 ledger để trống. Chromium xác minh Reports hiển thị tổng VND dedup và trạng thái nguồn. |
+| J-G | Receiver xử lý đúng một POST trước lỗi transport do fixture tạo. UNKNOWN được đối soát qua một status GET và independent read-back; order tăng đúng một revision. Refund drift tạo một yêu cầu và 0 giao dịch hoàn. Receiver từ chối 409, order version giữ nguyên. |
+
+FinResolve 56 test đạt trên PostgreSQL, gồm hồi quy C02 có G1 mock và G2. Test impact chạy lại đạt. Sau khi tách contract nội bộ, bộ Prompt 17 và G2 đạt 43 test, đồng thời J-D chạy lại đạt trên fixture mới. MiniStore 8 test đạt cùng Alembic, gồm 201 refund rows qua hai trang. Ruff, mypy hai backend và Next.js build đạt. Hồi quy Compose J-A/J-C/J-E kiểm chứng sync v4, trạng thái công việc sau read-back và đối soát −200 VND về 0. Hai lượt CI tiền nhiệm phát hiện lỗi định dạng callback và capability nội bộ xuất hiện trong danh sách benchmark công khai. Candidate cuối dùng task do server tạo với contract riêng. Hai workflow đã chạy lại trên đúng SHA.
+
+Harness `FinResolve/infra/caro_batch_acceptance.py` có hai pha seed/proof, chạy với `PYTHONPATH=/app` khi mount tệp ngoài thư mục app. Harness `caro_recovery_acceptance.py` chạy mỗi mode unknown/drift trong Compose riêng. Harness `caro_report_acceptance.py` dùng hai database độc lập và các cửa sổ LOCAL_MOCK riêng. Tất cả phép thử dùng mạng nội bộ và provider mô phỏng.

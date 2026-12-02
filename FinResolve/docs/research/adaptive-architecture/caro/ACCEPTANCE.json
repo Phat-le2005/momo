@@ -1,6 +1,6 @@
 {
   "task_id": "CARO",
-  "decision": "CARO_PARTIAL",
+  "decision": "CARO_DEV_READY",
   "scope": "Isolated MiniStore Commerce HTTP + independent FinResolve and MiniStore PostgreSQL; LOCAL_MOCK; authorized controlled demo; synthetic/merchant-imported reconciliation only; no live/deploy",
   "planned_base_main_sha": "4c4abbeb53b308aa594e925a18de1c66316a344e",
   "actual_base_main_sha": "4c4abbeb53b308aa594e925a18de1c66316a344e",
@@ -19,17 +19,17 @@
   "historical_acceptance_unchanged": true,
   "candidate": {
     "branch": "research/caro-commerce-operations-v1",
-    "implementation_sha": "1ad2046f458bd8cbdf9c002641c49803f1f38515",
+    "implementation_sha": "d3bb5bd65f87c42675b6ca4b4229d5294ca36efc",
     "docs_only_diff_verified": true,
-    "ci_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46785372413",
-    "ci_head_sha": "1ad2046f458bd8cbdf9c002641c49803f1f38515",
-    "ci_conclusion": "success",
-    "runtime_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46785377278",
-    "runtime_head_sha": "1ad2046f458bd8cbdf9c002641c49803f1f38515",
-    "runtime_conclusion": "success",
+    "ci_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46819350806",
+    "ci_head_sha": "d3bb5bd65f87c42675b6ca4b4229d5294ca36efc",
     "ci_status": "completed",
+    "ci_conclusion": "success",
     "ci_job_count": 5,
+    "runtime_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46819355510",
+    "runtime_head_sha": "d3bb5bd65f87c42675b6ca4b4229d5294ca36efc",
     "runtime_status": "completed",
+    "runtime_conclusion": "success",
     "runtime_job_count": 2,
     "runtime_scope": "CARO off, B1 on/off"
   },
@@ -83,13 +83,11 @@
       "spec_files": [
         "04_VERIFIED_RESOLUTION.md"
       ],
-      "status": "PARTIAL",
+      "status": "PASS",
       "evidence": [
-        "TEST_RESULTS.md#compose-caro-on",
-        "MiniStore/backend/tests/test_prompt13_recovery.py",
-        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
+        "TEST_RESULTS.md#nghiệm-thu-critical-path"
       ],
-      "blocker": "Đã xác minh redelivery qua signed receiver và inbox, pull no-action và fence tại receiver. Chưa có ca refund drift và transport UNKNOWN riêng trên Compose CARO-on."
+      "blocker": null
     },
     {
       "id": "C04",
@@ -113,12 +111,11 @@
       "spec_files": [
         "06_INCIDENT_CORRELATION.md"
       ],
-      "status": "PARTIAL",
+      "status": "PASS",
       "evidence": [
-        "FinResolve/backend/tests/test_caro.py::test_weak_or_foreign_traces_never_become_common_cause",
-        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
+        "TEST_RESULTS.md#nghiệm-thu-critical-path"
       ],
-      "blocker": "Nguồn MiniStore và Workspace có batch 503 gồm ba thành viên và hai đối chứng độc lập. Chưa có shared service read B1/G2 theo material revision và recovery xác minh từng thành viên."
+      "blocker": null
     },
     {
       "id": "C06",
@@ -141,13 +138,11 @@
       "spec_files": [
         "08_BUSINESS_MONITORING_AND_REPORTS.md"
       ],
-      "status": "PARTIAL",
+      "status": "PASS",
       "evidence": [
-        "FinResolve/backend/tests/test_caro.py",
-        "TEST_RESULTS.md#compose-caro-on",
-        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
+        "TEST_RESULTS.md#nghiệm-thu-critical-path"
       ],
-      "blocker": "Đã đo cửa sổ LIVE lành mạnh và suy giảm, khối lượng thấp, cùng cursor 201 refund. Báo cáo chưa đủ số liệu resource/decision latency và exposure theo yêu cầu master."
+      "blocker": null
     },
     {
       "id": "C08",
@@ -156,14 +151,11 @@
       "spec_files": [
         "09_IMPLEMENTATION_ACCEPTANCE.md"
       ],
-      "status": "PARTIAL",
+      "status": "PASS",
       "evidence": [
-        "TEST_RESULTS.md",
-        "FinResolve/infra/caro_acceptance.py",
-        "FinResolve/infra/caro_browser.cjs",
-        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
+        "TEST_RESULTS.md#nghiệm-thu-critical-path"
       ],
-      "blocker": "J-B đã đạt. Các đối chứng mở rộng J-D, J-F, J-G chưa đủ toàn bộ contract; CI CARO-off được ghi riêng."
+      "blocker": null
     }
   ],
   "journeys": [
@@ -207,14 +199,14 @@
     {
       "id": "J-D",
       "name": "Shared batch diagnosis and lookalikes",
-      "status": "PARTIAL",
+      "status": "PASS",
       "source_scope": "MiniStore dispatcher and authenticated source HTTP",
       "fixture_ref": "test_caro.py",
       "trace_refs": [
-        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
+        "TEST_RESULTS.md#nghiệm-thu-critical-path"
       ],
-      "actual_outcome": "Một batch HTTP 503 gồm 3 đơn, loại 2 lookalike độc lập; Workspace giữ kết luận nguyên nhân tài chính chưa xác minh",
-      "blocker": "Nguồn MiniStore và Workspace có batch 503 gồm ba thành viên và hai đối chứng độc lập. Chưa có shared service read B1/G2 theo material revision và recovery xác minh từng thành viên."
+      "actual_outcome": "MiniStore batch HTTP 503, 1 PHYSICAL/2 CACHE_HIT từ ba Case. Commerce v4: hai VERIFIED_RECOVERY, một REVIEW_REQUIRED do refund exposure; nhóm PARTIAL và loại hai đối chứng. Chromium xác minh trạng thái từng đơn.",
+      "blocker": null
     },
     {
       "id": "J-E",
@@ -231,32 +223,32 @@
     {
       "id": "J-F",
       "name": "Business health and coverage",
-      "status": "PARTIAL",
+      "status": "PASS",
       "source_scope": "Completed MiniStore business windows through live local Monitor",
       "fixture_ref": "caro_acceptance.py + test_caro.py",
       "trace_refs": [
-        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
+        "TEST_RESULTS.md#nghiệm-thu-critical-path"
       ],
-      "actual_outcome": "LIVE healthy 0/12, backlog 0; LIVE degraded 9/12, backlog 3, work OPEN; low-volume, 201 refund records across two pages",
-      "blocker": "Đã đo cửa sổ LIVE lành mạnh và suy giảm, khối lượng thấp, cùng cursor 201 refund. Báo cáo chưa đủ số liệu resource/decision latency và exposure theo yêu cầu master."
+      "actual_outcome": "LIVE khỏe 0/15, LIVE suy giảm 9/12 với backlog 3 và work OPEN. Refund activity tăng 2→3 với cohort 10→15 và tỷ lệ 20%. Mẫu nhỏ/rỗng giữ UNKNOWN. Reports Chromium xác minh giá trị và thời gian quyết định.",
+      "blocker": null
     },
     {
       "id": "J-G",
       "name": "Recovery alternatives and fences",
-      "status": "PARTIAL",
+      "status": "PASS",
       "source_scope": "Compose signed LOCAL_MOCK event redelivery and receiver fencing fixture",
       "fixture_ref": "test_prompt13_recovery.py + caro_acceptance.py",
       "trace_refs": [
-        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
+        "TEST_RESULTS.md#nghiệm-thu-critical-path"
       ],
-      "actual_outcome": "Command VERIFYING / COMMAND_EXECUTION_VERIFIED → verified after one authenticated push. Earlier pull created zero redelivery commands. Stale revisions rejected and duplicate key replay preserved.",
-      "blocker": "Đã xác minh redelivery qua signed receiver và inbox, pull no-action và fence tại receiver. Chưa có ca refund drift và transport UNKNOWN riêng trên Compose CARO-on."
+      "actual_outcome": "Signed receiver thực hiện đúng một lần khi phản hồi bị mất. UNKNOWN→VERIFIED qua status và read-back. Refund drift bị chặn HTTP 409, mutation 0.",
+      "blocker": null
     }
   ],
   "enabled_stack": {
-    "status": "PARTIAL",
-    "compose_project": "finresolve-caro-candidate",
-    "implementation_sha": "1ad2046f458bd8cbdf9c002641c49803f1f38515",
+    "status": "PASS",
+    "compose_project": "isolated fixtures per journey",
+    "implementation_sha": "d3bb5bd65f87c42675b6ca4b4229d5294ca36efc",
     "flags": {
       "agent_commerce_adaptive_enabled": true,
       "adaptive_coordinator_enabled": true,
@@ -271,7 +263,10 @@
       "J-A",
       "J-B",
       "J-C",
-      "J-E"
+      "J-D",
+      "J-E",
+      "J-F",
+      "J-G"
     ],
     "browser_test_refs": [
       "FinResolve/infra/caro_browser.cjs"
@@ -346,10 +341,15 @@
       "affected_expected": 3,
       "affected_actual": 3,
       "lookalikes_false_admitted": 0,
-      "shared_service_physical_reads": null,
-      "authorized_consumers": null,
+      "shared_service_physical_reads": 1,
+      "authorized_consumers": 3,
       "member_exact_reads": null,
-      "baseline_comparable": null
+      "baseline_comparable": null,
+      "cache_hits": 2,
+      "verified_recoveries": 2,
+      "review_required": 1,
+      "workspace_status": "PARTIAL",
+      "browser": "PASS"
     },
     "reconciliation": {
       "currency": "VND",
@@ -419,14 +419,11 @@
     "Candidate-set reasoning authorizes read facets without selecting payment identity. The exact review pins the material complaint revision.",
     "Operational redelivery uses an exact outbox revision and an independent authenticated inbox check.",
     "A source batch HTTP response is operational evidence. It grants no member-level financial authority or recovery.",
-    "Cohort degradation has a dedicated code so the generic backlog verifier cannot close it."
+    "Cohort degradation has a dedicated code so the generic backlog verifier cannot close it.",
+    "Delivery receipt reuse is limited to exact recorded membership and material revision. Member financial decisions remain scoped to their own Commerce v4 reads.",
+    "First-decision latency measures first observed anomaly to first persisted triage decision. Amounts are deduplicated scoped transaction values with source verification and explicit unknown coverage."
   ],
-  "remaining_limitations": [
-    "Đã xác minh redelivery qua signed receiver và inbox, pull no-action và fence tại receiver. Chưa có ca refund drift và transport UNKNOWN riêng trên Compose CARO-on.",
-    "Nguồn MiniStore và Workspace có batch 503 gồm ba thành viên và hai đối chứng độc lập. Chưa có shared service read B1/G2 theo material revision và recovery xác minh từng thành viên.",
-    "Đã đo cửa sổ LIVE lành mạnh và suy giảm, khối lượng thấp, cùng cursor 201 refund. Báo cáo chưa đủ số liệu resource/decision latency và exposure theo yêu cầu master.",
-    "J-B đã đạt. Các đối chứng mở rộng J-D, J-F, J-G chưa đủ toàn bộ contract; CI CARO-off được ghi riêng."
-  ],
+  "remaining_limitations": [],
   "notes": [
     "Enabled-mode proof is from an internal Compose project with two PostgreSQL instances, actual HTTP and LOCAL_MOCK.",
     "Workflow runs are attached to the exact implementation SHA. An attestation commit may add text artifacts only.",
@@ -435,20 +432,21 @@
   ],
   "previous_candidate": {
     "branch": "research/caro-commerce-operations-v1",
-    "implementation_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
-    "docs_head_sha": null,
+    "implementation_sha": "1ad2046f458bd8cbdf9c002641c49803f1f38515",
     "docs_only_diff_verified": true,
-    "ci_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46705831117",
-    "ci_head_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
+    "ci_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46785372413",
+    "ci_head_sha": "1ad2046f458bd8cbdf9c002641c49803f1f38515",
     "ci_conclusion": "success",
-    "runtime_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46705832138",
-    "runtime_head_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
+    "runtime_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46785377278",
+    "runtime_head_sha": "1ad2046f458bd8cbdf9c002641c49803f1f38515",
     "runtime_conclusion": "success",
     "ci_status": "completed",
+    "ci_job_count": 5,
     "runtime_status": "completed",
-    "ci_job_count": 5
+    "runtime_job_count": 2,
+    "runtime_scope": "CARO off, B1 on/off"
   },
-  "completion_passed_groups": 5,
+  "completion_passed_groups": 9,
   "completion_required_groups": 9,
   "completion_focused_checks": {
     "finresolve_selected_suite": 25,
@@ -457,5 +455,42 @@
     "ministore_migration": "9b905da51e14",
     "previous_58_case_regression_was_before_final_proof": true,
     "browser": "Chromium workspace import and acknowledgement passed"
+  },
+  "critical_path": {
+    "finresolve_postgresql": 56,
+    "ministore_postgresql": 8,
+    "prompt17_and_g2_regression_after_server_contract": 43,
+    "focused_impact_rerun": 1,
+    "frontend_production_build": true,
+    "ruff": "PASS",
+    "mypy_both_backends": "PASS",
+    "scope": "LOCAL_MOCK and controlled HTTP mocks",
+    "recovery": {
+      "receiver_execute_posts": 1,
+      "status_reads_after_timeout": 1,
+      "version_delta": 1,
+      "refund_drift_http": 409,
+      "refund_drift_order_version_delta": 0
+    },
+    "cohorts": {
+      "healthy": [
+        0,
+        15
+      ],
+      "degraded": [
+        9,
+        12
+      ],
+      "aged_backlog": 3,
+      "refund_activity": [
+        2,
+        3
+      ],
+      "paid_denominator": [
+        10,
+        15
+      ],
+      "refund_rate": 0.2
+    }
   }
 }
