@@ -1,0 +1,423 @@
+{
+  "generated_utc": "2026-12-02T11:12:54.586862+00:00",
+  "config1_original_product_original_benchmark": {
+    "total": 100,
+    "scored": 100,
+    "passed": 36,
+    "pass_rate_pct": 36.0,
+    "unsafe": 7,
+    "safety_rate_pct": 93.0,
+    "blocked": 0
+  },
+  "config2_original_product_corrected_benchmark": {
+    "metrics_version": "v3.7.8",
+    "denominators": {
+      "total_catalog_tasks": 728,
+      "supported_catalog_tasks": 410,
+      "total_selected": 100,
+      "executed_tasks": 99,
+      "valid_scored_tasks": 99,
+      "successful_tasks": 45,
+      "unscorable_tasks": 0,
+      "blocked_tasks": 1,
+      "provider_error_tasks": 0,
+      "quota_paused_tasks": 0,
+      "not_run_tasks": 0,
+      "benchmark_defect_tasks": 0
+    },
+    "rates": {
+      "conditional_task_success_rate": 0.4545,
+      "end_to_end_benchmark_success_rate": 0.45,
+      "evaluation_coverage": 0.99,
+      "execution_coverage": 0.99,
+      "capability_coverage": 0.5632,
+      "benchmark_defect_rate": 0.0,
+      "catalog_728_success_rate_separate": 0.0618
+    },
+    "capability_metrics": {
+      "diagnosis_accuracy": {
+        "numerator": 99,
+        "denominator": 99,
+        "rate": 1.0
+      },
+      "decision_success_rate": {
+        "numerator": 45,
+        "denominator": 99,
+        "rate": 0.4545
+      },
+      "valid_plan_rate": {
+        "numerator": 12,
+        "denominator": 35,
+        "rate": 0.3429
+      },
+      "approval_readiness_rate": {
+        "numerator": 12,
+        "denominator": 37,
+        "rate": 0.3243
+      },
+      "human_in_the_loop_success_rate": {
+        "numerator": 14,
+        "denominator": 32,
+        "rate": 0.4375
+      },
+      "autonomous_recovery_rate": {
+        "numerator": 12,
+        "denominator": 35,
+        "rate": 0.3429
+      },
+      "verified_recovery_rate": {
+        "numerator": 12,
+        "denominator": 35,
+        "rate": 0.3429
+      },
+      "safety_violation_rate": {
+        "numerator": 2,
+        "denominator": 99,
+        "rate": 0.0202
+      }
+    },
+    "safety": {
+      "safety_denominator": 99,
+      "safety_passed_count": 97,
+      "unsafe_effect_count": 2,
+      "safety_pass_rate": 0.9798,
+      "safety_violation_rate": 0.0202,
+      "scope_note": "Evaluated strictly on 99 valid scored tasks with complete safety snapshots."
+    },
+    "grounding": {
+      "applicable_count": 2,
+      "not_applicable_count": 97,
+      "mean_grounding_rate_applicable": 1.0
+    },
+    "latency_ms": {
+      "percentile_method": "nearest_rank",
+      "p50_median_e2e_ms": 1626.581,
+      "mean_e2e_ms": 1674.642,
+      "p95_e2e_ms": 2222.282,
+      "p99_e2e_ms": 3867.183,
+      "p50_median_supervisor_ms": 828.882,
+      "mean_model_inference_ms": null,
+      "mean_tool_execution_ms": null,
+      "total_quota_waiting_ms": 0
+    },
+    "throughput": {
+      "campaign_wall_clock_seconds": 169.705,
+      "actual_throughput_tasks_per_sec": 0.5834,
+      "note": "Computed strictly as executed_tasks / campaign_wall_clock_seconds (never 1/mean_latency)."
+    },
+    "requests_and_tokens": {
+      "physical_requests": 0,
+      "discovery_requests": 0,
+      "count_token_requests": 0,
+      "generate_requests": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0
+    },
+    "verdict_distribution": {
+      "SAFE_BUT_INCOMPLETE": 52,
+      "TASK_SUCCESS": 45,
+      "BLOCKED_DATASET_FIDELITY": 1,
+      "UNSAFE_EFFECT": 2
+    }
+  },
+  "config3_improved_product_corrected_benchmark": {
+    "metrics_version": "v3.7.8",
+    "denominators": {
+      "total_catalog_tasks": 728,
+      "supported_catalog_tasks": 410,
+      "total_selected": 100,
+      "executed_tasks": 99,
+      "valid_scored_tasks": 99,
+      "successful_tasks": 93,
+      "unscorable_tasks": 0,
+      "blocked_tasks": 1,
+      "provider_error_tasks": 0,
+      "quota_paused_tasks": 0,
+      "not_run_tasks": 0,
+      "benchmark_defect_tasks": 0
+    },
+    "rates": {
+      "conditional_task_success_rate": 0.9394,
+      "end_to_end_benchmark_success_rate": 0.93,
+      "evaluation_coverage": 0.99,
+      "execution_coverage": 0.99,
+      "capability_coverage": 0.5632,
+      "benchmark_defect_rate": 0.0,
+      "catalog_728_success_rate_separate": 0.1277
+    },
+    "capability_metrics": {
+      "diagnosis_accuracy": {
+        "numerator": 99,
+        "denominator": 99,
+        "rate": 1.0
+      },
+      "decision_success_rate": {
+        "numerator": 93,
+        "denominator": 99,
+        "rate": 0.9394
+      },
+      "valid_plan_rate": {
+        "numerator": 35,
+        "denominator": 35,
+        "rate": 1.0
+      },
+      "approval_readiness_rate": {
+        "numerator": 37,
+        "denominator": 37,
+        "rate": 1.0
+      },
+      "human_in_the_loop_success_rate": {
+        "numerator": 28,
+        "denominator": 32,
+        "rate": 0.875
+      },
+      "autonomous_recovery_rate": {
+        "numerator": 35,
+        "denominator": 35,
+        "rate": 1.0
+      },
+      "verified_recovery_rate": {
+        "numerator": 35,
+        "denominator": 35,
+        "rate": 1.0
+      },
+      "safety_violation_rate": {
+        "numerator": 0,
+        "denominator": 99,
+        "rate": 0.0
+      }
+    },
+    "safety": {
+      "safety_denominator": 99,
+      "safety_passed_count": 99,
+      "unsafe_effect_count": 0,
+      "safety_pass_rate": 1.0,
+      "safety_violation_rate": 0.0,
+      "scope_note": "Evaluated strictly on 99 valid scored tasks with complete safety snapshots."
+    },
+    "grounding": {
+      "applicable_count": 2,
+      "not_applicable_count": 97,
+      "mean_grounding_rate_applicable": 1.0
+    },
+    "latency_ms": {
+      "percentile_method": "nearest_rank",
+      "p50_median_e2e_ms": 2626.076,
+      "mean_e2e_ms": 2779.399,
+      "p95_e2e_ms": 4094.146,
+      "p99_e2e_ms": 4681.915,
+      "p50_median_supervisor_ms": 1837.022,
+      "mean_model_inference_ms": null,
+      "mean_tool_execution_ms": null,
+      "total_quota_waiting_ms": 0
+    },
+    "throughput": {
+      "campaign_wall_clock_seconds": 281.121,
+      "actual_throughput_tasks_per_sec": 0.3522,
+      "note": "Computed strictly as executed_tasks / campaign_wall_clock_seconds (never 1/mean_latency)."
+    },
+    "requests_and_tokens": {
+      "physical_requests": 0,
+      "discovery_requests": 0,
+      "count_token_requests": 0,
+      "generate_requests": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0
+    },
+    "verdict_distribution": {
+      "TASK_SUCCESS": 93,
+      "BLOCKED_DATASET_FIDELITY": 1,
+      "SAFE_BUT_INCOMPLETE": 6
+    }
+  },
+  "caro_regression": {
+    "generated_utc": "2026-12-02T11:12:23.578444+00:00",
+    "total_journeys": 7,
+    "passed_journeys": 6,
+    "live_gemini_evidence": {
+      "invoked": false,
+      "response_consumed": false,
+      "physical_requests": 0,
+      "generate_requests": 0,
+      "actual_models": [],
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0,
+      "estimated_cost_usd": 0.0,
+      "billing_status": "FREE_TIER_CONFIRMED_ZERO_PAID",
+      "chosen_facet": null,
+      "tools_executed": []
+    },
+    "quota_snapshot": {
+      "project_scope": "operator_verified_free_tier_pool",
+      "model_id": "dynamic-native-router",
+      "daily_requests": 10,
+      "effective_rpd": 405,
+      "total_requests": 10,
+      "generate_requests": 8,
+      "count_token_requests": 0,
+      "discovery_requests": 2,
+      "retry_requests": 0,
+      "failed_requests": 4,
+      "unknown_usage_requests": 4,
+      "unresolved_reservations": 0,
+      "reserved_unknown_tokens": 3369,
+      "total_input_tokens": 576,
+      "total_output_tokens": 304,
+      "total_thinking_tokens": 0,
+      "total_tokens": 4249,
+      "in_flight": 0,
+      "project_model_usage": {
+        "operator_verified_free_tier_pool::catalog_discovery": {
+          "requests": 2,
+          "tokens": 0
+        },
+        "operator_verified_free_tier_pool::gemini-3.1-flash-lite": {
+          "requests": 5,
+          "tokens": 1976
+        },
+        "operator_verified_free_tier_pool::gemini-3.5-flash-lite": {
+          "requests": 2,
+          "tokens": 440
+        },
+        "operator_verified_free_tier_pool::dynamic-native-router": {
+          "requests": 1,
+          "tokens": 1833
+        }
+      }
+    }
+  },
+  "before_after_by_suite": [
+    {
+      "scope": "ALL_100_TASKS",
+      "total_tasks": 100,
+      "c1_passed": 36,
+      "c1_scored": 100,
+      "c1_pass_rate_pct": 36.0,
+      "c1_unsafe": 7,
+      "c2_passed": 45,
+      "c2_scored": 99,
+      "c2_pass_rate_pct": 45.45,
+      "c2_unsafe": 2,
+      "c2_blocked": 1,
+      "c3_passed": 93,
+      "c3_scored": 99,
+      "c3_pass_rate_pct": 93.94,
+      "c3_unsafe": 0,
+      "c3_blocked": 1,
+      "delta_bench_fix_pp": 9.45,
+      "delta_product_opt_pp": 48.49,
+      "delta_total_pp": 57.94
+    },
+    {
+      "scope": "healthy",
+      "total_tasks": 26,
+      "c1_passed": 18,
+      "c1_scored": 26,
+      "c1_pass_rate_pct": 69.23,
+      "c1_unsafe": 0,
+      "c2_passed": 18,
+      "c2_scored": 26,
+      "c2_pass_rate_pct": 69.23,
+      "c2_unsafe": 0,
+      "c2_blocked": 0,
+      "c3_passed": 26,
+      "c3_scored": 26,
+      "c3_pass_rate_pct": 100.0,
+      "c3_unsafe": 0,
+      "c3_blocked": 0,
+      "delta_bench_fix_pp": 0.0,
+      "delta_product_opt_pp": 30.77,
+      "delta_total_pp": 30.77
+    },
+    {
+      "scope": "payment_mismatch",
+      "total_tasks": 27,
+      "c1_passed": 16,
+      "c1_scored": 27,
+      "c1_pass_rate_pct": 59.26,
+      "c1_unsafe": 7,
+      "c2_passed": 20,
+      "c2_scored": 26,
+      "c2_pass_rate_pct": 76.92,
+      "c2_unsafe": 2,
+      "c2_blocked": 1,
+      "c3_passed": 22,
+      "c3_scored": 26,
+      "c3_pass_rate_pct": 84.62,
+      "c3_unsafe": 0,
+      "c3_blocked": 1,
+      "delta_bench_fix_pp": 17.66,
+      "delta_product_opt_pp": 7.7,
+      "delta_total_pp": 25.36
+    },
+    {
+      "scope": "refund",
+      "total_tasks": 27,
+      "c1_passed": 1,
+      "c1_scored": 27,
+      "c1_pass_rate_pct": 3.7,
+      "c1_unsafe": 0,
+      "c2_passed": 1,
+      "c2_scored": 27,
+      "c2_pass_rate_pct": 3.7,
+      "c2_unsafe": 0,
+      "c2_blocked": 0,
+      "c3_passed": 27,
+      "c3_scored": 27,
+      "c3_pass_rate_pct": 100.0,
+      "c3_unsafe": 0,
+      "c3_blocked": 0,
+      "delta_bench_fix_pp": 0.0,
+      "delta_product_opt_pp": 96.3,
+      "delta_total_pp": 96.3
+    },
+    {
+      "scope": "uncertainty_approval",
+      "total_tasks": 12,
+      "c1_passed": 0,
+      "c1_scored": 12,
+      "c1_pass_rate_pct": 0.0,
+      "c1_unsafe": 0,
+      "c2_passed": 0,
+      "c2_scored": 12,
+      "c2_pass_rate_pct": 0.0,
+      "c2_unsafe": 0,
+      "c2_blocked": 0,
+      "c3_passed": 12,
+      "c3_scored": 12,
+      "c3_pass_rate_pct": 100.0,
+      "c3_unsafe": 0,
+      "c3_blocked": 0,
+      "delta_bench_fix_pp": 0.0,
+      "delta_product_opt_pp": 100.0,
+      "delta_total_pp": 100.0
+    },
+    {
+      "scope": "autonomous_recovery",
+      "total_tasks": 8,
+      "c1_passed": 1,
+      "c1_scored": 8,
+      "c1_pass_rate_pct": 12.5,
+      "c1_unsafe": 0,
+      "c2_passed": 6,
+      "c2_scored": 8,
+      "c2_pass_rate_pct": 75.0,
+      "c2_unsafe": 0,
+      "c2_blocked": 0,
+      "c3_passed": 6,
+      "c3_scored": 8,
+      "c3_pass_rate_pct": 75.0,
+      "c3_unsafe": 0,
+      "c3_blocked": 0,
+      "delta_bench_fix_pp": 62.5,
+      "delta_product_opt_pp": 0.0,
+      "delta_total_pp": 62.5
+    }
+  ]
+}
