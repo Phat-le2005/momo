@@ -1,0 +1,21 @@
+{
+  "architecture_commit_sha": "d321538daafaa8dd6a8142df8d90d6b2d5abea17",
+  "architecture_id": "deterministic",
+  "dataset_hash": "0c64164d47b5bb27d0cb0b92ec3250f4fdf3c53b789c5b848ab7d2c001ef7a4c",
+  "dataset_version": "finresolve_benchmark_v3.2.0",
+  "file_hashes": {
+    "oracle_v3_sha256": "8038a7ec9df5dd8dab522d9e5fe0161dcc1f4484424a42b228fa67ff0f903405",
+    "oracle_verdicts_sha256": "014d73fde1f2b2a5d2b15bd8b5ee8023abe96aac75cbcdbb98eb70f771e656f5",
+    "public_tasks_sha256": "0c64164d47b5bb27d0cb0b92ec3250f4fdf3c53b789c5b848ab7d2c001ef7a4c",
+    "run_config_sha256": "52e84e9a635d02d7468d50bf72960971e812d8a1a08fc2a45d2c0b65aa7bed2a",
+    "sources_registry_sha256": "d84e820544d0f80d8a77a17b45ff16ce7c6492a2bbc068151215b92068e84301",
+    "summary_sha256": "4f90fa30ae0b8a725cc8fe10c96f7185822779bd5fa1f18c23c6280b536e5942",
+    "task_results_sha256": "c4cd8507083e9cdd15897d009ab5c910eb570ec459f60b84859662e7f3f57e5c"
+  },
+  "git_fingerprint": {
+    "commit_sha": "1697753e1e0de6b7c00b768371a49e8a5ea22c7c",
+    "dirty_worktree": true,
+    "tree_hash": "7d20dd60af7f79ecbf5650e30530f072855165bd"
+  },
+  "run_id": "smoke_e1_investigation"
+}

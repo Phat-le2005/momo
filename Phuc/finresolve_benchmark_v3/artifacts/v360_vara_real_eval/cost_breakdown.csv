@@ -1,0 +1,6 @@
+architecture_id,executed_trials,physical_model_requests,managed_generations,input_tokens,output_tokens,gateway_accounted_cost_usd,estimated_live_cost_usd,actual_billed_cost_usd,cost_mode
+rule_based,8,0,0,0,0,0.0,0.0,0.0,FREE_ONLY_MOCK_WIRE
+finance_only,8,0,0,0,0,0.0,0.0,0.0,FREE_ONLY_MOCK_WIRE
+adaptive_ac01,10,8,4,880,192,0.041264,0.000744,0.0,FREE_ONLY_MOCK_WIRE
+adaptive_egcr_without_vara,11,26,13,2860,624,0.134104,0.002418,0.0,FREE_ONLY_MOCK_WIRE
+adaptive_egcr_vara,11,2,1,220,48,0.010316,0.000186,0.0,FREE_ONLY_MOCK_WIRE

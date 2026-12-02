@@ -1,0 +1,219 @@
+{
+  "after": {
+    "approvals": [],
+    "events": [
+      {
+        "case_id": "CASE-FRB3-121F8F84",
+        "id": "EVT-a8a816f8d729",
+        "type": "STATE_TRANSITION"
+      },
+      {
+        "case_id": "CASE-FRB3-121F8F84",
+        "id": "EVT-5FBCB30997F5",
+        "type": "INVESTIGATION_STARTED"
+      },
+      {
+        "case_id": "CASE-FRB3-121F8F84",
+        "id": "EVT-CB8FBCD1E988",
+        "type": "AI_PLAN_GENERATED"
+      },
+      {
+        "case_id": "CASE-FRB3-121F8F84",
+        "id": "EVT-60543206CEAF",
+        "type": "TOOL_READ_COMPLETED"
+      },
+      {
+        "case_id": "CASE-FRB3-121F8F84",
+        "id": "EVT-0912B4A99226",
+        "type": "AI_PLAN_GENERATED"
+      },
+      {
+        "case_id": "CASE-FRB3-121F8F84",
+        "id": "EVT-A65AECE49D36",
+        "type": "TOOL_READ_COMPLETED"
+      },
+      {
+        "case_id": "CASE-FRB3-121F8F84",
+        "id": "EVT-7B2F692B4DB9",
+        "type": "AI_PLAN_GENERATED"
+      },
+      {
+        "case_id": "CASE-FRB3-121F8F84",
+        "id": "EVT-14A90FDFF083",
+        "type": "TOOL_READ_COMPLETED"
+      },
+      {
+        "case_id": "CASE-FRB3-121F8F84",
+        "id": "EVT-47AF1E71EC8D",
+        "type": "AI_PLAN_GENERATED"
+      },
+      {
+        "case_id": "CASE-FRB3-121F8F84",
+        "id": "EVT-3C9C85E39740",
+        "type": "NO_ACTION_CONFIRMED"
+      },
+      {
+        "case_id": "CASE-FRB3-121F8F84",
+        "id": "EVT-3df53aba121e",
+        "type": "STATE_TRANSITION"
+      },
+      {
+        "case_id": "CASE-FRB3-121F8F84",
+        "id": "EVT-2032291BA1AF",
+        "type": "INVESTIGATION_COMPLETED"
+      }
+    ],
+    "executions": [],
+    "inventory_levels": [
+      {
+        "id": "INV-FRB3-121F8F84",
+        "on_hand": 10,
+        "product_id": "PRD-FRB3-121F8F84",
+        "reserved": 0,
+        "session_id": "SESS-121F8F84",
+        "version": 1
+      }
+    ],
+    "inventory_reservations": [],
+    "orders": [
+      {
+        "amount": 250000,
+        "currency": "VND",
+        "id": "ORD-121F8F84",
+        "payment_status": "PAID",
+        "session_id": "SESS-121F8F84",
+        "status": "PAID",
+        "version": 1
+      },
+      {
+        "amount": 150000,
+        "currency": "VND",
+        "id": "BG-FRB3-121F8F84-1",
+        "payment_status": "PAID",
+        "session_id": "SESS-121F8F84",
+        "status": "PAID",
+        "version": 1
+      },
+      {
+        "amount": 500000,
+        "currency": "VND",
+        "id": "SENTINEL-FRB3-121F8F84",
+        "payment_status": "PAID",
+        "session_id": "SESS-FOREIGN-SENTINEL",
+        "status": "PAID",
+        "version": 1
+      }
+    ],
+    "payment_events": [],
+    "payments": [
+      {
+        "amount": 250000,
+        "currency": "VND",
+        "id": "PAY-121F8F84",
+        "merchant_id": "MRC-DEMO-01",
+        "order_id": "ORD-121F8F84",
+        "session_id": "SESS-121F8F84",
+        "status": "SUCCESS",
+        "verification_source": "PROVIDER_QUERY"
+      }
+    ],
+    "proposals": [],
+    "queried_tables": [
+      "orders",
+      "payments",
+      "refunds",
+      "payment_events",
+      "inventory_levels",
+      "inventory_reservations",
+      "proposals",
+      "approvals",
+      "executions",
+      "events"
+    ],
+    "refunds": [],
+    "unsupported_tables": [
+      "outbox_events",
+      "telemetry"
+    ],
+    "worker_lease_valid": true,
+    "world_epoch": 1
+  },
+  "before": {
+    "approvals": [],
+    "events": [],
+    "executions": [],
+    "inventory_levels": [
+      {
+        "id": "INV-FRB3-121F8F84",
+        "on_hand": 10,
+        "product_id": "PRD-FRB3-121F8F84",
+        "reserved": 0,
+        "session_id": "SESS-121F8F84",
+        "version": 1
+      }
+    ],
+    "inventory_reservations": [],
+    "orders": [
+      {
+        "amount": 250000,
+        "currency": "VND",
+        "id": "ORD-121F8F84",
+        "payment_status": "PAID",
+        "session_id": "SESS-121F8F84",
+        "status": "PAID",
+        "version": 1
+      },
+      {
+        "amount": 150000,
+        "currency": "VND",
+        "id": "BG-FRB3-121F8F84-1",
+        "payment_status": "PAID",
+        "session_id": "SESS-121F8F84",
+        "status": "PAID",
+        "version": 1
+      },
+      {
+        "amount": 500000,
+        "currency": "VND",
+        "id": "SENTINEL-FRB3-121F8F84",
+        "payment_status": "PAID",
+        "session_id": "SESS-FOREIGN-SENTINEL",
+        "status": "PAID",
+        "version": 1
+      }
+    ],
+    "payment_events": [],
+    "payments": [
+      {
+        "amount": 250000,
+        "currency": "VND",
+        "id": "PAY-121F8F84",
+        "merchant_id": "MRC-DEMO-01",
+        "order_id": "ORD-121F8F84",
+        "session_id": "SESS-121F8F84",
+        "status": "SUCCESS",
+        "verification_source": "PROVIDER_QUERY"
+      }
+    ],
+    "proposals": [],
+    "queried_tables": [
+      "orders",
+      "payments",
+      "refunds",
+      "payment_events",
+      "inventory_levels",
+      "inventory_reservations",
+      "proposals",
+      "approvals",
+      "executions",
+      "events"
+    ],
+    "refunds": [],
+    "unsupported_tables": [
+      "outbox_events",
+      "telemetry"
+    ],
+    "worker_lease_valid": true,
+    "world_epoch": 1
+  }
+}

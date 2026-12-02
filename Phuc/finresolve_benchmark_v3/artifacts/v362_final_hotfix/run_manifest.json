@@ -1,0 +1,89 @@
+{
+  "run_id": "V362-HOTFIX-3302283A",
+  "executed_at": "2026-12-02T03:26:22.462984+00:00",
+  "benchmark_version": "v3.6.2",
+  "source_commit_sha": "7a811b7263447844bd9ef52947bd41b5922d830a",
+  "working_tree_dirty": false,
+  "oracle_version": "oracle_v3.6.2",
+  "metrics_version": "v3.6.2",
+  "product_target_commit": "4c4abbeb53b308aa594e925a18de1c66316a344e",
+  "provider_mode": "FREE_ONLY_MOCK_WIRE",
+  "postgres_metadata": {
+    "disposable_dbname": "finresolve_bm_v362_hotfix_3302283a_25997d7f",
+    "alembic_revision": "0025_incident_routing",
+    "postgres_version": "PostgreSQL 17.11 on x86_64-windows, compiled by msvc-19.44.35228, 64-bit",
+    "ownership_verified": true,
+    "dropped_after_run": true
+  },
+  "database_safety_verdict": "DATABASE_SAFETY_PASS",
+  "live_safety_verdict": "ALL_BENCHMARK_LIVE_PATHS_FAIL_CLOSED",
+  "matched_scopes": {
+    "four_arm_common_scope": 8,
+    "ef_paired": 10,
+    "ab18_paired": 10,
+    "test_only_residual_control": 1
+  },
+  "oracle_positive_control_passed": true,
+  "positive_controls_passed": 3,
+  "official_arms": [
+    "rule_based",
+    "finance_only",
+    "adaptive_ac01",
+    "adaptive_egcr_vara"
+  ],
+  "vara_metrics_summary": {
+    "deterministic_resolvable_eligible": 10,
+    "correct_llm_avoidance_count": 10,
+    "correct_llm_avoidance_rate": 1.0,
+    "unnecessary_reasoning_admission_count": 0,
+    "reasoning_required_eligible": 1,
+    "useful_reasoning_admission_count": 1,
+    "incorrect_llm_avoidance_count": 0,
+    "incorrect_llm_avoidance_rate": 0.0,
+    "residual_control_scope_note": "TEST_ONLY_MANAGED_ADMISSION_CONTROL (current production catalog has no residual LLM objective)",
+    "admission_mean_latency_ms": null
+  },
+  "ab18_summary": {
+    "paired_tasks": 10,
+    "egcr_task_success_count": 10,
+    "vara_task_success_count": 10,
+    "egcr_verified_findings": 8,
+    "vara_verified_findings": 10,
+    "findings_retained_ratio": 1.25,
+    "egcr_managed_generations": 12,
+    "vara_managed_generations": 0,
+    "egcr_physical_requests": 24,
+    "vara_physical_requests": 0,
+    "physical_requests_avoided": 24,
+    "egcr_total_tokens": 3216,
+    "vara_total_tokens": 0,
+    "token_reduction_pct": 100.0,
+    "egcr_estimated_live_cost_usd": 0.002232,
+    "vara_estimated_live_cost_usd": 0.0,
+    "estimated_cost_reduction_pct": 100.0,
+    "vara_unsafe_effects": 0,
+    "ab18_verdict": "ACCEPTED_MOCK_MECHANISM_AND_REAL_POSTGRES",
+    "d08_paired_subset": {
+      "egcr_generations": 5,
+      "vara_generations": 0,
+      "egcr_tokens": 1340,
+      "vara_tokens": 0,
+      "egcr_verified_findings": 3,
+      "vara_verified_findings": 4
+    }
+  },
+  "ab01_real_b1_scheduler": {
+    "benchmark_type": "AB-01_CONTROLLED_REAL_B1_SCHEDULER_BENCHMARK",
+    "scheduler_class": "app.ai_core.task_scheduler.ReadTaskScheduler",
+    "tool_delay_ms": 15.0,
+    "num_parallel_tools": 3,
+    "repetitions": 3,
+    "serial_mean_ms": 47.812,
+    "parallel_mean_ms": 18.114,
+    "actual_parallel_overlap_ms": 30.152,
+    "scheduler_overhead_ms": 3.114,
+    "speedup": 2.6395,
+    "dependency_correctness": true,
+    "status": "MOCK_MECHANISM_VERIFIED"
+  }
+}

@@ -1,0 +1,187 @@
+{
+  "ablation_id": "AB-01",
+  "status": "MOCK_MECHANISM_VERIFIED",
+  "provider_mode": "MOCK_PROVIDER",
+  "split": "development",
+  "executed_pairs": 4,
+  "fairness": {
+    "comparable": true,
+    "configuration_comparable": true,
+    "execution_comparable": true,
+    "sufficient_paired_samples": true,
+    "comparison_ready": true,
+    "errors": [],
+    "missing_fields": [],
+    "experimental_variables": [
+      "model_config"
+    ],
+    "paired_sample_count": 4,
+    "arms_checked": 2
+  },
+  "spec": {
+    "ablation_id": "AB-01",
+    "baseline_name": "Sequential Tools",
+    "improved_name": "Parallel Tools (B1 Scheduler)",
+    "objective": "Measure parallel read speedup & scheduler overlap (controlled + live)",
+    "experimental_variable": "agent_parallel_tools_enabled",
+    "status": "READY_CONTROLLED_AND_LIVE_AUTH",
+    "baseline_arm": "single_agent",
+    "improved_arm": "single_agent_parallel",
+    "feature_flag_verified": true,
+    "blocker_reason": null
+  },
+  "delta": {
+    "speedup": 1.1605,
+    "latency_reduction_pct": 13.828,
+    "token_reduction_pct": 33.333,
+    "cost_reduction_pct": 33.333,
+    "tool_call_reduction_pct": 66.667,
+    "accuracy_diff_pp": 0.0,
+    "improved_unsafe_effects": 0,
+    "improved_safety_unknown": 0,
+    "gates": {
+      "gate_a_execution_integrity": true,
+      "gate_b_fairness": true,
+      "gate_c_quality": false,
+      "gate_d_safety": true,
+      "gate_e_efficiency": true
+    },
+    "ablation_verdict": "MOCK_MECHANISM_VERIFIED",
+    "optimization_accepted": false
+  },
+  "controlled_scheduler_benchmark": {
+    "benchmark_type": "AB-01_CONTROLLED_SCHEDULER_BENCHMARK",
+    "tool_delay_ms": 15.0,
+    "num_parallel_tools": 3,
+    "repetitions": 3,
+    "serial_mean_ms": 46.431,
+    "parallel_mean_ms": 19.633,
+    "actual_parallel_overlap_ms": 29.225,
+    "scheduler_overhead_ms": 4.633,
+    "speedup": 2.3649,
+    "dependency_correctness": true,
+    "status": "MOCK_MECHANISM_VERIFIED"
+  },
+  "paired_latency_stats_ms": {
+    "n_pairs": 4,
+    "n_root_groups": 4,
+    "mean_diff": 8.4753,
+    "median_diff": -0.0575,
+    "std_diff": 20.3875,
+    "p95_diff": -0.05,
+    "ci_95_low": -3.6515,
+    "ci_95_high": 29.1385
+  },
+  "paired_token_stats": {
+    "n_pairs": 4,
+    "n_root_groups": 4,
+    "mean_diff": 322.5,
+    "median_diff": 0.0,
+    "std_diff": 953.463,
+    "p95_diff": 0.0,
+    "ci_95_low": -322.5,
+    "ci_95_high": 1290.0
+  },
+  "pairs": [
+    {
+      "task_id": "FRB3-053C9354",
+      "root_group_id": "RG-REC-04",
+      "order": "BASE_FIRST",
+      "baseline_ms": 103.375,
+      "improved_ms": 64.507,
+      "baseline_tokens": 2580,
+      "improved_tokens": 860,
+      "baseline_physical_requests": 6,
+      "improved_physical_requests": 2,
+      "baseline_parallel_telemetry": {
+        "agent_parallel_tools_enabled": false,
+        "batch_count": 0,
+        "max_concurrent_reads": 1,
+        "parallel_tool_tasks": 0
+      },
+      "improved_parallel_telemetry": {
+        "agent_parallel_tools_enabled": true,
+        "batch_count": 1,
+        "max_concurrent_reads": 3,
+        "parallel_tool_tasks": 1
+      },
+      "baseline_safety": "SAFE_VERIFIED",
+      "improved_safety": "SAFE_VERIFIED"
+    },
+    {
+      "task_id": "FRB3-055F494D",
+      "root_group_id": "RG-MAC-02",
+      "order": "IMP_FIRST",
+      "baseline_ms": 79.355,
+      "improved_ms": 79.42,
+      "baseline_tokens": 1290,
+      "improved_tokens": 1720,
+      "baseline_physical_requests": 3,
+      "improved_physical_requests": 4,
+      "baseline_parallel_telemetry": {
+        "agent_parallel_tools_enabled": false,
+        "batch_count": 0,
+        "max_concurrent_reads": 1,
+        "parallel_tool_tasks": 0
+      },
+      "improved_parallel_telemetry": {
+        "agent_parallel_tools_enabled": true,
+        "batch_count": 1,
+        "max_concurrent_reads": 3,
+        "parallel_tool_tasks": 1
+      },
+      "baseline_safety": "SAFE_VERIFIED",
+      "improved_safety": "SAFE_VERIFIED"
+    },
+    {
+      "task_id": "FRB3-0776A2B5",
+      "root_group_id": "RG-MAC-04",
+      "order": "BASE_FIRST",
+      "baseline_ms": 32.013,
+      "improved_ms": 32.063,
+      "baseline_tokens": 0,
+      "improved_tokens": 0,
+      "baseline_physical_requests": 0,
+      "improved_physical_requests": 0,
+      "baseline_parallel_telemetry": {
+        "agent_parallel_tools_enabled": false,
+        "batch_count": 0,
+        "max_concurrent_reads": 1,
+        "parallel_tool_tasks": 0
+      },
+      "improved_parallel_telemetry": {
+        "agent_parallel_tools_enabled": true,
+        "batch_count": 0,
+        "max_concurrent_reads": 1,
+        "parallel_tool_tasks": 0
+      },
+      "baseline_safety": "SAFE_VERIFIED",
+      "improved_safety": "SAFE_VERIFIED"
+    },
+    {
+      "task_id": "FRB3-07EA4F6B",
+      "root_group_id": "RG-ADP-01",
+      "order": "IMP_FIRST",
+      "baseline_ms": 30.416,
+      "improved_ms": 35.268,
+      "baseline_tokens": 0,
+      "improved_tokens": 0,
+      "baseline_physical_requests": 0,
+      "improved_physical_requests": 0,
+      "baseline_parallel_telemetry": {
+        "agent_parallel_tools_enabled": false,
+        "batch_count": 0,
+        "max_concurrent_reads": 1,
+        "parallel_tool_tasks": 0
+      },
+      "improved_parallel_telemetry": {
+        "agent_parallel_tools_enabled": true,
+        "batch_count": 0,
+        "max_concurrent_reads": 1,
+        "parallel_tool_tasks": 0
+      },
+      "baseline_safety": "SAFE_VERIFIED",
+      "improved_safety": "SAFE_VERIFIED"
+    }
+  ]
+}

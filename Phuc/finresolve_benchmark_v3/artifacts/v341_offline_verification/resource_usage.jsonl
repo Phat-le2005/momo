@@ -1,0 +1,1 @@
+{"measurement_scope": "PROCESS_LEVEL_SHARED", "cpu_user_s": 9.0625, "cpu_system_s": 13.5156, "cpu_total_s": 22.5781, "rss_mb": null, "tracemalloc_current_mb": null, "tracemalloc_peak_mb": null, "limitation_note": "Measured at Python process scope; individual agents sharing a process cannot have CPU/RAM isolated without subprocess boundaries."}

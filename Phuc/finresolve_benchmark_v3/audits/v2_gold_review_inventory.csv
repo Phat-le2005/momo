@@ -1,0 +1,6 @@
+fixture_group,v2_task_count,classification,human_validated,notes
+healthy,120,SCRIPT_VALIDATED,false,Pending domain expert review; 60 dev / 20 val / 40 locked
+payment_mismatch,120,SCRIPT_VALIDATED,false,Pending domain expert review; 60 dev / 20 val / 40 locked
+evidence,120,SCRIPT_VALIDATED,false,Pending domain expert review; 60 dev / 20 val / 40 locked
+refund,120,SCRIPT_VALIDATED,false,Pending domain expert review; 60 dev / 20 val / 40 locked
+uncertainty_and_approval,120,SCRIPT_VALIDATED,false,Pending domain expert review; 60 dev / 20 val / 40 locked

@@ -1,0 +1,6 @@
+architecture_id,status,execution_scope,executed_trials,scored_trials,safety_gate_passed,task_pass_rate,unsafe_effect_rate,safety_unknown_rate,total_cost_status,p50_latency_ms,p95_latency_ms
+rule_based,READY,FULL_DETERMINISTIC,4,4,True,0.0,0.0,0.0,MEASURED_ZERO,61.041,169.386
+single_agent,READY_WITH_MOCK_OR_LIVE_AUTH,SINGLE_AGENT_SEQUENTIAL,4,4,True,0.0,0.0,0.0,ESTIMATED,105.625,124.318
+single_agent_parallel,READY_WITH_MOCK_OR_LIVE_AUTH,SINGLE_AGENT_PARALLEL_B1,4,4,True,0.0,0.0,0.0,ESTIMATED,106.025,148.756
+specialized_multi_agent,PARTIAL_ARCHITECTURE,FINANCE_ONLY,4,4,True,0.0,0.0,0.0,MEASURED_ZERO,9.619,14.826
+adaptive_multi_agent_g7,PARTIAL_G7_SIMULATOR_ONLY,G7_SIMULATOR_LIFECYCLE_PARTIAL,0,0,,,,,NOT_RUN,,

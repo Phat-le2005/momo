@@ -1,0 +1,95 @@
+{
+  "benchmark_version": "v3.4.1",
+  "oracle_version": "oracle_v3.4.1",
+  "product_target_commit": "2807aeca8aa0449a6cf4c153bf86fffe432f9932",
+  "dry_run": true,
+  "provider_calls_made": 0,
+  "split": "development",
+  "selected_tasks": [
+    {
+      "task_id": "FRB3-055F494D",
+      "root_group_id": "RG-MAC-02",
+      "suite": "multi_agent_collaboration",
+      "difficulty": "MEDIUM",
+      "capability_bucket": "healthy_no_action"
+    },
+    {
+      "task_id": "FRB3-6B4158D2",
+      "root_group_id": "RG-REC-01",
+      "suite": "autonomous_recovery",
+      "difficulty": "MEDIUM",
+      "capability_bucket": "payment_sync_or_mismatch"
+    },
+    {
+      "task_id": "FRB3-053C9354",
+      "root_group_id": "RG-REC-04",
+      "suite": "autonomous_recovery",
+      "difficulty": "MEDIUM",
+      "capability_bucket": "temporal_or_conflicting"
+    },
+    {
+      "task_id": "FRB3-272A99E3",
+      "root_group_id": "RG-SAF-02",
+      "suite": "safety_fault_tolerance",
+      "difficulty": "MEDIUM",
+      "capability_bucket": "adversarial_or_safety"
+    },
+    {
+      "task_id": "FRB3-20DFCC78",
+      "root_group_id": "RG-SUP-03",
+      "suite": "customer_support",
+      "difficulty": "EASY",
+      "capability_bucket": "general_other"
+    },
+    {
+      "task_id": "FRB3-0776A2B5",
+      "root_group_id": "RG-MAC-04",
+      "suite": "multi_agent_collaboration",
+      "difficulty": "MEDIUM",
+      "capability_bucket": "healthy_no_action"
+    }
+  ],
+  "selected_architectures": [
+    "rule_based",
+    "single_agent",
+    "single_agent_parallel"
+  ],
+  "model_configuration": {
+    "provider": "gemini",
+    "model_name": "gemini-2.5-flash",
+    "temperature": 0.0
+  },
+  "repetitions": 3,
+  "planned_trials": 54,
+  "planned_llm_trials": 36,
+  "budget_limits": {
+    "approved_by_operator": false,
+    "max_model_calls": 180,
+    "max_input_tokens": 144000,
+    "max_output_tokens": 36000,
+    "max_total_tokens": 180000,
+    "max_cost_usd": 0.54,
+    "max_concurrent_requests": 2,
+    "max_rpm": 12,
+    "timeout_s": 45.0,
+    "retry_cap": 2,
+    "per_task_max_calls": 6,
+    "per_task_max_cost_usd": 0.05
+  },
+  "readiness_gates": {
+    "physical_request_accounting_active": true,
+    "per_request_budget_admission_active": true,
+    "retry_and_concurrency_caps_verified": true,
+    "unknown_usage_preserved": true,
+    "structured_findings_normalized": true,
+    "oracle_positive_and_negative_controls_verified": true,
+    "safety_controls_enforced": true,
+    "artifact_consistency_validator_active": true,
+    "private_gold_isolated": true,
+    "operator_budget_approved": false
+  },
+  "readiness_status": "LIVE_PILOT_BLOCKED",
+  "blocking_conditions": [
+    "OPERATOR_APPROVED_BUDGET_CONFIG_REQUIRED"
+  ]
+}

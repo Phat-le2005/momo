@@ -1,0 +1,9 @@
+{
+  "valid": true,
+  "run_dir": "D:\\momo\\.worktrees\\benchmark-v3-2\\Phuc\\finresolve_benchmark_v3\\artifacts\\v341_offline_verification",
+  "run_id": "v341_offline_verification",
+  "checks_passed": 9,
+  "physical_attempts_checked": 40,
+  "spans_checked": 136,
+  "errors": []
+}

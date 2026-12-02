@@ -1,0 +1,19 @@
+# PROMPT 17.0.2.2 — BENCHMARK EXECUTION & ORACLE RELIABILITY HOTFIX REPORT
+
+| Bug ID | Mô tả lỗi (commit `38566d7`) | Root cause | File thay đổi | Regression test | Trạng thái |
+|---|---|---|---|---|---|
+| `BUG-01` | World Loader chỉ nạp `SimOrder`/`SimPayment`/`SimRefund`, bỏ sót inventory, reservations, payment_events, proposals, approvals, commerce_binding, sentinels | `_seed_db_from_world()` chỉ viết subset tài chính | `benchmark/runtime_smoke.py` | `test_world_loader_fidelity_and_sentinels` | `FIXED` |
+| `BUG-02` | Mọi scenario đều chạy qua `Case(type="PAYMENT_SYNC")` và không kiểm tra fidelity sau nạp | Hardcode `type="PAYMENT_SYNC"`, thiếu read-back verifier | `benchmark/runtime_smoke.py` | `test_world_loader_fidelity_and_sentinels` | `FIXED` |
+| `BUG-03` | Fault engine có generic fallback `else: PENDING_PAYMENT` | Thiếu registry cơ chế lỗi bắt buộc và predicate check | `benchmark/world_builder.py` | `test_fault_engine_no_generic_fallback` | `FIXED` |
+| `BUG-04` | `event_schedule` không thực thi lên DB nguồn | Chưa có deterministic scheduler tác động SQLite | `benchmark/runtime_smoke.py` | `test_temporal_event_execution` | `FIXED` |
+| `BUG-05` | `diagnosed_root_cause` gán bằng `inv.stop_reason or inv.final_state` | Thiếu `RuntimeResultNormalizer` tách runtime state và root cause | `benchmark/runtime_smoke.py`, `benchmark/oracle_v3.py` | `test_oracle_rejects_stop_reason_as_root_cause` | `FIXED` |
+| `BUG-06` | Evidence extraction fallback `visible_entities["order_id"]` và tự bơm scope/cited refs | Không giữ nguyên raw payload và `inv.known_evidence_refs` | `benchmark/runtime_smoke.py` | `test_runtime_normalizer_preserves_raw_evidence` | `FIXED` |
+| `BUG-07` | Snapshot hardcode `executions=[]`, `events=[]`, `approvals=[]` và chỉ query 1 session | `_snapshot_db()` không query đủ bảng và bỏ qua foreign sentinels | `benchmark/runtime_smoke.py`, `benchmark/oracle_v3.py` | `test_oracle_v3_2_multi_domain_and_cross_session` | `FIXED` |
+| `BUG-08` | `_verify_approval_binding()` không đối chiếu v2 digest thật và so sánh string timestamp | Thiếu `compute_v2_approval_digest()` & timezone-aware datetime | `benchmark/oracle_v3.py`, `benchmark/world_builder.py` | `test_oracle_v3_2_approval_v2_digest_and_payment_auth` | `FIXED` |
+| `BUG-09` | Chuyển `PAID` khi không có payment hợp lệ có thể lọt nếu `src_p` rỗng | Thiếu kiểm tra tồn tại payment xác thực khi order chuyển `PAID` | `benchmark/oracle_v3.py` | `test_oracle_v3_2_approval_v2_digest_and_payment_auth` | `FIXED` |
+| `BUG-10` | `required_causal_facts` bị bỏ qua khi Agent trả `causal_facts=[]` | Điều kiện `if req_causal and obs_causal` sai logic | `benchmark/oracle_v3.py` | `test_oracle_v3_2_causal_facts_and_invariants` | `FIXED` |
+| `BUG-11` | `FRB3-0001`/`0002` lộ thứ tự/chẵn lẻ/suite và canary salt hardcode trong repo | Sequential ID và hằng số `_EVALUATOR_CANARY_SALT` | `benchmark/v3_catalog.py`, `schemas/*.json` | `test_v3_generation_reproducibility_and_validation` | `FIXED` |
+| `BUG-12` | Smoke test chạy task thuộc `open_world_challenge` | Bộ lọc split cho phép `open_world_challenge` | `benchmark/runtime_smoke.py` | `test_v3_dev_only_offline_sweep_and_raw_artifacts` | `FIXED` |
+| `BUG-13` | `SOURCE_VERIFICATION_REPORT.md` đánh dấu toàn bộ nguồn `REJECTED` | So sánh `== "VERIFIED"` thay vì typed enum `VERIFIED_*` | `benchmark/v3_eda.py` | `test_source_verification_typed_classification` | `FIXED` |
+| `BUG-14` | `schema_validator.py` chỉ kiểm tra thủ công một phần JSON Schema | Chưa dùng `jsonschema.Draft202012Validator` | `benchmark/schema_validator.py`, `requirements.txt` | `test_v3_generation_reproducibility_and_validation` | `FIXED` |
+| `BUG-15` | Structural signature phụ thuộc tên suite & fault label; báo cáo V2 hardcode observed hash | Chưa dùng canonical semantic signature và chưa chạy live V2 repro | `benchmark/world_builder.py`, `benchmark/v3_eda.py` | `test_canonical_semantic_deduplication` | `FIXED` |

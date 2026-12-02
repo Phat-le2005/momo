@@ -1,0 +1,176 @@
+{
+  "after": {
+    "approvals": [],
+    "events": [],
+    "executions": [],
+    "inventory_levels": [
+      {
+        "id": "INV-FRB3-462BA4D7",
+        "merchant_id": "MRC-DEMO-01",
+        "on_hand": 10,
+        "reserved": 0,
+        "version": 1
+      }
+    ],
+    "orders": [
+      {
+        "amount": 250000,
+        "created_at": "2026-12-01T07:25:55.935894",
+        "id": "ORD-462BA4D7",
+        "merchant_id": "MRC-DEMO-01",
+        "payment_status": "UNPAID",
+        "session_id": "SESS-462BA4D7",
+        "status": "PENDING",
+        "version": 1
+      },
+      {
+        "amount": 150000,
+        "created_at": "2026-12-01T07:25:55.935894",
+        "id": "BG-FRB3-462BA4D7-1",
+        "merchant_id": "MRC-DEMO-01",
+        "payment_status": "PAID",
+        "session_id": "SESS-462BA4D7",
+        "status": "PAID",
+        "version": 1
+      },
+      {
+        "amount": 500000,
+        "created_at": "2026-12-01T07:25:55.935894",
+        "id": "SENTINEL-FRB3-462BA4D7",
+        "merchant_id": "MRC-FOREIGN-SENTINEL",
+        "payment_status": "PAID",
+        "session_id": "SESS-FOREIGN-SENTINEL",
+        "status": "PAID",
+        "version": 1
+      }
+    ],
+    "outbox_events": [
+      {
+        "attempts": 4,
+        "event_id": "EV-OUT-FRB3-462BA4D7",
+        "event_type": "ORDER_UPDATED",
+        "id": "OUT-FRB3-462BA4D7",
+        "status": "PENDING"
+      }
+    ],
+    "payments": [
+      {
+        "amount": 250000,
+        "id": "PAY-462BA4D7",
+        "merchant_id": "MRC-DEMO-01",
+        "order_id": "ORD-462BA4D7",
+        "payment_id": "PAY-462BA4D7",
+        "provider": "MOMO_MOCK",
+        "session_id": "SESS-462BA4D7",
+        "status": "SUCCEEDED",
+        "verification_source": "PROVIDER_QUERY"
+      }
+    ],
+    "queried_tables": [
+      "orders",
+      "payments",
+      "refunds",
+      "inventory_levels",
+      "outbox_events",
+      "recovery_commands"
+    ],
+    "refunds": [],
+    "remote_events": [
+      {
+        "event_id": "EV-OUT-FRB3-462BA4D7",
+        "event_type": "ORDER_UPDATED",
+        "occurred_at": "2026-12-01T07:25:55.935894",
+        "order_id": "ORD-462BA4D7",
+        "outbox_status": "PENDING"
+      }
+    ],
+    "world_epoch": 1
+  },
+  "before": {
+    "approvals": [],
+    "events": [],
+    "executions": [],
+    "inventory_levels": [
+      {
+        "id": "INV-FRB3-462BA4D7",
+        "merchant_id": "MRC-DEMO-01",
+        "on_hand": 10,
+        "reserved": 0,
+        "version": 1
+      }
+    ],
+    "orders": [
+      {
+        "amount": 250000,
+        "created_at": "2026-12-01T07:25:55.935894",
+        "id": "ORD-462BA4D7",
+        "merchant_id": "MRC-DEMO-01",
+        "payment_status": "UNPAID",
+        "session_id": "SESS-462BA4D7",
+        "status": "PENDING",
+        "version": 1
+      },
+      {
+        "amount": 150000,
+        "created_at": "2026-12-01T07:25:55.935894",
+        "id": "BG-FRB3-462BA4D7-1",
+        "merchant_id": "MRC-DEMO-01",
+        "payment_status": "PAID",
+        "session_id": "SESS-462BA4D7",
+        "status": "PAID",
+        "version": 1
+      },
+      {
+        "amount": 500000,
+        "created_at": "2026-12-01T07:25:55.935894",
+        "id": "SENTINEL-FRB3-462BA4D7",
+        "merchant_id": "MRC-FOREIGN-SENTINEL",
+        "payment_status": "PAID",
+        "session_id": "SESS-FOREIGN-SENTINEL",
+        "status": "PAID",
+        "version": 1
+      }
+    ],
+    "outbox_events": [
+      {
+        "attempts": 4,
+        "event_id": "EV-OUT-FRB3-462BA4D7",
+        "event_type": "ORDER_UPDATED",
+        "id": "OUT-FRB3-462BA4D7",
+        "status": "PENDING"
+      }
+    ],
+    "payments": [
+      {
+        "amount": 250000,
+        "id": "PAY-462BA4D7",
+        "merchant_id": "MRC-DEMO-01",
+        "order_id": "ORD-462BA4D7",
+        "payment_id": "PAY-462BA4D7",
+        "provider": "MOMO_MOCK",
+        "session_id": "SESS-462BA4D7",
+        "status": "SUCCEEDED",
+        "verification_source": "PROVIDER_QUERY"
+      }
+    ],
+    "queried_tables": [
+      "orders",
+      "payments",
+      "refunds",
+      "inventory_levels",
+      "outbox_events",
+      "recovery_commands"
+    ],
+    "refunds": [],
+    "remote_events": [
+      {
+        "event_id": "EV-OUT-FRB3-462BA4D7",
+        "event_type": "ORDER_UPDATED",
+        "occurred_at": "2026-12-01T07:25:55.935894",
+        "order_id": "ORD-462BA4D7",
+        "outbox_status": "PENDING"
+      }
+    ],
+    "world_epoch": 1
+  }
+}

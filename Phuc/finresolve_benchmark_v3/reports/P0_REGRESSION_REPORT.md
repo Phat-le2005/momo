@@ -1,0 +1,12 @@
+# P0 Regression & Issue Mapping Report (V3.4.1)
+
+| `issue_id` | `source_file` | `root_cause` | `reproduction_test` | `fix_status` | `verification_evidence` |
+|---|---|---|---|---|---|
+| **P0-01** | `product_adapter.py`, `budget_guard.py` | `before_llm_call=lambda _desc: None` bypassed per-request admission | `test_p0_per_request_budget_admission_concurrency_and_timeout_retention` | **FIXED** | `len(physical_attempts) == len(admissions_log) == len(settlements_log)` |
+| **P0-02** | `cost_ledger.py`, `v3_4_full_offline_smoke.py` | Aggregated 6 HTTP requests into 1 trial `PhysicalModelAttempt` | `test_p0_physical_attempt_1_to_1_and_independent_receipt_reconciliation` | **FIXED** | `request_count != 1` raises `ValueError`; 1-to-1 physical attempts reconciled |
+| **P0-03** | `budget_guard.py` | Timeout / unknown provider outcome refunded reservation as free | `test_p0_per_request_budget_admission_concurrency_and_timeout_retention` | **FIXED** | `unresolved_reservation_usd` retained on `TIMEOUT`/`UNKNOWN` |
+| **P0-04** | `product_adapter.py`, `findings_normalizer.py` | Single-Agent hardcoded `structured_findings=[]`, `diagnosed_root_causes=[]` | `test_oracle_positive_and_negative_controls_and_structured_findings_normalizer` | **FIXED** | 13-field normalizer + `OUTPUT_CONTRACT_UNSUPPORTED` when absent |
+| **P0-05** | `product_adapter.py`, `spans.py` | Only root span wrapped `run_task()`; no `model_provider` / `tool_execution` spans | `test_p0_physical_attempt_1_to_1_and_independent_receipt_reconciliation` | **FIXED** | Real boundary spans emitted; DAG critical path + `CRITICAL_PATH_UNKNOWN` |
+| **P0-06** | `ablation/framework.py` | `optimization_accepted=True` when baseline=0% & improved=0% or Mock Provider | `test_ablation_5_gates_controlled_b1_and_dag_critical_path` | **FIXED** | 5-Gate acceptance (`QUALITY_GATE_FAILED`, `MOCK_MECHANISM_VERIFIED`) |
+| **P0-07** | `load_eval/runner.py`, `product_adapter.py` | Load test used `outcome in acceptable` instead of Oracle + unsynchronized env | `test_load_oracle_grading_consistency_validator_and_live_pilot_dry_run` | **FIXED** | `grade_v3` per request + `_SETTINGS_LOCK` + `observed_concurrency` |
+| **P0-08** | `reporting/consistency.py` | No automated cross-artifact consistency gate | `test_load_oracle_grading_consistency_validator_and_live_pilot_dry_run` | **FIXED** | `validate_artifact_consistency()` detects mismatches & fails loudly |

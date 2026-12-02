@@ -1,0 +1,9 @@
+{
+  "valid": true,
+  "run_dir": "D:\\momo\\.worktrees\\benchmark-v3-2\\Phuc\\finresolve_benchmark_v3\\artifacts\\v362_final_hotfix",
+  "run_id": "V362-HOTFIX-3302283A",
+  "checks_passed": 8,
+  "physical_attempts_checked": 36,
+  "spans_checked": 0,
+  "errors": []
+}

@@ -1,0 +1,9 @@
+{
+  "run_id": "V361-PREMERGE-0DB5C33A",
+  "database_safety": "DATABASE_SAFETY_PASS",
+  "common_oracle_integrity": "COMMON_ORACLE_INTEGRITY_PASS",
+  "load_oracle_integrity": "LOAD_ORACLE_INTEGRITY_PASS",
+  "ab18_verdict": "MOCK_MECHANISM_VERIFIED",
+  "artifact_validation_valid": true,
+  "live_execution_fail_closed": true
+}

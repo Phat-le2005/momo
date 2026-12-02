@@ -1,0 +1,14 @@
+{
+  "reconciliation_method": "DB_GEMINI_ATTEMPTS_VS_INDEPENDENT_TRANSPORT_RECEIPTS",
+  "independent_receipt_reconciled": true,
+  "discrepancy_count": 0,
+  "discrepancies": [],
+  "physical_attempts": 16,
+  "independent_transport_receipts": 16,
+  "generate_attempts": 8,
+  "count_token_attempts": 8,
+  "db_generate_tokens": 2144,
+  "transport_generate_tokens": 2144,
+  "accounted_cost_usd": 0.082525,
+  "cost_status": "FREE_ONLY_MOCK_WIRE"
+}

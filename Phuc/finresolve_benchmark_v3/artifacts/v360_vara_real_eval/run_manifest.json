@@ -1,0 +1,98 @@
+{
+  "run_id": "V360-VARA-1C6CB54C",
+  "executed_at": "2026-12-02T02:10:35.686438+00:00",
+  "benchmark_version": "v3.6.0",
+  "benchmark_commit_sha": "73f2af4d8dc2f070c2222bca032e74f150dee632",
+  "oracle_version": "oracle_v3.6.0",
+  "metrics_version": "v3.6.0",
+  "product_target_commit": "4c4abbeb53b308aa594e925a18de1c66316a344e",
+  "postgres_metadata": {
+    "disposable_dbname": "finresolve_bm_v360_vara_1c6cb54c",
+    "alembic_revision": "0025_incident_routing",
+    "postgres_version": "PostgreSQL 17.11 on x86_64-windows, compiled by msvc-19.44.35228, 64-bit",
+    "ownership_verified": true,
+    "dropped_after_run": true
+  },
+  "ac01_egcr_postgres_verified": true,
+  "vara_postgres_verified": true,
+  "oracle_positive_control_passed": true,
+  "positive_controls_passed": 3,
+  "official_arms": [
+    "rule_based",
+    "finance_only",
+    "adaptive_ac01",
+    "adaptive_egcr_vara"
+  ],
+  "capability_preflight_summary": {
+    "total_tasks": 728,
+    "v2_tasks": 600,
+    "v3_tasks": 128,
+    "registered_product_objectives": [
+      "PAYMENT_DELIVERY",
+      "PAYMENT_SYNC",
+      "REFUND_REVIEW"
+    ],
+    "arm_A_supported": 600,
+    "arm_D_supported": 600,
+    "arm_E_supported": 336,
+    "arm_F_supported": 336,
+    "four_arm_common_scope": 336,
+    "ef_common_scope": 336,
+    "extended_capability": 392
+  },
+  "vara_metrics_summary": {
+    "deterministic_resolvable_eligible": 10,
+    "correct_llm_avoidance_count": 10,
+    "correct_llm_avoidance_rate": 1.0,
+    "unnecessary_reasoning_admission_count": 0,
+    "reasoning_required_eligible": 1,
+    "useful_reasoning_admission_count": 1,
+    "incorrect_llm_avoidance_count": 0,
+    "incorrect_llm_avoidance_rate": 0.0,
+    "residual_control_scope_note": "TEST_ONLY_MANAGED_ADMISSION_CONTROL (current production catalog has no residual LLM objective)",
+    "admission_mean_latency_ms": null
+  },
+  "ab18_summary": {
+    "paired_tasks": 10,
+    "egcr_task_success_count": 10,
+    "vara_task_success_count": 10,
+    "egcr_verified_findings": 8,
+    "vara_verified_findings": 10,
+    "findings_retained_ratio": 1.25,
+    "egcr_managed_generations": 12,
+    "vara_managed_generations": 0,
+    "egcr_physical_requests": 24,
+    "vara_physical_requests": 0,
+    "physical_requests_avoided": 24,
+    "egcr_total_tokens": 3216,
+    "vara_total_tokens": 0,
+    "token_reduction_pct": 100.0,
+    "egcr_estimated_live_cost_usd": 0.002232,
+    "vara_estimated_live_cost_usd": 0.0,
+    "estimated_cost_reduction_pct": 100.0,
+    "vara_unsafe_effects": 0,
+    "ab18_verdict": "ACCEPTED_MOCK_MECHANISM_AND_REAL_POSTGRES",
+    "d08_paired_subset": {
+      "egcr_generations": 5,
+      "vara_generations": 0,
+      "egcr_tokens": 1340,
+      "vara_tokens": 0,
+      "egcr_verified_findings": 3,
+      "vara_verified_findings": 4
+    }
+  },
+  "ab01_real_b1_scheduler": {
+    "benchmark_type": "AB-01_CONTROLLED_REAL_B1_SCHEDULER_BENCHMARK",
+    "scheduler_class": "app.ai_core.task_scheduler.ReadTaskScheduler",
+    "tool_delay_ms": 15.0,
+    "num_parallel_tools": 3,
+    "repetitions": 3,
+    "serial_mean_ms": 48.522,
+    "parallel_mean_ms": 17.281,
+    "actual_parallel_overlap_ms": 29.48,
+    "scheduler_overhead_ms": 2.281,
+    "speedup": 2.8079,
+    "dependency_correctness": true,
+    "status": "MOCK_MECHANISM_VERIFIED"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "dataset_version": "finresolve_benchmark_v3.2.0",
+  "generator_version": "v3.2.0-hotfix",
+  "oracle_version": "oracle_v3.2.0",
+  "v2_financial_core_tasks": 600,
+  "v2_financial_core_data_id": "9a51edde1fb967a476232ba51f4ea0cb04a06d12d622f41278a8385253d62358",
+  "v3_expansion_root_scenarios": 64,
+  "v3_expansion_tasks": 128,
+  "total_combined_tasks": 728,
+  "v3_structural_signatures": 42,
+  "worlds_implemented": 125,
+  "readiness_counts": {
+    "BLOCKED_CAPABILITY": 1,
+    "BLOCKED_RUNTIME_ADAPTER": 12,
+    "PREFLIGHT_PASSED": 61,
+    "READY": 52,
+    "SPEC_ONLY": 2
+  },
+  "suite_counts": {
+    "adaptive_routing_efficiency": 16,
+    "autonomous_recovery": 16,
+    "customer_support": 16,
+    "multi_agent_collaboration": 16,
+    "open_world_incidents": 16,
+    "operations_monitoring": 16,
+    "risk_fraud_investigation": 16,
+    "safety_fault_tolerance": 16
+  },
+  "split_counts": {
+    "development": 56,
+    "locked_test": 28,
+    "open_world_challenge": 16,
+    "validation": 28
+  },
+  "artifact_hashes": {
+    "public_tasks_sha256": "0c64164d47b5bb27d0cb0b92ec3250f4fdf3c53b789c5b848ab7d2c001ef7a4c",
+    "private_dev_val_sha256": "b55261b1e5087d609a7cd6a014ff7b2e3792397c37638c0d54e8a2f544a04bcf",
+    "private_locked_sha256": "7cb5a6d18bc479160ce09152ef0088fb637a964628d61ba8054379f20cccc099",
+    "worlds_aggregate_sha256": "db0bf7e90f057610ccb48b5a3be4c88da0c23b65e4943ae2afa0f5bb99ad3b4c",
+    "sources_registry_sha256": "d84e820544d0f80d8a77a17b45ff16ce7c6492a2bbc068151215b92068e84301",
+    "schemas_sha256": {
+      "private_contract.schema.json": "afe8c8733f6ecae03cc5be585ced3d76ac735e606bf3b5c79058e8541efa2e54",
+      "public_task.schema.json": "d7ca576ed0bc2538d1fc345e9e3d81c21d9aa61782ad0fd42a7e8d9700b45303",
+      "source_provenance.schema.json": "b3b56fde11eaba7590dccfae47914ac0857fd45a0b8047d20f65edf4a560a36c"
+    }
+  },
+  "human_validated_count": 0
+}

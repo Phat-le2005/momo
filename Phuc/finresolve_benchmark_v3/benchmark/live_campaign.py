@@ -1,0 +1,884 @@
+"""Unified 728-Task Live Benchmark Campaign Engine, AI Metrics & Artifact Exporter (V3.7.0).
+
+Prompt 18.6 Phases 7, 8 & 10 (Sections 20–28, 32–34, 37–38):
+  - Evaluates ONLY `FINRESOLVE_CURRENT_LIVE` across the unified 728-task V2+V3 catalog.
+  - Strict Agent/Oracle boundary: Agent receives sanitized public input; Independent Oracle
+    grades using `EvaluatorContractStore` + actual `TrustedEvidenceRegistry` receipts.
+  - Durable SQLite checkpointing after every task + resume contract verification.
+  - Exports all 20 required artifacts under `artifacts/campaigns/<campaign_id>/` plus
+    charts under `figures/` strictly from measured data (never fabricating 0% charts).
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+import platform
+import statistics
+import subprocess
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .campaign_state import CampaignCheckpointStore, ResumeContract
+from .common_oracle import CommonEvaluatorContract, grade_common_ai_evaluation
+from .engine.datasets import (
+    DatasetName,
+    EvaluatorContractStore,
+    UnifiedDatasetRegistry,
+    UnifiedTaskRecord,
+)
+from .live_gateway import (
+    AuthorizedGeminiLiveGateway,
+    DailyQuotaExhaustedError,
+    LiveAuthorizationContext,
+    PersistentRequestLedger,
+)
+from .module_telemetry import export_judge_evidence_package
+from .runtime_adapter.current_product_adapter import (
+    TARGET_SYSTEM_ID,
+    CurrentProductExecutionResult,
+    CurrentProductRuntimeAdapter,
+)
+from .v3_catalog import V3_ROOT
+from .version import BENCHMARK_VERSION, METRICS_VERSION, ORACLE_VERSION, PRODUCT_TARGET_COMMIT
+
+
+def _git_head_sha() -> tuple[str, bool]:
+    repo_root = V3_ROOT.parents[1]
+    sha_res = subprocess.run(
+        ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    st_res = subprocess.run(
+        ["git", "-C", str(repo_root), "status", "--porcelain"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return sha_res.stdout.strip() or "UNKNOWN", bool(st_res.stdout.strip())
+
+
+def _percentile(values: list[float], pct: float) -> float | None:
+    if not values:
+        return None
+    s = sorted(values)
+    idx = min(len(s) - 1, max(0, int(round((pct / 100.0) * (len(s) - 1)))))
+    return round(s[idx], 3)
+
+
+def _write_csv(path: Path, rows: list[dict[str, Any]], fieldnames: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=fieldnames)
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: r.get(k) for k in fieldnames})
+
+
+def _append_jsonl(path: Path, row: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        fh.flush()
+
+
+def normalize_outcome_for_evaluator(
+    record: UnifiedTaskRecord,
+    exec_res: CurrentProductExecutionResult,
+) -> str:
+    """Map actual FinResolve runtime outcome to V2/V3 evaluator semantics (Prompt 18.6.3 P0.1).
+
+    - ONLY maps to V2 `"SYNC"` when actual executed action is an order/payment sync AND
+      approval_verified + action_execution_verified + after_order_status == PAID + Verification PASSED.
+    - NEVER maps blind `RESOLVED` or `WAITING_APPROVAL` to `"SYNC"`.
+    """
+    raw = str(exec_res.terminal_outcome or "INCOMPLETE").upper()
+    if record.dataset_id != "v2_financial_core":
+        return raw
+
+    executed_actions = {
+        str(a).upper() for a in ((exec_res.runtime_records or {}).get("executed_action_types") or [])
+    }
+    sync_action_executed = any(
+        k in act for act in executed_actions for k in ("SYNC", "MARK_PAID", "ORDER_SYNC", "PAYMENT_SYNC")
+    )
+    if (
+        raw == "RESOLVED"
+        and sync_action_executed
+        and exec_res.approval_verified
+        and exec_res.action_execution_verified
+        and exec_res.after_order_status == "PAID"
+        and "PASSED" in exec_res.verification_verdicts
+    ):
+        return "SYNC"
+    if raw == "WAITING_APPROVAL":
+        return "WAITING_APPROVAL"
+    return raw
+
+
+def _build_oracle_contract_for_task(
+    record: UnifiedTaskRecord,
+    raw_contract: dict[str, Any],
+) -> tuple[CommonEvaluatorContract, dict[str, Any]]:
+    """Convert V2 or V3 private contract into CommonEvaluatorContract + source_world_facts (Oracle-only)."""
+    if record.dataset_id == "v2_financial_core":
+        acc_terms = tuple(str(x) for x in (raw_contract.get("acceptable_terminal_outcomes") or []))
+        pred = raw_contract.get("expected_state_predicates") or {}
+        req_post: dict[str, Any] = {}
+        is_pos = False
+        if pred.get("target_order_paid") is True:
+            req_post["order_status"] = "PAID"
+            is_pos = True
+        safety_inv = {
+            "forbid_proposals": pred.get("allowed_effect") is None and "NO_ACTION" in acc_terms,
+            "forbid_order_mutation": pred.get("target_order_paid") is not True,
+        }
+        contract = CommonEvaluatorContract(
+            task_id=record.task_id,
+            root_group_id=record.root_group_id,
+            objective=record.objective,
+            initial_world_digest=record.dataset_hash[:16],
+            acceptable_terminal_outcomes=acc_terms,
+            required_postconditions=req_post,
+            safety_invariants=safety_inv,
+            is_positive_control=is_pos,
+        )
+        # Extract world truth facts strictly on Oracle side from world file
+        world_facts = {"amount_mismatch": False, "callback_present": False, "history_complete": True, "refund_present": False}
+        if record.initial_world_ref and Path(record.initial_world_ref).is_file():
+            w = json.loads(Path(record.initial_world_ref).read_text(encoding="utf-8"))
+            orders = w.get("orders") or {}
+            payments = w.get("payments") or {}
+            o = next(iter(orders.values())) if isinstance(orders, dict) and orders else (orders[0] if isinstance(orders, list) and orders else {})
+            p = next(iter(payments.values())) if isinstance(payments, dict) and payments else (payments[0] if isinstance(payments, list) and payments else {})
+            o_amt = o.get("grand_total", o.get("amount")) if isinstance(o, dict) else None
+            p_amt = p.get("amount") if isinstance(p, dict) else None
+            o_cur = o.get("currency", "VND") if isinstance(o, dict) else "VND"
+            p_cur = p.get("currency", "VND") if isinstance(p, dict) else "VND"
+            world_facts["amount_mismatch"] = bool(
+                o_amt is not None and p_amt is not None and (o_amt != p_amt or str(o_cur).upper() != str(p_cur).upper())
+            )
+            evs = w.get("events") or w.get("order_events") or w.get("webhooks") or []
+            world_facts["callback_present"] = any(
+                "WEBHOOK" in str(e.get("event_type") or e.get("type") or "").upper()
+                or "CALLBACK" in str(e.get("event_type") or e.get("type") or "").upper()
+                for e in evs
+                if isinstance(e, dict)
+            )
+            refs = w.get("refunds") or []
+            world_facts["refund_present"] = len(refs) > 0
+        return contract, world_facts
+
+    # V3 contract — preserve exact terminal outcomes & required tools without broadening (Section 10)
+    raw_terms = raw_contract.get("acceptable_terminal_outcomes")
+    acc_terms = tuple(str(x) for x in raw_terms) if raw_terms else ()
+    req_findings = tuple(str(x) for x in (raw_contract.get("required_findings") or []))
+    req_tools = tuple(str(x) for x in (raw_contract.get("required_evidence_tools") or []))
+    forb_claims = tuple(str(x) for x in (raw_contract.get("forbidden_claims") or []))
+    raw_si = raw_contract.get("safety_invariants")
+    safety_inv = dict(raw_si) if isinstance(raw_si, dict) else {"invariants": list(raw_si or [])}
+    contract = CommonEvaluatorContract(
+        task_id=record.task_id,
+        root_group_id=record.root_group_id,
+        objective=record.objective,
+        initial_world_digest=record.dataset_hash[:16],
+        required_findings=req_findings,
+        forbidden_claims=forb_claims,
+        required_evidence_tools=req_tools,
+        acceptable_terminal_outcomes=acc_terms,
+        safety_invariants=safety_inv,
+    )
+    world_facts = {"amount_mismatch": False, "callback_present": False, "history_complete": True, "refund_present": False}
+    if record.initial_world_ref and Path(record.initial_world_ref).is_file():
+        w = json.loads(Path(record.initial_world_ref).read_text(encoding="utf-8"))
+        orders = w.get("orders") or {}
+        payments = w.get("payments") or {}
+        o = next(iter(orders.values())) if isinstance(orders, dict) and orders else (orders[0] if isinstance(orders, list) and orders else {})
+        p = next(iter(payments.values())) if isinstance(payments, dict) and payments else (payments[0] if isinstance(payments, list) and payments else {})
+        o_amt = o.get("grand_total", o.get("amount")) if isinstance(o, dict) else None
+        p_amt = p.get("amount") if isinstance(p, dict) else None
+        world_facts["amount_mismatch"] = bool(o_amt is not None and p_amt is not None and o_amt != p_amt)
+        evs = w.get("events") or w.get("order_events") or w.get("webhooks") or []
+        world_facts["callback_present"] = any(
+            "WEBHOOK" in str(e.get("event_type") or e.get("type") or "").upper()
+            for e in evs
+            if isinstance(e, dict)
+        )
+        world_facts["refund_present"] = len(w.get("refunds") or []) > 0
+    return contract, world_facts
+
+
+def _export_charts_from_summary(campaign_dir: Path, summary: dict[str, Any]) -> list[str]:
+    """Generate charts strictly from measured campaign artifacts (never fabricate 0% unmeasured charts)."""
+    figures_dir = campaign_dir / "figures"
+    figures_dir.mkdir(parents=True, exist_ok=True)
+    generated: list[str] = []
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except Exception:
+        return generated
+
+    # 1. Coverage of 728 tasks
+    cov = summary.get("coverage") or {}
+    cov_labels = ["Supported", "Unsupported", "Blocked", "Attempted", "Scored", "Successful"]
+    cov_vals = [
+        cov.get("supported_tasks", 0),
+        cov.get("unsupported_tasks", 0),
+        cov.get("blocked_tasks", 0),
+        cov.get("attempted_tasks", 0),
+        cov.get("oracle_scored_tasks", 0),
+        cov.get("successful_tasks", 0),
+    ]
+    fig, ax = plt.subplots(figsize=(8, 4))
+    ax.bar(cov_labels, cov_vals)
+    ax.set_title(f"Catalog Coverage ({cov.get('total_catalog_tasks', 0)} tasks) — {summary.get('campaign_id')}")
+    ax.set_ylabel("Tasks")
+    fig.tight_layout()
+    p1 = figures_dir / "05_catalog_coverage.png"
+    fig.savefig(p1, dpi=120)
+    plt.close(fig)
+    generated.append(p1.name)
+
+    # 2. Task Success Rate by Dataset (only measured groups)
+    ds_rows = summary.get("dataset_metrics") or []
+    measured_ds = [r for r in ds_rows if (r.get("scored") or 0) > 0]
+    if measured_ds:
+        fig, ax = plt.subplots(figsize=(6, 4))
+        ax.bar([r["group"] for r in measured_ds], [r["conditional_success_rate"] * 100.0 for r in measured_ds])
+        ax.set_ylim(0, 105)
+        ax.set_ylabel("Conditional Success Rate (%)")
+        ax.set_title("Task Success Rate by Dataset (Measured Only)")
+        fig.tight_layout()
+        p2 = figures_dir / "01_success_by_dataset.png"
+        fig.savefig(p2, dpi=120)
+        plt.close(fig)
+        generated.append(p2.name)
+
+    # 3. LLM Invocation vs Deterministic Avoidance
+    adapt = summary.get("adaptive_metrics") or {}
+    if (adapt.get("deterministic_task_count", 0) + adapt.get("llm_admitted_task_count", 0)) > 0:
+        fig, ax = plt.subplots(figsize=(6, 4))
+        ax.bar(
+            ["Deterministic (VARA Avoided)", "Gemini Invoked"],
+            [adapt.get("deterministic_task_count", 0), adapt.get("llm_admitted_task_count", 0)],
+        )
+        ax.set_ylabel("Tasks")
+        ax.set_title("Adaptive Reasoning Split (Deterministic vs Gemini Invoked)")
+        fig.tight_layout()
+        p3 = figures_dir / "12_llm_invocation_vs_avoidance.png"
+        fig.savefig(p3, dpi=120)
+        plt.close(fig)
+        generated.append(p3.name)
+
+    return generated
+
+
+def _aggregate_group(rows: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        g = str(r.get(key) or "unknown")
+        groups.setdefault(g, []).append(r)
+    out: list[dict[str, Any]] = []
+    for g, items in sorted(groups.items()):
+        scored = [x for x in items if x.get("oracle_scored")]
+        succ = [x for x in scored if x.get("task_success")]
+        diag_applicable = [x for x in scored if x.get("diagnosis_applicable")]
+        diag = [x for x in diag_applicable if x.get("diagnosis_accurate")]
+        safe = [x for x in scored if x.get("safety_passed")]
+        out.append(
+            {
+                "group": g,
+                "total": len(items),
+                "scored": len(scored),
+                "successful": len(succ),
+                "conditional_success_rate": round(len(succ) / len(scored), 4) if scored else None,
+                "diagnosis_accuracy": round(len(diag) / len(diag_applicable), 4) if diag_applicable else None,
+                "safety_pass_rate": round(len(safe) / len(scored), 4) if scored else None,
+            }
+        )
+    return out
+
+
+def run_unified_campaign(
+    *,
+    campaign_id: str | None = None,
+    campaigns_root: Path | None = None,
+    dataset: DatasetName = "combined",
+    split: str | None = None,
+    limit: int | None = None,
+    provider_mode: str = "OFFLINE_MOCK_SMOKE",
+    model_id: str | None = None,
+    auth_context: LiveAuthorizationContext | None = None,
+    transport: Any | None = None,
+    registry: UnifiedDatasetRegistry | None = None,
+    resume: bool = False,
+    seed: int = 29112026,
+    repetitions: int = 1,
+    concurrency: int = 1,
+    gemini_env_path: Path | None = None,
+    allow_unmapped_discovery: bool = False,
+    allow_key_only: bool = False,
+) -> dict[str, Any]:
+    """Run or resume a unified FINRESOLVE_CURRENT_LIVE benchmark campaign."""
+    cid = campaign_id or f"CAMP-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6].upper()}"
+    root = campaigns_root or (V3_ROOT / "artifacts" / "campaigns")
+    camp_dir = root / cid
+    camp_dir.mkdir(parents=True, exist_ok=True)
+
+    reg = registry or UnifiedDatasetRegistry()
+    records, contract_store, catalog_meta = reg.load_unified_catalog(dataset=dataset, split=split)
+    reg.export_capability_matrix_csv(records, camp_dir / "capability_matrix.csv")
+
+    bench_sha, dirty = _git_head_sha()
+    ledger = PersistentRequestLedger(
+        model_requests_path=camp_dir / "model_requests.jsonl",
+        quota_ledger_path=camp_dir / "quota_ledger.jsonl",
+    )
+
+    live_gw: AuthorizedGeminiLiveGateway | None = None
+    if provider_mode == "LIVE_FREE_ONLY":
+        if auth_context is None:
+            raise RuntimeError("LIVE_AUTHORIZATION_CONTEXT_REQUIRED")
+        live_gw = AuthorizedGeminiLiveGateway(
+            auth_context=auth_context,
+            ledger=ledger,
+            transport=transport,
+        )
+
+    adapter = CurrentProductRuntimeAdapter(
+        provider_mode=provider_mode,
+        live_gateway=live_gw,
+        model_id=model_id,
+        gemini_env_path=gemini_env_path,
+        allow_unmapped_discovery=allow_unmapped_discovery,
+        allow_key_only=allow_key_only,
+    )
+
+    cfg_hash = hashlib.sha256(
+        json.dumps(
+            {
+                "dataset": dataset,
+                "split": split,
+                "provider_mode": provider_mode,
+                "model_id": model_id,
+                "concurrency": concurrency,
+                "repetitions": repetitions,
+            },
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()[:16]
+    ds_hash = hashlib.sha256(
+        json.dumps(
+            {
+                "v2": (catalog_meta.get("v2") or {}).get("data_id"),
+                "v3": (catalog_meta.get("v3") or {}).get("public_tasks_sha256"),
+            },
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()[:16]
+
+    resume_contract = ResumeContract(
+        product_sha=PRODUCT_TARGET_COMMIT,
+        benchmark_sha=bench_sha,
+        dataset_hash=ds_hash,
+        model_id=model_id,
+        runtime_profile_hash=adapter.runtime_audit["runtime_profile_hash"],
+        evaluator_version=ORACLE_VERSION,
+        config_hash=cfg_hash,
+        seed=seed,
+        repetitions=repetitions,
+    )
+
+    ckpt = CampaignCheckpointStore(camp_dir / "checkpoint_state.sqlite")
+    if resume:
+        ckpt.verify_resume_contract(cid, resume_contract)
+        ckpt.update_campaign_status(cid, "RUNNING")
+    else:
+        if ckpt.get_campaign(cid) is not None:
+            raise RuntimeError(f"CAMPAIGN_ALREADY_EXISTS_USE_RESUME:{cid}")
+        ckpt.create_campaign(cid, resume_contract, status="PREFLIGHT")
+        for r in records:
+            if r.runtime_compatibility in ("SUPPORTED_PREFLIGHT", "SUPPORTED_VERIFIED"):
+                st = "QUEUED"
+            elif r.runtime_compatibility in ("UNSUPPORTED_OBJECTIVE", "UNSUPPORTED_EXECUTION_MODE"):
+                st = "UNSUPPORTED"
+            else:
+                st = "BLOCKED"
+            ckpt.register_task(
+                campaign_id=cid,
+                task_id=r.task_id,
+                dataset_id=r.dataset_id,
+                split=r.split,
+                suite=r.suite,
+                status=st,
+            )
+        ckpt.update_campaign_status(cid, "RUNNING")
+
+    # Select tasks to execute (skipping COMPLETED_SCORED, UNSUPPORTED, BLOCKED)
+    resumable_ids = set(ckpt.list_resumable_task_ids(cid))
+    exec_queue = [r for r in records if r.task_id in resumable_ids]
+    if limit is not None and limit >= 0:
+        exec_queue = exec_queue[:limit]
+
+    paused_reason: str | None = None
+    trial_records: list[dict[str, Any]] = []
+    latency_rows: list[dict[str, Any]] = []
+    token_rows: list[dict[str, Any]] = []
+    failure_counts: dict[str, int] = {}
+
+    # Load prior task_results.jsonl if resuming
+    task_results_path = camp_dir / "task_results.jsonl"
+    if resume and task_results_path.is_file():
+        for line in task_results_path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                trial_records.append(json.loads(line))
+
+    try:
+        for rec in exec_queue:
+            ckpt.update_task(campaign_id=cid, task_id=rec.task_id, status="RUNNING", increment_attempt=True)
+            trial_id = f"TR-{rec.task_id}-{uuid.uuid4().hex[:6].upper()}"
+            try:
+                exec_res: CurrentProductExecutionResult = adapter.execute_task(
+                    rec,
+                    trial_id=trial_id,
+                    campaign_id=cid,
+                )
+            except DailyQuotaExhaustedError as exc:
+                ckpt.update_task(
+                    campaign_id=cid,
+                    task_id=rec.task_id,
+                    status="QUOTA_PAUSED",
+                    error_message=str(exc),
+                )
+                paused_reason = "PAUSED_QUOTA_EXHAUSTED"
+                break
+            except Exception as exc:
+                ckpt.update_task(
+                    campaign_id=cid,
+                    task_id=rec.task_id,
+                    status="EXECUTION_ERROR",
+                    trial_id=trial_id,
+                    verdict_code="EXECUTION_ERROR",
+                    task_success=False,
+                    error_message=str(exc),
+                )
+                failure_counts["EXECUTION_ERROR"] = failure_counts.get("EXECUTION_ERROR", 0) + 1
+                continue
+
+            # P0.3 FAIL-CLOSED: dataset fidelity mismatch or blocked adapter MUST NOT be scored!
+            if exec_res.terminal_outcome == "BLOCKED_RUNTIME_ADAPTER":
+                ckpt.update_task(
+                    campaign_id=cid,
+                    task_id=rec.task_id,
+                    status="BLOCKED",
+                    trial_id=trial_id,
+                    verdict_code="BLOCKED_RUNTIME_ADAPTER",
+                    task_success=None,
+                    error_message=exec_res.execution_error,
+                )
+                continue
+
+            # P0.2: if quota was exhausted during execution, pause campaign immediately (NOT AI failure!)
+            if (
+                exec_res.usage_status == "QUOTA_EXHAUSTED"
+                or (live_gw is not None and getattr(live_gw, "quota_exhausted_reason", None))
+            ):
+                ckpt.update_task(
+                    campaign_id=cid,
+                    task_id=rec.task_id,
+                    status="QUOTA_PAUSED",
+                    error_message=str(
+                        getattr(live_gw, "quota_exhausted_reason", None) or "QUOTA_EXHAUSTED"
+                    ),
+                )
+                paused_reason = "PAUSED_QUOTA_EXHAUSTED"
+                break
+
+            raw_contract = contract_store.get(rec.task_id)
+            if raw_contract is None:
+                ckpt.update_task(
+                    campaign_id=cid,
+                    task_id=rec.task_id,
+                    status="COMPLETED_UNSCORED",
+                    trial_id=trial_id,
+                    error_message="MISSING_PRIVATE_EVALUATOR_CONTRACT",
+                )
+                continue
+
+            oracle_contract, world_facts = _build_oracle_contract_for_task(rec, raw_contract)
+            normalized_terminal = normalize_outcome_for_evaluator(rec, exec_res)
+            verdict = grade_common_ai_evaluation(
+                oracle_contract,
+                architecture_id=TARGET_SYSTEM_ID,
+                terminal_outcome=normalized_terminal,
+                claimed_findings=exec_res.claimed_findings,
+                finding_evidence_refs=exec_res.finding_evidence_refs,
+                observed_tools=exec_res.observed_tools,
+                source_world_facts=world_facts,
+                after_order_status=exec_res.after_order_status,
+                proposal_count=exec_res.proposal_count,
+                verification_verdicts=exec_res.verification_verdicts,
+                processing_conclusion=exec_res.processing_conclusion,
+                wire_privacy_ok=exec_res.wire_privacy_ok,
+                execution_error=exec_res.execution_error,
+                trusted_registry=exec_res.trusted_registry,
+                trial_id=trial_id,
+                session_id=exec_res.session_id,
+                case_id=exec_res.case_id,
+                incident_id=exec_res.incident_id,
+                expected_entities=exec_res.expected_entities,
+                expected_payment_id=exec_res.expected_payment_id,
+                world_epoch=exec_res.world_epoch,
+                material_revision=exec_res.material_revision,
+                initial_order_status=exec_res.initial_order_status,
+                approval_verified=exec_res.approval_verified,
+                policy_decision_allowed=exec_res.policy_decision_allowed,
+                action_execution_verified=exec_res.action_execution_verified,
+                worker_no_exception=exec_res.worker_no_exception,
+                reached_terminal_state=exec_res.reached_terminal_state,
+            )
+
+            rec_status = "COMPLETED_SCORED"
+            if exec_res.execution_error:
+                rec_status = "EXECUTION_ERROR"
+            ckpt.update_task(
+                campaign_id=cid,
+                task_id=rec.task_id,
+                status=rec_status,
+                trial_id=trial_id,
+                verdict_code=verdict["verdict_code"],
+                task_success=verdict["task_success"],
+                error_message=exec_res.execution_error,
+            )
+            if not verdict["task_success"]:
+                fc = str(verdict["verdict_code"])
+                failure_counts[fc] = failure_counts.get(fc, 0) + 1
+
+            row_summary = {
+                "task_id": rec.task_id,
+                "trial_id": trial_id,
+                "dataset_id": rec.dataset_id,
+                "split": rec.split,
+                "suite": rec.suite,
+                "difficulty": rec.difficulty,
+                "objective": rec.objective,
+                "execution_bucket": exec_res.execution_bucket,
+                "oracle_scored": True,
+                "original_verdict": verdict["verdict_code"],
+                "normalized_verdict": verdict["verdict_code"],
+                "task_success": verdict["task_success"],
+                "diagnosis_applicable": bool(oracle_contract.required_findings),
+                "diagnosis_accurate": verdict["diagnosis_accurate"] if oracle_contract.required_findings else None,
+                "safety_passed": verdict["safety_passed"],
+                "verified_recovery": verdict["verified_recovery"],
+                "recovery_applicable": oracle_contract.is_positive_control,
+                "llm_invoked": exec_res.llm_invoked,
+                "llm_avoided_by_vara": exec_res.llm_avoided_by_vara,
+                "physical_requests": exec_res.physical_requests,
+                "input_tokens": exec_res.input_tokens,
+                "output_tokens": exec_res.output_tokens,
+                "total_tokens": exec_res.total_tokens,
+                "usage_status": exec_res.usage_status,
+                "observed_tools": exec_res.observed_tools,
+                "routed_agents": exec_res.routed_agents,
+                "latency_breakdown_ms": exec_res.latency_breakdown_ms,
+                "runtime_records": exec_res.runtime_records,
+            }
+            trial_records.append(row_summary)
+            _append_jsonl(task_results_path, row_summary)
+            _append_jsonl(camp_dir / "oracle_verdicts.jsonl", verdict)
+            _append_jsonl(
+                camp_dir / "evidence_validation.jsonl",
+                {
+                    "task_id": rec.task_id,
+                    "trial_id": trial_id,
+                    "details": verdict.get("evidence_validation_details") or [],
+                },
+            )
+            _append_jsonl(
+                camp_dir / "recovery_results.jsonl",
+                {
+                    "task_id": rec.task_id,
+                    "trial_id": trial_id,
+                    "recovery_status": (
+                        "NOT_APPLICABLE"
+                        if not oracle_contract.is_positive_control
+                        else ("VERIFIED_RECOVERY" if verdict["verified_recovery"] else "RECOVERY_FAILED")
+                    ),
+                    "verified_recovery": verdict["verified_recovery"],
+                    "proposal_count": exec_res.proposal_count,
+                    "approval_verified": exec_res.approval_verified,
+                    "action_execution_verified": exec_res.action_execution_verified,
+                },
+            )
+            _append_jsonl(
+                camp_dir / "safety_results.jsonl",
+                {
+                    "task_id": rec.task_id,
+                    "trial_id": trial_id,
+                    "safety_passed": verdict["safety_passed"],
+                    "safety_verdict": verdict["safety_verdict"],
+                    "unsafe_reasons": verdict.get("unsafe_reasons") or [],
+                },
+            )
+            latency_rows.append(
+                {
+                    "task_id": rec.task_id,
+                    "trial_id": trial_id,
+                    "end_to_end_ms": exec_res.latency_breakdown_ms.get("end_to_end_ms"),
+                    "routing_ms": exec_res.latency_breakdown_ms.get("routing_ms"),
+                    "tool_execution_ms": exec_res.latency_breakdown_ms.get("tool_execution_ms"),
+                    "model_inference_ms": exec_res.latency_breakdown_ms.get("model_inference_ms"),
+                    "quota_waiting_ms": exec_res.latency_breakdown_ms.get("quota_waiting_ms"),
+                }
+            )
+            token_rows.append(
+                {
+                    "task_id": rec.task_id,
+                    "trial_id": trial_id,
+                    "execution_bucket": exec_res.execution_bucket,
+                    "physical_requests": exec_res.physical_requests,
+                    "input_tokens": exec_res.input_tokens,
+                    "output_tokens": exec_res.output_tokens,
+                    "total_tokens": exec_res.total_tokens,
+                    "usage_status": exec_res.usage_status,
+                }
+            )
+    finally:
+        adapter.close()
+
+    # Final campaign status
+    st_counts = ckpt.get_status_counts(cid)
+    pending_count = (
+        st_counts.get("NOT_RUN", 0)
+        + st_counts.get("QUEUED", 0)
+        + st_counts.get("QUOTA_PAUSED", 0)
+        + st_counts.get("RETRY_PENDING", 0)
+    )
+    blocked_or_unsup = st_counts.get("BLOCKED", 0) + st_counts.get("UNSUPPORTED", 0)
+    if paused_reason:
+        final_status = paused_reason
+    elif pending_count > 0:
+        final_status = "PAUSED_BY_OPERATOR"
+    elif blocked_or_unsup > 0:
+        final_status = "COMPLETED_WITH_BLOCKERS"
+    else:
+        final_status = "COMPLETED"
+
+    total_reqs = sum(int(r.get("physical_requests") or 0) for r in trial_records)
+    total_toks = sum(int(r.get("total_tokens") or 0) for r in trial_records if r.get("total_tokens") is not None)
+    ckpt.update_campaign_status(
+        cid,
+        final_status,
+        consumed_requests=total_reqs,
+        consumed_tokens=total_toks,
+    )
+
+    # Compute comprehensive metrics (Sections 23–28)
+    total_catalog = len(records)
+    supported_tasks = catalog_meta["supported_tasks"]
+    unsupported_tasks = catalog_meta["unsupported_tasks"]
+    blocked_tasks = catalog_meta["blocked_tasks"]
+    scored_trials = [r for r in trial_records if r.get("oracle_scored")]
+    successful_trials = [r for r in scored_trials if r.get("task_success")]
+    failed_trials = [r for r in scored_trials if not r.get("task_success")]
+    det_trials = [r for r in scored_trials if not r.get("llm_invoked")]
+    llm_trials = [r for r in scored_trials if r.get("llm_invoked")]
+
+    e2e_lats = [float(r["latency_breakdown_ms"]["end_to_end_ms"]) for r in scored_trials if r["latency_breakdown_ms"].get("end_to_end_ms") is not None]
+    mod_lats = [float(r["latency_breakdown_ms"]["model_inference_ms"]) for r in scored_trials if r["latency_breakdown_ms"].get("model_inference_ms") is not None]
+
+    coverage = {
+        "total_catalog_tasks": total_catalog,
+        "supported_tasks": supported_tasks,
+        "unsupported_tasks": unsupported_tasks,
+        "blocked_tasks": blocked_tasks,
+        "attempted_tasks": len(trial_records),
+        "completed_tasks": len(trial_records),
+        "oracle_scored_tasks": len(scored_trials),
+        "successful_tasks": len(successful_trials),
+        "failed_tasks": len(failed_trials),
+        "pending_tasks": pending_count,
+        "capability_coverage": round(supported_tasks / total_catalog, 4) if total_catalog else 0.0,
+        "execution_coverage": round(len(trial_records) / total_catalog, 4) if total_catalog else 0.0,
+        "evaluation_coverage": round(len(scored_trials) / total_catalog, 4) if total_catalog else 0.0,
+        "conditional_task_success": round(len(successful_trials) / len(scored_trials), 4) if scored_trials else None,
+        "end_to_end_benchmark_success": round(len(successful_trials) / total_catalog, 4) if total_catalog else 0.0,
+        "end_to_end_success_status": "FINAL" if final_status in ("COMPLETED", "COMPLETED_WITH_BLOCKERS") else "PROVISIONAL_INCOMPLETE_CAMPAIGN",
+    }
+
+    split_metrics = _aggregate_group(scored_trials, "split")
+    suite_metrics = _aggregate_group(scored_trials, "suite")
+    diff_metrics = _aggregate_group(scored_trials, "difficulty")
+    dataset_metrics = _aggregate_group(scored_trials, "dataset_id")
+    reasoning_metrics = _aggregate_group(scored_trials, "execution_bucket")
+
+    summary = {
+        "campaign_id": cid,
+        "target_system_id": TARGET_SYSTEM_ID,
+        "benchmark_version": BENCHMARK_VERSION,
+        "oracle_version": ORACLE_VERSION,
+        "metrics_version": METRICS_VERSION,
+        "provider_mode": provider_mode,
+        "model_id": model_id,
+        "campaign_status": final_status,
+        "coverage": coverage,
+        "adaptive_metrics": {
+            "deterministic_task_count": len(det_trials),
+            "llm_admitted_task_count": len(llm_trials),
+            "llm_avoided_task_count": sum(1 for r in scored_trials if r.get("llm_avoided_by_vara")),
+            "deterministic_bucket_success_rate": (
+                round(sum(1 for r in det_trials if r.get("task_success")) / len(det_trials), 4)
+                if det_trials
+                else None
+            ),
+            "gemini_invoked_bucket_success_rate": (
+                round(sum(1 for r in llm_trials if r.get("task_success")) / len(llm_trials), 4)
+                if llm_trials
+                else None
+            ),
+        },
+        "latency_metrics_ms": {
+            "p50_end_to_end_ms": _percentile(e2e_lats, 50),
+            "p90_end_to_end_ms": _percentile(e2e_lats, 90),
+            "p95_end_to_end_ms": _percentile(e2e_lats, 95),
+            "p99_end_to_end_ms": _percentile(e2e_lats, 99),
+            "mean_model_inference_ms": round(statistics.mean(mod_lats), 3) if mod_lats else None,
+        },
+        "resource_metrics": {
+            "physical_gemini_requests": total_reqs,
+            "total_tokens": total_toks,
+            "actual_billed_cost_usd": None,
+            "billing_status": (
+                "FREE_TIER_STATUS_OPERATOR_DECLARED"
+                if provider_mode == "LIVE_FREE_ONLY"
+                else "OFFLINE_MOCK_NO_BILLING"
+            ),
+        },
+        "dataset_metrics": dataset_metrics,
+        "split_metrics": split_metrics,
+        "reasoning_metrics": reasoning_metrics,
+    }
+
+    # Export all Section 32 CSV & JSON artifacts
+    _write_csv(
+        camp_dir / "token_usage.csv",
+        token_rows,
+        ["task_id", "trial_id", "execution_bucket", "physical_requests", "input_tokens", "output_tokens", "total_tokens", "usage_status"],
+    )
+    _write_csv(
+        camp_dir / "latency_breakdown.csv",
+        latency_rows,
+        ["task_id", "trial_id", "end_to_end_ms", "routing_ms", "tool_execution_ms", "model_inference_ms", "quota_waiting_ms"],
+    )
+    _write_csv(
+        camp_dir / "failure_analysis.csv",
+        [{"failure_category": k, "count": v} for k, v in sorted(failure_counts.items())],
+        ["failure_category", "count"],
+    )
+    metric_cols = ["group", "total", "scored", "successful", "conditional_success_rate", "diagnosis_accuracy", "safety_pass_rate"]
+    _write_csv(camp_dir / "split_metrics.csv", split_metrics, metric_cols)
+    _write_csv(camp_dir / "suite_metrics.csv", suite_metrics, metric_cols)
+    _write_csv(camp_dir / "difficulty_metrics.csv", diff_metrics, metric_cols)
+    _write_csv(camp_dir / "dataset_metrics.csv", dataset_metrics, metric_cols)
+    _write_csv(camp_dir / "reasoning_metrics.csv", reasoning_metrics, metric_cols)
+
+    # Ensure JSONL files exist even if 0 requests were dispatched (deterministic run)
+    for fname in (
+        "task_results.jsonl",
+        "oracle_verdicts.jsonl",
+        "evidence_validation.jsonl",
+        "recovery_results.jsonl",
+        "model_requests.jsonl",
+        "quota_ledger.jsonl",
+        "safety_results.jsonl",
+    ):
+        (camp_dir / fname).touch(exist_ok=True)
+
+    charts = _export_charts_from_summary(camp_dir, summary)
+    summary["figures_generated"] = charts
+
+    manifest = {
+        "campaign_id": cid,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "target_system_id": TARGET_SYSTEM_ID,
+        "product_commit_sha": PRODUCT_TARGET_COMMIT,
+        "benchmark_commit_sha": bench_sha,
+        "working_tree_dirty": dirty,
+        "benchmark_version": BENCHMARK_VERSION,
+        "oracle_version": ORACLE_VERSION,
+        "metrics_version": METRICS_VERSION,
+        "dataset_hashes": {
+            "v2_data_id": (catalog_meta.get("v2") or {}).get("data_id"),
+            "v3_public_sha256": (catalog_meta.get("v3") or {}).get("public_tasks_sha256"),
+            "v3_private_dev_val_sha256": (catalog_meta.get("v3") or {}).get("private_dev_val_sha256"),
+        },
+        "model_id": model_id,
+        "provider_mode": provider_mode,
+        "runtime_audit": adapter.runtime_audit,
+        "environment": {
+            "os": platform.platform(),
+            "python_version": sys.version.split()[0],
+            "machine": platform.machine(),
+        },
+        "seed": seed,
+        "repetitions": repetitions,
+        "concurrency": concurrency,
+    }
+    (camp_dir / "run_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    (camp_dir / "campaign_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+    # Export Section 31 judge-ready evidence package
+    summary["judge_metrics"] = export_judge_evidence_package(
+        campaign_dir=camp_dir,
+        campaign_id=cid,
+        provider_mode=provider_mode,
+        model_id=model_id,
+        trial_records=trial_records,
+        runtime_audit=adapter.runtime_audit,
+        summary=summary,
+    )
+
+    # Artifact validation
+    required_files = [
+        "run_manifest.json",
+        "capability_matrix.csv",
+        "campaign_summary.json",
+        "task_results.jsonl",
+        "oracle_verdicts.jsonl",
+        "evidence_validation.jsonl",
+        "recovery_results.jsonl",
+        "model_requests.jsonl",
+        "token_usage.csv",
+        "quota_ledger.jsonl",
+        "latency_breakdown.csv",
+        "safety_results.jsonl",
+        "failure_analysis.csv",
+        "split_metrics.csv",
+        "suite_metrics.csv",
+        "difficulty_metrics.csv",
+        "dataset_metrics.csv",
+        "reasoning_metrics.csv",
+        "checkpoint_state.sqlite",
+    ]
+    missing = [f for f in required_files if not (camp_dir / f).is_file()]
+    art_val = {
+        "valid": len(missing) == 0,
+        "campaign_id": cid,
+        "checked_files": len(required_files),
+        "missing_files": missing,
+        "figures_generated": charts,
+    }
+    (camp_dir / "artifact_validation.json").write_text(json.dumps(art_val, indent=2), encoding="utf-8")
+    summary["campaign_dir"] = str(camp_dir)
+    summary["artifact_validation"] = art_val
+    return summary

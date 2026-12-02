@@ -1,0 +1,44 @@
+{
+  "run_id": "v341_offline_verification",
+  "generated_at": "2026-12-01T09:21:39.336536+00:00",
+  "benchmark_version": "v3.4.1",
+  "oracle_version": "oracle_v3.4.1",
+  "metrics_version": "v3.4.1",
+  "telemetry_schema_version": "span_v1.1.0",
+  "dataset_version": "finresolve_benchmark_v3.2.0",
+  "product_target_commit": "2807aeca8aa0449a6cf4c153bf86fffe432f9932",
+  "artifacts": [
+    "component_metrics.csv",
+    "agent_metrics.csv",
+    "execution_spans.jsonl",
+    "model_attempts.jsonl",
+    "tool_invocations.jsonl",
+    "resource_usage.jsonl",
+    "cost_breakdown.csv",
+    "latency_breakdown.csv",
+    "ablation_results.csv",
+    "architecture_comparison.csv",
+    "load_test_results.csv",
+    "run_manifest.json"
+  ],
+  "provider_mode": "OFFLINE_AND_MOCK_PROVIDER_ONLY",
+  "live_llm_executed": false,
+  "physical_requests_total": 40,
+  "cost_reconciliation": {
+    "reconciled": true,
+    "total_physical_usd": 0.00456,
+    "exclusive_agents_plus_shared_usd": 0.00456,
+    "delta_usd": 0.0,
+    "independent_receipt_check": {
+      "independent_source_available": true,
+      "reconciled": true,
+      "ledger_attempt_count": 40,
+      "receipt_count": 40,
+      "missing_in_ledger": [],
+      "missing_in_receipts": [],
+      "ledger_cost_usd": 0.00456,
+      "receipt_cost_usd": 0.00456,
+      "cost_delta_usd": 0.0
+    }
+  }
+}

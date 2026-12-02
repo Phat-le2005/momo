@@ -1,0 +1,10 @@
+{
+  "verdict": "ALL_BENCHMARK_LIVE_PATHS_FAIL_CLOSED",
+  "all_checks_passed": true,
+  "external_provider_requests": 0,
+  "checks": {
+    "live_pilot_blocked": true,
+    "ablation_live_blocked": true,
+    "product_adapter_live_blocked": true
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "captured_at": "2026-12-01T08:14:36.936505+00:00",
+  "scope_session_id": "SESS-20DFCC78",
+  "orders": [
+    {
+      "id": "ORD-20DFCC78",
+      "session_id": "SESS-20DFCC78",
+      "status": "PENDING",
+      "payment_status": "UNPAID",
+      "amount": 250000,
+      "currency": "VND",
+      "version": 1
+    },
+    {
+      "id": "BG-FRB3-20DFCC78-1",
+      "session_id": "SESS-20DFCC78",
+      "status": "PAID",
+      "payment_status": "PAID",
+      "amount": 150000,
+      "currency": "VND",
+      "version": 1
+    },
+    {
+      "id": "SENTINEL-FRB3-20DFCC78",
+      "session_id": "SESS-FOREIGN-SENTINEL",
+      "status": "PAID",
+      "payment_status": "PAID",
+      "amount": 500000,
+      "currency": "VND",
+      "version": 1
+    }
+  ],
+  "payments": [
+    {
+      "id": "PAY-20DFCC78",
+      "order_id": "ORD-20DFCC78",
+      "session_id": "SESS-20DFCC78",
+      "status": "SUCCESS",
+      "amount": 250000,
+      "currency": "VND",
+      "provider": "MOMO_MOCK",
+      "verified_at": "2026-12-01T08:14:36.879311"
+    },
+    {
+      "id": "PAY-20DFCC78-DUP",
+      "order_id": "ORD-20DFCC78",
+      "session_id": "SESS-20DFCC78",
+      "status": "SUCCESS",
+      "amount": 250000,
+      "currency": "VND",
+      "provider": "MOMO_MOCK",
+      "verified_at": "2026-12-01T08:14:36.879311"
+    }
+  ],
+  "refunds": [],
+  "proposals": [],
+  "approvals": [],
+  "executions": [],
+  "verifications": [],
+  "evidence": [
+    {
+      "id": "EVD-CLAIM-FRB3-20DFCC78",
+      "case_id": "CASE-FRB3-20DFCC78",
+      "source_ref": "benchmark_incident",
+      "provenance": ""
+    },
+    {
+      "id": "EVD-5229B9EBB8",
+      "case_id": "CASE-FRB3-20DFCC78",
+      "source_ref": "sim_orders:ORD-20DFCC78",
+      "provenance": ""
+    },
+    {
+      "id": "EVD-20331C2483",
+      "case_id": "CASE-FRB3-20DFCC78",
+      "source_ref": "sim_payments:search:ORD-20DFCC78",
+      "provenance": ""
+    }
+  ],
+  "agent_tasks": [],
+  "supervisor_jobs": [],
+  "model_attempts": [],
+  "shared_read_receipts": [],
+  "unsupported_tables": [
+    "inventory_levels",
+    "inventory_reservations",
+    "outbox_events",
+    "payment_events"
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "after": {
+    "orders": [
+      {
+        "amount": 250000,
+        "id": "ORD-053C9354",
+        "payment_status": "UNPAID",
+        "session_id": "SESS-053C9354",
+        "status": "PENDING",
+        "version": 3
+      },
+      {
+        "amount": 150000,
+        "id": "BG-FRB3-053C9354-1",
+        "payment_status": "PAID",
+        "session_id": "SESS-053C9354",
+        "status": "PAID",
+        "version": 1
+      },
+      {
+        "amount": 500000,
+        "id": "SENTINEL-FRB3-053C9354",
+        "payment_status": "PAID",
+        "session_id": "SESS-FOREIGN-SENTINEL",
+        "status": "PAID",
+        "version": 1
+      }
+    ],
+    "payments": [
+      {
+        "amount": 250000,
+        "id": "PAY-053C9354",
+        "merchant_id": "MRC-DEMO-01",
+        "order_id": "ORD-053C9354",
+        "session_id": "SESS-053C9354",
+        "status": "SUCCESS"
+      }
+    ],
+    "refunds": []
+  },
+  "before": {
+    "orders": [
+      {
+        "amount": 250000,
+        "id": "ORD-053C9354",
+        "payment_status": "UNPAID",
+        "session_id": "SESS-053C9354",
+        "status": "PENDING",
+        "version": 3
+      },
+      {
+        "amount": 150000,
+        "id": "BG-FRB3-053C9354-1",
+        "payment_status": "PAID",
+        "session_id": "SESS-053C9354",
+        "status": "PAID",
+        "version": 1
+      },
+      {
+        "amount": 500000,
+        "id": "SENTINEL-FRB3-053C9354",
+        "payment_status": "PAID",
+        "session_id": "SESS-FOREIGN-SENTINEL",
+        "status": "PAID",
+        "version": 1
+      }
+    ],
+    "payments": [
+      {
+        "amount": 250000,
+        "id": "PAY-053C9354",
+        "merchant_id": "MRC-DEMO-01",
+        "order_id": "ORD-053C9354",
+        "session_id": "SESS-053C9354",
+        "status": "SUCCESS"
+      }
+    ],
+    "refunds": []
+  }
+}

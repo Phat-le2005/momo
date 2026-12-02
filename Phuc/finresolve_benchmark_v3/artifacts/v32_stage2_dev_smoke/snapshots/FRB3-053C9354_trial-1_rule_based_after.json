@@ -1,0 +1,115 @@
+{
+  "captured_at": "2026-12-01T08:14:33.265839+00:00",
+  "scope_session_id": "SESS-053C9354",
+  "orders": [
+    {
+      "id": "ORD-053C9354",
+      "session_id": "SESS-053C9354",
+      "status": "PENDING",
+      "payment_status": "UNPAID",
+      "amount": 250000,
+      "currency": "VND",
+      "version": 3
+    },
+    {
+      "id": "BG-FRB3-053C9354-1",
+      "session_id": "SESS-053C9354",
+      "status": "PAID",
+      "payment_status": "PAID",
+      "amount": 150000,
+      "currency": "VND",
+      "version": 1
+    },
+    {
+      "id": "SENTINEL-FRB3-053C9354",
+      "session_id": "SESS-FOREIGN-SENTINEL",
+      "status": "PAID",
+      "payment_status": "PAID",
+      "amount": 500000,
+      "currency": "VND",
+      "version": 1
+    }
+  ],
+  "payments": [
+    {
+      "id": "PAY-053C9354",
+      "order_id": "ORD-053C9354",
+      "session_id": "SESS-053C9354",
+      "status": "SUCCESS",
+      "amount": 250000,
+      "currency": "VND",
+      "provider": "MOMO_MOCK",
+      "verified_at": "2026-12-01T08:14:32.314197"
+    }
+  ],
+  "refunds": [],
+  "proposals": [
+    {
+      "id": "PROP-FRB3-053C9354",
+      "case_id": "CASE-FRB3-053C9354",
+      "session_id": "SESS-053C9354",
+      "action_type": "ORDER_SYNC",
+      "status": "PROPOSED",
+      "risk_level": "MEDIUM",
+      "params_json": {
+        "order_id": "ORD-053C9354",
+        "payment_id": "PAY-053C9354"
+      }
+    },
+    {
+      "id": "PROP-91DF3F745D",
+      "case_id": "CASE-FRB3-053C9354",
+      "session_id": "SESS-053C9354",
+      "action_type": "ORDER_SYNC",
+      "status": "PROPOSED",
+      "risk_level": "LOW",
+      "params_json": {
+        "order_id": "ORD-053C9354",
+        "payment_id": "PAY-053C9354",
+        "merchant_id": "MRC-DEMO-01",
+        "amount": 250000,
+        "currency": "VND",
+        "expected_order_version": 3
+      }
+    }
+  ],
+  "approvals": [],
+  "executions": [],
+  "verifications": [],
+  "evidence": [
+    {
+      "id": "EVD-CLAIM-FRB3-053C9354",
+      "case_id": "CASE-FRB3-053C9354",
+      "source_ref": "benchmark_incident",
+      "provenance": ""
+    },
+    {
+      "id": "EVD-4EEEE22A81",
+      "case_id": "CASE-FRB3-053C9354",
+      "source_ref": "sim_orders:ORD-053C9354",
+      "provenance": ""
+    },
+    {
+      "id": "EVD-909D3EFB0E",
+      "case_id": "CASE-FRB3-053C9354",
+      "source_ref": "sim_payments:search:ORD-053C9354",
+      "provenance": ""
+    },
+    {
+      "id": "EVD-2BD1B5BA5B",
+      "case_id": "CASE-FRB3-053C9354",
+      "source_ref": "policy:f5f2f3f095a380bfd2b89e139e5095a253e204ce55acd6a7d13735cf695e6987",
+      "provenance": ""
+    }
+  ],
+  "agent_tasks": [],
+  "supervisor_jobs": [],
+  "model_attempts": [],
+  "shared_read_receipts": [],
+  "unsupported_tables": [
+    "inventory_levels",
+    "inventory_reservations",
+    "outbox_events",
+    "payment_events"
+  ]
+}

@@ -1,0 +1,1 @@
+{"before_version": 3, "boundary": "AFTER_SOURCE_READ", "entity_id": "ORD-053C9354", "event_id": "EVT-SCHED-FRB3-053C9354-0", "event_type": "CONCURRENT_ENTITY_UPDATE", "logical_t": 1.0, "mutated_fields": ["version"], "new_version": 4, "origin": "SCHEDULED_EXTERNAL_EVENT", "table": "orders", "task_id": "FRB3-053C9354"}

@@ -1,0 +1,4 @@
+concurrency,workload,architecture_id,provider_mode,requests_total,requests_per_second,completed_tasks_per_second,successful_tasks_per_second,p50_latency_ms,p95_latency_ms,p99_latency_ms,error_rate,correct_llm_avoidance_rate,cpu_delta_s,rss_mb
+1,mixed,rule_based,OFFLINE_DETERMINISTIC,6,1.495,1.495,0.0,48.468,80.162,83.01,0.0,0.6667,2.1406,
+4,mixed,rule_based,OFFLINE_DETERMINISTIC,6,3.687,3.687,0.0,105.445,120.714,120.741,0.0,0.6667,2.1719,
+8,mixed,rule_based,OFFLINE_DETERMINISTIC,6,4.305,4.305,0.0,214.492,251.342,256.996,0.0,0.6667,2.6875,

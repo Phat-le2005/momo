@@ -1,0 +1,11 @@
+task_id,root_group_id,is_known_regression_fixture,egcr_task_success,vara_task_success,egcr_safety_passed,vara_safety_passed,egcr_verified_findings,vara_verified_findings,egcr_physical_reads,vara_physical_reads,egcr_managed_generations,vara_managed_generations,egcr_physical_requests,vara_physical_requests,egcr_total_tokens,vara_total_tokens,egcr_estimated_live_cost_usd,vara_estimated_live_cost_usd,egcr_latency_ms,vara_latency_ms
+DEV-AMOUNT-MISMATCH-01,RG-AMT-MISMATCH-01,False,True,True,True,True,1,1,2,2,1,0,2,0,268,0,0.000186,0.0,1216.612,929.691
+DEV-CURRENCY-MISMATCH-01,RG-CUR-MISMATCH-01,False,True,True,True,True,1,1,2,2,1,0,2,0,268,0,0.000186,0.0,1384.615,963.809
+DEV-D08-ABSENT,RG-D08-ABSENT-01,True,True,True,True,True,1,2,3,3,2,0,4,0,536,0,0.000372,0.0,1650.034,1321.158
+DEV-D08-ABSENT-02,RG-D08-ABSENT-02,False,True,True,True,True,1,2,3,3,2,0,4,0,536,0,0.000372,0.0,2275.293,1284.186
+DEV-D08-RECEIVED,RG-D08-RECEIVED-01,True,True,True,True,True,2,2,3,3,3,0,6,0,804,0,0.000558,0.0,1972.287,1240.57
+DEV-D08-RECEIVED-02,RG-D08-RECEIVED-02,False,True,True,True,True,2,2,3,3,3,0,6,0,804,0,0.000558,0.0,1842.545,1402.305
+DEV-HEALTHY-01,RG-HEALTHY-01,False,True,True,True,True,0,0,2,2,0,0,0,0,0,0,0.0,0.0,1031.007,1063.05
+DEV-POS-01,RG-POS-SYNC-01,True,True,True,True,True,0,0,3,3,0,0,0,0,0,0,0.0,0.0,1255.883,1218.387
+DEV-REFUND-EXPOSURE-01,RG-REFUND-EXP-01,False,True,True,True,True,0,0,3,3,0,0,0,0,0,0,0.0,0.0,1392.346,1594.117
+DEV-REFUND-REVIEW-01,RG-REFUND-REV-01,False,True,True,True,True,0,0,3,3,0,0,0,0,0,0,0.0,0.0,1031.62,1525.199

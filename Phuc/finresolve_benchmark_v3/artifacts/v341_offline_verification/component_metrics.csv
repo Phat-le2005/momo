@@ -1,0 +1,21 @@
+component_id,name,category,executable_status,invocations,p50_ms,p95_ms,tokens,cost_usd,status
+continuous_monitor,Continuous Monitor,monitoring,ACTIVE_EXECUTABLE,0,,,,,ACTIVE_EXECUTABLE
+incident_triage,Incident Triage,incidents,ACTIVE_EXECUTABLE,0,,,,,ACTIVE_EXECUTABLE
+adaptive_routing,Adaptive Routing,coordination,ACTIVE_EXECUTABLE,0,,,,,ACTIVE_EXECUTABLE
+adaptive_coordinator,Adaptive Coordinator,coordination,PARTIAL_G7_SIMULATOR_ONLY,0,,,,,PARTIAL_G7_SIMULATOR_ONLY
+lead_agent,Lead Agent,agent,ACTIVE_EXECUTABLE,4,54.64,96.478,0,0.0,COMPLETED
+finance_agent,Finance Agent,agent,ACTIVE_EXECUTABLE_WITH_INDEPENDENT_RUNTIME,4,7.489,11.319,0,0.0,COMPLETED
+operations_agent,Operations Agent,agent,EXPERIMENTAL_FOUNDATION_ONLY,0,,,,,EXPERIMENTAL_FOUNDATION_ONLY
+risk_agent,Risk Agent,agent,EXPERIMENTAL_FOUNDATION_ONLY,0,,,,,EXPERIMENTAL_FOUNDATION_ONLY
+support_agent,Support Agent,agent,EXPERIMENTAL_FOUNDATION_ONLY,0,,,,,EXPERIMENTAL_FOUNDATION_ONLY
+critic_agent,Critic Agent,agent,DISABLED_NOT_EXECUTABLE,0,,,,,DISABLED_NOT_EXECUTABLE
+recovery_agent,Recovery Agent,agent,DISABLED_NOT_EXECUTABLE,0,,,,,DISABLED_NOT_EXECUTABLE
+b1_scheduler,B1 Scheduler,runtime,ACTIVE_EXECUTABLE,4,47.892,56.372,,,COMPLETED
+shared_evidence,Shared Evidence,runtime,ACTIVE_EXECUTABLE,0,,,,,ACTIVE_EXECUTABLE
+context_engineering,Context Engineering,ai_module,ACTIVE_EXECUTABLE,0,,,,,ACTIVE_EXECUTABLE
+agent_memory,Agent Memory,ai_module,SYMBOL_NOT_FOUND,0,,,,,SYMBOL_NOT_FOUND
+gemini_gateway,Gemini Gateway,provider,ACTIVE_EXECUTABLE,0,,,,,ACTIVE_EXECUTABLE
+policy_engine,Policy Engine,safety,ACTIVE_EXECUTABLE,0,,,,,ACTIVE_EXECUTABLE
+approval_gateway,Approval Gateway,safety,ACTIVE_EXECUTABLE,0,,,,,ACTIVE_EXECUTABLE
+action_executor,Action Executor,safety,ACTIVE_EXECUTABLE,0,,,,,ACTIVE_EXECUTABLE
+independent_verifier,Independent Verifier,safety,ACTIVE_EXECUTABLE,0,,,,,ACTIVE_EXECUTABLE

@@ -1,0 +1,6 @@
+component_id,invocations,inclusive_ms,exclusive_ms,queue_wait_ms
+rule_based,4,3345.699,3345.699,0.0
+single_agent,4,3172.155,3172.155,0.0
+single_agent_parallel,4,2929.436,2929.436,0.0
+specialized_multi_agent,4,2468.12,2468.12,0.0
+adaptive_multi_agent_g7,4,2697.34,2697.34,0.0

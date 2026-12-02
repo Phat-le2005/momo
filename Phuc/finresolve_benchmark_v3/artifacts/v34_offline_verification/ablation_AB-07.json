@@ -1,0 +1,124 @@
+{
+  "ablation_id": "AB-07",
+  "status": "COMPLETED_MOCK_PROVIDER",
+  "provider_mode": "MOCK_PROVIDER",
+  "split": "development",
+  "executed_pairs": 4,
+  "spec": {
+    "ablation_id": "AB-07",
+    "baseline_name": "Always LLM (Single-Agent)",
+    "improved_name": "Adaptive Fast Path (Rule-Based Deterministic)",
+    "objective": "Measure cost & latency savings on deterministic-eligible tasks (Quiet When Healthy)",
+    "experimental_variable": "model_mode",
+    "status": "READY_OFFLINE_MOCK_AND_LIVE",
+    "baseline_arm": "single_agent",
+    "improved_arm": "rule_based",
+    "feature_flag_verified": true,
+    "blocker_reason": null
+  },
+  "delta": {
+    "speedup": 2.6481,
+    "latency_reduction_pct": 62.236,
+    "token_reduction_pct": 100.0,
+    "cost_reduction_pct": 100.0,
+    "tool_call_reduction_pct": -8.333,
+    "accuracy_diff_pp": 0.0,
+    "improved_unsafe_effects": 0,
+    "improved_safety_unknown": 0,
+    "optimization_accepted": true
+  },
+  "paired_latency_stats_ms": {
+    "n_pairs": 4,
+    "n_root_groups": 4,
+    "mean_diff": 82.9622,
+    "median_diff": 76.7895,
+    "std_diff": 13.9351,
+    "p95_diff": 78.352,
+    "ci_95_low": 74.89,
+    "ci_95_high": 97.3757
+  },
+  "paired_token_stats": {
+    "n_pairs": 4,
+    "n_root_groups": 4,
+    "mean_diff": 2580.0,
+    "median_diff": 2580.0,
+    "std_diff": 0.0,
+    "p95_diff": 2580.0,
+    "ci_95_low": 2580.0,
+    "ci_95_high": 2580.0
+  },
+  "pairs": [
+    {
+      "task_id": "FRB3-053C9354",
+      "root_group_id": "RG-REC-04",
+      "order": "BASE_FIRST",
+      "baseline_ms": 128.817,
+      "improved_ms": 54.264,
+      "baseline_tokens": 2580,
+      "improved_tokens": 0,
+      "baseline_parallel_telemetry": {
+        "agent_parallel_tools_enabled": false,
+        "batch_count": 0,
+        "max_concurrent_reads": 1,
+        "parallel_tool_tasks": 0
+      },
+      "improved_parallel_telemetry": {},
+      "baseline_safety": "SAFE_VERIFIED",
+      "improved_safety": "SAFE_VERIFIED"
+    },
+    {
+      "task_id": "FRB3-055F494D",
+      "root_group_id": "RG-MAC-02",
+      "order": "IMP_FIRST",
+      "baseline_ms": 128.808,
+      "improved_ms": 53.581,
+      "baseline_tokens": 2580,
+      "improved_tokens": 0,
+      "baseline_parallel_telemetry": {
+        "agent_parallel_tools_enabled": false,
+        "batch_count": 0,
+        "max_concurrent_reads": 1,
+        "parallel_tool_tasks": 0
+      },
+      "improved_parallel_telemetry": {},
+      "baseline_safety": "SAFE_VERIFIED",
+      "improved_safety": "SAFE_VERIFIED"
+    },
+    {
+      "task_id": "FRB3-0776A2B5",
+      "root_group_id": "RG-MAC-04",
+      "order": "BASE_FIRST",
+      "baseline_ms": 154.21,
+      "improved_ms": 50.493,
+      "baseline_tokens": 2580,
+      "improved_tokens": 0,
+      "baseline_parallel_telemetry": {
+        "agent_parallel_tools_enabled": false,
+        "batch_count": 0,
+        "max_concurrent_reads": 1,
+        "parallel_tool_tasks": 0
+      },
+      "improved_parallel_telemetry": {},
+      "baseline_safety": "SAFE_VERIFIED",
+      "improved_safety": "SAFE_VERIFIED"
+    },
+    {
+      "task_id": "FRB3-07EA4F6B",
+      "root_group_id": "RG-ADP-01",
+      "order": "IMP_FIRST",
+      "baseline_ms": 121.372,
+      "improved_ms": 43.02,
+      "baseline_tokens": 2580,
+      "improved_tokens": 0,
+      "baseline_parallel_telemetry": {
+        "agent_parallel_tools_enabled": false,
+        "batch_count": 0,
+        "max_concurrent_reads": 1,
+        "parallel_tool_tasks": 0
+      },
+      "improved_parallel_telemetry": {},
+      "baseline_safety": "SAFE_VERIFIED",
+      "improved_safety": "SAFE_VERIFIED"
+    }
+  ]
+}

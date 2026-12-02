@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FinResolve Benchmark V3 Source Provenance",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "source_type",
+    "source_id",
+    "exact_source_url",
+    "original_task_id",
+    "original_scenario_name",
+    "original_file_path",
+    "line_range_or_section",
+    "full_commit_sha",
+    "license",
+    "source_access_date",
+    "adaptation_status",
+    "source_facts",
+    "adaptation_assumptions",
+    "rule_mapping",
+    "gold_review_status"
+  ],
+  "properties": {
+    "source_type": {
+      "type": "string",
+      "enum": [
+        "DIRECT_PUBLIC_BENCHMARK",
+        "ADAPTED_PUBLIC_BENCHMARK",
+        "METHODOLOGY_INSPIRED",
+        "INCIDENT_DERIVED_SYNTHETIC",
+        "OFFICIAL_CONTRACT_DERIVED_SYNTHETIC",
+        "DATA_CALIBRATED_SYNTHETIC",
+        "RESEARCH_COMPOSITION"
+      ]
+    },
+    "source_id": { "type": "string", "minLength": 4 },
+    "component_source_ids": { "type": "array", "items": { "type": "string" } },
+    "exact_source_url": { "type": "string", "minLength": 10 },
+    "original_task_id": { "type": "string", "minLength": 2 },
+    "original_scenario_name": { "type": "string", "minLength": 3 },
+    "original_file_path": { "type": "string", "minLength": 2 },
+    "line_range_or_section": { "type": "string", "minLength": 2 },
+    "full_commit_sha": { "type": ["string", "null"] },
+    "license": { "type": "string", "minLength": 2 },
+    "source_access_date": { "type": "string", "minLength": 10 },
+    "adaptation_status": {
+      "type": "string",
+      "enum": ["VERIFIED_ADAPTATION", "PARTIALLY_VERIFIED_ADAPTATION", "METHODOLOGY_INSPIRED", "SPEC_ONLY"]
+    },
+    "source_facts": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+    "adaptation_assumptions": { "type": "array", "items": { "type": "string" } },
+    "rule_mapping": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+    "gold_review_status": {
+      "type": "string",
+      "enum": ["SCRIPT_VALIDATED", "SOURCE_SUPPORTED", "HUMAN_REVIEW_PENDING", "HUMAN_VALIDATED", "AMBIGUOUS", "INVALID"]
+    }
+  }
+}

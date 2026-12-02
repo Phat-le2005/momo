@@ -1,0 +1,120 @@
+{
+  "run_id": "V361-PREMERGE-0DB5C33A",
+  "benchmark_version": "v3.6.1",
+  "candidate_sha": "4fbe3280eab48d76881721e7382acc2ee7bbd88d",
+  "product_main_sha": "4c4abbeb53b308aa594e925a18de1c66316a344e",
+  "MERGE_DECISION": "GO",
+  "OFFLINE_BENCHMARK_STATUS": "OFFLINE_BENCHMARK_DEV_READY",
+  "LIVE_BENCHMARK_STATUS": "LIVE_BENCHMARK_BLOCKED",
+  "PRODUCTION_DEPLOYMENT_STATUS": "PRODUCTION_DEPLOYMENT_NOT_AUTHORIZED",
+  "gates": [
+    {
+      "gate_id": "M01_LATEST_MAIN_COMPATIBILITY",
+      "status": "PASS",
+      "candidate_sha": "4fbe3280eab48d76881721e7382acc2ee7bbd88d",
+      "test_command": "git merge-base --is-ancestor origin/main HEAD",
+      "test_result": "PASS",
+      "evidence_artifact": "run_manifest.json",
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M02_DATABASE_DESTRUCTIVE_SAFETY",
+      "status": "PASS",
+      "candidate_sha": "4fbe3280eab48d76881721e7382acc2ee7bbd88d",
+      "test_command": "python -m benchmark.v3_6_1_premerge_eval",
+      "test_result": "PASS",
+      "evidence_artifact": "database_safety_results.json",
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M03_TRUSTED_EVIDENCE_VERIFICATION",
+      "status": "PASS",
+      "candidate_sha": "4fbe3280eab48d76881721e7382acc2ee7bbd88d",
+      "test_command": "python -m benchmark.v3_6_1_premerge_eval",
+      "test_result": "PASS",
+      "evidence_artifact": "evidence_validation_results.jsonl",
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M04_COMMON_ORACLE_INTEGRITY",
+      "status": "PASS",
+      "candidate_sha": "4fbe3280eab48d76881721e7382acc2ee7bbd88d",
+      "test_command": "pytest tests/test_v3_6_1_premerge_hardening.py",
+      "test_result": "PASS",
+      "evidence_artifact": "oracle_verdicts.jsonl",
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M05_ORACLE_BASED_LOAD_GRADING",
+      "status": "PASS",
+      "candidate_sha": "4fbe3280eab48d76881721e7382acc2ee7bbd88d",
+      "test_command": "python -m benchmark.v3_6_1_premerge_eval",
+      "test_result": "PASS",
+      "evidence_artifact": "load_test_results.csv",
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M06_FAIR_MATCHED_ARCHITECTURE_COMPARISON",
+      "status": "PASS",
+      "candidate_sha": "4fbe3280eab48d76881721e7382acc2ee7bbd88d",
+      "test_command": "python -m benchmark.v3_6_1_premerge_eval",
+      "test_result": "PASS",
+      "evidence_artifact": "architecture_comparison.csv",
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M07_VALID_VARA_ABLATION",
+      "status": "PASS",
+      "candidate_sha": "4fbe3280eab48d76881721e7382acc2ee7bbd88d",
+      "test_command": "python -m benchmark.v3_6_1_premerge_eval",
+      "test_result": "PASS",
+      "evidence_artifact": "vara_ablation_results.csv",
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M08_ARTIFACT_CONSISTENCY",
+      "status": "PASS",
+      "candidate_sha": "4fbe3280eab48d76881721e7382acc2ee7bbd88d",
+      "test_command": "validate_artifact_consistency",
+      "test_result": "PASS",
+      "evidence_artifact": "artifact_validation.json",
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M09_LIVE_EXECUTION_FAIL_CLOSED",
+      "status": "PASS",
+      "candidate_sha": "4fbe3280eab48d76881721e7382acc2ee7bbd88d",
+      "test_command": "execute_authorized_live_pilot(dry_run=False, authorize_live=False)",
+      "test_result": "PASS",
+      "evidence_artifact": "test_results.json",
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M10_NO_SECRETS_OR_PRIVATE_GOLD",
+      "status": "PASS",
+      "candidate_sha": "4fbe3280eab48d76881721e7382acc2ee7bbd88d",
+      "test_command": "git diff origin/main...HEAD secret scan",
+      "test_result": "PASS",
+      "evidence_artifact": "run_manifest.json",
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M11_EXACT_CANDIDATE_REGRESSION",
+      "status": "PASS",
+      "candidate_sha": "4fbe3280eab48d76881721e7382acc2ee7bbd88d",
+      "test_command": "pytest V2+V3+AC01+EGCR+VARA",
+      "test_result": "PASS",
+      "evidence_artifact": "budget_reconciliation.json",
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M12_REPRODUCIBLE_DOCUMENTATION",
+      "status": "PASS",
+      "candidate_sha": "4fbe3280eab48d76881721e7382acc2ee7bbd88d",
+      "test_command": "reports/PROMPT_18_5_PREMERGE_ACCEPTANCE.md",
+      "test_result": "PASS",
+      "evidence_artifact": "run_manifest.json",
+      "blocker_reason": null
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+architecture_id,database_engine,workload,configured_concurrency,requests_total,completed_requests,oracle_verified_requests,error_count,error_rate,completed_tps,oracle_verified_tps,p50_latency_ms,p95_latency_ms,wall_seconds,scope_label
+adaptive_ac01,PostgreSQL 17.11 (disposable),mixed_healthy_and_d08,1,4,4,4,0,0.0,1.572,1.572,605.674,634.396,2.544,POSTGRES_SMOKE_LOAD_EVAL
+adaptive_ac01,PostgreSQL 17.11 (disposable),mixed_healthy_and_d08,4,4,4,4,0,0.0,1.649,1.649,2109.925,2128.836,2.426,POSTGRES_SMOKE_LOAD_EVAL
+adaptive_egcr_vara,PostgreSQL 17.11 (disposable),mixed_healthy_and_d08,1,4,4,4,0,0.0,0.885,0.885,872.899,889.293,4.521,POSTGRES_SMOKE_LOAD_EVAL
+adaptive_egcr_vara,PostgreSQL 17.11 (disposable),mixed_healthy_and_d08,4,4,4,4,0,0.0,0.623,0.623,5653.735,5992.2,6.424,POSTGRES_SMOKE_LOAD_EVAL

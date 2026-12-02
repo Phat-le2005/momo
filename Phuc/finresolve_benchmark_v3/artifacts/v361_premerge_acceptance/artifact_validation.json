@@ -1,0 +1,9 @@
+{
+  "valid": true,
+  "run_dir": "D:\\momo\\.worktrees\\benchmark-v3-2\\Phuc\\finresolve_benchmark_v3\\artifacts\\v361_premerge_acceptance",
+  "run_id": "V361-PREMERGE-0DB5C33A",
+  "checks_passed": 8,
+  "physical_attempts_checked": 36,
+  "spans_checked": 0,
+  "errors": []
+}

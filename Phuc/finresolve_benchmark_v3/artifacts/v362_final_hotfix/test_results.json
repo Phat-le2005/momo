@@ -1,0 +1,11 @@
+{
+  "run_id": "V362-HOTFIX-3302283A",
+  "source_commit_sha": "7a811b7263447844bd9ef52947bd41b5922d830a",
+  "working_tree_dirty": false,
+  "database_safety": "DATABASE_SAFETY_PASS",
+  "live_safety": "ALL_BENCHMARK_LIVE_PATHS_FAIL_CLOSED",
+  "independent_runtime_evidence": "INDEPENDENT_RUNTIME_EVIDENCE_PASS",
+  "load_oracle_integrity": "LOAD_ORACLE_INTEGRITY_PASS",
+  "ab18_verdict": "MOCK_MECHANISM_VERIFIED",
+  "artifact_validation_valid": true
+}
