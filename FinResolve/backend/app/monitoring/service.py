@@ -2272,7 +2272,7 @@ def _run_binding_scan_locked(
                 if health["window"]["status"] == "DEGRADED":
                     cohort_candidates.append(
                         DetectedAnomaly(
-                            detector_code="D08",
+                            detector_code="CARO_COHORT",
                             anomaly_type="COMMERCE_COHORT_DEGRADATION",
                             fingerprint=f"CARO-COHORT:{eval_win_id}",
                             severity="MEDIUM",
