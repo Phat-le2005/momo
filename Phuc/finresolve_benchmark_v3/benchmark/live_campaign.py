@@ -46,10 +46,13 @@ from .live_gateway import (
 )
 from .module_telemetry import export_judge_evidence_package
 from .runtime_adapter.current_product_adapter import (
+    EVALUATION_ARMS,
+    RULES_ARMS,
     TARGET_SYSTEM_ID,
     CurrentProductExecutionResult,
     CurrentProductRuntimeAdapter,
 )
+from .runtime_adapter.postgres_isolation import DisposablePostgresDB
 from .v3_catalog import V3_ROOT
 from .version import BENCHMARK_VERSION, METRICS_VERSION, ORACLE_VERSION, PRODUCT_TARGET_COMMIT
 
@@ -416,11 +419,14 @@ def run_unified_campaign(
     allow_unmapped_discovery: bool = False,
     allow_key_only: bool = False,
     evaluation_arm: str = "V6",
+    supervisor_workers: int = 1,
+    shared_gateway_db: DisposablePostgresDB | None = None,
+    prior_ledgers: tuple[PersistentRequestLedger, ...] = (),
 ) -> dict[str, Any]:
     """Run or resume a unified FINRESOLVE_CURRENT_LIVE benchmark campaign."""
-    if evaluation_arm not in {"V0", "V1", "V6"}:
+    if evaluation_arm not in EVALUATION_ARMS:
         raise ValueError("UNSUPPORTED_MATCHED_EVALUATION_ARM")
-    if evaluation_arm == "V0" and provider_mode != "OFFLINE_MOCK_SMOKE":
+    if evaluation_arm in RULES_ARMS and provider_mode != "OFFLINE_MOCK_SMOKE":
         raise ValueError("RULES_ARM_REQUIRES_OFFLINE_PROVIDER")
     if int(concurrency) != 1:
         raise ValueError(
@@ -456,6 +462,8 @@ def run_unified_campaign(
         dataset_meta=catalog_meta,
     )
     prov_manifest["evaluation_arm"] = evaluation_arm
+    if supervisor_workers != 1:
+        prov_manifest["supervisor_workers"] = supervisor_workers
     (camp_dir / "provenance_manifest.json").write_text(
         json.dumps(prov_manifest, indent=2, ensure_ascii=False), encoding="utf-8"
     )
@@ -475,6 +483,8 @@ def run_unified_campaign(
             ledger=ledger,
             transport=transport,
         )
+        for prior in prior_ledgers:
+            live_gw.quota_guard.restore_from_ledger(prior)
 
     adapter = CurrentProductRuntimeAdapter(
         provider_mode=provider_mode,
@@ -484,6 +494,8 @@ def run_unified_campaign(
         allow_unmapped_discovery=allow_unmapped_discovery,
         allow_key_only=allow_key_only,
         evaluation_arm=evaluation_arm,
+        supervisor_workers=supervisor_workers,
+        shared_gateway_db=shared_gateway_db,
     )
 
     cfg_hash = hashlib.sha256(
@@ -495,6 +507,7 @@ def run_unified_campaign(
                 "provider_mode": provider_mode,
                 "model_id": model_id,
                 **({"native_key_only": True} if allow_key_only else {}),
+                **({"supervisor_workers": supervisor_workers} if supervisor_workers != 1 else {}),
                 "concurrency": concurrency,
                 "repetitions": repetitions,
             },

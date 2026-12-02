@@ -31,6 +31,8 @@ import uuid
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +63,9 @@ from .vara_eval_runner import (
 )
 
 TARGET_SYSTEM_ID = "FINRESOLVE_CURRENT_LIVE"
+CARO_ARMS = frozenset({"V6", "CARO_SEQUENTIAL", "CARO_PARALLEL", "CARO_NO_LLM"})
+RULES_ARMS = frozenset({"V0", "CARO_NO_LLM"})
+EVALUATION_ARMS = CARO_ARMS | {"V0", "V1"}
 REPO_ROOT = V3_ROOT.parents[1]
 BACKEND_DIR = REPO_ROOT / "FinResolve" / "backend"
 
@@ -507,10 +512,18 @@ class CurrentProductRuntimeAdapter:
         allow_unmapped_discovery: bool = False,
         allow_key_only: bool = False,
         evaluation_arm: str = "V6",
+        supervisor_workers: int = 1,
+        shared_gateway_db: DisposablePostgresDB | None = None,
     ) -> None:
-        if evaluation_arm not in {"V0", "V1", "V6"}:
+        if evaluation_arm not in EVALUATION_ARMS:
             raise ValueError("UNSUPPORTED_MATCHED_EVALUATION_ARM")
+        if supervisor_workers not in {1, 2} or (
+            supervisor_workers != 1 and evaluation_arm not in CARO_ARMS - {"CARO_SEQUENTIAL"}
+        ):
+            raise ValueError("UNSUPPORTED_SUPERVISOR_WORKER_PROFILE")
         self.evaluation_arm = evaluation_arm
+        self.supervisor_workers = supervisor_workers
+        self._owns_disposable_db = shared_gateway_db is None
         self.provider_mode = provider_mode
         self.live_gateway = live_gateway
         self.model_id = model_id
@@ -524,7 +537,7 @@ class CurrentProductRuntimeAdapter:
         self.allow_key_only = allow_key_only
         self._key_only_catalog: dict[str, Any] | None = None
         self.runtime_audit = audit_current_finresolve_runtime()
-        self._disposable_db: DisposablePostgresDB | None = None
+        self._disposable_db = shared_gateway_db
 
     def _ensure_disposable_db(self, run_tag: str) -> DisposablePostgresDB:
         if self._disposable_db is None:
@@ -535,7 +548,7 @@ class CurrentProductRuntimeAdapter:
         return self._disposable_db
 
     def close(self) -> None:
-        if self._disposable_db is not None:
+        if self._disposable_db is not None and self._owns_disposable_db:
             try:
                 _clear_backend_caches()
             except Exception:
@@ -699,9 +712,15 @@ class CurrentProductRuntimeAdapter:
         settings.adaptive_coordinator_enabled = True
         settings.agent_specialist_b1_enabled = True
         settings.agent_shared_reads_enabled = True
-        settings.agent_parallel_tools_enabled = True
+        settings.agent_parallel_tools_enabled = self.evaluation_arm != "CARO_SEQUENTIAL"
         settings.agent_egcr_enabled = bool(self.egcr_enabled)
         settings.agent_reasoning_admission_enabled = bool(self.vara_enabled)
+        if self.evaluation_arm in {"CARO_SEQUENTIAL", "CARO_PARALLEL", "CARO_NO_LLM"}:
+            settings.memory_execution_mode = (
+                "SEQUENTIAL" if self.evaluation_arm == "CARO_SEQUENTIAL" else "PARALLEL"
+            )
+        if self.evaluation_arm == "CARO_NO_LLM":
+            settings.gemini_gateway_enabled = False
         if self.evaluation_arm in {"V0", "V1"}:
             settings.adaptive_coordinator_enabled = False
             settings.agent_specialist_b1_enabled = False
@@ -1378,7 +1397,7 @@ class CurrentProductRuntimeAdapter:
 
             # Offline mock mode seeds synthetic gemini-test-fast account; LIVE mode uses native
             # product gateway & Dynamic Model Routing without injecting gemini-test-fast (Section 5.1-5.2)
-            if self.provider_mode != "LIVE_FREE_ONLY" and self.evaluation_arm != "V0":
+            if self.provider_mode != "LIVE_FREE_ONLY" and self.evaluation_arm not in RULES_ARMS:
                 _seed_gateway_account(client, project)
 
             # Enqueue via ACTUAL FinResolve entrypoint
@@ -1392,7 +1411,7 @@ class CurrentProductRuntimeAdapter:
             sandbox_approval_ok = bool(
                 self.allow_demo_approval_for_proposals or seed_scenario.get("world_has_approval_grant")
             )
-            if sandbox_approval_ok and self.evaluation_arm == "V6":
+            if sandbox_approval_ok and self.evaluation_arm in CARO_ARMS:
                 route_res = client.post(f"/api/v1/incidents/{incident_id}/taskforce", headers=auth)
                 route_header = route_res.headers.get("X-Incident-Route", "UNKNOWN")
             else:
@@ -1432,9 +1451,11 @@ class CurrentProductRuntimeAdapter:
                                            else "NO_VERIFIED_ROUTE:MISSING_ENV_PROJECT_MAPPING")
             prod_adapter = (
                 model_adapter.DeterministicDemoAdapter()
-                if self.evaluation_arm == "V0"
+                if self.evaluation_arm in RULES_ARMS
                 else ManagedGeminiAdapter(settings, transport_client)
             )
+            if self.allow_key_only and self.model_id not in (None, "dynamic-native-router"):
+                prod_adapter.gateway.run = partial(prod_adapter.gateway.run, model=self.model_id)
             orig_egcr = egcr_reasoning.get_model_adapter
             orig_ai = adaptive_integration.get_model_adapter
             orig_ma = model_adapter.get_model_adapter
@@ -1442,10 +1463,18 @@ class CurrentProductRuntimeAdapter:
             adaptive_integration.get_model_adapter = lambda: prod_adapter
             model_adapter.get_model_adapter = lambda: prod_adapter
             try:
-                for _ in range(14):
-                    job = process_next_supervisor_job(session_id=session_id)
-                    if not job:
-                        break
+                if self.supervisor_workers == 1:
+                    for _ in range(14):
+                        if not process_next_supervisor_job(session_id=session_id):
+                            break
+                else:
+                    with ThreadPoolExecutor(max_workers=self.supervisor_workers) as workers:
+                        for _ in range(14):
+                            wave = [workers.submit(process_next_supervisor_job, session_id=session_id,
+                                                   worker_id=f"eval-worker-{index + 1}")
+                                    for index in range(self.supervisor_workers)]
+                            if not any([job.result() for job in wave]):
+                                break
                 if sandbox_approval_ok:
                     with get_sessionmaker()() as db:
                         props = list(
@@ -1895,6 +1924,24 @@ class CurrentProductRuntimeAdapter:
                     "final_decision": terminal_outcome,
                 }
 
+                task_roles = {t.id: t.role for t in all_tasks}
+                execution_trace = []
+                for job in jobs:
+                    payload = job.payload_json or {}
+                    agent_task_id = payload.get("adaptive_task_id")
+                    result = job.result_json or {}
+                    execution_trace.append({
+                        "job_id": job.id,
+                        "job_type": job.job_type,
+                        "agent_task_id": agent_task_id,
+                        "agent": task_roles.get(agent_task_id),
+                        "worker_id": job.worker_id,
+                        "status": job.status,
+                        "started_at": job.started_at.isoformat() if job.started_at else None,
+                        "ended_at": job.completed_at.isoformat() if job.completed_at else None,
+                        "model_mode": result.get("model_mode"),
+                        "is_fallback": result.get("is_fallback"),
+                    })
                 runtime_records = {
                     "postgres_available": True,
                     "disposable_dbname": disp_db.dbname,
@@ -1921,6 +1968,19 @@ class CurrentProductRuntimeAdapter:
                     "runtime_postcondition_snapshot": after_snapshot,
                     "reasoning_admission_state": reasoning_admission_state,
                     "reasoning_admission_trace": reasoning_admission_trace,
+                    "execution_trace": execution_trace,
+                    "supervisor_workers": self.supervisor_workers,
+                    "memory_execution_mode": settings.memory_execution_mode,
+                    "shared_read_trace": [
+                        {
+                            "read_id": read.id,
+                            "tool": (read.result_json or {}).get("tool"),
+                            "state": read.state,
+                            "started_at": read.started_at.isoformat() if read.started_at else None,
+                            "ended_at": read.completed_at.isoformat() if read.completed_at else None,
+                        }
+                        for read in shared_reads
+                    ],
                     "status_mapping_provenance": {
                         "source_order_status": order_status_seed,
                         "runtime_order_status": order_status_seed,
