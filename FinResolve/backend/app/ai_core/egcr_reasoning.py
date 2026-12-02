@@ -22,6 +22,11 @@ from app.ai_core.agents.registry import build_default_agent_registry
 from app.ai_core.agents.runtime import ModelAgentPlannerAdapter, reason_once
 from app.ai_core.agents.schemas import AgentStepActionKind, AgentStepDecision
 from app.ai_core.agents.state import AgentRunState
+from app.ai_core.commerce_investigation import (
+    CommerceOrder,
+    CommercePayment,
+    CommerceRefundExposure,
+)
 from app.ai_core.egcr_knowledge import (
     DeliveryProjection,
     Knowledge,
@@ -117,6 +122,40 @@ def _reconciliation(knowledge: Knowledge) -> FinancialReconciliationSummary | No
     payment = next(
         (item for item in knowledge.observations if item.tool == ShadowRead.PAYMENT), None
     )
+    if (
+        order
+        and payment
+        and isinstance(order.value, CommerceOrder)
+        and isinstance(payment.value, CommercePayment)
+    ):
+        commerce_order, commerce_payment = order.value, payment.value
+        refund = next(
+            (item for item in knowledge.observations if item.tool == ShadowRead.REFUNDS), None
+        )
+        exposure = (
+            refund.value if refund and isinstance(refund.value, CommerceRefundExposure) else None
+        )
+        linked, amount_matches = (
+            commerce_payment.order_id == commerce_order.order_id,
+            commerce_payment.amount_vnd == commerce_order.amount,
+        )
+        return FinancialReconciliationSummary(
+            currency=commerce_order.currency,
+            order_amount_minor=commerce_order.amount,
+            confirmed_paid_amount_minor=commerce_payment.amount_vnd
+            if commerce_payment.confirmed
+            else None,
+            completed_refund_amount_minor=exposure.completed_minor if exposure else None,
+            pending_refund_amount_minor=exposure.pending_minor if exposure else None,
+            unknown_refund_amount_minor=exposure.unknown_minor if exposure else None,
+            payment_order_linked=linked,
+            merchant_consistent=True,
+            currency_consistent=True,
+            amount_consistent=amount_matches,
+            completeness_status="COMPLETE" if exposure else "PARTIAL",
+            evidence_references=[order.ref, payment.ref] + ([refund.ref] if refund else []),
+            contradictions=[] if linked and amount_matches else ["COMMERCE_PAYMENT_ORDER_MISMATCH"],
+        )
     if (
         order is None
         or payment is None

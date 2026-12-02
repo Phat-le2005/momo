@@ -26,7 +26,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
@@ -597,6 +597,8 @@ def _create_commerce_case_and_job(
         payload_extra={
             "detector_code": candidate.detector_code,
             "anomaly_id": obs.id,
+            "caro_delivery": candidate.affected_entities.get("delivery_skill"),
+            "caro_complaint": candidate.affected_entities.get("complaint_candidate_scope"),
             "triage_route": triage_route,
             "triage_escalated": triage_escalated,
             "skip_llm_if_deterministic": triage_route == "SAFE_AUTOMATIC_RECOVERY",
@@ -821,6 +823,8 @@ def _enqueue_reinvestigation_on_existing_case(
         payload_extra={
             "detector_code": candidate.detector_code,
             "anomaly_id": obs.id,
+            "caro_delivery": candidate.affected_entities.get("delivery_skill"),
+            "caro_complaint": candidate.affected_entities.get("complaint_candidate_scope"),
             "triage_route": triage_route,
             "triage_escalated": triage_escalated,
             "reinvestigation": True,
@@ -856,11 +860,24 @@ def _apply_runtime_triage(
         or (prev_triage and prev_triage.get("outcome") == "DETERMINISTIC_RECOVERY_FAILED")
     )
 
+    caro_d01 = (
+        get_settings().agent_commerce_adaptive_enabled
+        and candidate.detector_code == "D01"
+        and any(item.get("provider") == "LOCAL_MOCK" for item in candidate.evidence_refs)
+    )
+    observed_refs = (
+        [
+            {key: value for key, value in ref.items() if key != "age_seconds"}
+            for ref in candidate.evidence_refs
+        ]
+        if caro_d01
+        else candidate.evidence_refs
+    )
     decision = triage_anomaly(
         detector_code=candidate.detector_code,
         anomaly_type=candidate.anomaly_type,
         severity=candidate.severity,
-        evidence_refs=candidate.evidence_refs,
+        evidence_refs=observed_refs,
         affected_entities=candidate.affected_entities,
         observation_count=int(obs.observation_count or 1),
         occurrence_count=int(obs.occurrence_count or 1),
@@ -914,7 +931,12 @@ def _apply_runtime_triage(
         auto_create_case
         and should_enqueue
         and obs.linked_case_id is not None
-        and (evidence_changed or route_changed or prior_failed or has_pending_revision)
+        and (
+            evidence_changed
+            or route_changed
+            or (prior_failed and not caro_d01)
+            or has_pending_revision
+        )
         and obs.lifecycle_state != "RECOVERED"
     ):
         # Evidence-driven reinvestigation on the EXISTING Case (never spawns duplicate cases!)
@@ -1431,6 +1453,33 @@ def evaluate_recovery_postconditions(
 
         if code == "D06":
             ev_id = (obs.affected_entities_json or {}).get("event_id")
+            if (obs.affected_entities_json or {}).get("delivery_skill"):
+                from app.monitoring.caro_delivery import inbox_delivery
+
+                binding = db.get(CommerceSourceBinding, obs.source_binding_id)
+                origin = (
+                    inbox_delivery(db, binding, ev_id)
+                    if binding and isinstance(ev_id, str)
+                    else None
+                )
+                evidence["inbox_origin"] = origin
+                if origin:
+                    return VerificationResult(
+                        RecoveryVerdict.VERIFIED_RECOVERY,
+                        True,
+                        "COMMERCE_PULL_RECONCILE"
+                        if origin == "PULL"
+                        else "COMMERCE_OUTBOX_DELIVERY",
+                        "One scoped commerce event in the inbox",
+                        evidence,
+                    )
+                return VerificationResult(
+                    RecoveryVerdict.STILL_INCONSISTENT,
+                    False,
+                    "UNKNOWN",
+                    "Scoped commerce event still absent from the inbox",
+                    evidence,
+                )
             if not ev_id:
                 return VerificationResult(
                     RecoveryVerdict.INSUFFICIENT_EVIDENCE,
@@ -1611,7 +1660,7 @@ def evaluate_recovery_postconditions(
                     f"{code} telemetry window is truncated; insufficient coverage for recovery",
                     evidence,
                 )
-            if isinstance(last_age_ms, (int, float)) and float(last_age_ms) > 120_000.0:
+            if isinstance(last_age_ms, int | float) and float(last_age_ms) > 120_000.0:
                 evidence["consecutive_healthy_windows"] = 0
                 return VerificationResult(
                     RecoveryVerdict.INSUFFICIENT_EVIDENCE,
@@ -1842,6 +1891,7 @@ def _fetch_paginated_business_records(
     # 2. Paginated full scan within bounded page budget
     o_cursor: str | None = None
     o_pages = 0
+    orders_complete = False
     for _ in range(max_pages):
         batch, obs_at = connector.list_orders(after_id=o_cursor, limit=200)
         o_pages += 1
@@ -1849,11 +1899,13 @@ def _fetch_paginated_business_records(
             if o.get("id"):
                 orders_map[str(o["id"])] = o
         if len(batch) < 200:
+            orders_complete = True
             break
         o_cursor = str(batch[-1]["id"])
 
     p_cursor: str | None = None
     p_pages = 0
+    payments_complete = False
     for _ in range(max_pages):
         batch, _ = connector.list_payments(after_id=p_cursor, limit=200)
         p_pages += 1
@@ -1861,12 +1913,15 @@ def _fetch_paginated_business_records(
             if p.get("payment_id"):
                 payments_map[str(p["payment_id"])] = p
         if len(batch) < 200:
+            payments_complete = True
             break
         p_cursor = str(batch[-1]["payment_id"])
 
     coverage = {
         "orders_scanned": len(orders_map),
         "orders_pages": o_pages,
+        "orders_complete": orders_complete,
+        "payments_complete": payments_complete,
         "payments_scanned": len(payments_map),
         "payments_pages": p_pages,
         "scanned_at": obs_at.isoformat(),
@@ -2034,13 +2089,44 @@ def _run_binding_scan_locked(
             summary.connectivity_status = "CONNECTED"
             return summary
 
+        if settings.agent_commerce_adaptive_enabled:
+            from app.monitoring.caro_delivery import redelivery_candidates
+
+            for cand in redelivery_candidates(db, binding, conn, now=now):
+                _, created_case = record_or_update_anomaly(
+                    db,
+                    binding=binding,
+                    candidate=cand,
+                    auto_create_case=auto_create_cases,
+                    lease_token=lease_token,
+                    expected_world_epoch=expected_world_epoch,
+                )
+                summary.cases_created += int(created_case)
+
         # Step 5: Fetch prioritized & paginated authoritative Commerce records (beyond 200!)
         orders, payments, obs_at, coverage = _fetch_paginated_business_records(
             binding, conn, max_pages=settings.monitor_max_pages_per_tick
         )
         summary.orders_scanned = len(orders)
         summary.payments_scanned = len(payments)
-        refunds, _ = conn.list_refunds(limit=200)
+        if settings.agent_commerce_adaptive_enabled:
+            refunds, _, refunds_complete = conn.list_all_refunds(
+                max_pages=settings.monitor_max_pages_per_tick
+            )
+            coverage["refunds_complete"] = refunds_complete
+            from app.monitoring.caro_health import business_health
+
+            coverage["caro_health"] = business_health(
+                binding,
+                coverage=coverage,
+                orders=orders,
+                payments=payments,
+                refunds=refunds,
+                observed_at=obs_at,
+                grace_seconds=settings.monitor_payment_sync_grace_seconds,
+            )
+        else:
+            refunds, _ = conn.list_refunds(limit=200)
         inventory, _ = conn.get_inventory()
         metrics, _ = conn.get_metrics()
 
@@ -2067,8 +2153,20 @@ def _run_binding_scan_locked(
             include_missing_events=False,
         )
 
+        if settings.agent_commerce_adaptive_enabled:
+            from app.monitoring.caro_correlation import correlated_payment_candidates
+
+            coverage["caro_health"]["correlation_candidates"] = [
+                *correlated_payment_candidates(
+                    candidates,
+                    remote_events,
+                    epoch=binding.commerce_world_epoch,
+                ),
+            ]
+
         # Step 6b (Prompt 14.1 Part B): Real telemetry + Open-World Hybrid Detection (Layer 2 & 3)
         open_world_candidates: list[DetectedAnomaly] = []
+        cohort_candidates: list[DetectedAnomaly] = []
         try:
             from app.models.open_world import BusinessObservation
             from app.observability.open_world_detector import (
@@ -2100,7 +2198,7 @@ def _run_binding_scan_locked(
             )
             is_truncated = bool(eval_win.get("truncated", False))
             last_age_ms = eval_win.get("last_sample_age_ms")
-            is_stale = isinstance(last_age_ms, (int, float)) and float(last_age_ms) > 120_000.0
+            is_stale = isinstance(last_age_ms, int | float) and float(last_age_ms) > 120_000.0
             valid_bounds = (
                 eval_win_start is not None
                 and eval_win_end is not None
@@ -2137,6 +2235,53 @@ def _run_binding_scan_locked(
                 refund_count=refunds_completed_interval,
             )
 
+            regime = "NORMAL"
+            if settings.agent_commerce_adaptive_enabled:
+                from app.monitoring.caro_health import classify_regime, window_health
+
+                regime = "UNKNOWN"
+                if eval_is_complete and eval_win_start is not None and eval_win_end is not None:
+                    try:
+                        active_sessions = conn.get_live_sessions()["data"]
+                        regime = classify_regime(active_sessions, eval_win_start, eval_win_end)
+                    except CommerceConnectorError:
+                        pass
+                health = coverage["caro_health"]
+                health["regime"] = regime
+                window: dict[str, Any] = {}
+                if (
+                    eval_is_complete
+                    and not is_truncated
+                    and not is_stale
+                    and eval_win_start is not None
+                    and eval_win_end is not None
+                ):
+                    try:
+                        window = conn.get_business_window(eval_win_start, eval_win_end)
+                    except CommerceConnectorError:
+                        pass
+                health["window"] = window_health(
+                    window,
+                    regime=regime,
+                    observed_backlog=health["aged_unsynced_orders_or_payments"],
+                )
+                if health["window"]["status"] == "DEGRADED":
+                    cohort_candidates.append(
+                        DetectedAnomaly(
+                            detector_code="CARO_COHORT",
+                            anomaly_type="COMMERCE_COHORT_DEGRADATION",
+                            fingerprint=f"CARO-COHORT:{eval_win_id}",
+                            severity="MEDIUM",
+                            affected_order_id=None,
+                            affected_payment_id=None,
+                            affected_entities={"revision": health["window"]["revision"]},
+                            evidence_refs=[health["window"]],
+                            rationale="A completed payment cohort and aged backlog require review.",
+                            case_type="OPERATIONAL_ANOMALY",
+                            recommended_action_hint="REVIEW_COHORT",
+                        )
+                    )
+
             # Deduplicate baseline learning across scans AND Monitor restarts!
             already_learned = bool(
                 eval_win_id
@@ -2157,6 +2302,7 @@ def _run_binding_scan_locked(
                 and not is_stale
                 and not already_learned
                 and not overlapping_learned
+                and regime != "UNKNOWN"
             )
 
             db.add(
@@ -2205,7 +2351,7 @@ def _run_binding_scan_locked(
                     merchant_id=binding.merchant_id,
                     service_name="ministore-commerce",
                     signals=sig_vec,
-                    regime="NORMAL",
+                    regime=regime,
                 )
                 binding.last_learned_window_id = eval_win_id
                 if eval_win_end is not None:
@@ -2214,6 +2360,7 @@ def _run_binding_scan_locked(
                 "telemetry_available": True,
                 "window_id": eval_win_id,
                 "baseline_learned": can_learn_baseline,
+                "regime": regime,
                 "has_samples": has_samples,
                 "signals": {
                     "rps": sig_vec.rps,
@@ -2369,10 +2516,47 @@ def _run_binding_scan_locked(
                     )
                 )
 
-        all_candidates = [*candidates, *open_world_candidates, *claim_candidates]
+        for cohort_candidate in cohort_candidates:
+            record_or_update_anomaly(
+                db,
+                binding=binding,
+                candidate=cohort_candidate,
+                auto_create_case=False,
+                lease_token=lease_token,
+                expected_world_epoch=expected_world_epoch,
+            )
+
+        complaint_candidates: list[DetectedAnomaly] = []
+        if settings.agent_commerce_adaptive_enabled:
+            from app.monitoring.caro_complaints import resolve_complaint_candidates
+
+            complaint_candidates = resolve_complaint_candidates(db, binding, conn, remote_events)
+
+        all_candidates = [
+            *candidates,
+            *open_world_candidates,
+            *claim_candidates,
+            *complaint_candidates,
+        ]
         summary.anomalies_detected = len(all_candidates) + len(d06_candidates)
 
+        report_payments = (
+            {
+                payment["payment_id"]: payment
+                for payment in payments
+                if isinstance(payment.get("payment_id"), str)
+            }
+            if settings.agent_commerce_adaptive_enabled
+            else {}
+        )
         for cand in all_candidates:
+            payment = report_payments.get(cand.affected_payment_id or "")
+            if payment is not None:
+                from app.monitoring.caro_workspace import payment_report_evidence
+
+                report_evidence = payment_report_evidence(cand, payment)
+                if report_evidence is not None:
+                    cand = replace(cand, evidence_refs=[*cand.evidence_refs, report_evidence])
             _, created_case = record_or_update_anomaly(
                 db,
                 binding=binding,
@@ -2417,6 +2601,41 @@ def _run_binding_scan_locked(
             )
             if recovered:
                 summary.recoveries_verified += 1
+
+        if settings.agent_commerce_adaptive_enabled:
+            from app.monitoring.caro_workspace import enrich_delivery_value_reports, monitor_work
+
+            scoped_observations = db.scalars(
+                select(AnomalyObservation)
+                .where(
+                    AnomalyObservation.source_binding_id == binding.id,
+                    AnomalyObservation.world_epoch == binding.world_epoch,
+                )
+                .order_by(AnomalyObservation.last_observed_at.desc())
+                .limit(200)
+            ).all()
+            for observation in scoped_observations:
+                monitor_work(db, binding, observation)
+            if report_payments:
+                _assert_binding_lease_in_txn(
+                    db,
+                    binding_id=binding.id,
+                    lease_token=lease_token,
+                    expected_world_epoch=expected_world_epoch,
+                )
+                enrich_delivery_value_reports(
+                    db, binding, list(scoped_observations), report_payments
+                )
+                db.commit()
+
+        if settings.agent_commerce_adaptive_enabled:
+            from app.monitoring.caro_correlation import reconcile_delivery_batches
+
+            groups = reconcile_delivery_batches(db, binding, conn)
+            coverage["caro_health"]["correlation_candidates"] = [
+                *groups,
+                *coverage["caro_health"]["correlation_candidates"],
+            ]
 
         # Step 8: Fenced telemetry & connectivity update
         locked = _assert_binding_lease_in_txn(

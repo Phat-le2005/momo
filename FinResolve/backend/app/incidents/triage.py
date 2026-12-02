@@ -204,6 +204,18 @@ def triage_anomaly(
             evidence_revision=ev_rev,
         )
 
+    if (
+        code == "D06"
+        and (affected_entities or {}).get("delivery_skill") == "COMMERCE_EVENT_REDELIVERY_V1"
+    ):
+        return TriageDecision(
+            route="SAFE_AUTOMATIC_RECOVERY",
+            requires_llm=False,
+            reason_vi="Thử gửi lại một sự kiện outbox đã được xác minh còn thiếu.",
+            escalation_conditions=("Nguồn hoặc phiên bản outbox thay đổi",),
+            evidence_revision=ev_rev,
+        )
+
     # D06: Delayed outbox event recovered deterministically via pull reconciliation
     if code == "D06" or atype == "MISSING_EVENT_DELIVERY":
         if occurrence_count >= 2 or observation_count >= 3 or sev == "CRITICAL":
@@ -317,6 +329,15 @@ def triage_anomaly(
             ),
             escalated=False,
             escalation_trigger=None,
+            evidence_revision=ev_rev,
+        )
+
+    if code == "CARO_CANDIDATES":
+        return TriageDecision(
+            route="LLM_INVESTIGATION_REQUIRED",
+            requires_llm=True,
+            reason_vi="Khiếu nại có nhiều giao dịch thuộc phạm vi cần đối chiếu.",
+            escalation_conditions=("Không xác định được giao dịch hoặc thiếu ngân sách",),
             evidence_revision=ev_rev,
         )
 

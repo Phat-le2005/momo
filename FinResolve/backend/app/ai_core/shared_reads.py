@@ -106,6 +106,14 @@ class SharedReadScope:
     order_projection: str | None = None
     incident_id: str | None = None
 
+    def receipt_partition(self, tool: str, args: dict[str, object]) -> tuple[object, ...] | None:
+        return None
+
+    def receipt_projection(
+        self, tool: str, args: dict[str, object], result: ToolResult
+    ) -> dict[str, object] | None:
+        return None
+
     def diagnostic_projection(
         self, tool: str, args: dict[str, object], result: ToolResult
     ) -> dict[str, object] | None:
@@ -402,8 +410,14 @@ class SharedReadAdmission:
         guard: Callable[[str], None] | None,
         refresh_ticket: str | None = None,
     ) -> ToolResult:
-        if tool not in self._scope.grants or argument_errors(
-            tool, args, source_system=self._scope.source_system
+        if tool not in self._scope.grants:
+            raise PermissionError("SHARED_READ_NOT_GRANTED")
+        partition = self._scope.receipt_partition(tool, args)
+        if argument_errors(
+            tool,
+            args,
+            source_system=self._scope.source_system,
+            include_server_tools=partition is not None,
         ):
             raise PermissionError("SHARED_READ_NOT_GRANTED")
         deadline = min(deadline if deadline is not None else float("inf"), time.monotonic() + 30)
@@ -411,11 +425,15 @@ class SharedReadAdmission:
         request_id = uuid.uuid4().hex
         with Session(self._engine) as db, db.begin():
             subject, version = self._admit(db, tool, args, request_id)
-            reusable = not self._fresh_only and version is not None and refresh_ticket is None
+            reusable = (
+                not self._fresh_only
+                and (version is not None or partition is not None)
+                and refresh_ticket is None
+            )
             key = digest(
                 (
                     "g2-contract-v2",
-                    subject,
+                    partition or subject,
                     self._scope.order_projection
                     if version is not None and self._scope.order_projection
                     else sorted(self._scope.grants),
@@ -425,7 +443,7 @@ class SharedReadAdmission:
                     None if reusable else request_id,
                 )
             )
-            if reusable:
+            if reusable and partition is None:
                 # A committed observation does not need a physical flight slot.
                 # Concurrent and uncertain owners still use the flight path.
                 running = (
@@ -531,7 +549,11 @@ class SharedReadAdmission:
             raise PermissionError("SHARED_CACHE_SCOPE_UNAVAILABLE")
         result = ToolResult.model_validate(payload)
         attestation = ReadScopeAttestation.model_validate(payload.get("read_scope"))
-        if (
+        result._scope = attestation
+        if self._scope.receipt_partition(tool, args) is not None:
+            if self._scope.receipt_projection(tool, args, result) is None:
+                raise PermissionError("SHARED_CACHE_SCOPE_UNAVAILABLE")
+        elif (
             attestation.session_id != self._scope.session_id
             or attestation.source_system != "SIMULATOR"
             or result.tool_name != tool
@@ -539,7 +561,6 @@ class SharedReadAdmission:
             or result.data.get("version") != version
         ):
             raise PermissionError("SHARED_CACHE_SCOPE_UNAVAILABLE")
-        result._scope = attestation
         result._shared_attempt_id = cached.id
         result._shared_use = use
         return result
@@ -758,15 +779,30 @@ class SharedReadAdmission:
                     projection = self._scope.diagnostic_projection(tool, args, result)
                     if projection is not None:
                         record["diagnostic_projection"] = projection
+                batch_projection = (
+                    self._scope.receipt_projection(tool, args, result)
+                    if record is not None
+                    and result is not None
+                    and outcome == "COMPLETE"
+                    and not self._fresh_only
+                    and observation_kind == ObservationKind.OBSERVED_FACT
+                    else None
+                )
+                expires_at = (
+                    result.observed_at + timedelta(seconds=30)
+                    if reusable and result is not None
+                    else None
+                )
+                if batch_projection is not None and record is not None and result is not None:
+                    record["data"] = batch_projection
+                    expires_at = result.observed_at + timedelta(hours=24)
                 published = db.scalar(
                     update(SharedReadAttempt)
                     .where(SharedReadAttempt.id == attempt_id, SharedReadAttempt.state == "RUNNING")
                     .values(
                         state=outcome,
                         completed_at=datetime.now(UTC),
-                        expires_at=result.observed_at + timedelta(seconds=30)
-                        if reusable and result is not None
-                        else None,
+                        expires_at=expires_at,
                         result_json=record,
                     )
                     .returning(SharedReadAttempt.id)

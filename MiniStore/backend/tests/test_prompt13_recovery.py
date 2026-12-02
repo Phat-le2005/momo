@@ -227,3 +227,184 @@ def test_policy_gated_recovery_commands_and_safety_guards(
     )
     assert r_rev.status_code == 200
     assert r_rev.json()["status"] == "ESCALATED_MANUAL_REVIEW"
+
+
+def test_scoped_event_redelivery_fences_retry_state(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COMMERCE_CHAOS_ENABLED", "true")
+    monkeypatch.setenv("COMMERCE_FINRESOLVE_TARGET_WORLD_EPOCH", "1")
+    get_settings.cache_clear()
+    chaos, read, write = _headers()
+    seeded = client.post(
+        "/api/v1/chaos/inject", headers=chaos, json={"family": "C05", "seed": 8402}
+    )
+    assert seeded.status_code < 300
+    target = seeded.json()["affected_event_id"]
+    observed = client.get(
+        "/api/v1/service/redelivery-events", headers=read, params={"event_id": target}
+    )
+    assert observed.status_code == 200
+    (event,) = observed.json()["items"]
+    assert event["event_id"] == target
+    assert event["event_type"] == "ORDER_CREATED"
+    revision = event["revision"]
+    assert revision > 2**31
+
+    def execute(key: str, version: int):
+        payload = {
+            "command": "REQUEST_EVENT_REDELIVERY",
+            "event_id": target,
+            "expected_version": version,
+            "idempotency_key": key,
+        }
+        return client.post(
+            "/api/v1/service/recovery/execute",
+            headers=_signed_write_headers(write, **payload),
+            json=payload,
+        )
+
+    assert execute("CARO-STALE-REDELIVERY", revision + 1).status_code == 409
+    ok = execute("CARO-EXACT-REDELIVERY", revision)
+    assert ok.status_code == 200
+    replay = execute("CARO-EXACT-REDELIVERY", revision)
+    assert replay.status_code == 200
+    assert replay.json()["command_id"] == ok.json()["command_id"]
+    assert execute("CARO-EXPIRED-REDELIVERY", revision).status_code == 409
+
+
+def test_shared_source_batch_excludes_independent_successes(client, monkeypatch):
+    from datetime import UTC, datetime
+
+    import httpx
+    from sqlalchemy import select
+
+    from app.db.session import get_sessionmaker
+    from app.models.entities import EventOutbox
+    from app.services import events
+
+    monkeypatch.setenv("COMMERCE_CHAOS_ENABLED", "true")
+    monkeypatch.setenv("COMMERCE_FINRESOLVE_API_BASE_URL", "http://finresolve-fixture.invalid")
+    monkeypatch.setenv("COMMERCE_FINRESOLVE_SESSION_TOKEN", "synthetic-session")
+    monkeypatch.setenv("COMMERCE_FINRESOLVE_SERVICE_TOKEN", "synthetic-service")
+    get_settings.cache_clear()
+    chaos, read, _ = _headers()
+    manifests = []
+    for seed in range(8500, 8505):
+        response = client.post(
+            "/api/v1/chaos/inject", headers=chaos, json={"family": "C05", "seed": seed}
+        )
+        assert response.status_code < 300
+        manifests.append(response.json())
+    intended = {row["affected_event_id"] for row in manifests[:3]}
+
+    def send(req):
+        import json
+
+        event = json.loads(req.content)["event_id"]
+        return httpx.Response(503 if event in intended else 202, json={})
+
+    cls = httpx.Client
+    monkeypatch.setattr(
+        events.httpx, "Client", lambda **kwargs: cls(transport=httpx.MockTransport(send), **kwargs)
+    )
+    with get_sessionmaker()() as db:
+        for row in db.scalars(
+            select(EventOutbox).where(
+                EventOutbox.event_id.in_([record["affected_event_id"] for record in manifests])
+            )
+        ):
+            row.status = "PENDING"
+            row.next_attempt_at = datetime.now(UTC)
+        db.commit()
+        events.dispatch_pending_outbox_events(db, limit=20)
+    source = client.get("/api/v1/service/events", headers=read, params={"limit": 200}).json()
+    batches = [
+        row for row in source["items"] if row["event_type"] == "OUTBOX_BATCH_DESTINATION_FAILURE"
+    ]
+    (batch,) = batches
+    assert {row["event_id"] for row in batch["payload"]["members"]} == intended
+
+
+def test_completed_business_window_and_refund_cursor(client, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from app.db.session import get_sessionmaker
+    from app.models.entities import Order, Payment, RefundRequest, RefundTransaction
+    from app.services.events import record_commerce_event
+
+    monkeypatch.setenv("COMMERCE_CHAOS_ENABLED", "true")
+    get_settings.cache_clear()
+    chaos, read, _ = _headers()
+    fixtures = [
+        client.post("/api/v1/chaos/inject", headers=chaos, json={"family": "C01", "seed": seed})
+        for seed in (8541, 8542)
+    ]
+    assert all(item.is_success for item in fixtures)
+    end = datetime.now(UTC).replace(second=0, microsecond=0) - timedelta(minutes=1)
+    start = end - timedelta(minutes=1)
+    with get_sessionmaker().begin() as db:
+        for index, fixture in enumerate(fixtures):
+            ids = fixture.json()
+            order = db.get(Order, ids["affected_order_id"])
+            payment = db.get(Payment, ids["affected_payment_id"])
+            assert order is not None and payment is not None
+            for type_, at in [
+                ("PAYMENT_SUCCEEDED", start + timedelta(seconds=10) if index == 0 else end),
+                ("REFUND_COMPLETED", start + timedelta(seconds=30)),
+            ]:
+                row, _ = record_commerce_event(
+                    db,
+                    event_type=type_,
+                    merchant_id=order.merchant_id,
+                    commerce_session_id=order.commerce_session_id,
+                    world_epoch=order.world_epoch,
+                    order_id=order.id,
+                    payment_id=payment.id,
+                )
+                row.occurred_at = at
+            if index == 0:
+                for offset in range(201):
+                    request_id = f"CARO-REFUND-REQ-{offset:03d}"
+                    db.add(
+                        RefundRequest(
+                            id=request_id,
+                            order_id=order.id,
+                            payment_id=payment.id,
+                            merchant_id=order.merchant_id,
+                            commerce_session_id=order.commerce_session_id,
+                            customer_id=order.customer_id,
+                            requested_amount_vnd=1,
+                            reason="Synthetic",
+                        )
+                    )
+                    db.flush()
+                    db.add(
+                        RefundTransaction(
+                            id=f"CARO-REFUND-TXN-{offset:03d}",
+                            refund_request_id=request_id,
+                            payment_id=payment.id,
+                            merchant_id=order.merchant_id,
+                            provider_refund_ref=request_id,
+                            idempotency_key=request_id,
+                            amount_vnd=1,
+                            created_at=start,
+                        )
+                    )
+    first = client.get("/api/v1/service/refunds", headers=read, params={"limit": 200}).json()
+    assert len(first) == 200
+    rest = client.get(
+        "/api/v1/service/refunds",
+        headers=read,
+        params={"limit": 200, "after_id": first[-1]["id"]},
+    ).json()
+    assert len(rest) == 1 and len({row["id"] for row in first + rest}) == 201
+    response = client.get(
+        "/api/v1/service/business-window",
+        headers=read,
+        params={"start": start.isoformat(), "end": end.isoformat()},
+    )
+    assert response.status_code == 200
+    source = response.json()
+    assert source["complete"] and source["terminal"] == source["paid"] == 1
+    assert source["refunded_in_paid_cohort"] == 1 and source["refund_activity_payments"] == 2

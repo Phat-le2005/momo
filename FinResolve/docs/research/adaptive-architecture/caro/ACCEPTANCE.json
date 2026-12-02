@@ -1,0 +1,496 @@
+{
+  "task_id": "CARO",
+  "decision": "CARO_DEV_READY",
+  "scope": "Isolated MiniStore Commerce HTTP + independent FinResolve and MiniStore PostgreSQL; LOCAL_MOCK; authorized controlled demo; synthetic/merchant-imported reconciliation only; no live/deploy",
+  "planned_base_main_sha": "4c4abbeb53b308aa594e925a18de1c66316a344e",
+  "actual_base_main_sha": "4c4abbeb53b308aa594e925a18de1c66316a344e",
+  "baseline_verified_at_task_authoring": {
+    "ci_run_id": 46688574138,
+    "runtime_run_id": 46688574262,
+    "head_sha": "4c4abbeb53b308aa594e925a18de1c66316a344e",
+    "conclusion": "success"
+  },
+  "historical": {
+    "g7": "G7_BASE_PARTIAL (4/12)",
+    "ac01": "ADAPTIVE_COORDINATOR_DEV_READY (8/8)",
+    "egcr": "EGCR_DEV_READY (8/8)",
+    "vara": "VARA_DEV_READY (7/7)"
+  },
+  "historical_acceptance_unchanged": true,
+  "candidate": {
+    "branch": "research/caro-commerce-operations-v1",
+    "implementation_sha": "d3bb5bd65f87c42675b6ca4b4229d5294ca36efc",
+    "docs_only_diff_verified": true,
+    "ci_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46819350806",
+    "ci_head_sha": "d3bb5bd65f87c42675b6ca4b4229d5294ca36efc",
+    "ci_status": "completed",
+    "ci_conclusion": "success",
+    "ci_job_count": 5,
+    "runtime_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46819355510",
+    "runtime_head_sha": "d3bb5bd65f87c42675b6ca4b4229d5294ca36efc",
+    "runtime_status": "completed",
+    "runtime_conclusion": "success",
+    "runtime_job_count": 2,
+    "runtime_scope": "CARO off, B1 on/off"
+  },
+  "criteria": [
+    {
+      "id": "C00",
+      "name": "Baseline and product contract",
+      "required": "Pinned main, worktree, contract and compatibility; preserve historical gates.",
+      "spec_files": [
+        "01_BASELINE_PRODUCT_CONTRACT.md"
+      ],
+      "status": "PASS",
+      "evidence": [
+        "TEST_RESULTS.md#baseline",
+        "ARCHITECTURE_AND_CONTRACTS.md"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "C01",
+      "name": "Commerce-bound Adaptive Runtime",
+      "required": "Actual COMMERCE_HTTP source/ownership/receipts, EGCR and VARA, scoped revision/coverage, no dual route, zero-model D01.",
+      "spec_files": [
+        "02_COMMERCE_ADAPTIVE_RUNTIME.md"
+      ],
+      "status": "PASS",
+      "evidence": [
+        "TEST_RESULTS.md#compose-caro-on",
+        "FinResolve/infra/caro_acceptance.py"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "C02",
+      "name": "Grounded Business Diagnosis",
+      "required": "Real Commerce complaint/residual, validated conditional model delta -> B1 receipt -> useful knowledge, deterministic/ambiguous path, grounding/fences.",
+      "spec_files": [
+        "03_GROUNDED_DIAGNOSIS.md"
+      ],
+      "status": "PASS",
+      "evidence": [
+        "TEST_RESULTS.md#compose-caro-on",
+        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "C03",
+      "name": "Composable Verified Resolution",
+      "required": "Two registered executable Commerce skills, signed receiver, existing policy/approval and independent verification, safe work alternatives and unknown outcome.",
+      "spec_files": [
+        "04_VERIFIED_RESOLUTION.md"
+      ],
+      "status": "PASS",
+      "evidence": [
+        "TEST_RESULTS.md#nghiệm-thu-critical-path"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "C04",
+      "name": "Actionable Merchant Workspace",
+      "required": "Durable scoped Work Item lifecycle, impact-aware priority, authorized merchant action in context, verified outcome and actual browser evidence.",
+      "spec_files": [
+        "05_MERCHANT_WORKSPACE.md"
+      ],
+      "status": "PASS",
+      "evidence": [
+        "FinResolve/infra/caro_acceptance.py",
+        "FinResolve/infra/caro_browser.cjs",
+        "TEST_RESULTS.md#compose-caro-on"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "C05",
+      "name": "Evidence-based Incident Correlation",
+      "required": "Source-backed common cause and lookalike controls, shared service evidence once with grants/lineage, distinct per-case authority and budgets.",
+      "spec_files": [
+        "06_INCIDENT_CORRELATION.md"
+      ],
+      "status": "PASS",
+      "evidence": [
+        "TEST_RESULTS.md#nghiệm-thu-critical-path"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "C06",
+      "name": "Financial Reconciliation Intelligence",
+      "required": "Actual statement/bank-credit imports, exact scoped linking and discrepancy arithmetic, explicit trust and coverage, work item lifecycle; no financial mutation.",
+      "spec_files": [
+        "07_FINANCIAL_RECONCILIATION.md"
+      ],
+      "status": "PASS",
+      "evidence": [
+        "FinResolve/infra/caro_acceptance.py",
+        "FinResolve/infra/caro_browser.cjs"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "C07",
+      "name": "Business-aware Monitoring and Impact",
+      "required": "Coverage/cursor semantics, regime-aware actual business rates/backlog/SLA/refund, report with unique entity counts and truthful attribution.",
+      "spec_files": [
+        "08_BUSINESS_MONITORING_AND_REPORTS.md"
+      ],
+      "status": "PASS",
+      "evidence": [
+        "TEST_RESULTS.md#nghiệm-thu-critical-path"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "C08",
+      "name": "Integrated Acceptance and Handoff",
+      "required": "Required journeys, enabled real Compose and worker proof, focused regression, exact implementation SHA CI/runtime, migrations and handoff.",
+      "spec_files": [
+        "09_IMPLEMENTATION_ACCEPTANCE.md"
+      ],
+      "status": "PASS",
+      "evidence": [
+        "TEST_RESULTS.md#nghiệm-thu-critical-path"
+      ],
+      "blocker": null
+    }
+  ],
+  "journeys": [
+    {
+      "id": "J-A",
+      "name": "Zero-model Commerce order sync",
+      "status": "PASS",
+      "source_scope": "LOCAL_MOCK COMMERCE_HTTP",
+      "fixture_ref": "caro_acceptance.py D01",
+      "trace_refs": [
+        "ADP-49aba5ed…",
+        "3 canonical G2 refs"
+      ],
+      "actual_outcome": "VERIFIED_RECOVERY, CONFIRMED, 0 model calls",
+      "blocker": null
+    },
+    {
+      "id": "J-B",
+      "name": "Grounded ambiguous complaint",
+      "status": "PASS",
+      "source_scope": "Compose MiniStore HTTP / G1 HTTP MockTransport",
+      "fixture_ref": "Tesseract synthetic receipt",
+      "trace_refs": [
+        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
+      ],
+      "actual_outcome": "1 COUNT, 1 GENERATE, 2 B1/G2 receipts → WAIT_INFORMATION; bổ sung mã → exact v4, 3 physical/logical, 0 GENERATE, REVIEW_REQUIRED",
+      "blocker": null
+    },
+    {
+      "id": "J-C",
+      "name": "Human work lifecycle",
+      "status": "PASS",
+      "source_scope": "LOCAL_MOCK D03",
+      "fixture_ref": "caro_acceptance.py + caro_browser.cjs",
+      "trace_refs": [
+        "ACKNOWLEDGED → SHIPPED → VERIFIED_RECOVERY"
+      ],
+      "actual_outcome": "Tiếp nhận trước independently verified source, DONE sau monitor readback",
+      "blocker": null
+    },
+    {
+      "id": "J-D",
+      "name": "Shared batch diagnosis and lookalikes",
+      "status": "PASS",
+      "source_scope": "MiniStore dispatcher and authenticated source HTTP",
+      "fixture_ref": "test_caro.py",
+      "trace_refs": [
+        "TEST_RESULTS.md#nghiệm-thu-critical-path"
+      ],
+      "actual_outcome": "MiniStore batch HTTP 503, 1 PHYSICAL/2 CACHE_HIT từ ba Case. Commerce v4: hai VERIFIED_RECOVERY, một REVIEW_REQUIRED do refund exposure; nhóm PARTIAL và loại hai đối chứng. Chromium xác minh trạng thái từng đơn.",
+      "blocker": null
+    },
+    {
+      "id": "J-E",
+      "name": "Imported settlement reconciliation",
+      "status": "PASS",
+      "source_scope": "LOCAL_MOCK exact ledger + imported VND",
+      "fixture_ref": "caro_acceptance.py + caro_browser.cjs",
+      "trace_refs": [
+        "−200 VND → 0 VND"
+      ],
+      "actual_outcome": "Upload, discrepancy, idempotent import/ack, corrected evidence -> DONE",
+      "blocker": null
+    },
+    {
+      "id": "J-F",
+      "name": "Business health and coverage",
+      "status": "PASS",
+      "source_scope": "Completed MiniStore business windows through live local Monitor",
+      "fixture_ref": "caro_acceptance.py + test_caro.py",
+      "trace_refs": [
+        "TEST_RESULTS.md#nghiệm-thu-critical-path"
+      ],
+      "actual_outcome": "LIVE khỏe 0/15, LIVE suy giảm 9/12 với backlog 3 và work OPEN. Refund activity tăng 2→3 với cohort 10→15 và tỷ lệ 20%. Mẫu nhỏ/rỗng giữ UNKNOWN. Reports Chromium xác minh giá trị và thời gian quyết định.",
+      "blocker": null
+    },
+    {
+      "id": "J-G",
+      "name": "Recovery alternatives and fences",
+      "status": "PASS",
+      "source_scope": "Compose signed LOCAL_MOCK event redelivery and receiver fencing fixture",
+      "fixture_ref": "test_prompt13_recovery.py + caro_acceptance.py",
+      "trace_refs": [
+        "TEST_RESULTS.md#nghiệm-thu-critical-path"
+      ],
+      "actual_outcome": "Signed receiver thực hiện đúng một lần khi phản hồi bị mất. UNKNOWN→VERIFIED qua status và read-back. Refund drift bị chặn HTTP 409, mutation 0.",
+      "blocker": null
+    }
+  ],
+  "enabled_stack": {
+    "status": "PASS",
+    "compose_project": "isolated fixtures per journey",
+    "implementation_sha": "d3bb5bd65f87c42675b6ca4b4229d5294ca36efc",
+    "flags": {
+      "agent_commerce_adaptive_enabled": true,
+      "adaptive_coordinator_enabled": true,
+      "agent_egcr_enabled": true,
+      "agent_reasoning_admission_enabled": true,
+      "agent_specialist_b1_enabled": true,
+      "gemini_gateway_enabled": false
+    },
+    "actual_source_system": "COMMERCE_HTTP",
+    "source_db_separate": true,
+    "journeys_proven": [
+      "J-A",
+      "J-B",
+      "J-C",
+      "J-D",
+      "J-E",
+      "J-F",
+      "J-G"
+    ],
+    "browser_test_refs": [
+      "FinResolve/infra/caro_browser.cjs"
+    ],
+    "worker_trace_refs": [
+      "FinResolve/infra/caro_acceptance.py",
+      "ADP-49aba5ed…",
+      "TEST_RESULTS.md#compose-caro-on"
+    ],
+    "gateway_test_transport": "HTTP MockTransport on isolated worker only"
+  },
+  "focused_regression": {
+    "commands": [
+      "FinResolve pytest -o addopts= -q -p no:cacheprovider tests/test_caro.py tests/test_vara.py tests/test_egcr.py tests/test_prompt12_continuous_monitor.py",
+      "MiniStore pytest -o addopts= -q -p no:cacheprovider tests/test_prompt13_recovery.py tests/test_commerce_acceptance.py"
+    ],
+    "passed": 61,
+    "failed": 0,
+    "skipped": 0,
+    "test_refs": [
+      "TEST_RESULTS.md#postgresql-và-kiểm-tra-tĩnh",
+      "FinResolve/backend/tests/test_caro.py"
+    ],
+    "finresolve_migration_head": "0026_caro_workspace",
+    "ministore_migration_head": "0be2b6131290",
+    "static_checks": [
+      "Ruff changed paths",
+      "mypy on both applications",
+      "Next production TypeScript build",
+      "git diff --check"
+    ],
+    "rerun_caro_test_count": 6
+  },
+  "measurements": {
+    "paired_commerce_runs": [
+      {
+        "fixture": "LOCAL_MOCK paid and unsynced through actual MiniStore checkout",
+        "status": "CARO_ON_ONLY_MEASURED",
+        "result": "VERIFIED_RECOVERY",
+        "physical_reads": 3,
+        "logical_reads": 3,
+        "model_count_attempts": 0,
+        "model_generate_attempts": 0,
+        "paired_baseline_available": false,
+        "notes": "Revision checks, recovery policy planning and independent read-back add source HTTP calls outside this logical read ledger."
+      }
+    ],
+    "positive_reasoning": {
+      "status": "VERIFIED_OFFLINE_PROVIDER_WIRE",
+      "mechanism": "G1 managed adapter with HTTP MockTransport, MiniStore real HTTP",
+      "business_objective": "Multiple LOCAL_MOCK candidates with differing fulfillment states",
+      "validated_contribution": "FULFILLMENT read for two candidates; no financial identity selected",
+      "actual_b1_receipt_refs": [
+        "OBS-b6411d811dbb41c8a37b953510fa28c4",
+        "OBS-0588a03f10254387935be2f9ce85c3fb"
+      ],
+      "count_attempts": 1,
+      "generate_attempts": 1,
+      "physical_reads": 2,
+      "usage_tokens": 150,
+      "usage_is_mock": true,
+      "re_evaluation": {
+        "reason": "REVIEW_REQUIRED",
+        "version": 4,
+        "physical_reads": 3,
+        "logical_reads": 3,
+        "generate_attempts": 0
+      }
+    },
+    "common_cause": {
+      "fixture_scope": "Synthetic LOCAL_MOCK orders, actual dispatcher, controlled HTTP 503",
+      "affected_expected": 3,
+      "affected_actual": 3,
+      "lookalikes_false_admitted": 0,
+      "shared_service_physical_reads": 1,
+      "authorized_consumers": 3,
+      "member_exact_reads": null,
+      "baseline_comparable": null,
+      "cache_hits": 2,
+      "verified_recoveries": 2,
+      "review_required": 1,
+      "workspace_status": "PARTIAL",
+      "browser": "PASS"
+    },
+    "reconciliation": {
+      "currency": "VND",
+      "source_trust": "SYNTHETIC / MERCHANT_IMPORTED",
+      "expected_net_minor": 273000,
+      "reported_payout_minor": 273000,
+      "imported_matched_credit_minor": 272800,
+      "provider_delta_minor": 0,
+      "bank_delta_minor": -200,
+      "coverage": "IMPORTED_SCOPE_ONLY",
+      "source_mutations": 0
+    },
+    "business_health": [
+      {
+        "regime": "LIVE",
+        "terminal": 3,
+        "unresolved": 1,
+        "rate": null,
+        "coverage": "COMPLETE",
+        "state": "MONITORING_LOW_VOLUME"
+      },
+      {
+        "regime": "LIVE",
+        "terminal": 10,
+        "failed": 7,
+        "unresolved": 1,
+        "payment_failure_rate": 0.7,
+        "coverage": "COMPLETE",
+        "state": "OBSERVED",
+        "source": "actual MiniStore checkout + LOCAL_MOCK failed callbacks"
+      },
+      {
+        "regime": "LIVE",
+        "window": "COMPLETED_60S",
+        "terminal": 12,
+        "failed": 0,
+        "aged_backlog": 0,
+        "status": "OBSERVED"
+      },
+      {
+        "regime": "LIVE",
+        "window": "COMPLETED_60S",
+        "terminal": 12,
+        "failed": 9,
+        "aged_backlog": 3,
+        "status": "DEGRADED"
+      }
+    ]
+  },
+  "defaults_verified": {
+    "agent_commerce_adaptive_enabled": false,
+    "adaptive_coordinator_enabled": false,
+    "agent_egcr_enabled": false,
+    "agent_reasoning_admission_enabled": false,
+    "gemini_gateway_enabled": false,
+    "agent_specialist_b1_enabled": false,
+    "agent_shared_reads_enabled": false,
+    "live_calls": false,
+    "deployed": false,
+    "merged_main": false
+  },
+  "design_decisions_and_deviations": [
+    "COMMERCE_HTTP uses a v4 source/material contract. Older simulator source contracts are retained.",
+    "Work and statement imports have a separate additive FinResolve migration.",
+    "Shared traces are displayed as candidates without new cross-case authority.",
+    "The candidate does not claim a verified replacement for the legacy redelivery path.",
+    "Candidate-set reasoning authorizes read facets without selecting payment identity. The exact review pins the material complaint revision.",
+    "Operational redelivery uses an exact outbox revision and an independent authenticated inbox check.",
+    "A source batch HTTP response is operational evidence. It grants no member-level financial authority or recovery.",
+    "Cohort degradation has a dedicated code so the generic backlog verifier cannot close it.",
+    "Delivery receipt reuse is limited to exact recorded membership and material revision. Member financial decisions remain scoped to their own Commerce v4 reads.",
+    "First-decision latency measures first observed anomaly to first persisted triage decision. Amounts are deduplicated scoped transaction values with source verification and explicit unknown coverage."
+  ],
+  "remaining_limitations": [],
+  "notes": [
+    "Enabled-mode proof is from an internal Compose project with two PostgreSQL instances, actual HTTP and LOCAL_MOCK.",
+    "Workflow runs are attached to the exact implementation SHA. An attestation commit may add text artifacts only.",
+    "Historical G7, AC-01, EGCR and VARA acceptance files retain their prior evidence.",
+    "Focused rerun passed 6 CARO tests. The 61 count is the combined FinResolve/Commerce focused groups without counting reruns."
+  ],
+  "previous_candidate": {
+    "branch": "research/caro-commerce-operations-v1",
+    "implementation_sha": "1ad2046f458bd8cbdf9c002641c49803f1f38515",
+    "docs_only_diff_verified": true,
+    "ci_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46785372413",
+    "ci_head_sha": "1ad2046f458bd8cbdf9c002641c49803f1f38515",
+    "ci_conclusion": "success",
+    "runtime_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46785377278",
+    "runtime_head_sha": "1ad2046f458bd8cbdf9c002641c49803f1f38515",
+    "runtime_conclusion": "success",
+    "ci_status": "completed",
+    "ci_job_count": 5,
+    "runtime_status": "completed",
+    "runtime_job_count": 2,
+    "runtime_scope": "CARO off, B1 on/off"
+  },
+  "completion_passed_groups": 9,
+  "completion_required_groups": 9,
+  "completion_focused_checks": {
+    "finresolve_selected_suite": 25,
+    "ministore_selected_suite": 8,
+    "finresolve_migration": "0027_caro_delivery_revision",
+    "ministore_migration": "9b905da51e14",
+    "previous_58_case_regression_was_before_final_proof": true,
+    "browser": "Chromium workspace import and acknowledgement passed"
+  },
+  "critical_path": {
+    "finresolve_postgresql": 56,
+    "ministore_postgresql": 8,
+    "prompt17_and_g2_regression_after_server_contract": 43,
+    "focused_impact_rerun": 1,
+    "frontend_production_build": true,
+    "ruff": "PASS",
+    "mypy_both_backends": "PASS",
+    "scope": "LOCAL_MOCK and controlled HTTP mocks",
+    "recovery": {
+      "receiver_execute_posts": 1,
+      "status_reads_after_timeout": 1,
+      "version_delta": 1,
+      "refund_drift_http": 409,
+      "refund_drift_order_version_delta": 0
+    },
+    "cohorts": {
+      "healthy": [
+        0,
+        15
+      ],
+      "degraded": [
+        9,
+        12
+      ],
+      "aged_backlog": 3,
+      "refund_activity": [
+        2,
+        3
+      ],
+      "paid_denominator": [
+        10,
+        15
+      ],
+      "refund_rate": 0.2
+    }
+  }
+}

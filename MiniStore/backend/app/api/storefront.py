@@ -1799,3 +1799,48 @@ def vnpay_return_verify(
         "order": _to_order_response(order).model_dump(),
         "payment": _to_payment_response(payment).model_dump(),
     }
+
+
+class ComplaintReference(BaseModel):
+    reference: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.-]+$")
+
+
+@router.post("/store/orders/{order_id}/complaints/{complaint_id}/transaction-reference")
+def supplement_complaint(
+    order_id: str,
+    complaint_id: str,
+    payload: ComplaintReference,
+    principal: CustomerPrincipal = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Replace the customer's untrusted reference and signal a material update."""
+    row = db.execute(
+        select(Complaint, Order)
+        .join(Order, Complaint.order_id == Order.id)
+        .where(
+            Complaint.id == complaint_id,
+            Complaint.order_id == order_id,
+            Complaint.customer_id == principal.customer.id,
+            Complaint.merchant_id == principal.merchant_id,
+            Complaint.category == "PAYMENT_OR_ORDER",
+            Complaint.status == ComplaintStatus.OPEN.value,
+        )
+        .with_for_update(of=Complaint)
+    ).one_or_none()
+    if row is None:
+        raise CommerceError(ErrorCode.NOT_FOUND, "Không tìm thấy khiếu nại", status_code=404)
+    complaint, order = row
+    if complaint.claimed_receipt_ref != payload.reference:
+        complaint.claimed_receipt_ref = payload.reference
+        record_commerce_event(
+            db,
+            merchant_id=order.merchant_id,
+            commerce_session_id=order.commerce_session_id,
+            world_epoch=order.world_epoch,
+            event_type="COMPLAINT_EVIDENCE_UPDATED",
+            order_id=order.id,
+            correlation_id=order.correlation_id,
+            payload={"complaint_id": complaint.id, "category": complaint.category},
+        )
+        db.commit()
+    return {"complaint_id": complaint.id, "trust": "CLAIM"}

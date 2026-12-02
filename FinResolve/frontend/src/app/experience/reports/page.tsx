@@ -13,6 +13,12 @@ function formatDurationMs(ms: number | null): string {
   return `${(ms / 1000).toFixed(1)} giây`;
 }
 
+const vnd = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
+
+function formatAmount(amount: number | null): string {
+  return amount === null ? "Chưa rõ" : vnd.format(amount);
+}
+
 export default function ExperienceReportsPage() {
   const { sessionToken, worldEpoch, overview, incidentSummary } = useExperienceSession();
   const [impact, setImpact] = useState<ExperienceGuardianImpactResponse | null>(null);
@@ -74,6 +80,38 @@ export default function ExperienceReportsPage() {
           </div>
         </div>
 
+        {impact?.commerce && (
+          <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-3" aria-label="Ảnh hưởng MiniStore">
+            <div><dt>Đơn bị ảnh hưởng</dt><dd>{impact.commerce.unique_affected_orders}</dd></div>
+            <div><dt>Thanh toán bị ảnh hưởng</dt><dd>{impact.commerce.unique_affected_payments}</dd></div>
+            <div><dt>Đơn đã xác minh đồng bộ qua lệnh</dt><dd>{impact.commerce.unique_command_verified_orders}</dd></div>
+          </dl>
+        )}
+        {impact?.commerce && (
+          <>
+            <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-3" aria-label="Giá trị giao dịch liên quan">
+              <div><dt>Giá trị thanh toán đã xác minh</dt><dd>{formatAmount(impact.commerce.transaction_values.verified_vnd)}</dd></div>
+              <div><dt>Giá trị thanh toán chưa xác minh</dt><dd>{formatAmount(impact.commerce.transaction_values.unverified_vnd)}</dd></div>
+              <div><dt>Thanh toán chưa rõ giá trị</dt><dd>{impact.commerce.transaction_values.unknown_value_payment_count}</dd></div>
+              <div>
+                <dt>Từ lúc ghi nhận đến phân loại đầu tiên</dt>
+                <dd>{formatDurationMs(impact.commerce.first_decision_latency_ms.median_ms)} ({impact.commerce.first_decision_latency_ms.samples} mẫu)</dd>
+              </div>
+              <div><dt>Việc đã quá hạn</dt><dd>{impact.commerce.work_overdue}</dd></div>
+              <div><dt>Việc đến hạn trong 1 giờ</dt><dd>{impact.commerce.work_due_within_hour}</dd></div>
+            </dl>
+            <details className="mt-4 rounded-2xl border p-3 text-sm">
+              <summary>Lượt đọc và sử dụng mô hình đã ghi nhận</summary>
+              <dl className="mt-2 grid gap-2 sm:grid-cols-3">
+                <div><dt>Đọc logic</dt><dd>{impact.commerce.resources.logical_reads ?? "Chưa rõ"}</dd></div>
+                <div><dt>Đọc vật lý</dt><dd>{impact.commerce.resources.physical_reads ?? "Chưa rõ"}</dd></div>
+                <div><dt>Lượt COUNT</dt><dd>{impact.commerce.resources.count_attempts ?? "Chưa rõ"}</dd></div>
+                <div><dt>Lượt GENERATE</dt><dd>{impact.commerce.resources.generate_attempts ?? "Chưa rõ"}</dd></div>
+                <div><dt>Token GENERATE</dt><dd>{impact.commerce.resources.generate_usage_tokens ?? "Chưa rõ"}</dd></div>
+              </dl>
+            </details>
+          </>
+        )}
         {impact?.metadata.statistical_note && (
           <p className="mt-4 text-[11px] text-[#64748B]">{impact.metadata.statistical_note}</p>
         )}

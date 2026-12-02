@@ -24,6 +24,7 @@ export default function OrdersPage() {
   const [loading, setLoading] = useState(true);
   const [activeComplaintOrder, setActiveComplaintOrder] = useState<string | null>(null);
   const [complaintText, setComplaintText] = useState("");
+  const [supplementId, setSupplementId] = useState<string | null>(null);
   const [receiptRef, setReceiptRef] = useState("");
   const [activeRefundOrder, setActiveRefundOrder] = useState<OrderDTO | null>(null);
   const [refundAmount, setRefundAmount] = useState("");
@@ -65,18 +66,42 @@ export default function OrdersPage() {
     }
   }
 
+  async function openComplaintSupplement(orderId: string) {
+    try {
+      const detail = await commerceFetch<{
+        complaints: { id: string; status: string; category: string }[];
+      }>(`/api/v1/store/orders/${orderId}`);
+      const complaint = detail.complaints.find(
+        (entry) => entry.status === "OPEN" && entry.category === "PAYMENT_OR_ORDER",
+      );
+      if (!complaint) {
+        setMessage("Đơn này chưa có khiếu nại đang mở để bổ sung.");
+        return;
+      }
+      setReceiptRef("");
+      setSupplementId(complaint.id);
+      setActiveComplaintOrder(orderId);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Không tải được khiếu nại");
+    }
+  }
+
   async function handleSubmitComplaint(e: React.FormEvent) {
     e.preventDefault();
     if (!activeComplaintOrder) return;
     try {
-      await commerceFetch(`/api/v1/store/orders/${activeComplaintOrder}/complaints`, {
-        method: "POST",
-        body: JSON.stringify({
-          category: "PAYMENT_OR_ORDER",
-          description: complaintText,
-          claimed_receipt_ref: receiptRef.trim() || null,
-        }),
-      });
+      const endpoint = `/api/v1/store/orders/${activeComplaintOrder}/complaints`;
+      await commerceFetch(
+        supplementId ? `${endpoint}/${supplementId}/transaction-reference` : endpoint,
+        {
+          method: "POST",
+          body: JSON.stringify(supplementId
+            ? { reference: receiptRef.trim() }
+            : { category: "PAYMENT_OR_ORDER", description: complaintText,
+                claimed_receipt_ref: receiptRef.trim() || null }),
+        },
+      );
+      setSupplementId(null);
       setActiveComplaintOrder(null);
       setComplaintText("");
       setReceiptRef("");
@@ -223,10 +248,19 @@ export default function OrdersPage() {
                       Yêu cầu hoàn tiền
                     </button>
                   )}
+                  {!VNPAY_SANDBOX_STOREFRONT && ord.payment?.provider === "LOCAL_MOCK" && (
+                    <button
+                      type="button"
+                      onClick={() => void openComplaintSupplement(ord.id)}
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
+                    >
+                      Bổ sung mã giao dịch
+                    </button>
+                  )}
                   {!VNPAY_SANDBOX_STOREFRONT && (
                     <button
                       type="button"
-                      onClick={() => setActiveComplaintOrder(ord.id)}
+                      onClick={() => { setSupplementId(null); setActiveComplaintOrder(ord.id); }}
                       className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
                     >
                       Gửi khiếu nại
@@ -246,20 +280,22 @@ export default function OrdersPage() {
             onSubmit={handleSubmitComplaint}
             className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-xl"
           >
-            <h2 className="text-sm font-extrabold">Gửi khiếu nại đơn hàng (CLAIM)</h2>
+            <h2 className="text-sm font-extrabold">{supplementId ? "Bổ sung mã giao dịch" : "Gửi khiếu nại đơn hàng"}</h2>
             <p className="text-[11px] text-slate-500">
               Nội dung khiếu nại và mã biên lai đính kèm được lưu dưới dạng lời khai (CLAIM), không
               tự động xác thực thanh toán.
             </p>
-            <textarea
+            {!supplementId && <textarea
               required
               rows={3}
               value={complaintText}
               onChange={(e) => setComplaintText(e.target.value)}
               placeholder="Mô tả vấn đề bạn gặp phải..."
               className="w-full rounded-xl border border-slate-300 p-2.5 text-xs outline-none focus:border-[#fe2c55]"
-            />
+            />}
             <input
+              required={Boolean(supplementId)}
+              maxLength={128}
               value={receiptRef}
               onChange={(e) => setReceiptRef(e.target.value)}
               placeholder="Mã biên lai tham chiếu (tùy chọn, VD: RCPT-MOCK-01)"
@@ -277,7 +313,7 @@ export default function OrdersPage() {
                 type="submit"
                 className="rounded-xl bg-[#fe2c55] px-4 py-2 text-xs font-bold text-white"
               >
-                Gửi khiếu nại
+                {supplementId ? "Lưu mã giao dịch" : "Gửi khiếu nại"}
               </button>
             </div>
           </form>

@@ -54,7 +54,7 @@ def incident_route(
             AgentTask.session_id == session_id,
             AgentTask.incident_id != incident_id,
             AgentTask.role == "COORDINATOR",
-            AgentTask.adaptive_contract["version"].as_integer().in_((2, 3)),
+            AgentTask.adaptive_contract["version"].as_integer().in_((2, 3, 4)),
             AgentTask.adaptive_contract["world_epoch"].as_integer() == epoch,
         )
         .limit(1)
@@ -126,20 +126,25 @@ def incident_route(
     jobs = []
     if enqueue:
         for link, case in actionable:
-            revision_clause = and_(
-                AgentTask.adaptive_contract["version"].as_integer() == 2,
-                AgentTask.adaptive_contract["source_revision"].as_string()
-                == source_revision(db, case, link),
-            )
-            if settings.agent_egcr_enabled:
-                revision_clause = or_(
-                    revision_clause,
-                    and_(
-                        AgentTask.adaptive_contract["version"].as_integer() == 3,
-                        AgentTask.adaptive_contract["source_revision"].as_string()
-                        == source_revision(db, case, link, version=3),
-                    ),
+            if case.source_system == "COMMERCE_HTTP":
+                # Monitor owns the evidence-change trigger. Correlation does not refetch remote
+                # material under the Incident lock or replay a previously admitted case.
+                revision_clause = AgentTask.adaptive_contract["version"].as_integer() == 4
+            else:
+                revision_clause = and_(
+                    AgentTask.adaptive_contract["version"].as_integer() == 2,
+                    AgentTask.adaptive_contract["source_revision"].as_string()
+                    == source_revision(db, case, link),
                 )
+                if settings.agent_egcr_enabled:
+                    revision_clause = or_(
+                        revision_clause,
+                        and_(
+                            AgentTask.adaptive_contract["version"].as_integer() == 3,
+                            AgentTask.adaptive_contract["source_revision"].as_string()
+                            == source_revision(db, case, link, version=3),
+                        ),
+                    )
             prior = db.scalar(
                 select(AgentTask.id)
                 .where(
@@ -163,6 +168,11 @@ def incident_route(
 def case_incident_route(
     db: Session, case_id: str, session_id: str, *, enqueue: bool = False
 ) -> IncidentRoute:
+    from app.ai_core.commerce_investigation import ensure_membership
+
+    state = db.get(SupervisorState, session_id, populate_existing=True)
+    epoch = state.world_epoch if state is not None else 1
+    ensure_membership(db, case_id, session_id, epoch)
     ids = list(
         db.scalars(
             select(IncidentCase.incident_id)
@@ -176,13 +186,11 @@ def case_incident_route(
     )
     # Re-correlation may detach a Case from its original Incident. A committed
     # Adaptive root is still a fence against switching engines within this epoch.
-    state = db.get(SupervisorState, session_id, populate_existing=True)
-    epoch = state.world_epoch if state is not None else 1
     prior = select(AgentTask.id).where(
         AgentTask.case_id == case_id,
         AgentTask.session_id == session_id,
         AgentTask.role == "COORDINATOR",
-        AgentTask.adaptive_contract["version"].as_integer().in_((2, 3)),
+        AgentTask.adaptive_contract["version"].as_integer().in_((2, 3, 4)),
         AgentTask.adaptive_contract["world_epoch"].as_integer() == epoch,
     )
     if len(ids) == 1:
