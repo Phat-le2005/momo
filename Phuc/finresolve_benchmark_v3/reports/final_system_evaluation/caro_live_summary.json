@@ -1,0 +1,58 @@
+{
+  "generated_utc": "2026-12-02T10:02:09.519324+00:00",
+  "total_journeys": 7,
+  "passed_journeys": 7,
+  "live_gemini_evidence": {
+    "invoked": true,
+    "response_consumed": true,
+    "physical_requests": 7,
+    "generate_requests": 4,
+    "actual_models": [
+      "gemini-3.1-flash-lite",
+      "gemini-3.5-flash-lite"
+    ],
+    "input_tokens": 576,
+    "output_tokens": 304,
+    "thinking_tokens": 0,
+    "total_tokens": 880,
+    "estimated_cost_usd": 0.0,
+    "billing_status": "FREE_TIER_CONFIRMED_ZERO_PAID",
+    "chosen_facet": null,
+    "tools_executed": [],
+    "shared_reads_count": 3
+  },
+  "quota_snapshot": {
+    "project_scope": "operator_verified_free_tier_pool",
+    "model_id": "dynamic-native-router",
+    "daily_requests": 7,
+    "effective_rpd": 405,
+    "total_requests": 7,
+    "generate_requests": 6,
+    "count_token_requests": 0,
+    "discovery_requests": 1,
+    "retry_requests": 0,
+    "failed_requests": 2,
+    "unknown_usage_requests": 2,
+    "unresolved_reservations": 0,
+    "reserved_unknown_tokens": 1024,
+    "total_input_tokens": 576,
+    "total_output_tokens": 304,
+    "total_thinking_tokens": 0,
+    "total_tokens": 1904,
+    "in_flight": 0,
+    "project_model_usage": {
+      "operator_verified_free_tier_pool::catalog_discovery": {
+        "requests": 1,
+        "tokens": 0
+      },
+      "operator_verified_free_tier_pool::gemini-3.1-flash-lite": {
+        "requests": 4,
+        "tokens": 1464
+      },
+      "operator_verified_free_tier_pool::gemini-3.5-flash-lite": {
+        "requests": 2,
+        "tokens": 440
+      }
+    }
+  }
+}
