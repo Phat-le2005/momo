@@ -12,3 +12,22 @@
 | Benchmark V2 `pytest tests/ -q` | **36 passed, 20 subtests passed** (0.99s) |
 | `python -m benchmark.v3_4_full_offline_smoke` | **PASS** (`40` physical attempts, `136` spans, `artifact_consistency.valid=True`, `0` errors) |
 | `python -m benchmark live-pilot ... --dry-run` | **PASS** (`0` provider calls, `9/10` gates PASS, `LIVE_PILOT_BLOCKED` pending operator budget approval) |
+
+
+---
+
+## V3.5.0 — Prompt 18.3 Real Architecture Integration & AC-01 / EGCR Evaluation
+
+- **Product Target Commit:** `586839979b53616a2b42c1739c81e3c7d5026352`
+- **Database:** PostgreSQL 17.11 (`127.0.0.1:5544/finresolve_test`), Alembic head `0025_incident_routing`
+- **Evidence Run ID:** `V350-REAL-6D905824` (`artifacts/v350_real_architecture_eval/`)
+
+| Test Suite | Command | Result |
+|---|---|---|
+| FinResolve Backend AC-01 & EGCR (PostgreSQL 17) | `pytest tests/test_adaptive_coordinator_ac01.py tests/test_egcr.py -q` | **31 passed (100%)** |
+| Benchmark V3 Full Suite (incl. `test_v3_5_ac01_egcr_evaluation.py`) | `pytest tests/ -q` | **44 passed (100%)** |
+| Benchmark V2 Regression Suite (Unmodified) | `pytest tests/ -q` | **36 passed, 20 subtests passed (100%)** |
+| Real PostgreSQL Paired AC-01 vs EGCR Evaluation | `python -m benchmark.v3_5_real_architecture_eval` | **9/9 scenarios Oracle PASS (incl. 2 Verified Recovery positive controls)** |
+| Artifact Consistency Validator | `validate_artifact_consistency("artifacts/v350_real_architecture_eval")` | **`valid = true` (8/8 checks, 16 attempts, 46 spans, 0 errors)** |
+| Independent Transport Receipt Reconciliation | `budget_reconciliation.json` | **`independent_receipt_reconciled = true` (16 == 16, 2,144 == 2,144 tokens, 0 discrepancies)** |
+| Live Pilot Dry-Run | `live_pilot_plan.json` (`dry_run=True`) | **`provider_calls_made = 0`, G-01..G-04 PASS, G-05 BLOCKED (operator budget approval required)** |
