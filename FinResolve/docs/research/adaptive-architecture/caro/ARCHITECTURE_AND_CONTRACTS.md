@@ -9,3 +9,11 @@
 - C07 công bố độ phủ của pagination, cohort đã có kết quả, tỷ lệ và đơn chậm đồng bộ. Mẫu nhỏ, nguồn quá hạn hoặc thiếu độ phủ để trống tỷ lệ. Đo cohort tích lũy trong commerce world hiện tại. Guardian dùng các cửa sổ telemetry hiện có và tách regime LIVE/NORMAL khi lịch hoạt động phủ trọn cửa sổ. Cửa sổ chuyển trạng thái hoặc thiếu nguồn giữ UNKNOWN.
 
 Flag CARO mặc định tắt. Scope bật thử chỉ dùng LOCAL_MOCK. Gateway, refund và hosted provider giữ nguyên quyền hạn. Xem [Runbook](MERCHANT_RUNBOOK.md) để bật và dừng môi trường riêng.
+
+
+## Phần bổ sung
+
+- C02 tách scope khiếu nại khỏi payment. MiniStore chỉ trả dữ liệu tối thiểu của LOCAL_MOCK cùng khách, merchant, session và epoch. Kết quả nhiều ứng viên không cấp pin payment. G1 chọn một trong hai phép đọc do backend cấp cho cùng tập ứng viên. B1 ghi receipt qua G2 ở chế độ đọc vật lý. Mã khách bổ sung vẫn là CLAIM. Nguồn HTTP xác nhận liên kết duy nhất trước khi mở objective Commerce v4 đọc-only.
+- C03 hash revision từ trạng thái outbox, attempt và lease. Signed receiver kiểm tra lại trong transaction giữ row lock. Command chỉ xác nhận việc xếp lại hàng đợi. Kết quả giao sự kiện cần một bản ghi inbox đã xác thực. WORKER PULL và PUSH có attribution riêng. Phạm vi không cấp quyền liên quan đến payment callback.
+- C05 ghi nhận quan sát nhiều đơn có cùng HTTP 5xx trong một lượt dispatcher. Group dựa trên record của nguồn và không thay đổi Incident ownership hay bằng chứng của payment. Đường chia sẻ B1/G2 giữa members còn mở.
+- C07 báo cáo tách cohort thanh toán terminal trong cửa sổ hoàn tất, hoạt động refund và tỷ lệ refund thuộc cohort. Khi có tỷ lệ thất bại cao cùng backlog lớn, Work Item cần theo dõi riêng. Generic D08 không được tự đóng công việc này.

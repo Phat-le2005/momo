@@ -19,18 +19,19 @@
   "historical_acceptance_unchanged": true,
   "candidate": {
     "branch": "research/caro-commerce-operations-v1",
-    "implementation_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
-    "docs_head_sha": null,
+    "implementation_sha": "1ad2046f458bd8cbdf9c002641c49803f1f38515",
     "docs_only_diff_verified": true,
-    "ci_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46705831117",
-    "ci_head_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
+    "ci_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46785372413",
+    "ci_head_sha": "1ad2046f458bd8cbdf9c002641c49803f1f38515",
     "ci_conclusion": "success",
-    "runtime_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46705832138",
-    "runtime_head_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
+    "runtime_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46785377278",
+    "runtime_head_sha": "1ad2046f458bd8cbdf9c002641c49803f1f38515",
     "runtime_conclusion": "success",
     "ci_status": "completed",
+    "ci_job_count": 5,
     "runtime_status": "completed",
-    "ci_job_count": 5
+    "runtime_job_count": 2,
+    "runtime_scope": "CARO off, B1 on/off"
   },
   "criteria": [
     {
@@ -68,11 +69,12 @@
       "spec_files": [
         "03_GROUNDED_DIAGNOSIS.md"
       ],
-      "status": "PARTIAL",
+      "status": "PASS",
       "evidence": [
-        "TEST_RESULTS.md#compose-caro-on"
+        "TEST_RESULTS.md#compose-caro-on",
+        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
       ],
-      "blocker": "Khiếu nại OCR đi qua MiniStore và tạo công việc bổ sung. Chưa có complaint đa ứng viên với G1 mock → B1 → knowledge delta."
+      "blocker": null
     },
     {
       "id": "C03",
@@ -84,9 +86,10 @@
       "status": "PARTIAL",
       "evidence": [
         "TEST_RESULTS.md#compose-caro-on",
-        "MiniStore/backend/tests/test_prompt13_recovery.py"
+        "MiniStore/backend/tests/test_prompt13_recovery.py",
+        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
       ],
-      "blocker": "Đã xác minh sync thật. Chưa có CARO skill redelivery thứ hai và probe UNKNOWN/reconciliation đủ trên đường CARO."
+      "blocker": "Đã xác minh redelivery qua signed receiver và inbox, pull no-action và fence tại receiver. Chưa có ca refund drift và transport UNKNOWN riêng trên Compose CARO-on."
     },
     {
       "id": "C04",
@@ -112,9 +115,10 @@
       ],
       "status": "PARTIAL",
       "evidence": [
-        "FinResolve/backend/tests/test_caro.py::test_weak_or_foreign_traces_never_become_common_cause"
+        "FinResolve/backend/tests/test_caro.py::test_weak_or_foreign_traces_never_become_common_cause",
+        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
       ],
-      "blocker": "Ứng viên scoped trace có rule và lookalike test. Chưa xác minh common cause nguồn thực, dùng chung B1/G2, hoặc phục hồi từng member trong fixture batch."
+      "blocker": "Nguồn MiniStore và Workspace có batch 503 gồm ba thành viên và hai đối chứng độc lập. Chưa có shared service read B1/G2 theo material revision và recovery xác minh từng thành viên."
     },
     {
       "id": "C06",
@@ -140,9 +144,10 @@
       "status": "PARTIAL",
       "evidence": [
         "FinResolve/backend/tests/test_caro.py",
-        "TEST_RESULTS.md#compose-caro-on"
+        "TEST_RESULTS.md#compose-caro-on",
+        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
       ],
-      "blocker": "Thiếu đối chứng time windows LIVE/NORMAL hoàn chỉnh, refund >1 trang trên fixture và báo cáo impact dedup theo nhóm."
+      "blocker": "Đã đo cửa sổ LIVE lành mạnh và suy giảm, khối lượng thấp, cùng cursor 201 refund. Báo cáo chưa đủ số liệu resource/decision latency và exposure theo yêu cầu master."
     },
     {
       "id": "C08",
@@ -155,9 +160,10 @@
       "evidence": [
         "TEST_RESULTS.md",
         "FinResolve/infra/caro_acceptance.py",
-        "FinResolve/infra/caro_browser.cjs"
+        "FinResolve/infra/caro_browser.cjs",
+        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
       ],
-      "blocker": "Compose và browser không bao phủ đầy đủ J-B, J-D, J-F và J-G."
+      "blocker": "J-B đã đạt. Các đối chứng mở rộng J-D, J-F, J-G chưa đủ toàn bộ contract; CI CARO-off được ghi riêng."
     }
   ],
   "journeys": [
@@ -177,14 +183,14 @@
     {
       "id": "J-B",
       "name": "Grounded ambiguous complaint",
-      "status": "PARTIAL",
-      "source_scope": "MiniStore receipt upload",
+      "status": "PASS",
+      "source_scope": "Compose MiniStore HTTP / G1 HTTP MockTransport",
       "fixture_ref": "Tesseract synthetic receipt",
       "trace_refs": [
-        "CLAIM_VERIF → REQUEST_INFORMATION"
+        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
       ],
-      "actual_outcome": "CLAIM_CONTRADICTED, PIXEL_OCR_EXTRACTED, INSUFFICIENT_EVIDENCE",
-      "blocker": "Chưa có lựa chọn của model làm phát sinh B1 read trong ca nhiều ứng viên."
+      "actual_outcome": "1 COUNT, 1 GENERATE, 2 B1/G2 receipts → WAIT_INFORMATION; bổ sung mã → exact v4, 3 physical/logical, 0 GENERATE, REVIEW_REQUIRED",
+      "blocker": null
     },
     {
       "id": "J-C",
@@ -202,13 +208,13 @@
       "id": "J-D",
       "name": "Shared batch diagnosis and lookalikes",
       "status": "PARTIAL",
-      "source_scope": "Scoped event trace",
+      "source_scope": "MiniStore dispatcher and authenticated source HTTP",
       "fixture_ref": "test_caro.py",
       "trace_refs": [
-        "CANDIDATE_COMMON_CAUSE"
+        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
       ],
-      "actual_outcome": "Có ứng viên từ trace dùng chung và loại lookalike",
-      "blocker": "Chưa có common check canonical B1/G2 trên nhiều Commerce Case."
+      "actual_outcome": "Một batch HTTP 503 gồm 3 đơn, loại 2 lookalike độc lập; Workspace giữ kết luận nguyên nhân tài chính chưa xác minh",
+      "blocker": "Nguồn MiniStore và Workspace có batch 503 gồm ba thành viên và hai đối chứng độc lập. Chưa có shared service read B1/G2 theo material revision và recovery xác minh từng thành viên."
     },
     {
       "id": "J-E",
@@ -226,31 +232,31 @@
       "id": "J-F",
       "name": "Business health and coverage",
       "status": "PARTIAL",
-      "source_scope": "MiniStore monitor and reporting",
+      "source_scope": "Completed MiniStore business windows through live local Monitor",
       "fixture_ref": "caro_acceptance.py + test_caro.py",
       "trace_refs": [
-        "COMPLETE, LIVE, MONITORING_LOW_VOLUME"
+        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
       ],
-      "actual_outcome": "Cohort LIVE đầy đủ, 7/10 failed qua 7 thanh toán LOCAL_MOCK; 1 payment chưa kết thúc tách riêng.",
-      "blocker": "Thiếu đủ đối chứng thực tế và refund pagination fixture."
+      "actual_outcome": "LIVE healthy 0/12, backlog 0; LIVE degraded 9/12, backlog 3, work OPEN; low-volume, 201 refund records across two pages",
+      "blocker": "Đã đo cửa sổ LIVE lành mạnh và suy giảm, khối lượng thấp, cùng cursor 201 refund. Báo cáo chưa đủ số liệu resource/decision latency và exposure theo yêu cầu master."
     },
     {
       "id": "J-G",
       "name": "Recovery alternatives and fences",
       "status": "PARTIAL",
-      "source_scope": "MiniStore scoped recovery",
+      "source_scope": "Compose signed LOCAL_MOCK event redelivery and receiver fencing fixture",
       "fixture_ref": "test_prompt13_recovery.py + caro_acceptance.py",
       "trace_refs": [
-        "COMMAND_EXECUTION_VERIFIED"
+        "TEST_RESULTS.md#bổ-sung-nghiệm-thu-caro"
       ],
-      "actual_outcome": "Signed receiver và các assertion version/scope/idempotency baseline",
-      "blocker": "Chưa có real CARO redelivery path, stale-after-proposal/unknown suite riêng."
+      "actual_outcome": "Command VERIFYING / COMMAND_EXECUTION_VERIFIED → verified after one authenticated push. Earlier pull created zero redelivery commands. Stale revisions rejected and duplicate key replay preserved.",
+      "blocker": "Đã xác minh redelivery qua signed receiver và inbox, pull no-action và fence tại receiver. Chưa có ca refund drift và transport UNKNOWN riêng trên Compose CARO-on."
     }
   ],
   "enabled_stack": {
     "status": "PARTIAL",
     "compose_project": "finresolve-caro-candidate",
-    "implementation_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
+    "implementation_sha": "1ad2046f458bd8cbdf9c002641c49803f1f38515",
     "flags": {
       "agent_commerce_adaptive_enabled": true,
       "adaptive_coordinator_enabled": true,
@@ -263,6 +269,7 @@
     "source_db_separate": true,
     "journeys_proven": [
       "J-A",
+      "J-B",
       "J-C",
       "J-E"
     ],
@@ -273,7 +280,8 @@
       "FinResolve/infra/caro_acceptance.py",
       "ADP-49aba5ed…",
       "TEST_RESULTS.md#compose-caro-on"
-    ]
+    ],
+    "gateway_test_transport": "HTTP MockTransport on isolated worker only"
   },
   "focused_regression": {
     "commands": [
@@ -312,22 +320,32 @@
       }
     ],
     "positive_reasoning": {
-      "proof_kind": "G1 real adapter + HTTP mock (no real-model performance claim)",
-      "status": "NOT_VERIFIED",
-      "business_objective": "Multi-candidate Commerce complaint",
-      "why_not_deterministically_resolved": "Chưa có nghiệm thu nhiều cách điều tra độc lập trên một complaint Commerce.",
-      "validated_contribution": null,
-      "actual_b1_receipt_ref": null,
-      "count_attempts": null,
-      "generate_attempts": null,
-      "usage_tokens": null,
-      "usage_is_mock": true
+      "status": "VERIFIED_OFFLINE_PROVIDER_WIRE",
+      "mechanism": "G1 managed adapter with HTTP MockTransport, MiniStore real HTTP",
+      "business_objective": "Multiple LOCAL_MOCK candidates with differing fulfillment states",
+      "validated_contribution": "FULFILLMENT read for two candidates; no financial identity selected",
+      "actual_b1_receipt_refs": [
+        "OBS-b6411d811dbb41c8a37b953510fa28c4",
+        "OBS-0588a03f10254387935be2f9ce85c3fb"
+      ],
+      "count_attempts": 1,
+      "generate_attempts": 1,
+      "physical_reads": 2,
+      "usage_tokens": 150,
+      "usage_is_mock": true,
+      "re_evaluation": {
+        "reason": "REVIEW_REQUIRED",
+        "version": 4,
+        "physical_reads": 3,
+        "logical_reads": 3,
+        "generate_attempts": 0
+      }
     },
     "common_cause": {
-      "fixture_scope": null,
-      "affected_expected": null,
-      "affected_actual": null,
-      "lookalikes_false_admitted": null,
+      "fixture_scope": "Synthetic LOCAL_MOCK orders, actual dispatcher, controlled HTTP 503",
+      "affected_expected": 3,
+      "affected_actual": 3,
+      "lookalikes_false_admitted": 0,
       "shared_service_physical_reads": null,
       "authorized_consumers": null,
       "member_exact_reads": null,
@@ -362,6 +380,22 @@
         "coverage": "COMPLETE",
         "state": "OBSERVED",
         "source": "actual MiniStore checkout + LOCAL_MOCK failed callbacks"
+      },
+      {
+        "regime": "LIVE",
+        "window": "COMPLETED_60S",
+        "terminal": 12,
+        "failed": 0,
+        "aged_backlog": 0,
+        "status": "OBSERVED"
+      },
+      {
+        "regime": "LIVE",
+        "window": "COMPLETED_60S",
+        "terminal": 12,
+        "failed": 9,
+        "aged_backlog": 3,
+        "status": "DEGRADED"
       }
     ]
   },
@@ -381,19 +415,47 @@
     "COMMERCE_HTTP uses a v4 source/material contract. Older simulator source contracts are retained.",
     "Work and statement imports have a separate additive FinResolve migration.",
     "Shared traces are displayed as candidates without new cross-case authority.",
-    "The candidate does not claim a verified replacement for the legacy redelivery path."
+    "The candidate does not claim a verified replacement for the legacy redelivery path.",
+    "Candidate-set reasoning authorizes read facets without selecting payment identity. The exact review pins the material complaint revision.",
+    "Operational redelivery uses an exact outbox revision and an independent authenticated inbox check.",
+    "A source batch HTTP response is operational evidence. It grants no member-level financial authority or recovery.",
+    "Cohort degradation has a dedicated code so the generic backlog verifier cannot close it."
   ],
   "remaining_limitations": [
-    "Khiếu nại OCR đi qua MiniStore và tạo công việc bổ sung. Chưa có complaint đa ứng viên với G1 mock → B1 → knowledge delta.",
-    "Đã xác minh sync thật. Chưa có CARO skill redelivery thứ hai và probe UNKNOWN/reconciliation đủ trên đường CARO.",
-    "Ứng viên scoped trace có rule và lookalike test. Chưa xác minh common cause nguồn thực, dùng chung B1/G2, hoặc phục hồi từng member trong fixture batch.",
-    "Thiếu đối chứng time windows LIVE/NORMAL hoàn chỉnh, refund >1 trang trên fixture và báo cáo impact dedup theo nhóm.",
-    "Compose và browser không bao phủ đầy đủ J-B, J-D, J-F và J-G."
+    "Đã xác minh redelivery qua signed receiver và inbox, pull no-action và fence tại receiver. Chưa có ca refund drift và transport UNKNOWN riêng trên Compose CARO-on.",
+    "Nguồn MiniStore và Workspace có batch 503 gồm ba thành viên và hai đối chứng độc lập. Chưa có shared service read B1/G2 theo material revision và recovery xác minh từng thành viên.",
+    "Đã đo cửa sổ LIVE lành mạnh và suy giảm, khối lượng thấp, cùng cursor 201 refund. Báo cáo chưa đủ số liệu resource/decision latency và exposure theo yêu cầu master.",
+    "J-B đã đạt. Các đối chứng mở rộng J-D, J-F, J-G chưa đủ toàn bộ contract; CI CARO-off được ghi riêng."
   ],
   "notes": [
     "Enabled-mode proof is from an internal Compose project with two PostgreSQL instances, actual HTTP and LOCAL_MOCK.",
     "Workflow runs are attached to the exact implementation SHA. An attestation commit may add text artifacts only.",
     "Historical G7, AC-01, EGCR and VARA acceptance files retain their prior evidence.",
     "Focused rerun passed 6 CARO tests. The 61 count is the combined FinResolve/Commerce focused groups without counting reruns."
-  ]
+  ],
+  "previous_candidate": {
+    "branch": "research/caro-commerce-operations-v1",
+    "implementation_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
+    "docs_head_sha": null,
+    "docs_only_diff_verified": true,
+    "ci_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46705831117",
+    "ci_head_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
+    "ci_conclusion": "success",
+    "runtime_run_url": "https://github.com/Phat-le2005/momo/actions/runs/46705832138",
+    "runtime_head_sha": "ce6ecad5b35bf683ce91be01b92888d5534005d8",
+    "runtime_conclusion": "success",
+    "ci_status": "completed",
+    "runtime_status": "completed",
+    "ci_job_count": 5
+  },
+  "completion_passed_groups": 5,
+  "completion_required_groups": 9,
+  "completion_focused_checks": {
+    "finresolve_selected_suite": 25,
+    "ministore_selected_suite": 8,
+    "finresolve_migration": "0027_caro_delivery_revision",
+    "ministore_migration": "9b905da51e14",
+    "previous_58_case_regression_was_before_final_proof": true,
+    "browser": "Chromium workspace import and acknowledgement passed"
+  }
 }

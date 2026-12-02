@@ -41,3 +41,22 @@ Docker Compose CARO-on có 9/9 service healthy khi kết thúc. Hai project CARO
 [CI](https://github.com/Phat-le2005/momo/actions/runs/46705831117) thành công trên cùng SHA nguồn, 5/5 job.
 
 Các gate và workflow đối chiếu SHA nằm trong [ACCEPTANCE.json](ACCEPTANCE.json).
+
+
+## Bổ sung nghiệm thu CARO
+
+SHA triển khai `1ad2046f458bd8cbdf9c002641c49803f1f38515`. [CI](https://github.com/Phat-le2005/momo/actions/runs/46785372413) · [Runtime Acceptance](https://github.com/Phat-le2005/momo/actions/runs/46785377278).
+
+| Ca | Kết quả thực tế |
+|---|---|
+| J-A/J-C/J-E | Compose với hai PostgreSQL, MiniStore HTTP và Supervisor. D01 có 3 physical reads, 3 logical reads, 0 model call và VERIFIED_RECOVERY. D03 có read-back SHIPPED, công việc DONE. Chênh lệch nhập chứng từ −200 VND trở về 0. Chromium tải hai chứng từ và tiếp nhận việc Finance. |
+| J-B | Hai order của một khách ở hai trạng thái khác nhau. Supervisor thực hiện 1 COUNT và 1 GENERATE qua G1 HTTP mock. Delta FULFILLMENT tạo 2 B1/G2 receipts và hai facts khác nhau; trạng thái WAIT_INFORMATION. Usage 150 token mô phỏng. Bổ sung mã đúng qua MiniStore HTTP chuyển công việc sang DONE. Exact objective v4 ghi 3 physical reads, 3 logical reads, 3 canonical refs, 0 GENERATE và REVIEW_REQUIRED cho payment INITIATED. Test âm gửi facet ngoài scope và phát sinh 0 source reads. |
+| J-D | Dispatcher thật qua fixture HTTP nhận 503 cho 3 đơn; 2 đơn khác nhận 202. Monitor đọc sự kiện nguồn và Workspace trả đúng 3 thành viên. Chưa có canonical B1/G2 dùng chung theo revision và chưa nghiệm thu recovery theo từng member. |
+| J-F | Hai cửa sổ LIVE hoàn tất trên Compose. Healthy 0/12 thất bại, backlog 0. Degraded 9/12 thất bại, backlog 3, sinh công việc OPEN và xuất số dedup ở Reports. Low-volume giữ tỷ lệ chưa có mẫu. MiniStore phục vụ 201 refund records qua hai trang, không trùng ID. |
+| J-G | Fixture redelivery cần can thiệp qua Supervisor, Policy và MiniStore HTTP. Signed command có COMMAND_EXECUTION_VERIFIED, chờ VERIFYING trước khi dispatcher gửi. Read-back chỉ có đúng một NormalizedEvent từ nguồn push đã xác thực, command VERIFIED. Đối chứng đã có pull tạo 0 lệnh. Test receiver chặn revision stale và trả lại cùng command ID khi replay. Các đối chứng UNKNOWN/refund drift chạy trên hồi quy liên quan; chưa có cùng kịch bản đứt transport/refund drift trên toàn đường CARO-on. |
+
+FinResolve 25 test tập trung và MiniStore 8 test tập trung đạt, ngoài vòng rộng hơn đã chạy trước. Ruff và mypy đạt trên phần được kiểm tra. Hai production frontend build đạt TypeScript. Migration FinResolve `0027_caro_delivery_revision` và MiniStore `9b905da51e14` đã áp dụng trên các database thử riêng. Graphify AST quét 324 file code, artifact ở ngoài Git. Kiểm thử không sử dụng model API hay provider thanh toán live.
+
+Actions trên đúng SHA triển khai hoàn tất. FinResolve CI đạt 5/5 job. Runtime Acceptance đạt 2/2 cấu hình B1 on/off với CARO-off. Các kết quả Compose CARO-on được kiểm chứng riêng như bảng trên.
+
+Phép thử thêm cho UNKNOWN-after-dispatch trên bộ dữ liệu đã tích lũy bị giữ ở bước enqueue do giới hạn Case. Không ghi nhận lần đó như một lệnh đã gửi hay một lần đối soát UNKNOWN thành công. Thử đối chứng refund theo cửa sổ Compose bị dừng khi fixture hết tồn kho. Test PostgreSQL vẫn xác nhận phép phân biệt số refund theo thời gian với tỷ lệ theo cohort.
