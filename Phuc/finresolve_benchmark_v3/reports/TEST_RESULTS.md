@@ -50,3 +50,23 @@
 | Artifact Consistency Validator | `validate_artifact_consistency("artifacts/v360_vara_real_eval")` | **`valid = true` (8/8 checks, 36 attempts, 175 spans, 0 errors)** |
 | Per-Attempt Independent Receipt Reconciliation | `budget_reconciliation.json` | **`independent_receipt_reconciled = true` (36 == 36, 3,960/864 tokens exact, 0 discrepancies)** |
 | Authorized Live Pilot Dry-Run | `live_pilot_plan.json` (`dry_run=True`) | **`provider_calls_made = 0`, G-01..G-04 PASS, G-05 BLOCKED (operator authorization required)** |
+
+
+---
+
+## V3.6.1 — Prompt 18.5 Pre-Merge Hardening & Final Acceptance
+
+- **Product Target Commit:** `4c4abbeb53b308aa594e925a18de1c66316a344e`
+- **Evidence Run ID:** `V361-PREMERGE-0DB5C33A` (`artifacts/v361_premerge_acceptance/`)
+- **Merge Decision:** **`GO`** (`OFFLINE_BENCHMARK_DEV_READY`, `LIVE_BENCHMARK_BLOCKED`)
+
+| Suite / Gate | Result |
+|---|---|
+| Database Safety Probe (`database_safety_results.json`) | **`DATABASE_SAFETY_PASS`** (refuses existing DB drop, wrong token drop, unsafe URLs, disabled legacy TRUNCATE) |
+| Common Oracle + 12 Adversarial Mutations (`test_v3_6_1_premerge_hardening.py`) | **`COMMON_ORACLE_INTEGRITY_PASS`** (12/12 negative controls rejected, positive control `TASK_SUCCESS`) |
+| Oracle-Graded PostgreSQL Load Test (`load_test_results.csv`) | **`LOAD_ORACLE_INTEGRITY_PASS`** (Arm E `verified_tps=1.154/1.110` vs Arm F `1.959/1.578`) |
+| Benchmark V3 Full Suite | **55 passed (100%)** |
+| Benchmark V2 Regression Suite | **36 passed, 20 subtests passed (100%)** |
+| Backend AC-01 + EGCR + VARA (PostgreSQL 17) | **59 passed (100%)** |
+| Artifact Consistency Validator (`artifact_validation.json`) | **`valid = true`** (0 errors, 13/13 Section 35 artifacts) |
+| Mandatory Merge Gates (`merge_acceptance.json`) | **12/12 PASS (`M01`..`M12`)** |

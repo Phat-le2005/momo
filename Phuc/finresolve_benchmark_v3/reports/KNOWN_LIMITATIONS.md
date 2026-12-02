@@ -26,3 +26,13 @@
 3. **Arm D (`finance_only`) Offline Mode:** Arm D executed real `IndependentAgentRuntime(finance_agent)` in `FINANCE_ONLY_OFFLINE` mode; live LLM finance planner evaluation remains gated behind live provider authorization.
 4. **PostgreSQL Load Evaluation Scale:** `load_test_results.csv` covers concurrency 1 and 4 (`4` requests/level) on local disposable PostgreSQL (`POSTGRES_SMOKE_LOAD_EVAL`), not a 16/32-concurrency production cluster benchmark.
 5. **Historical V3.5.0 Arm A Invalidated:** `artifacts/v350_real_architecture_eval/HISTORICAL_DEPRECATION_NOTE.md` documents the hardcoded Arm A placeholder defect in V3.5.0 without altering historical files; use V3.6.0 artifacts for quantitative comparisons.
+
+
+---
+
+## V3.6.1 Pre-Merge Limitations (Prompt 18.5)
+
+1. **Live Paid Gemini Execution (`LIVE_BENCHMARK_BLOCKED`):** Non-dry-run live pilot invocations return `LIVE_EXECUTION_NOT_IMPLEMENTED` (exit code 2). Paid Gemini evaluation is intentionally deferred until operator budget & credential authorization.
+2. **Aggregate Transport Reconciliation:** `budget_reconciliation.json` verifies `AGGREGATE_RECONCILIATION_VERIFIED` by `(scenario_id, architecture_id, request_kind)` counts and exact input/output token totals (36 == 36 attempts, 3,960/864 tokens); per-attempt provider request ID correlation requires live provider request IDs.
+3. **Smoke-Scale PostgreSQL Load Testing:** `load_test_results.csv` measures concurrency 1 and 4 with 4 requests/level (`POSTGRES_SMOKE_LOAD_ORACLE_GRADED`), suitable for pre-merge correctness verification rather than production cluster capacity certification.
+4. **Historical V3.5.0 & V3.6.0 Artifacts:** Preserved verbatim with explicit deprecation/correction notes (`HISTORICAL_DEPRECATION_NOTE.md`, `HISTORICAL_CORRECTION_NOTE.md`); use `artifacts/v361_premerge_acceptance/` for all release comparisons.
