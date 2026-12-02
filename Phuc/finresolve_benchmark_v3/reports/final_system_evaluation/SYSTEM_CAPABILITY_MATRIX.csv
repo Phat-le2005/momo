@@ -1,0 +1,23 @@
+capability_name,status,evidence_reference
+Continuous Monitoring,IMPLEMENTED_AND_MEASURED,EXP-03 CARO J-A/J-F + test_caro.py
+Anomaly Detection,IMPLEMENTED_AND_MEASURED,EXP-03 CARO J-B/J-D + test_caro.py
+Adaptive Routing,IMPLEMENTED_AND_MEASURED,EXP-02 (100 tasks) + EXP-04 B0 vs B1
+Independent Agent Runtime,IMPLEMENTED_AND_MEASURED,EXP-02 (100 tasks) on PG17
+Adaptive Coordinator,IMPLEMENTED_AND_MEASURED,EXP-02 + EXP-04 B0 vs B1
+Multi-Agent Collaboration,IMPLEMENTED_AND_MEASURED,EXP-02 (routed_agents tracked per task)
+Parallel Tool Calling,IMPLEMENTED_AND_MEASURED,EXP-05 AB1 (3 reps) + EXP-03 CARO ReadTaskScheduler
+Shared Reads,IMPLEMENTED_AND_MEASURED,EXP-05 AB2 (3 reps) + EXP-03 SharedReadAdmission
+Dynamic Context Engineering,IMPLEMENTED_NOT_MEASURED,Integrated in backend; no isolated toggle ablation
+EGCR,IMPLEMENTED_AND_MEASURED,EXP-02 + EXP-04 B0 vs B1 + test_egcr.py
+VARA,IMPLEMENTED_AND_MEASURED,EXP-02 + EXP-05 AB3 + test_vara.py (0 VARA receipts on EXP-02 deterministic path)
+Gemini Gateway,IMPLEMENTED_AND_MEASURED,EXP-02 + EXP-03 Live Native Multi-Key Pool HTTP 200 OK
+Recovery Planner,IMPLEMENTED_AND_MEASURED,EXP-02 RECOVERY_RESULTS.csv
+Policy Engine,IMPLEMENTED_AND_MEASURED,EXP-02 + EXP-03 CARO sync_preconditions
+Approval,IMPLEMENTED_AND_MEASURED,EXP-02 + 11-check approval_integrity.py
+Action Executor,IMPLEMENTED_AND_MEASURED,EXP-02 Verified Recovery chain
+Independent Verification,IMPLEMENTED_AND_MEASURED,EXP-02 Verification records + Oracle V3.7.8
+CARO,IMPLEMENTED_AND_MEASURED,EXP-03 7/7 Journeys (J-A to J-G) incl. J-B Real Gemini Live
+Incident Correlation,IMPLEMENTED_AND_MEASURED,EXP-03 CARO J-D
+Financial Reconciliation,IMPLEMENTED_AND_MEASURED,EXP-03 CARO J-E
+Merchant Workspace,IMPLEMENTED_AND_MEASURED,EXP-03 CARO J-C + test_caro_impact.py
+Business Monitoring,IMPLEMENTED_AND_MEASURED,EXP-03 CARO J-F

@@ -55,6 +55,7 @@ class PaymentProjection(BaseModel):
     verified_at: datetime | None
     authoritative_success: bool
     provider: Literal["LOCAL_MOCK"]
+    merchant_id: str | None = None
 
 
 class RefundProjection(BaseModel):

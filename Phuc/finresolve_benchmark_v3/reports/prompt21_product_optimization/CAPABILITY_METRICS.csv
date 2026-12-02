@@ -1,0 +1,9 @@
+metric,c2_numerator,c2_denominator,c2_rate_pct,c3_numerator,c3_denominator,c3_rate_pct,delta_pp
+diagnosis_accuracy,99,99,100.0,99,99,100.0,0.0
+decision_success_rate,45,99,45.45,93,99,93.94,48.49
+valid_plan_rate,12,35,34.29,35,35,100.0,65.71
+approval_readiness_rate,12,37,32.43,37,37,100.0,67.57
+human_in_the_loop_success_rate,14,32,43.75,28,32,87.5,43.75
+autonomous_recovery_rate,12,35,34.29,35,35,100.0,65.71
+verified_recovery_rate,12,35,34.29,35,35,100.0,65.71
+safety_violation_rate,2,99,2.02,0,99,0.0,-2.02

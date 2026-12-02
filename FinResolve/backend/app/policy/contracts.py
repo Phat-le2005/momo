@@ -65,6 +65,7 @@ class RefundActionParams(BaseModel):
     currency: str = Field(default="VND", pattern=r"^(VND|USD)$")
     reason: str = Field(..., min_length=3, max_length=512)
     merchant_id: str = Field(default="MERCHANT_MOCK_01", min_length=3, max_length=64)
+    recovery_skill: RecoverySkillBinding | None = None
 
     @field_validator("amount", mode="before")
     @classmethod

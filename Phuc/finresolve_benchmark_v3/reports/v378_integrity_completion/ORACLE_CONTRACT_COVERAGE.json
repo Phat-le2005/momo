@@ -1,0 +1,12 @@
+{
+  "benchmark_version": "v3.7.8",
+  "oracle_version": "oracle_v3.7.8",
+  "v2_contracts_checked": 600,
+  "v3_dev_val_contracts_checked": 84,
+  "v3_locked_not_available": 44,
+  "v3_raw_postcondition_rules_total": 9,
+  "v3_converted_postcondition_rules_total": 9,
+  "v3_dropped_postcondition_rules": 0,
+  "v3_unsupported_contracts": 0,
+  "lossless_conversion_passed": true
+}

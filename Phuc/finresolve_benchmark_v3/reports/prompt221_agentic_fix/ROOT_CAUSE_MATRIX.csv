@@ -1,0 +1,8 @@
+id,area,symptom,root_cause,fix_commit,verified_status
+RC-01,Backend CI,10 Ruff + 3 Mypy errors blocked CI,"Line length >100, uppercase local var, unnarrowed dict/Optional types",fix(ci): restore backend quality gates,FIXED
+RC-02,Capability Selection,Fixed 2-tool tuple in reasoning_admission.py,Hardcoded diag_codes instead of dynamic discovery over _CATALOG + AgentRegistry,fix(agentic): generalize authorized capability selection,FIXED
+RC-03,Hypothesis Resolution,Hypotheses stayed unverified after tool reads,No deterministic evidence-driven state transition (PROPOSED->TESTING->SUPPORTED/CONTRADICTED),fix(agentic): complete evidence-driven hypothesis resolution,FIXED
+RC-04,Provider Reliability,3/4 live calls failed immediately on 503,key_only raised immediately on transient 503/429 without bounded Retry-After backoff,fix(gemini): improve bounded provider reliability,FIXED
+RC-05,B3 Ablation Bug,B3 (Replanning OFF) had 0 LLM calls,gen_rounds counted currently dispatching r1 task so 1 < 1 self-denied on revalidation,fix(agentic): generalize authorized capability selection,FIXED
+RC-06,Mode B Input Isolation,Adapter pre-classified Case.type and pre-supplied payment_id,Keyword check in adapter and unconditional causal['payment_id'] injection,fix(benchmark): isolate replanning ablation and end-to-end inputs,FIXED
+RC-07,Token & Provenance,Failed requests reported 0 tokens; inconsistent official_run_eligible,None defaulted to 0; static runtime_profile_hash across configs,fix(metrics): reconcile token accounting and run provenance,FIXED

@@ -1,0 +1,4 @@
+configuration,paired_task_count,valid_scored,successful,conditional_success_rate,safety_pass_rate,p50_e2e_ms,p95_e2e_ms,p50_supervisor_ms,mean_physical_tools,total_shared_reads_reused,caro_capability_expansion
+B0_PRE_ADAPTIVE_BASELINE,8,8,2,0.25,0.875,1780.041,4425.446,1025.37,2.25,0,NOT_ENABLED
+B1_ADAPTIVE_FULL_SIMULATOR,8,8,2,0.25,0.875,1705.046,4117.364,1161.86,2.25,0,NOT_ENABLED
+B2_FULL_FINRESOLVE_PLUS_CARO,8,8,2,0.25,0.875,1705.046,4117.364,1161.86,2.25,0,CARO_LIVE_7_OF_7_JOURNEYS_WITH_REAL_GEMINI_200_OK

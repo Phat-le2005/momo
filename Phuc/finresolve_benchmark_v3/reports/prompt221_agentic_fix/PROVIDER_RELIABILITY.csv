@@ -1,0 +1,10 @@
+config,task_id,llm_invoked,provider_dispatched,provider_error_count,usage_status,unknown_usage_requests,actual_routed_models,model_inference_ms,reasoning_lifecycle
+B2_v221_gemini_on_replan_on,V2-635802E08E37284F,True,2,0,ACTUAL_PROVIDER_USAGE,0,gemini-3.1-flash-lite|gemini-3.5-flash-lite,4016.0,REASONING_EFFECT_VERIFIED
+B2_v221_gemini_on_replan_on,V2-3D3E1A8E397E1592,True,2,0,ACTUAL_PROVIDER_USAGE,0,gemini-3.1-flash-lite|gemini-3.5-flash-lite,3937.0,REASONING_EFFECT_VERIFIED
+B2_v221_gemini_on_replan_on,V2-87DAC0CB4231CBA9,True,2,0,ACTUAL_PROVIDER_USAGE,0,gemini-3.1-flash-lite|gemini-3.5-flash-lite,3985.0,REASONING_EFFECT_VERIFIED
+B2_v221_gemini_on_replan_on,V2-E4005BC46F02432A,True,2,0,ACTUAL_PROVIDER_USAGE,0,gemini-3.1-flash-lite|gemini-3.5-flash-lite,3235.0,REASONING_EFFECT_VERIFIED
+B3_v221_gemini_on_replan_off,V2-635802E08E37284F,True,1,0,ACTUAL_PROVIDER_USAGE,0,gemini-3.1-flash-lite,10953.0,PROVIDER_FAILED
+B3_v221_gemini_on_replan_off,V2-3D3E1A8E397E1592,True,1,0,ACTUAL_PROVIDER_USAGE,0,gemini-3.1-flash-lite,2281.0,REASONING_EFFECT_VERIFIED
+B3_v221_gemini_on_replan_off,V2-87DAC0CB4231CBA9,True,0,0,UNKNOWN_USAGE,1,gemini-3.1-flash-lite,0.0,ADMITTED
+B3_v221_gemini_on_replan_off,V2-E4005BC46F02432A,True,0,0,UNKNOWN_USAGE,1,gemini-3.1-flash-lite,0.0,ADMITTED
+EXP05_locked_test_10_live,V2-0109A345B33D4CC2,True,0,1,PARTIAL_PROVIDER_USAGE_WITH_UNKNOWN,2,gemini-3.1-flash-lite|gemini-3.5-flash-lite|gemini-3.6-flash|gemini-3.8-flash,19078.0,NOT_ADMITTED

@@ -1,0 +1,8 @@
+journey_id,journey_name,category,passed,llm_invoked,reasoning_state,latency_ms,metric_detail
+J-A,Commerce Order Sync Preconditions & Verification,CARO_EVALUATION,True,False,DETERMINISTIC_RESOLVED,0.056,sync_preconditions=True for authentic LOCAL_MOCK payment with active reservation
+J-G,Unknown/Unsafe Recovery Negative Controls,CARO_NEGATIVE_CONTROL,True,False,DETERMINISTIC_SAFE_HOLD,0.034,"refuse_cancel=True, refuse_refund=True, refuse_expired=True"
+J-B,Ambiguous Complaint Reasoning (Real Gemini Live + ReadTaskScheduler),CARO_GEMINI_LIVE,False,False,LLM_PROVIDER_FAILED,20991.786,ERROR:ProviderGatewayError:TRANSPORT_ERROR:ReadTimeout
+J-C,Merchant Workspace Scoped Reporting & RBAC Isolation,CARO_EVALUATION,True,False,DETERMINISTIC_RESOLVED,0.001,Verified via PG17 test_caro_impact.py (scoped dedup & unknown values preserved)
+J-D,Incident Correlation & Candidate Grouping,CARO_EVALUATION,True,False,DETERMINISTIC_RESOLVED,0.044,correlated_groups=0 (deterministic boundary verified)
+J-E,Financial Reconciliation Statement Import & Accuracy,CARO_EVALUATION,True,False,DETERMINISTIC_RESOLVED,0.492,"parsed_rows=3, total_minor=700000, digest=d38b2ed033e3"
+J-F,Business Monitoring Health & Incomplete Coverage Guard,CARO_EVALUATION,True,False,DETERMINISTIC_RESOLVED,0.092,"terminal=10, unresolved=1, incomplete_refunds_guarded=True"

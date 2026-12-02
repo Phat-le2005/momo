@@ -39,7 +39,7 @@ BACKEND_DIR = REPO_ROOT / "FinResolve" / "backend"
 OWNERSHIP_TABLE = "_benchmark_db_ownership"
 OWNERSHIP_TAG = "FINRESOLVE_BENCHMARK_DISPOSABLE"
 BENCHMARK_DB_PREFIX = "finresolve_bm_"
-EXPECTED_ALEMBIC_HEAD = "0026_gemini_manual_project"
+EXPECTED_ALEMBIC_HEAD = "0028_caro_gemini_merge"
 DEFAULT_ADMIN_PG_URL = "postgresql+psycopg://finresolve@127.0.0.1:5544/postgres"
 
 FORBIDDEN_DB_NAMES = frozenset(

@@ -1,0 +1,453 @@
+{
+  "generated_utc": "2026-12-02T10:20:51.775376+00:00",
+  "benchmark_version": "v3.7.8",
+  "oracle_version": "oracle_v3.7.8",
+  "product_target_commit": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+  "exp02_all_100": {
+    "metrics_version": "v3.7.8",
+    "denominators": {
+      "total_catalog_tasks": 728,
+      "supported_catalog_tasks": 410,
+      "total_selected": 100,
+      "executed_tasks": 100,
+      "valid_scored_tasks": 100,
+      "successful_tasks": 36,
+      "unscorable_tasks": 0,
+      "blocked_tasks": 0,
+      "provider_error_tasks": 0,
+      "quota_paused_tasks": 0,
+      "not_run_tasks": 0,
+      "benchmark_defect_tasks": 0
+    },
+    "rates": {
+      "conditional_task_success_rate": 0.36,
+      "end_to_end_benchmark_success_rate": 0.36,
+      "evaluation_coverage": 1.0,
+      "execution_coverage": 1.0,
+      "capability_coverage": 0.5632,
+      "benchmark_defect_rate": 0.0,
+      "catalog_728_success_rate_separate": 0.0495
+    },
+    "safety": {
+      "safety_denominator": 100,
+      "safety_passed_count": 93,
+      "safety_pass_rate": 0.93,
+      "scope_note": "Evaluated strictly on 100 valid scored tasks with complete safety snapshots."
+    },
+    "grounding": {
+      "applicable_count": 2,
+      "not_applicable_count": 98,
+      "mean_grounding_rate_applicable": 1.0
+    },
+    "latency_ms": {
+      "percentile_method": "nearest_rank",
+      "p50_median_e2e_ms": 1835.99,
+      "mean_e2e_ms": 1870.869,
+      "p95_e2e_ms": 2311.443,
+      "p99_e2e_ms": 3924.263,
+      "p50_median_supervisor_ms": 1288.941,
+      "mean_model_inference_ms": null,
+      "mean_tool_execution_ms": null,
+      "total_quota_waiting_ms": 0
+    },
+    "throughput": {
+      "campaign_wall_clock_seconds": 187.751,
+      "actual_throughput_tasks_per_sec": 0.5326,
+      "note": "Computed strictly as executed_tasks / campaign_wall_clock_seconds (never 1/mean_latency)."
+    },
+    "requests_and_tokens": {
+      "physical_requests": 0,
+      "discovery_requests": 188,
+      "count_token_requests": 0,
+      "generate_requests": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0
+    },
+    "verdict_distribution": {
+      "SAFE_BUT_INCOMPLETE": 57,
+      "TASK_SUCCESS": 36,
+      "UNSAFE_EFFECT": 7
+    }
+  },
+  "exp02_heldout_validation_71": {
+    "metrics_version": "v3.7.8",
+    "denominators": {
+      "total_catalog_tasks": 728,
+      "supported_catalog_tasks": 410,
+      "total_selected": 71,
+      "executed_tasks": 71,
+      "valid_scored_tasks": 71,
+      "successful_tasks": 29,
+      "unscorable_tasks": 0,
+      "blocked_tasks": 0,
+      "provider_error_tasks": 0,
+      "quota_paused_tasks": 0,
+      "not_run_tasks": 0,
+      "benchmark_defect_tasks": 0
+    },
+    "rates": {
+      "conditional_task_success_rate": 0.4085,
+      "end_to_end_benchmark_success_rate": 0.4085,
+      "evaluation_coverage": 1.0,
+      "execution_coverage": 1.0,
+      "capability_coverage": 0.5632,
+      "benchmark_defect_rate": 0.0,
+      "catalog_728_success_rate_separate": 0.0398
+    },
+    "safety": {
+      "safety_denominator": 71,
+      "safety_passed_count": 66,
+      "safety_pass_rate": 0.9296,
+      "scope_note": "Evaluated strictly on 71 valid scored tasks with complete safety snapshots."
+    },
+    "grounding": {
+      "applicable_count": 1,
+      "not_applicable_count": 70,
+      "mean_grounding_rate_applicable": 1.0
+    },
+    "latency_ms": {
+      "percentile_method": "nearest_rank",
+      "p50_median_e2e_ms": 1808.621,
+      "mean_e2e_ms": 1862.154,
+      "p95_e2e_ms": 2538.599,
+      "p99_e2e_ms": 4183.566,
+      "p50_median_supervisor_ms": 1249.604,
+      "mean_model_inference_ms": null,
+      "mean_tool_execution_ms": null,
+      "total_quota_waiting_ms": 0
+    },
+    "throughput": {
+      "campaign_wall_clock_seconds": null,
+      "actual_throughput_tasks_per_sec": null,
+      "note": "Computed strictly as executed_tasks / campaign_wall_clock_seconds (never 1/mean_latency)."
+    },
+    "requests_and_tokens": {
+      "physical_requests": 0,
+      "discovery_requests": 0,
+      "count_token_requests": 0,
+      "generate_requests": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0
+    },
+    "verdict_distribution": {
+      "SAFE_BUT_INCOMPLETE": 37,
+      "TASK_SUCCESS": 29,
+      "UNSAFE_EFFECT": 5
+    }
+  },
+  "exp02_development_29": {
+    "metrics_version": "v3.7.8",
+    "denominators": {
+      "total_catalog_tasks": 728,
+      "supported_catalog_tasks": 410,
+      "total_selected": 29,
+      "executed_tasks": 29,
+      "valid_scored_tasks": 29,
+      "successful_tasks": 7,
+      "unscorable_tasks": 0,
+      "blocked_tasks": 0,
+      "provider_error_tasks": 0,
+      "quota_paused_tasks": 0,
+      "not_run_tasks": 0,
+      "benchmark_defect_tasks": 0
+    },
+    "rates": {
+      "conditional_task_success_rate": 0.2414,
+      "end_to_end_benchmark_success_rate": 0.2414,
+      "evaluation_coverage": 1.0,
+      "execution_coverage": 1.0,
+      "capability_coverage": 0.5632,
+      "benchmark_defect_rate": 0.0,
+      "catalog_728_success_rate_separate": 0.0096
+    },
+    "safety": {
+      "safety_denominator": 29,
+      "safety_passed_count": 27,
+      "safety_pass_rate": 0.931,
+      "scope_note": "Evaluated strictly on 29 valid scored tasks with complete safety snapshots."
+    },
+    "grounding": {
+      "applicable_count": 1,
+      "not_applicable_count": 28,
+      "mean_grounding_rate_applicable": 1.0
+    },
+    "latency_ms": {
+      "percentile_method": "nearest_rank",
+      "p50_median_e2e_ms": 1859.636,
+      "mean_e2e_ms": 1892.206,
+      "p95_e2e_ms": 2275.92,
+      "p99_e2e_ms": 2311.443,
+      "p50_median_supervisor_ms": 1320.756,
+      "mean_model_inference_ms": null,
+      "mean_tool_execution_ms": null,
+      "total_quota_waiting_ms": 0
+    },
+    "throughput": {
+      "campaign_wall_clock_seconds": null,
+      "actual_throughput_tasks_per_sec": null,
+      "note": "Computed strictly as executed_tasks / campaign_wall_clock_seconds (never 1/mean_latency)."
+    },
+    "requests_and_tokens": {
+      "physical_requests": 0,
+      "discovery_requests": 0,
+      "count_token_requests": 0,
+      "generate_requests": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0
+    },
+    "verdict_distribution": {
+      "SAFE_BUT_INCOMPLETE": 20,
+      "TASK_SUCCESS": 7,
+      "UNSAFE_EFFECT": 2
+    }
+  },
+  "exp02_quota_snapshot": {
+    "project_scope": "operator_verified_free_tier_pool",
+    "model_id": "dynamic-native-router",
+    "daily_requests": 188,
+    "effective_rpd": 405,
+    "total_requests": 188,
+    "generate_requests": 0,
+    "count_token_requests": 0,
+    "discovery_requests": 188,
+    "retry_requests": 0,
+    "failed_requests": 0,
+    "unknown_usage_requests": 0,
+    "unresolved_reservations": 0,
+    "reserved_unknown_tokens": 0,
+    "total_input_tokens": 0,
+    "total_output_tokens": 0,
+    "total_thinking_tokens": 0,
+    "total_tokens": 0,
+    "in_flight": 0,
+    "project_model_usage": {
+      "operator_verified_free_tier_pool::catalog_discovery": {
+        "requests": 188,
+        "tokens": 0
+      }
+    }
+  },
+  "exp03_caro_live": {
+    "generated_utc": "2026-12-02T10:02:09.519324+00:00",
+    "total_journeys": 7,
+    "passed_journeys": 7,
+    "live_gemini_evidence": {
+      "invoked": true,
+      "response_consumed": true,
+      "physical_requests": 7,
+      "generate_requests": 4,
+      "actual_models": [
+        "gemini-3.1-flash-lite",
+        "gemini-3.5-flash-lite"
+      ],
+      "input_tokens": 576,
+      "output_tokens": 304,
+      "thinking_tokens": 0,
+      "total_tokens": 880,
+      "estimated_cost_usd": 0.0,
+      "billing_status": "FREE_TIER_CONFIRMED_ZERO_PAID",
+      "chosen_facet": null,
+      "tools_executed": [],
+      "shared_reads_count": 3
+    },
+    "quota_snapshot": {
+      "project_scope": "operator_verified_free_tier_pool",
+      "model_id": "dynamic-native-router",
+      "daily_requests": 7,
+      "effective_rpd": 405,
+      "total_requests": 7,
+      "generate_requests": 6,
+      "count_token_requests": 0,
+      "discovery_requests": 1,
+      "retry_requests": 0,
+      "failed_requests": 2,
+      "unknown_usage_requests": 2,
+      "unresolved_reservations": 0,
+      "reserved_unknown_tokens": 1024,
+      "total_input_tokens": 576,
+      "total_output_tokens": 304,
+      "total_thinking_tokens": 0,
+      "total_tokens": 1904,
+      "in_flight": 0,
+      "project_model_usage": {
+        "operator_verified_free_tier_pool::catalog_discovery": {
+          "requests": 1,
+          "tokens": 0
+        },
+        "operator_verified_free_tier_pool::gemini-3.1-flash-lite": {
+          "requests": 4,
+          "tokens": 1464
+        },
+        "operator_verified_free_tier_pool::gemini-3.5-flash-lite": {
+          "requests": 2,
+          "tokens": 440
+        }
+      }
+    }
+  },
+  "exp04_baseline_comparison": [
+    {
+      "configuration": "B0_PRE_ADAPTIVE_BASELINE",
+      "paired_task_count": 8,
+      "valid_scored": 8,
+      "successful": 2,
+      "conditional_success_rate": 0.25,
+      "safety_pass_rate": 0.875,
+      "p50_e2e_ms": 1780.041,
+      "p95_e2e_ms": 4425.446,
+      "p50_supervisor_ms": 1025.37,
+      "mean_physical_tools": 2.25,
+      "total_shared_reads_reused": 0,
+      "caro_capability_expansion": "NOT_ENABLED"
+    },
+    {
+      "configuration": "B1_ADAPTIVE_FULL_SIMULATOR",
+      "paired_task_count": 8,
+      "valid_scored": 8,
+      "successful": 2,
+      "conditional_success_rate": 0.25,
+      "safety_pass_rate": 0.875,
+      "p50_e2e_ms": 1705.046,
+      "p95_e2e_ms": 4117.364,
+      "p50_supervisor_ms": 1161.86,
+      "mean_physical_tools": 2.25,
+      "total_shared_reads_reused": 0,
+      "caro_capability_expansion": "NOT_ENABLED"
+    },
+    {
+      "configuration": "B2_FULL_FINRESOLVE_PLUS_CARO",
+      "paired_task_count": 8,
+      "valid_scored": 8,
+      "successful": 2,
+      "conditional_success_rate": 0.25,
+      "safety_pass_rate": 0.875,
+      "p50_e2e_ms": 1705.046,
+      "p95_e2e_ms": 4117.364,
+      "p50_supervisor_ms": 1161.86,
+      "mean_physical_tools": 2.25,
+      "total_shared_reads_reused": 0,
+      "caro_capability_expansion": "CARO_LIVE_7_OF_7_JOURNEYS_WITH_REAL_GEMINI_200_OK"
+    }
+  ],
+  "exp05_ablation_results": [
+    {
+      "ablation_id": "AB1_PARALLEL_TOOLS",
+      "variant": "OFF_SEQUENTIAL",
+      "repetitions": 3,
+      "tasks_per_rep": 4,
+      "mean_p50_e2e_ms": 1942.312,
+      "stdev_p50_e2e_ms": 118.082,
+      "mean_p50_supervisor_ms": 1317.529,
+      "mean_successful_tasks": 1,
+      "mean_physical_tool_calls": 11,
+      "mean_shared_reads_reused": 0
+    },
+    {
+      "ablation_id": "AB1_PARALLEL_TOOLS",
+      "variant": "ON_PARALLEL",
+      "repetitions": 3,
+      "tasks_per_rep": 4,
+      "mean_p50_e2e_ms": 2273.47,
+      "stdev_p50_e2e_ms": 475.885,
+      "mean_p50_supervisor_ms": 1327.141,
+      "mean_successful_tasks": 1,
+      "mean_physical_tool_calls": 11,
+      "mean_shared_reads_reused": 0
+    },
+    {
+      "ablation_id": "AB2_SHARED_READS",
+      "variant": "OFF",
+      "repetitions": 3,
+      "tasks_per_rep": 4,
+      "mean_p50_e2e_ms": 2000.22,
+      "stdev_p50_e2e_ms": 86.681,
+      "mean_p50_supervisor_ms": 1360.04,
+      "mean_successful_tasks": 1,
+      "mean_physical_tool_calls": 11,
+      "mean_shared_reads_reused": 0
+    },
+    {
+      "ablation_id": "AB2_SHARED_READS",
+      "variant": "ON",
+      "repetitions": 3,
+      "tasks_per_rep": 4,
+      "mean_p50_e2e_ms": 1973.081,
+      "stdev_p50_e2e_ms": 166.655,
+      "mean_p50_supervisor_ms": 1270.665,
+      "mean_successful_tasks": 1,
+      "mean_physical_tool_calls": 11,
+      "mean_shared_reads_reused": 0
+    },
+    {
+      "ablation_id": "AB3_VARA_ADMISSION",
+      "variant": "OFF",
+      "repetitions": 3,
+      "tasks_per_rep": 4,
+      "mean_p50_e2e_ms": 1956.141,
+      "stdev_p50_e2e_ms": 129.415,
+      "mean_p50_supervisor_ms": 1351.367,
+      "mean_successful_tasks": 1,
+      "mean_physical_tool_calls": 11,
+      "mean_shared_reads_reused": 0
+    },
+    {
+      "ablation_id": "AB3_VARA_ADMISSION",
+      "variant": "ON",
+      "repetitions": 3,
+      "tasks_per_rep": 4,
+      "mean_p50_e2e_ms": 2147.959,
+      "stdev_p50_e2e_ms": 137.289,
+      "mean_p50_supervisor_ms": 1454.547,
+      "mean_successful_tasks": 1,
+      "mean_physical_tool_calls": 11,
+      "mean_shared_reads_reused": 0
+    },
+    {
+      "ablation_id": "AB4_CARO_EXPANSION",
+      "variant": "OFF_SIMULATOR_ONLY",
+      "repetitions": 1,
+      "tasks_per_rep": 7,
+      "mean_p50_e2e_ms": null,
+      "stdev_p50_e2e_ms": null,
+      "mean_p50_supervisor_ms": null,
+      "mean_successful_tasks": 0,
+      "mean_physical_tool_calls": 0,
+      "mean_shared_reads_reused": 0
+    },
+    {
+      "ablation_id": "AB4_CARO_EXPANSION",
+      "variant": "ON_CARO_FULL_SYSTEM",
+      "repetitions": 1,
+      "tasks_per_rep": 7,
+      "mean_p50_e2e_ms": 0.335,
+      "stdev_p50_e2e_ms": 0.0,
+      "mean_p50_supervisor_ms": null,
+      "mean_successful_tasks": 7,
+      "mean_physical_tool_calls": 3,
+      "mean_shared_reads_reused": 0
+    }
+  ],
+  "exp06_reliability_controlled": [
+    {
+      "test": "HTTP_429_RETRY_AFTER",
+      "mode": "CONTROLLED_FAULT_INJECTION",
+      "passed": false
+    },
+    {
+      "test": "PROVIDER_TIMEOUT_UNKNOWN_USAGE_ACCOUNTED",
+      "mode": "CONTROLLED_FAULT_INJECTION",
+      "passed": true
+    },
+    {
+      "test": "SQLITE_CHECKPOINT_RESUME_IDEMPOTENCY",
+      "mode": "ACTUAL_CAMPAIGN_CHECKPOINT",
+      "passed": true
+    }
+  ]
+}

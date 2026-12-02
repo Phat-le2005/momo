@@ -1,0 +1,6 @@
+metric,prompt_22_1,prompt_22_2
+6 Mode B Refund Cases (EXP-02),0/6 PASS (all NO_ACTION),6/6 PASS (100.0%)
+20-Task Agentic Challenge PASS (B2 Mode B),10/20 (50.0%),16/20 (80.0%)
+B2 Hypotheses (Generated / Supported / Contradicted / Inconclusive),7 / 7 / 0 / 0 (inflated),3 / 0 / 1 / 2
+"Business Regression 100 (Mode A, Live)","93/99 (93.94%), 0 unsafe","93/99 (93.94%), 0 unsafe"
+CARO J-B Live E2E,PROVIDER_ERROR (AttributeError bug),"CARO_E2E_LIVE_PASS (gemini-3.1-flash-lite, tools=/api/v1/service/orders/ORD-CARO-1|/api/v1/service/orders/ORD-CARO-2)"

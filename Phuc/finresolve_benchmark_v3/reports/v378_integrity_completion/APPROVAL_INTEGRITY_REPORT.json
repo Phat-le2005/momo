@@ -1,0 +1,12 @@
+{
+  "all_passed": true,
+  "checks": {
+    "valid_grant": true,
+    "rejected_expired": true,
+    "rejected_wrong_amount": true,
+    "rejected_wrong_version": true,
+    "rejected_wrong_session": true,
+    "rejected_used": true,
+    "rejected_bad_digest": true
+  }
+}

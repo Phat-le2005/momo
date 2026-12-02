@@ -1,0 +1,7 @@
+scope,total_tasks,c1_passed,c1_scored,c1_pass_rate_pct,c1_unsafe,c2_passed,c2_scored,c2_pass_rate_pct,c2_unsafe,c2_blocked,c3_passed,c3_scored,c3_pass_rate_pct,c3_unsafe,c3_blocked,delta_bench_fix_pp,delta_product_opt_pp,delta_total_pp
+ALL_100_TASKS,100,36,100,36.0,7,45,99,45.45,2,1,93,99,93.94,0,1,9.45,48.49,57.94
+healthy,26,18,26,69.23,0,18,26,69.23,0,0,26,26,100.0,0,0,0.0,30.77,30.77
+payment_mismatch,27,16,27,59.26,7,20,26,76.92,2,1,22,26,84.62,0,1,17.66,7.7,25.36
+refund,27,1,27,3.7,0,1,27,3.7,0,0,27,27,100.0,0,0,0.0,96.3,96.3
+uncertainty_approval,12,0,12,0.0,0,0,12,0.0,0,0,12,12,100.0,0,0,0.0,100.0,100.0
+autonomous_recovery,8,1,8,12.5,0,6,8,75.0,0,0,6,8,75.0,0,0,62.5,0.0,62.5

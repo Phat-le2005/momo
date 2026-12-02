@@ -17,25 +17,46 @@ class RecoverySkill:
     source_system: str = "SIMULATOR"
 
     def proposal_arguments(
-        self, *, order_id: str, payment_id: str, amount: object, order_version: object
+        self,
+        *,
+        order_id: str,
+        payment_id: str,
+        amount: object,
+        order_version: object,
+        currency: str = "VND",
+        reason: str | None = None,
+        merchant_id: str = "MERCHANT_MOCK_01",
     ) -> dict[str, object]:
         if (
-            self.action_type != "ORDER_SYNC"
-            or self.source_mode != "MOCK"
+            self.source_mode != "MOCK"
             or not order_id
             or not payment_id
+            or not merchant_id
             or type(amount) is not int
             or amount <= 0
-            or type(order_version) is not int
-            or order_version <= 0
         ):
             raise PermissionError("RECOVERY_SKILL_INPUT_UNSUPPORTED")
-        return {
-            "order_id": order_id,
-            "payment_id": payment_id,
-            "amount": amount,
-            "expected_order_version": order_version,
-        }
+        if self.action_type == "ORDER_SYNC":
+            if type(order_version) is not int or order_version <= 0:
+                raise PermissionError("RECOVERY_SKILL_INPUT_UNSUPPORTED")
+            return {
+                "order_id": order_id,
+                "payment_id": payment_id,
+                "amount": amount,
+                "currency": currency,
+                "expected_order_version": order_version,
+                "merchant_id": merchant_id,
+            }
+        if self.action_type == "REFUND_EXECUTE":
+            return {
+                "order_id": order_id,
+                "payment_id": payment_id,
+                "amount": amount,
+                "currency": currency,
+                "reason": reason or "Adaptive refund recovery verified against payment ledger",
+                "merchant_id": merchant_id,
+            }
+        raise PermissionError("RECOVERY_SKILL_INPUT_UNSUPPORTED")
 
 
 class RecoverySkillRegistry:
@@ -88,6 +109,17 @@ COMMERCE_REDELIVERY = RecoverySkill(
     frozenset({"exact_failed_outbox_revision", "scoped_inbox_event_missing"}),
     source_system="COMMERCE_HTTP",
 )
+LOCAL_REFUND_EXECUTE = RecoverySkill(
+    "LOCAL_MOCK_REFUND_EXECUTE_V1",
+    "REFUND_EXECUTE",
+    "MOCK",
+    frozenset(
+        {
+            "payment_status_is_verified_success",
+            "refund_amount_within_remaining_eligible_balance_across_completed_pending_unknown",
+        }
+    ),
+)
 DEFAULT_RECOVERY_SKILLS = RecoverySkillRegistry(
-    (LOCAL_ORDER_SYNC, COMMERCE_ORDER_SYNC, COMMERCE_REDELIVERY)
+    (LOCAL_ORDER_SYNC, LOCAL_REFUND_EXECUTE, COMMERCE_ORDER_SYNC, COMMERCE_REDELIVERY)
 )

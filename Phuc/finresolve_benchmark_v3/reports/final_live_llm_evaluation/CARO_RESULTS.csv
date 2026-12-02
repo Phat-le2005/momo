@@ -1,0 +1,3 @@
+journey,status,error_class,model,total_tokens,executed_tools,evidence_events,terminal_outcome,latency_ms,detail,generated_utc,execution_type
+CARO_J_B_AMBIGUOUS_COMPLAINT_E2E_LIVE,PROVIDER_ERROR,PROVIDER_ERROR,gemini-3.1-flash-lite,,,,NEW,2224.22,"No succeeded GeminiAttempt recorded (attempts=1, events=[])",2026-12-02T14:20:26.570585+00:00,LIVE_GEMINI_LOCAL_COMMERCE_FIXTURE
+CARO_J_A_TO_J_G_UNIT_INTEGRATION,PYTEST_PASS,,MOCK_TRANSPORT,0,test_caro.py|test_caro_impact.py,PYTEST_VERIFIED,PASS,0.0,Verified in backend pytest suite,,COMPONENT_INTEGRATION_PYTEST

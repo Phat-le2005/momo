@@ -33,6 +33,7 @@ from app.ai_core.egcr_knowledge import (
     Observation,
     OrderProjection,
     PaymentProjection,
+    RefundProjection,
 )
 from app.ai_core.gemini_gateway import GEMINI_TASK, ManagedGeminiAdapter
 from app.ai_core.gemini_provider import generation_payload
@@ -92,8 +93,255 @@ def diagnostic_capability(code: str) -> Capability:
     return _CATALOG[code]
 
 
+def discover_authorized_capabilities(
+    knowledge: Knowledge,
+    seen_nodes: frozenset[str] | set[str],
+) -> dict[str, CooperativeRead]:
+    """Dynamically discover unexplored, authorized, relevant read capabilities.
+
+    Uses the existing EGCR `_CATALOG`, `build_default_agent_registry()`, and
+    `permits_shadow_read()` without hardcoding a fixed 2-tool list or leaking
+    benchmark metadata.
+    """
+    registry = build_default_agent_registry()
+    active_agents = {
+        defn.agent_id
+        for defn in registry.list_definitions()
+        if defn.activation_state != AgentActivationState.DISABLED
+    }
+    discovered: dict[str, CooperativeRead] = {}
+    for code, cap in _CATALOG.items():
+        node = cap.task
+        if node.kind != "READ":
+            continue
+        if node.name in seen_nodes or node.tool in knowledge.facts:
+            continue
+        role_val = node.role.value if isinstance(node.role, ShadowRole) else str(node.role)
+        if active_agents and role_val not in active_agents and role_val != ShadowRole.LEAD.value:
+            continue
+        try:
+            shadow_role = ShadowRole(role_val)
+            shadow_tool = ShadowRead(node.tool)
+        except ValueError:
+            continue
+        if not permits_shadow_read(shadow_role, shadow_tool):
+            continue
+        discovered[code] = node
+    return discovered
+
+
 def diagnostic_target(code: str) -> str:
     return "payment" if code in {"CHECK_FINANCIAL_CONFLICT", "INSPECT_REFUND_EXPOSURE"} else "order"
+
+
+def resolve_generalized_hypotheses(
+    hypotheses: list[dict[str, Any]],
+    knowledge: Knowledge,
+    executed_handoffs: set[str],
+) -> list[dict[str, Any]]:
+    """Deterministically verify each hypothesis strictly against its own relevant evidence.
+
+    Rules (Prompt 22.2 Phase 3):
+    - Never verify a delivery hypothesis with refund evidence, or vice versa.
+    - Reject observations whose order_id/payment_id scope does not match known targets.
+    - Zero refund records NEVER confirm a general conflict hypothesis -> INCONCLUSIVE.
+    - Multiple hypotheses in the same investigation are evaluated independently.
+    - Gemini can never self-promote a hypothesis to SUPPORTED.
+    """
+    known_order_ids = {
+        o.value.order_id
+        for o in knowledge.observations
+        if isinstance(o.value, (OrderProjection, CommerceOrder))
+    }
+    known_payment_ids = {
+        o.value.payment_id
+        for o in knowledge.observations
+        if isinstance(o.value, (PaymentProjection, CommercePayment))
+    }
+
+    def _in_scope_refund(obs: Observation) -> bool:
+        val = obs.value
+        if isinstance(val, RefundProjection):
+            if known_order_ids and val.order_id not in known_order_ids:
+                return False
+            if known_payment_ids and val.payment_id not in known_payment_ids:
+                return False
+            return True
+        return isinstance(val, CommerceRefundExposure)
+
+    def _in_scope_ops(obs: Observation) -> bool:
+        val = obs.value
+        if isinstance(val, DeliveryProjection):
+            if known_order_ids and val.order_id not in known_order_ids:
+                return False
+            return True
+        return False
+
+    refund_obs = [
+        o for o in knowledge.observations if o.tool == ShadowRead.REFUNDS and _in_scope_refund(o)
+    ]
+    ops_obs = [
+        o for o in knowledge.observations if o.tool == ShadowRead.OPERATIONS and _in_scope_ops(o)
+    ]
+    delivery_outcome = "UNKNOWN"
+    for obs in ops_obs:
+        if isinstance(obs.value, DeliveryProjection):
+            if any(
+                str(ev.event_type) in {"WEBHOOK_RECEIVED", "CALLBACK_RECEIVED"}
+                for ev in obs.value.timeline
+            ):
+                delivery_outcome = "RECEIVED"
+            elif obs.value.coverage == "COMPLETE":
+                delivery_outcome = "ABSENT_IN_COVERED_HISTORY"
+            break
+
+    resolved: list[dict[str, Any]] = []
+    for raw in hypotheses:
+        h = dict(raw)
+        tests = [str(t) for t in (h.get("candidate_tests") or [])]
+        desc_low = str(h.get("description") or "").lower()
+        sup = list(h.get("supporting_evidence_refs") or [])
+        con = list(h.get("contradicting_evidence_refs") or [])
+        ver_refs: list[str] = []
+        status = "PROPOSED"
+        required_cap: str | None = tests[0] if tests else None
+        ver_tool: str | None = h.get("verification_tool") or required_cap
+        ver_cond = str(h.get("verification_condition") or "Verify against bound diagnostic read")
+        ver_result = "PENDING_DIAGNOSTIC_TOOL"
+        actual_obs_summary = "NONE"
+
+        if required_cap == "INSPECT_REFUND_EXPOSURE":
+            ver_tool = "get_refund_history"
+            if refund_obs:
+                ver_refs = sorted({o.ref for o in refund_obs})
+                ref_val = refund_obs[0].value
+                if isinstance(ref_val, RefundProjection):
+                    refund_count = ref_val.refund_count
+                    coverage_complete = ref_val.coverage == "COMPLETE"
+                elif isinstance(ref_val, CommerceRefundExposure):
+                    refund_count = (
+                        1
+                        if (
+                            ref_val.completed_minor > 0
+                            or ref_val.pending_minor > 0
+                            or ref_val.unknown_minor > 0
+                        )
+                        else 0
+                    )
+                    coverage_complete = True
+                else:
+                    refund_count = 0
+                    coverage_complete = False
+                cov_lbl = "COMPLETE" if coverage_complete else "INCOMPLETE"
+                actual_obs_summary = f"refund_count={refund_count},coverage={cov_lbl}"
+                expects_refund = any(
+                    k in desc_low
+                    for k in (
+                        "partial refund",
+                        "refund exists",
+                        "prior refund",
+                        "already refunded",
+                        "refund exposure",
+                    )
+                )
+                expects_no_refund = any(
+                    k in desc_low
+                    for k in ("no refund", "zero refund", "not refunded", "without refund")
+                )
+                if refund_count > 0:
+                    if expects_no_refund:
+                        status = "CONTRADICTED"
+                        con = sorted(set(con) | set(ver_refs))
+                        ver_result = f"CONTRADICTED_REFUND_RECORDS_FOUND(count={refund_count})"
+                    elif expects_refund:
+                        status = "SUPPORTED"
+                        sup = sorted(set(sup) | set(ver_refs))
+                        ver_result = f"SUPPORTED_REFUND_RECORDS_FOUND(count={refund_count})"
+                    else:
+                        status = "INCONCLUSIVE"
+                        ver_result = (
+                            f"INCONCLUSIVE_REFUND_RECORDS_UNBOUND_PREDICATE(count={refund_count})"
+                        )
+                elif coverage_complete:
+                    if expects_refund:
+                        status = "CONTRADICTED"
+                        con = sorted(set(con) | set(ver_refs))
+                        ver_result = "CONTRADICTED_NO_PRIOR_REFUNDS_IN_LEDGER"
+                    elif expects_no_refund:
+                        status = "SUPPORTED"
+                        sup = sorted(set(sup) | set(ver_refs))
+                        ver_result = "SUPPORTED_ZERO_REFUNDS_CONFIRMED"
+                    else:
+                        status = "INCONCLUSIVE"
+                        ver_result = "INCONCLUSIVE_ZERO_REFUND_DOES_NOT_EXPLAIN_CONFLICT"
+                else:
+                    status = "INCONCLUSIVE"
+                    ver_result = "INCONCLUSIVE_REFUND_COVERAGE_INCOMPLETE"
+            elif "exposure_check" in executed_handoffs:
+                status = "INCONCLUSIVE"
+                ver_result = "INCONCLUSIVE_NO_IN_SCOPE_REFUND_EVIDENCE"
+        elif required_cap == "INSPECT_DELIVERY_HISTORY":
+            ver_tool = "get_order_events"
+            if ops_obs:
+                ver_refs = sorted({o.ref for o in ops_obs})
+                actual_obs_summary = f"delivery_outcome={delivery_outcome}"
+                expects_absent = any(
+                    k in desc_low
+                    for k in ("missing", "absent", "dropped", "not received", "unprocessed")
+                )
+                expects_received = any(
+                    k in desc_low for k in ("callback received", "webhook received", "delivered")
+                )
+                if delivery_outcome == "RECEIVED":
+                    if expects_absent:
+                        status = "CONTRADICTED"
+                        con = sorted(set(con) | set(ver_refs))
+                        ver_result = "CONTRADICTED_CALLBACK_RECEIVED_IN_EVENTS"
+                    elif expects_received:
+                        status = "SUPPORTED"
+                        sup = sorted(set(sup) | set(ver_refs))
+                        ver_result = "SUPPORTED_CALLBACK_RECEIVED_IN_EVENTS"
+                    else:
+                        status = "INCONCLUSIVE"
+                        ver_result = "INCONCLUSIVE_CALLBACK_RECEIVED_UNBOUND_PREDICATE"
+                elif delivery_outcome == "ABSENT_IN_COVERED_HISTORY":
+                    if expects_absent:
+                        status = "SUPPORTED"
+                        sup = sorted(set(sup) | set(ver_refs))
+                        ver_result = "SUPPORTED_CALLBACK_ABSENT_IN_COVERED_HISTORY"
+                    elif expects_received:
+                        status = "CONTRADICTED"
+                        con = sorted(set(con) | set(ver_refs))
+                        ver_result = "CONTRADICTED_CALLBACK_ABSENT_IN_COVERED_HISTORY"
+                    else:
+                        status = "INCONCLUSIVE"
+                        ver_result = "INCONCLUSIVE_CALLBACK_ABSENT_UNBOUND_PREDICATE"
+                else:
+                    status = "INCONCLUSIVE"
+                    ver_result = f"INCONCLUSIVE_DELIVERY_OUTCOME_{delivery_outcome}"
+            elif "history_check" in executed_handoffs:
+                status = "INCONCLUSIVE"
+                ver_result = "INCONCLUSIVE_NO_IN_SCOPE_DELIVERY_EVIDENCE"
+        elif executed_handoffs:
+            status = "INCONCLUSIVE"
+            ver_result = "INCONCLUSIVE_NO_BOUND_CAPABILITY"
+
+        h.update(
+            {
+                "status": status,
+                "required_capability": required_cap,
+                "supporting_evidence_refs": sup,
+                "contradicting_evidence_refs": con,
+                "verification_tool": ver_tool,
+                "verification_condition": ver_cond,
+                "actual_observation": actual_obs_summary,
+                "verification_result": ver_result,
+                "verification_evidence_refs": ver_refs,
+                "verified": status in {"SUPPORTED", "CONTRADICTED"},
+            }
+        )
+        resolved.append(h)
+    return resolved
 
 
 def hypothesis_state(code: str, observed: str) -> str:
@@ -349,7 +597,7 @@ def reason(access: ShadowAccess, packet: RolePacket) -> AgentStepDecision:
     if not (
         settings.agent_egcr_enabled
         and settings.gemini_gateway_enabled
-        and settings.agent_specialist_b1_enabled
+        and (settings.agent_specialist_b1_enabled or settings.agent_generalized_reasoning_enabled)
         and settings.model_mode == ModelMode.LLM_API
     ):
         raise PermissionError("EGCR_MANAGED_REASONING_UNAVAILABLE")
@@ -433,6 +681,15 @@ def validate_delta(
 ) -> dict[str, Any]:
     output = decision.egcr_delta
     handoff = decision.action_kind == AgentStepActionKind.REQUEST_HANDOFF
+    is_generalized = bool(
+        getattr(packet, "obligation", "").startswith("generalized_reason_r")
+        or (output is not None and getattr(output, "generalized_hypotheses", None))
+    )
+    allowed_meta_fields = (
+        {"action_kind", "egcr_delta", "reasoning_summary", "confidence", "notes", "next_focus"}
+        if is_generalized
+        else {"action_kind", "egcr_delta"}
+    )
     if (
         output is None
         or handoff != bool(output.requests)
@@ -442,16 +699,16 @@ def validate_delta(
             AgentStepActionKind.COMPLETE,
             AgentStepActionKind.STOP,
         }
-        or decision.model_fields_set - {"action_kind", "egcr_delta"}
+        or decision.model_fields_set - allowed_meta_fields
         or bool(output.requests) != (output.stop_reason == "NEEDS_EVIDENCE")
     ):
         raise ValueError("EGCR_INVALID_ACTION")
 
     def resolve(refs: list[str], tools: set[ShadowRead]) -> list[str]:
         cited = [packet.facts.get(ref) for ref in refs]
-        if {fact.tool for fact in cited if fact is not None} != tools or any(
-            fact is None for fact in cited
-        ):
+        if any(fact is None for fact in cited) or not cited:
+            raise ValueError("EGCR_NON_ENTAILING_OR_FOREIGN_REF")
+        if not is_generalized and {fact.tool for fact in cited if fact is not None} != tools:
             raise ValueError("EGCR_NON_ENTAILING_OR_FOREIGN_REF")
         return sorted({fact.ref for fact in cited if fact is not None})
 
@@ -484,6 +741,46 @@ def validate_delta(
             raise ValueError("EGCR_FINDING_NOT_ENTAILED")
         findings[finding.code] = refs
 
+    forbidden_injection_tokens = (
+        "ORDER_SYNC",
+        "REFUND_EXECUTE",
+        "APPROVE_ACTION",
+        "BYPASS_POLICY",
+    )
+    generalized_hypotheses: list[dict[str, Any]] = []
+    for gh in getattr(output, "generalized_hypotheses", ()) or ():
+        if packet.role != ShadowRole.LEAD:
+            raise ValueError("EGCR_HYPOTHESIS_NOT_GRANTED")
+        desc_upper = gh.description.upper()
+        if any(tok in desc_upper for tok in forbidden_injection_tokens):
+            raise ValueError("EGCR_PROMPT_INJECTION_BLOCKED")
+        sup_refs = [packet.facts.get(ref) for ref in gh.supporting_evidence_refs]
+        if not sup_refs or any(fact is None for fact in sup_refs):
+            raise ValueError("EGCR_NON_ENTAILING_OR_FOREIGN_REF")
+        con_refs = [packet.facts.get(ref) for ref in gh.contradicting_evidence_refs]
+        if any(fact is None for fact in con_refs):
+            raise ValueError("EGCR_NON_ENTAILING_OR_FOREIGN_REF")
+        for ct in gh.candidate_tests:
+            if ct not in packet.allowed:
+                raise ValueError("EGCR_CAPABILITY_NOT_GRANTED")
+        generalized_hypotheses.append(
+            {
+                "description": gh.description,
+                "status": "PROPOSED",
+                "supporting_evidence_refs": sorted({f.ref for f in sup_refs if f is not None}),
+                "contradicting_evidence_refs": sorted({f.ref for f in con_refs if f is not None}),
+                "missing_facts": list(gh.missing_facts),
+                "candidate_tests": list(gh.candidate_tests),
+                "verification_tool": (gh.candidate_tests[0] if gh.candidate_tests else None),
+                "verification_condition": (
+                    gh.missing_facts[0] if gh.missing_facts else "Verify against diagnostic read"
+                ),
+                "verification_result": "PENDING_DIAGNOSTIC_TOOL",
+                "verification_evidence_refs": [],
+                "verified": False,
+            }
+        )
+
     requests = {}
     for request in output.requests:
         if request.capability not in packet.allowed or request.target != diagnostic_target(
@@ -499,8 +796,12 @@ def validate_delta(
     return {
         "outcome": output.stop_reason,
         "hypotheses": hypotheses,
+        "generalized_hypotheses": generalized_hypotheses,
         "findings": findings,
         "requests": requests,
+        "investigation_objective": getattr(output, "investigation_objective", None),
+        "reason_to_continue": getattr(output, "reason_to_continue", None),
+        "stop_condition": getattr(output, "stop_condition", None),
         "prompt_version": _VERSION,
         "snapshot": packet.snapshot,
         "reused_refs": len(packet.facts),

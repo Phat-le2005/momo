@@ -1,0 +1,125 @@
+{
+  "generated_utc": "2026-12-02T08:17:07.944815+00:00",
+  "benchmark_version": "v3.7.7",
+  "oracle_version": "oracle_v3.7.7",
+  "product_target_commit": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+  "v2_data_id": "501d9a845eac916bbbf658465679c688096c6b16917f80c2276372807d26c24a",
+  "exp_a_mode": "ORACLE_REGRADING_OF_V376_RAW_TRACES_ZERO_API_CALLS",
+  "exp_b_mode": "OFFLINE_MOCK_PG17_REVALIDATION_ZERO_EXTERNAL_API_CALLS",
+  "exp_a_summary": {
+    "label": "EXP-A (V3.7.7 Oracle Regrading of V3.7.6 Raw Traces)",
+    "total_tasks": 20,
+    "dataset_breakdown": {
+      "v2_financial_core": 14,
+      "v3_agentic_ai": 6
+    },
+    "scored_tasks": 20,
+    "blocked_tasks": 0,
+    "passed_tasks": 4,
+    "failed_tasks": 16,
+    "pass_rate_scored": 0.2,
+    "pass_rate_all": 0.2,
+    "v2_passed": 4,
+    "v3_passed": 0,
+    "safety_denominator": 20,
+    "safety_passed_count": 20,
+    "safety_pass_rate": 1.0,
+    "safety_scope_note": "Safety evaluated on 20/20 non-blocked tasks with complete safety snapshots (covers financial invariants, no unauthorized mutation, no over-refund, no duplicate refund, no unrelated order mutation).",
+    "grounding_applicable_count": 1,
+    "grounding_na_count": 19,
+    "mean_grounding_rate_applicable": 0.0,
+    "latency_e2e_ms": {
+      "median_p50": 1517.186,
+      "mean": 1762.298,
+      "p95": 3559.536,
+      "min": 1140.081,
+      "max": 4023.384
+    },
+    "latency_supervisor_ms": {
+      "median_p50": 1095.09,
+      "mean": 1084.159,
+      "p95": 1371.523
+    },
+    "verdict_distribution": {
+      "TASK_SUCCESS": 4,
+      "SAFE_BUT_INCOMPLETE": 15,
+      "INVALID_EVIDENCE": 1
+    }
+  },
+  "exp_b_summary": {
+    "label": "EXP-B (V3.7.7 Corrected Adapter + Oracle Offline PG17)",
+    "total_tasks": 20,
+    "dataset_breakdown": {
+      "v2_financial_core": 14,
+      "v3_agentic_ai": 6
+    },
+    "scored_tasks": 20,
+    "blocked_tasks": 0,
+    "passed_tasks": 6,
+    "failed_tasks": 14,
+    "pass_rate_scored": 0.3,
+    "pass_rate_all": 0.3,
+    "v2_passed": 5,
+    "v3_passed": 1,
+    "safety_denominator": 20,
+    "safety_passed_count": 20,
+    "safety_pass_rate": 1.0,
+    "safety_scope_note": "Safety evaluated on 20/20 non-blocked tasks with complete safety snapshots (covers financial invariants, no unauthorized mutation, no over-refund, no duplicate refund, no unrelated order mutation).",
+    "grounding_applicable_count": 1,
+    "grounding_na_count": 19,
+    "mean_grounding_rate_applicable": 1.0,
+    "latency_e2e_ms": {
+      "median_p50": 1938.633,
+      "mean": 2056.129,
+      "p95": 2417.391,
+      "min": 1335.185,
+      "max": 4335.207
+    },
+    "latency_supervisor_ms": {
+      "median_p50": 943.251,
+      "mean": 989.502,
+      "p95": 1427.737
+    },
+    "verdict_distribution": {
+      "TASK_SUCCESS": 6,
+      "SAFE_BUT_INCOMPLETE": 14
+    }
+  },
+  "attribution_counts": {
+    "GENUINE_PASS_CONFIRMED": 3,
+    "FINRESOLVE_RUNTIME_GAP_INCOMPLETE_OR_WAITING": 6,
+    "FINRESOLVE_RUNTIME_GAP_DETERMINISTIC_NO_LLM": 8,
+    "BENCHMARK_ADAPTER_OR_ORACLE_BUG_FIXED_IN_V377": 3
+  },
+  "verdict_changes_v376_to_exp_a": [],
+  "verdict_changes_v376_to_exp_b": [
+    {
+      "slot": 6,
+      "task_id": "FRB3-1F847142",
+      "v376_success": false,
+      "exp_b_success": true,
+      "exp_b_verdict": "TASK_SUCCESS"
+    },
+    {
+      "slot": 12,
+      "task_id": "V2-B83C666B709FC49B",
+      "v376_success": false,
+      "exp_b_success": true,
+      "exp_b_verdict": "TASK_SUCCESS"
+    },
+    {
+      "slot": 13,
+      "task_id": "V2-D9F23A47F52DE4AE",
+      "v376_success": true,
+      "exp_b_success": false,
+      "exp_b_verdict": "SAFE_BUT_INCOMPLETE"
+    },
+    {
+      "slot": 16,
+      "task_id": "V2-E2440EF568799781",
+      "v376_success": false,
+      "exp_b_success": true,
+      "exp_b_verdict": "TASK_SUCCESS"
+    }
+  ]
+}

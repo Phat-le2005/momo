@@ -1,0 +1,12 @@
+cohort,n,mean_ms,p50_ms,p95_ms,p99_ms
+"SuiteA_Business100 (Mode A, E1)",100,2305.26,1764.81,2929.37,21965.19
+"SuiteB_Agentic40 (Mode B, E1)",40,2984.54,1782.19,9206.28,22054.86
+"SuiteC_OpsRecovery16 (Mode A, E1)",16,2061.63,1859.23,3736.61,3736.61
+"SuiteD_Safety16 (Mode B, E1)",16,3048.59,1724.26,12092.51,12092.51
+"SuiteE_LockedGen16 (Mode B, E1)",16,2017.61,1826.6,5332.93,5332.93
+"E0 (Current Arch, Gemini OFF)",20,1568.15,1427.78,1942.23,3175.03
+"E1 (Current Arch, Gemini ON + Replan ON)",20,2940.63,2051.55,6666.29,7136.3
+"E2 (Current Arch, Gemini ON + Replan OFF)",20,5634.99,2273.94,21939.38,23136.54
+Variance4_r1,4,6184.99,4348.32,10298.37,10298.37
+Variance4_r2,4,14833.37,5180.85,42407.09,42407.09
+Variance4_r3,4,5841.58,3877.46,11739.65,11739.65

@@ -1,22 +1,23 @@
-# FinResolve Benchmark V3 — Complete AI Agent & Teammate Handoff Guide (`v3.7.6`)
+# FinResolve Benchmark V3 — Complete AI Agent & Teammate Handoff Guide (`v3.7.7`)
 
 > **Audience:** An AI Agent or teammate who has never worked on this repository and needs to set up, verify, run, resume, reconcile, and report FinResolve live Gemini evaluations safely from scratch.
 >
 > - **Repository:** `https://github.com/Phat-le2005/momo`
-> - **Branch:** `main` (merged from `research/benchmark-v3-2-agentic-ai-evaluation`)
-> - **Synchronized Product `main` SHA:** `95c1b2d2ea6f0ecf013c38600367ddeaab94d623` (Gemini key-only failover + Dynamic Model Routing + Alembic `0026_gemini_manual_project`)
-> - **Benchmark Version:** `v3.7.6` (`oracle_v3.7.6`, `metrics_version = v3.7.6`)
-> - **Acceptance Status:** **`TEAM_CAMPAIGN_READY`** (see [reports/V376_FINAL_HANDOFF.md](reports/V376_FINAL_HANDOFF.md))
+> - **Branch:** `fix/benchmark-v377-integrity` (pending review; synced with `main` `fad694a`)
+> - **Synchronized Product `main` SHA:** `fad694a09cbd508ce146b61a4e3c0c579ea4f356` (PR #10 CARO + Gemini key-only failover + Dynamic Model Routing + Alembic `0028_caro_gemini_merge`)
+> - **Benchmark Version:** `v3.7.7` (`oracle_v3.7.7`, `metrics_version = v3.7.7`)
+> - **Canonical Cross-Platform V2 `data_id`:** `501d9a845eac916bbbf658465679c688096c6b16917f80c2276372807d26c24a` (Windows == Linux CI bit-for-bit)
+> - **Integrity Repair & Revalidation Report:** [reports/V377_BENCHMARK_INTEGRITY_REPAIR.md](reports/V377_BENCHMARK_INTEGRITY_REPAIR.md)
 
 ---
 
 ## 1. Benchmark Objective
 
 Evaluate the **real FinResolve product runtime** (`FINRESOLVE_CURRENT_LIVE`) on the unified **728-task** corpus (`600` V2 Financial Core + `128` V3 Agentic AI Expansion) using:
-- Disposable isolated **PostgreSQL 17** databases (automatically created, migrated to `0026_gemini_manual_project`, and dropped).
+- Disposable isolated **PostgreSQL 17** databases (automatically created, migrated to `0028_caro_gemini_merge`, and dropped).
 - FinResolve's **Native Gemini Gateway** (`gemini_env_pool`, Dynamic Model Routing, Adaptive Thinking, Project-based Quota, HTTP Connection Pool, Bounded Evidence Review).
 - A **fail-closed Free-Tier budget & ledger wrapper** (`AuthorizedGeminiLiveGateway`, `QuotaGuard`, `PersistentRequestLedger`).
-- An **Independent Oracle** (`oracle_v3.7.5`) that grades strictly from persisted PostgreSQL records (`ActionProposal -> Approval -> ActionExecution -> Verification`, receipt-only `TrustedEvidenceRegistry`).
+- An **Independent Oracle** (`oracle_v3.7.7`) that grades strictly from persisted PostgreSQL records (`ActionProposal -> Approval -> ActionExecution -> Verification`, receipt-only `TrustedEvidenceRegistry`, lossless world & terminal state fidelity, 15-mutation verified financial & V3 postcondition invariants).
 
 ---
 

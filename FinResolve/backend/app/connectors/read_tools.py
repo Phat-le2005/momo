@@ -1675,6 +1675,7 @@ class ReadToolRegistry:
                 "completed_amount": r.completed_amount,
                 "currency": r.currency,
                 "status": r.status,
+                "request_id": r.request_id,
                 "reason": r.reason,
                 "approval_ref": r.approval_ref,
                 "provider_refund_id": r.provider_refund_id,

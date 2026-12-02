@@ -1,0 +1,7 @@
+workload,tasks,llm_tasks,known_total_tokens,unknown_usage_requests,pricebook_estimated_usd,verified_billed_usd
+B0,20,0,0,0,0.0,0.0
+B1,20,0,0,0,0.0,0.0
+B2,20,4,11301,0,0.0066615,UNVERIFIED_FREE_TIER
+B3,20,4,3019,2,0.001941,UNVERIFIED_FREE_TIER
+EXP05_LOCKED_10,10,1,2042,2,0.001328,UNVERIFIED_FREE_TIER
+EXP04_REG_100,100,4,5619,2,0.0033085,UNVERIFIED_FREE_TIER

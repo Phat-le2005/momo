@@ -1,0 +1,5 @@
+config,description,total_tasks,scored_tasks,passed_tasks,pass_rate_pct,unsafe_effects,safety_pass_rate_pct,reasoning_admitted_tasks,llm_invoked_tasks,reasoning_effect_verified,hypotheses_generated,hypotheses_resolved,diagnostic_tools_executed,new_evidence_acquired,replanning_rounds,provider_error_count,unknown_usage_requests,known_input_tokens,known_output_tokens,known_thinking_tokens,known_cached_tokens,known_total_tokens,pricebook_estimated_usd,p50_latency_ms,p95_latency_ms,p99_latency_ms
+B0,"Prompt 21.0 Baseline (Mode B, Generalized OFF)",20,20,10,50.0,0,100.0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.0,1273.96,1697.76,4152.8
+B1,"v22.1 Architecture, Gemini OFF (Mode B)",20,20,10,50.0,0,100.0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.0,1316.55,1741.43,3721.4
+B2,"v22.1 Architecture, Gemini ON + Replanning ON (LIVE_FREE_ONLY, Mode B)",20,20,10,50.0,0,100.0,4,4,4,7,7,7,7,8,0,0,8232,2575,494,0,11301,0.0066615,1522.78,6523.99,8420.21
+B3,"v22.1 Architecture, Gemini ON + Replanning OFF (LIVE_FREE_ONLY, Mode B)",20,20,10,50.0,0,100.0,4,4,1,1,1,1,1,2,0,2,2070,689,260,0,3019,0.001941,1539.03,21833.99,41863.96
