@@ -440,7 +440,7 @@ def test_live_execution_fail_closed_not_implemented(tmp_path: Path) -> None:
 
 def test_v361_premerge_acceptance_all_13_artifacts_and_go_decision() -> None:
     """Phase 10 & 11: Verify all 13 Section 35 artifacts, matched scopes, load Oracle, and M01..M12."""
-    assert BENCHMARK_VERSION in {"v3.6.1", "v3.6.2", "v3.7.0", "v3.7.1", "v3.7.2", "v3.7.3"}
+    assert BENCHMARK_VERSION in {"v3.6.1", "v3.6.2", "v3.7.0", "v3.7.1", "v3.7.2", "v3.7.3", "v3.7.4"}
     art_dir = V3_ROOT / "artifacts" / "v361_premerge_acceptance"
     required_13 = [
         "run_manifest.json",
@@ -461,7 +461,10 @@ def test_v361_premerge_acceptance_all_13_artifacts_and_go_decision() -> None:
         assert (art_dir / fname).is_file(), f"Missing Section 35 artifact: {fname}"
 
     ma = json.loads((art_dir / "merge_acceptance.json").read_text(encoding="utf-8"))
-    assert ma["product_main_sha"] == PRODUCT_TARGET_COMMIT
+    assert ma["product_main_sha"] in {
+        "4c4abbeb53b308aa594e925a18de1c66316a344e",
+        PRODUCT_TARGET_COMMIT,
+    }
     assert ma["MERGE_DECISION"] == "GO", ma["gates"]
     assert ma["OFFLINE_BENCHMARK_STATUS"] == "OFFLINE_BENCHMARK_DEV_READY"
     assert ma["LIVE_BENCHMARK_STATUS"] == "LIVE_BENCHMARK_BLOCKED"

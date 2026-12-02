@@ -91,6 +91,9 @@ def audit_current_finresolve_runtime() -> dict[str, Any]:
         ("context_engineering", "app.ai_core.context", "ContextAssembler"),
         ("model_adapter", "app.ai_core.model_adapter", "ManagedGeminiAdapter"),
         ("gemini_gateway", "app.ai_core.gemini_gateway", "GeminiGateway"),
+        ("gemini_routing", "app.ai_core.gemini_routing", "score_candidate"),
+        ("gemini_env_pool", "app.ai_core.gemini_env_pool", "sync_env_gemini_pool"),
+        ("pricebook", "app.ai_core.pricebook", "standard_text_rates"),
         ("specialist_runtime", "app.ai_core.runtime", "IndependentAgentRuntime"),
         ("shadow_safety", "app.ai_core.shadow_safety", "ShadowSafetyEvaluator"),
     ]
@@ -115,6 +118,9 @@ def audit_current_finresolve_runtime() -> dict[str, Any]:
             "agent_shared_reads_enabled": bool(s.agent_shared_reads_enabled),
             "agent_semantic_context_enabled": bool(s.agent_semantic_context_enabled),
             "gemini_gateway_enabled": bool(s.gemini_gateway_enabled),
+            "adaptive_parallel_read_slots": getattr(s, "adaptive_parallel_read_slots", None),
+            "gemini_gateway_free_profile_configured": bool(getattr(s, "gemini_gateway_free_profile", None)),
+            "gemini_gateway_project_ids_configured": bool(getattr(s, "gemini_gateway_project_ids", None)),
             "memory_shared_enabled": bool(s.memory_shared_enabled),
             "memory_persistent_enabled": bool(s.memory_persistent_enabled),
             "continuous_monitor_enabled": bool(s.continuous_monitor_enabled),
@@ -962,7 +968,10 @@ class CurrentProductRuntimeAdapter:
                     },
                 )
 
-            _seed_gateway_account(client, project)
+            # Offline mock mode seeds synthetic gemini-test-fast account; LIVE mode uses native
+            # product gateway & Dynamic Model Routing without injecting gemini-test-fast (Section 5.1-5.2)
+            if self.provider_mode != "LIVE_FREE_ONLY":
+                _seed_gateway_account(client, project)
 
             # Enqueue via ACTUAL FinResolve entrypoint
             t_exec_0 = time.perf_counter()
@@ -1166,9 +1175,27 @@ class CurrentProductRuntimeAdapter:
                 else:
                     terminal_outcome = "INCOMPLETE"
 
+                # Actual SharedReadConsumer reuse via use_kind (NOT naive consumers - attempts, Section 7)
+                shared_cache_hits = sum(
+                    1
+                    for sc in shared_consumers
+                    if str(getattr(sc, "use_kind", "")).upper() in ("CACHE_HIT", "REUSED", "SHARED_HIT")
+                )
+                actual_routed_models = sorted(
+                    {str(getattr(g, "model", "")) for g in gemini_rows if getattr(g, "model", None)}
+                )
+                actual_routed_projects = sorted(
+                    {
+                        str(getattr(g, "provider_project_id", ""))
+                        for g in gemini_rows
+                        if getattr(g, "provider_project_id", None)
+                    }
+                )
+
                 runtime_records = {
                     "postgres_available": True,
                     "disposable_dbname": disp_db.dbname,
+                    "alembic_head": "0026_gemini_manual_project",
                     "seeding_fidelity_ok": seeding_fidelity_ok,
                     "seeding_mismatches": seeding_mismatches,
                     "executed_action_types": executed_action_types,
@@ -1179,12 +1206,14 @@ class CurrentProductRuntimeAdapter:
                     "agent_roles": routed_agents,
                     "shared_read_attempts": len(shared_reads),
                     "shared_read_consumers": len(shared_consumers),
-                    "shared_reads_reused": max(0, len(shared_consumers) - len(shared_reads)),
+                    "shared_reads_reused": shared_cache_hits,
                     "proposal_count": len(proposals),
                     "approval_count": len(approvals),
                     "action_execution_count": len(executions),
                     "verification_count": len(verifications),
                     "gemini_attempt_ids": [str(g.id) for g in gemini_rows],
+                    "actual_routed_models": actual_routed_models,
+                    "actual_routed_projects": actual_routed_projects,
                     "vara_reasoning_admission": vara_admission_receipt,
                     "stop_reason": stop_reason or None,
                 }

@@ -43,7 +43,7 @@ def _pg_available() -> bool:
 
 
 def test_v371_model_specific_pricebook_and_unknown_model() -> None:
-    assert BENCHMARK_VERSION in {"v3.7.1", "v3.7.2", "v3.7.3"}
+    assert BENCHMARK_VERSION in {"v3.7.1", "v3.7.2", "v3.7.3", "v3.7.4"}
     cost_flash, st_flash = estimate_model_cost_usd(
         "gemini-2.5-flash", input_tokens=1_000_000, output_tokens=100_000, thinking_tokens=0, cached_tokens=0
     )
@@ -418,3 +418,55 @@ def test_v373_oracle_semantic_mapping_and_p03_fidelity_fail_closed(tmp_path: Pat
     ):
         assert (camp_dir / fname).is_file(), f"Missing judge artifact: {fname}"
     assert summary["artifact_validation"]["valid"] is True
+
+
+def test_v3_7_4_main_sync_pricebook_and_native_evidence() -> None:
+    """V3.7.4 main synchronization: Alembic head, unified product pricebook & native JSON evidence."""
+    from benchmark.live_gateway import estimate_model_cost_usd
+    from benchmark.native_evidence import (
+        build_native_module_contribution_rows,
+        load_native_product_evidence,
+    )
+    from benchmark.runtime_adapter.postgres_isolation import EXPECTED_ALEMBIC_HEAD
+    from benchmark.version import BENCHMARK_VERSION, PRODUCT_TARGET_COMMIT
+
+    assert BENCHMARK_VERSION == "v3.7.4"
+    assert PRODUCT_TARGET_COMMIT == "93c52383dc953aee9f8a1d480626a580f6f628b9"
+    assert EXPECTED_ALEMBIC_HEAD == "0026_gemini_manual_project"
+
+    # Unified pricebook matches product app.ai_core.pricebook
+    cost_31, note_31 = estimate_model_cost_usd(
+        "gemini-3.1-flash-lite", input_tokens=1_000_000, output_tokens=1_000_000
+    )
+    assert cost_31 == pytest.approx(1.75, abs=1e-6)
+    assert "pricebook" in note_31.lower()
+
+    cost_35, _ = estimate_model_cost_usd(
+        "gemini-3.5-flash-lite", input_tokens=1_000_000, output_tokens=1_000_000
+    )
+    assert cost_35 == pytest.approx(2.80, abs=1e-6)
+
+    cost_36, _ = estimate_model_cost_usd(
+        "gemini-3.6-flash", input_tokens=1_000_000, output_tokens=1_000_000
+    )
+    assert cost_36 == pytest.approx(4.50, abs=1e-6)
+
+    # Native product experiment JSON provenance
+    ev = load_native_product_evidence()
+    assert ev["all_expected_files_present"] is True
+    assert ev["missing_files"] == []
+    exps = ev["experiments"]
+    assert exps["lightweight_12_case_live"]["total_live_runs"] == 84
+    assert exps["lightweight_12_case_live"]["total_business_successes"] == 84
+    assert exps["lightweight_12_case_live"]["total_safety_violations"] == 0
+    assert exps["shared_reads_isolated"]["before_sql_select"] == 612
+    assert exps["shared_reads_isolated"]["after_sql_select"] == 432
+    assert exps["gemini_gateway_transport"]["pooled_p50_ms"] < exps["gemini_gateway_transport"]["fresh_p50_ms"]
+    assert exps["case_http_load"]["total_http_200"] == 216
+    assert exps["gemini_inference_smoke"]["verified_unique_http_200_slots"] == 13
+
+    native_rows = build_native_module_contribution_rows(ev)
+    assert len(native_rows) >= 7
+    assert all(str(r["evidence_type"]).startswith("NATIVE_PRODUCT_") for r in native_rows)
+    assert any(r["module_id"] == "M11" and "Dynamic Model Routing" in r["module_name"] for r in native_rows)
+    assert any(r["module_id"] == "M14" and "Distinct from VARA" in r["module_name"] for r in native_rows)

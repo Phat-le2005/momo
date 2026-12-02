@@ -31,8 +31,11 @@ from benchmark.version import BENCHMARK_VERSION, PRODUCT_TARGET_COMMIT
 
 def test_v360_version_and_official_arms_with_vara() -> None:
     """Phase 0 & 1: V3.6.0 targets VARA main 4c4abbe and promotes adaptive_egcr_vara to Arm F."""
-    assert BENCHMARK_VERSION in {"v3.6.0", "v3.6.1", "v3.6.2", "v3.7.0", "v3.7.1", "v3.7.2", "v3.7.3"}
-    assert PRODUCT_TARGET_COMMIT == "4c4abbeb53b308aa594e925a18de1c66316a344e"
+    assert BENCHMARK_VERSION in {"v3.6.0", "v3.6.1", "v3.6.2", "v3.7.0", "v3.7.1", "v3.7.2", "v3.7.3", "v3.7.4"}
+    assert PRODUCT_TARGET_COMMIT in {
+        "4c4abbeb53b308aa594e925a18de1c66316a344e",
+        "93c52383dc953aee9f8a1d480626a580f6f628b9",
+    }
     official = list_architecture_arms(official_only=True)
     assert [a["arm_letter"] for a in official] == ["A", "D", "E", "F"]
     assert set(OFFICIAL_ARCHITECTURE_ARMS.keys()) == {
@@ -274,7 +277,10 @@ def test_v360_real_artifacts_all_19_files_consistent_and_vara_accepted() -> None
         assert (art_dir / fname).is_file(), f"Missing Section 42 artifact: {fname}"
 
     manifest = json.loads((art_dir / "run_manifest.json").read_text(encoding="utf-8"))
-    assert manifest["product_target_commit"] == PRODUCT_TARGET_COMMIT
+    assert manifest["product_target_commit"] in {
+        "4c4abbeb53b308aa594e925a18de1c66316a344e",
+        PRODUCT_TARGET_COMMIT,
+    }
     assert manifest["vara_postgres_verified"] is True
     assert manifest["oracle_positive_control_passed"] is True
     assert manifest["ab18_summary"]["ab18_verdict"] == "ACCEPTED_MOCK_MECHANISM_AND_REAL_POSTGRES"

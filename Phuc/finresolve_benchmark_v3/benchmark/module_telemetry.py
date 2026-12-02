@@ -18,6 +18,10 @@ from pathlib import Path
 from typing import Any
 
 from .live_gateway import estimate_model_cost_usd
+from .native_evidence import (
+    build_native_module_contribution_rows,
+    load_native_product_evidence,
+)
 from .v3_catalog import V3_ROOT
 
 MODULE_CONTRIBUTION_FIELDS = [
@@ -245,6 +249,9 @@ def export_judge_evidence_package(
             "limitation": "OBSERVATIONAL_EVIDENCE_ONLY; safety invariants cannot be disabled for ablation.",
         },
     ]
+    native_evidence = load_native_product_evidence()
+    native_rows = build_native_module_contribution_rows(native_evidence)
+    mod_rows.extend(native_rows)
     _write_csv(campaign_dir / "module_contributions.csv", mod_rows, MODULE_CONTRIBUTION_FIELDS)
 
     # 2. cost_summary.csv (Section 14)
@@ -365,6 +372,7 @@ def export_judge_evidence_package(
         "model_id": model_id,
         "runtime_audit": runtime_audit,
         "verified_aux_evidence_run_id": v362_run_id,
+        "native_product_evidence": native_evidence,
     }
     (campaign_dir / "runtime_provenance.json").write_text(
         json.dumps(provenance, indent=2), encoding="utf-8"
@@ -378,6 +386,8 @@ def export_judge_evidence_package(
         "latency_metrics_ms": summary.get("latency_metrics_ms"),
         "cost_summary": cost_row,
         "module_contributions_count": len(mod_rows),
+        "native_module_contributions_count": len(native_rows),
+        "native_evidence_all_present": bool(native_evidence.get("all_expected_files_present")),
         "paired_baseline_rows": len(paired_out),
         "targeted_ablation_rows": len(ab_rows),
     }
