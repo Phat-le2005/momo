@@ -13,6 +13,7 @@ Security & Boundary Invariants:
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -322,6 +323,32 @@ class CommerceReadConnector:
             "data": data,
         }
 
+    def get_delivery_batch_receipt(self, batch_id: str) -> tuple[dict[str, Any], datetime]:
+        if not re.fullmatch(r"CEVT-[A-F0-9]+", batch_id):
+            raise CommerceConnectorError("Invalid batch receipt ID", retryable=False)
+        data, at = self._request_json(f"/api/v1/service/delivery-batch-receipts/{batch_id}")
+        if not isinstance(data, dict):
+            raise CommerceConnectorError("Invalid batch receipt", retryable=False)
+        return data, at
+
+    def get_redelivery_events(self, event_id: str | None = None) -> list[dict[str, Any]]:
+        data, _ = self._request_json(
+            "/api/v1/service/redelivery-events",
+            params={"event_id": event_id} if event_id else None,
+        )
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+            raise CommerceConnectorError("Invalid outbox response", retryable=False)
+        return list(data["items"])
+
+    def get_business_window(self, start: datetime, end: datetime) -> dict[str, Any]:
+        data, _ = self._request_json(
+            "/api/v1/service/business-window",
+            params={"start": start.isoformat(), "end": end.isoformat()},
+        )
+        if not isinstance(data, dict):
+            raise CommerceConnectorError("Invalid business window response", retryable=False)
+        return data
+
     def get_events(
         self,
         *,
@@ -414,6 +441,15 @@ class CommerceReadConnector:
             raise CommerceConnectorError("Invalid /service/payments response type", retryable=False)
         return raw, observed_at
 
+    def get_complaint_candidates(self, complaint_id: str) -> dict[str, Any]:
+        if re.fullmatch(r"CMP-[A-F0-9]{10}", complaint_id) is None:
+            raise CommerceConnectorError("Invalid complaint identifier", retryable=False)
+        endpoint = f"/api/v1/service/complaints/{complaint_id}/investigation-candidates"
+        data, at = self._request_json(endpoint)
+        if not isinstance(data, dict) or data.get("complaint_id") != complaint_id:
+            raise CommerceConnectorError("Invalid complaint source record", retryable=False)
+        return self._envelope(data, at, endpoint=endpoint)
+
     def get_payment(self, payment_id: str) -> dict[str, Any]:
         raw, observed_at = self._request_json(f"/api/v1/service/payments/{payment_id}")
         if not isinstance(raw, dict) or not (raw.get("id") or raw.get("payment_id")):
@@ -432,6 +468,14 @@ class CommerceReadConnector:
             if key in raw and raw[key] != expected:
                 raise CommerceConnectorError("Source payment scope mismatch", retryable=False)
         return self._envelope(raw, observed_at, endpoint=f"/api/v1/service/payments/{payment_id}")
+
+    def get_investigation_snapshot(self, payment_id: str) -> dict[str, Any]:
+        raw, observed = self._request_json(
+            f"/api/v1/service/payments/{payment_id}/investigation-snapshot"
+        )
+        if not isinstance(raw, dict):
+            raise CommerceConnectorError("Invalid exact investigation snapshot", retryable=False)
+        return self._envelope(raw, observed, endpoint="investigation-snapshot")
 
     def get_payment_refunds(self, payment_id: str) -> dict[str, Any]:
         raw, observed_at = self._request_json(f"/api/v1/service/payments/{payment_id}/refunds")

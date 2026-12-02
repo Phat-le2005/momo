@@ -2,6 +2,7 @@
 
 from app.models.actions import ActionExecution, ActionProposal, Approval, Verification
 from app.models.agent_console import AgentConsoleEventIndex
+from app.models.caro import MerchantWorkEvent, MerchantWorkItem, SettlementImport
 from app.models.cases import Case, CaseEvent, Evidence
 from app.models.enums import (
     ActionExecutionState,
@@ -71,6 +72,9 @@ from app.models.supervisor import (
 )
 
 __all__ = [
+    "MerchantWorkEvent",
+    "MerchantWorkItem",
+    "SettlementImport",
     "SharedReadAttempt",
     "SharedReadConsumer",
     "SharedReadRefresh",

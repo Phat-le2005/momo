@@ -823,6 +823,11 @@ def get_experience_overview(
         "session_id": sid,
         "world_epoch": epoch,
         "workspace_role": "CONTROLLER",
+        "caro_available": bool(
+            binding
+            and not binding.world_reset_required
+            and settings.agent_commerce_adaptive_enabled
+        ),
         "sandbox_isolation_mode": _sandbox_isolation_mode(
             binding.commerce_session_id if binding else settings.commerce_session_id
         ),
@@ -1173,7 +1178,7 @@ _ANALYTICS_BUCKET_SECONDS: dict[str, int] = {
 
 
 def _extract_bucket_floats(bucket_items: list[dict[str, Any]], key: str) -> list[float]:
-    return [float(it[key]) for it in bucket_items if isinstance(it.get(key), (int, float))]
+    return [float(it[key]) for it in bucket_items if isinstance(it.get(key), int | float)]
 
 
 @router.get(
@@ -1503,7 +1508,25 @@ def get_experience_guardian_impact(
         p95_idx = min(len(durations_ms) - 1, int(round(0.95 * (len(durations_ms) - 1))))
         p95_ms = durations_ms[p95_idx]
 
+    commerce: dict[str, Any] | None = None
+    settings = get_settings()
+    if settings.agent_commerce_adaptive_enabled:
+        from app.monitoring.caro_workspace import commerce_impact
+
+        binding = db.scalar(
+            select(CommerceSourceBinding).where(
+                CommerceSourceBinding.session_id == sid,
+                CommerceSourceBinding.world_epoch == epoch,
+                CommerceSourceBinding.merchant_id == settings.commerce_merchant_id,
+                CommerceSourceBinding.commerce_session_id == settings.commerce_session_id,
+                CommerceSourceBinding.is_enabled.is_(True),
+                CommerceSourceBinding.world_reset_required.is_(False),
+            )
+        )
+        if binding:
+            commerce = commerce_impact(db, binding)
     return {
+        **({"commerce": commerce} if commerce is not None else {}),
         "metadata": {
             "source": "FINRESOLVE_DETERMINISTIC_AUDIT_TABLES",
             "session_id": sid,

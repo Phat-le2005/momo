@@ -7,7 +7,9 @@ to merchant_id & commerce_session_id) + `X-Merchant-Id` + `X-Commerce-Session-Id
 
 from __future__ import annotations
 
-from datetime import datetime
+import hashlib
+import json
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -20,6 +22,7 @@ from app.core.errors import CommerceError, ErrorCode
 from app.db.session import get_db
 from app.models.entities import (
     CommerceEvent,
+    Complaint,
     EventOutbox,
     Inventory,
     InventoryReservation,
@@ -28,6 +31,7 @@ from app.models.entities import (
     Payment,
     PaymentQueryAttempt,
     ProductVariant,
+    RefundRequest,
     RefundTransaction,
     VoucherRedemption,
 )
@@ -361,6 +365,104 @@ def service_get_payment_observation(
     }
 
 
+@router.get("/payments/{payment_id}/investigation-snapshot")
+def service_investigation_snapshot(
+    payment_id: str,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Read one coherent scoped payment/order revision with no customer fields."""
+    with Session(bind=db.get_bind()) as snapshot:
+        if snapshot.get_bind().dialect.name == "postgresql":
+            snapshot.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        payment = service_get_payment_observation(payment_id, principal, snapshot)
+        order = snapshot.scalar(
+            select(Order).where(
+                Order.id == payment["order_id"],
+                Order.merchant_id == principal.merchant_id,
+                Order.commerce_session_id == principal.commerce_session_id,
+                Order.world_epoch == principal.world_epoch,
+            )
+        )
+        if order is None:
+            raise CommerceError(ErrorCode.NOT_FOUND, "Scoped order missing", status_code=404)
+        reservations = snapshot.scalars(
+            select(InventoryReservation)
+            .where(
+                InventoryReservation.order_id == order.id,
+                InventoryReservation.merchant_id == principal.merchant_id,
+                InventoryReservation.commerce_session_id == principal.commerce_session_id,
+            )
+            .order_by(InventoryReservation.id)
+            .limit(33)
+        ).all()
+        request_scope = (
+            RefundRequest.order_id == order.id,
+            RefundRequest.merchant_id == principal.merchant_id,
+            RefundRequest.commerce_session_id == principal.commerce_session_id,
+        )
+        requests = snapshot.scalar(
+            select(func.count()).select_from(RefundRequest).where(*request_scope)
+        )
+        transactions = snapshot.scalar(
+            select(func.count())
+            .select_from(RefundTransaction)
+            .join(RefundRequest, RefundRequest.id == RefundTransaction.refund_request_id)
+            .where(*request_scope)
+        )
+        data = {
+            "merchant_id": principal.merchant_id,
+            "commerce_session_id": principal.commerce_session_id,
+            "world_epoch": principal.world_epoch,
+            "order": {
+                "order_id": order.id,
+                "version": order.version,
+                "status": order.status,
+                "payment_status": order.payment_status,
+                "reconciliation_status": order.reconciliation_status,
+                "amount": order.total_vnd,
+                "currency": "VND",
+                "reservation_coverage": "COMPLETE" if len(reservations) <= 32 else "INCOMPLETE",
+                "reservations": [
+                    {
+                        "id": row.id,
+                        "status": row.status,
+                        "quantity": row.quantity,
+                        "expires_at": row.expires_at.isoformat(),
+                    }
+                    for row in reservations[:32]
+                ],
+            },
+            "payment": {
+                key: payment[key]
+                for key in (
+                    "payment_id",
+                    "order_id",
+                    "status",
+                    "amount_vnd",
+                    "provider",
+                    "provider_environment",
+                    "confirmed_at",
+                    "is_synced_to_order",
+                    "reconciliation_required",
+                    "observation_source",
+                    "signature_verified",
+                )
+            },
+            "refunds": {
+                "order_id": order.id,
+                "payment_id": payment_id,
+                "request_count": requests or 0,
+                "transaction_count": transactions or 0,
+                "completed_minor": payment["refunded_amount_vnd"],
+                "pending_minor": payment["pending_refund_amount_vnd"],
+                "unknown_minor": payment["unknown_refund_amount_vnd"],
+            },
+        }
+        serial = json.dumps(data, sort_keys=True, separators=(",", ":"))
+        return {"revision": hashlib.sha256(serial.encode()).hexdigest(), **data}
+
+
 def _hosted_evidence(payment: Payment) -> dict[str, Any]:
     if payment.provider not in HOSTED_SANDBOX_PROVIDERS:
         return {}
@@ -663,6 +765,138 @@ def service_get_recent_events(
     }
 
 
+@router.get("/delivery-batch-receipts/{batch_id}")
+def service_delivery_batch_receipt(
+    batch_id: str,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    event = db.scalar(
+        select(CommerceEvent).where(
+            CommerceEvent.event_id == batch_id,
+            CommerceEvent.event_type == "OUTBOX_BATCH_DESTINATION_FAILURE",
+            CommerceEvent.source_mode == "MOCK",
+            CommerceEvent.merchant_id == principal.merchant_id,
+            CommerceEvent.commerce_session_id == principal.commerce_session_id,
+            CommerceEvent.world_epoch == principal.world_epoch,
+        )
+    )
+    if event is None:
+        raise CommerceError(ErrorCode.NOT_FOUND, "Batch receipt unavailable", status_code=404)
+    return {
+        "event_id": event.event_id,
+        "event_type": event.event_type,
+        "source_mode": event.source_mode,
+        "world_epoch": event.world_epoch,
+        "payload": event.payload_json,
+    }
+
+
+@router.get("/redelivery-events")
+def service_redelivery_events(
+    event_id: str | None = Query(default=None, max_length=128),
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Expose exact retryable outbox entries without event payload or customer fields."""
+    from app.services.events import redelivery_revision
+
+    stmt = (
+        select(CommerceEvent, EventOutbox)
+        .join(EventOutbox, EventOutbox.commerce_event_id == CommerceEvent.id)
+        .where(
+            CommerceEvent.merchant_id == principal.merchant_id,
+            CommerceEvent.commerce_session_id == principal.commerce_session_id,
+            CommerceEvent.world_epoch == principal.world_epoch,
+            CommerceEvent.source_mode == "MOCK",
+            EventOutbox.status == OutboxStatus.FAILED.value,
+            EventOutbox.claim_token.is_(None),
+            EventOutbox.finresolve_mapped_type.is_not(None),
+            EventOutbox.target_finresolve_world_epoch == principal.world_epoch,
+        )
+    )
+    if event_id is not None:
+        stmt = stmt.where(CommerceEvent.event_id == event_id)
+    rows = db.execute(stmt.order_by(EventOutbox.updated_at, EventOutbox.id).limit(51)).all()
+    return {
+        "complete": len(rows) <= 50,
+        "items": [
+            {
+                "event_id": event.event_id,
+                "event_type": event.event_type,
+                "occurred_at": event.occurred_at.isoformat(),
+                "revision": redelivery_revision(row),
+            }
+            for event, row in rows[:50]
+        ],
+    }
+
+
+@router.get("/business-window")
+def service_business_window(
+    start: datetime,
+    end: datetime,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Return aggregate LOCAL_MOCK business evidence from a completed UTC minute."""
+    if (
+        start.utcoffset() is None
+        or end.utcoffset() is None
+        or int(start.timestamp()) % 60
+        or start.microsecond
+        or end - start != timedelta(minutes=1)
+        or end > datetime.now(UTC)
+    ):
+        raise CommerceError(ErrorCode.BAD_REQUEST, "Completed minute required", status_code=400)
+    terminal_types = ("PAYMENT_SUCCEEDED", "PAYMENT_FAILED")
+    refund_types = ("REFUND_COMPLETED", "REFUND_SUCCEEDED")
+    statement = (
+        select(CommerceEvent, Payment)
+        .join(Payment, CommerceEvent.payment_id == Payment.id)
+        .where(
+            CommerceEvent.merchant_id == principal.merchant_id,
+            CommerceEvent.commerce_session_id == principal.commerce_session_id,
+            CommerceEvent.world_epoch == principal.world_epoch,
+            CommerceEvent.source_mode == "MOCK",
+            Payment.merchant_id == principal.merchant_id,
+            Payment.commerce_session_id == principal.commerce_session_id,
+            Payment.provider == "LOCAL_MOCK",
+            Payment.provider_environment == "LOCAL_MOCK",
+            CommerceEvent.occurred_at >= start,
+            CommerceEvent.occurred_at < end,
+            CommerceEvent.event_type.in_((*terminal_types, *refund_types)),
+        )
+        .order_by(CommerceEvent.occurred_at, CommerceEvent.id)
+        .limit(2001)
+    )
+    rows = db.execute(statement).all()
+    terminal: dict[str, str] = {}
+    refunded: set[str] = set()
+    for event, payment in rows:
+        if event.order_id != payment.order_id:
+            return {"complete": False, "reason": "SOURCE_LINK_CONFLICT"}
+        if event.event_type in terminal_types:
+            terminal[payment.id] = event.event_type
+        elif event.event_type in refund_types:
+            refunded.add(payment.id)
+    paid = {key for key, status in terminal.items() if status == "PAYMENT_SUCCEEDED"}
+    return {
+        "complete": len(rows) <= 2000,
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "terminal": len(terminal),
+        "failed": len(terminal) - len(paid),
+        "paid": len(paid),
+        "refunded_in_paid_cohort": len(paid & refunded),
+        "refund_activity_payments": len(refunded),
+        "event_count": len(rows),
+        "revision": hashlib.sha256(
+            json.dumps([(row.event_id, row.event_type) for row, _ in rows]).encode()
+        ).hexdigest(),
+    }
+
+
 @router.get("/orders/{order_id}/timeline")
 def service_get_order_timeline(
     order_id: str,
@@ -845,4 +1079,69 @@ def service_get_operational_telemetry(
         "measured_from_real_requests": True,
         "windows": tel["windows"],
         "queue_metrics": metrics,
+    }
+
+
+@router.get("/complaints/{complaint_id}/investigation-candidates")
+def service_complaint_candidates(
+    complaint_id: str,
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Search only the submitting customer's current-world LOCAL_MOCK payments."""
+    complaint = db.scalar(
+        select(Complaint)
+        .join(Order, Complaint.order_id == Order.id)
+        .where(
+            Complaint.id == complaint_id,
+            Complaint.merchant_id == principal.merchant_id,
+            Complaint.commerce_session_id == principal.commerce_session_id,
+            Complaint.category == "PAYMENT_OR_ORDER",
+            Complaint.status == "OPEN",
+            Order.world_epoch == principal.world_epoch,
+            Order.merchant_id == principal.merchant_id,
+            Order.commerce_session_id == principal.commerce_session_id,
+            Order.customer_id == Complaint.customer_id,
+        )
+    )
+    if complaint is None:
+        raise CommerceError(ErrorCode.NOT_FOUND, "COMPLAINT_SCOPE_UNAVAILABLE", status_code=404)
+    scope = (
+        Order.customer_id == complaint.customer_id,
+        Order.merchant_id == principal.merchant_id,
+        Order.commerce_session_id == principal.commerce_session_id,
+        Order.world_epoch == principal.world_epoch,
+        Payment.provider == PaymentProvider.LOCAL_MOCK.value,
+        Payment.merchant_id == principal.merchant_id,
+        Payment.commerce_session_id == principal.commerce_session_id,
+    )
+    base = select(Payment).join(Order, Payment.order_id == Order.id).where(*scope)
+    claim = complaint.claimed_receipt_ref
+    if claim:
+        selected = list(
+            db.scalars(
+                base.where(
+                    or_(
+                        Payment.id == claim,
+                        Payment.provider_ref == claim,
+                        Payment.provider_txn_no == claim,
+                    )
+                ).limit(2)
+            )
+        )
+    else:
+        selected = []
+    rows = list(db.scalars(base.order_by(Payment.created_at.desc(), Payment.id).limit(9)))
+    if not claim and len(rows) == 1:
+        selected = rows
+    exact = selected[0] if len(selected) == 1 else None
+    return {
+        "complaint_id": complaint.id,
+        "revision": complaint.updated_at.isoformat(),
+        "coverage": "BOUNDED_SAMPLE" if len(rows) > 8 else "COMPLETE",
+        "identity": "EXACT" if exact else "AMBIGUOUS" if rows else "UNAVAILABLE",
+        "exact": {"order_id": exact.order_id, "payment_id": exact.id} if exact else None,
+        "candidates": [
+            {"order_id": payment.order_id, "payment_id": payment.id} for payment in rows[:8]
+        ],
     }

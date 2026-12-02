@@ -10,6 +10,11 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai_core.commerce_investigation import (
+    CommerceOrder,
+    CommercePayment,
+    CommerceRefundExposure,
+)
 from app.ai_core.shadow_safety import ShadowRead, ShadowRole, permits_shadow_read
 from app.ai_core.shared_reads import digest
 from app.connectors.read_tools import ReadScopeAttestation, ToolResult
@@ -92,10 +97,20 @@ _SOURCES = {
 }
 
 
-def _parse(tool: ShadowRead, data: object) -> BaseModel:
+_COMMERCE_FIELDS: dict[ShadowRead, type[BaseModel]] = {
+    ShadowRead.ORDER: CommerceOrder,
+    ShadowRead.PAYMENT: CommercePayment,
+    ShadowRead.REFUNDS: CommerceRefundExposure,
+}
+_COMMERCE_SOURCE = "MINI_STORE_COMMERCE_HTTP"
+
+
+def _parse(tool: ShadowRead, data: object, *, commerce: bool = False) -> BaseModel:
     import json
 
-    return _FIELDS[tool].model_validate_json(json.dumps(data), strict=True)
+    return (_COMMERCE_FIELDS if commerce else _FIELDS)[tool].model_validate_json(
+        json.dumps(data), strict=True
+    )
 
 
 def _arguments(tool: ShadowRead, order: object, payment: object) -> dict[str, object]:
@@ -113,20 +128,25 @@ def publish_projection(
     """Called only by the publisher of a complete G2 physical attempt."""
     read = ShadowRead(tool)
     data = result.data
+    commerce = scope.commerce_source
+    schemas = _COMMERCE_FIELDS if commerce else _FIELDS
+    source = _COMMERCE_SOURCE if commerce else _SOURCES.get(read)
+    if commerce and data.get("source_revision") != scope.material_revision:
+        return None
     if (
-        read not in _FIELDS
+        read not in schemas
         or result.tool_name != tool
         or tool not in scope.grants
         or args != _arguments(read, scope.order_id, scope.payment_id)
         or result.status != "OK"
-        or result.source != _SOURCES[read]
-        or result.source_mode != "MOCK"
+        or result.source != source
+        or result.source_mode != ("COMMERCE_HTTP" if commerce else "MOCK")
         or data.get("order_id") != scope.order_id
         or read in {ShadowRead.PAYMENT, ShadowRead.REFUNDS}
         and data.get("payment_id") != scope.payment_id
     ):
         return None
-    if read == ShadowRead.REFUNDS:
+    if not commerce and read == ShadowRead.REFUNDS:
         items = data.get("refunds")
         complete = (
             isinstance(items, list)
@@ -174,7 +194,11 @@ def publish_projection(
             else [],
         }
     try:
-        typed = _parse(read, {key: data[key] for key in _FIELDS[read].model_fields if key in data})
+        typed = _parse(
+            read,
+            {key: data[key] for key in schemas[read].model_fields if key in data},
+            commerce=commerce is not None,
+        )
     except (TypeError, ValueError):
         return None
     material = {
@@ -188,6 +212,7 @@ def publish_projection(
         "task": scope.knowledge_task,
         "run": scope.run_id,
         "source_revision": scope.material_revision,
+        **({"binding": commerce.binding_id} if commerce else {}),
         "tool": tool,
         "ordered_args_digest": digest(args),
         "grants": digest(sorted(scope.grants)),
@@ -240,6 +265,8 @@ def _to_result(body: dict[str, object], tool: ShadowRead, ref: str, typed: BaseM
     if isinstance(typed, RefundProjection):
         if typed.coverage == "COMPLETE":
             data["refunds"] = [True] if typed.refund_count else []
+    if isinstance(typed, CommerceRefundExposure):
+        data["refunds"] = [] if typed.clear else [True]
     if isinstance(typed, DeliveryProjection):
         data["webhook"] = (
             next(
@@ -268,9 +295,12 @@ def load_knowledge(
     order_id: object,
     payment_id: object,
 ) -> Knowledge:
-    if contract.version != 3:
+    if contract.version not in {3, 4}:
         raise PermissionError("EGCR_CONTRACT_REQUIRED")
-    subject = digest(("g2-read-v1", root.session_id, contract.world_epoch, root.incident_id))
+    from app.ai_core.adaptive_tasks import read_subject
+
+    commerce = contract.commerce_source
+    subject = read_subject(root.session_id, contract.world_epoch, root.incident_id, commerce)
     available = {}
     for task in children.values():
         if (
@@ -310,10 +340,10 @@ def load_knowledge(
             if (
                 not isinstance(body, dict)
                 or body.get("observation_kind") != "OBSERVED_FACT"
-                or body.get("source_mode") != "MOCK"
+                or body.get("source_mode") != ("COMMERCE_HTTP" if commerce else "MOCK")
                 or body.get("status") != "OK"
                 or body.get("tool_name") != tool
-                or body.get("source") != _SOURCES.get(tool)
+                or body.get("source") != (_COMMERCE_SOURCE if commerce else _SOURCES.get(tool))
             ):
                 continue
             projection = body.get("diagnostic_projection")
@@ -336,6 +366,7 @@ def load_knowledge(
                 "task": task.id,
                 "run": receipt.get("run_id"),
                 "source_revision": contract.source_revision,
+                **({"binding": commerce.binding_id} if commerce else {}),
                 "tool": tool,
                 "ordered_args_digest": digest(_arguments(read, order_id, payment_id)),
                 "grants": digest([tool]),
@@ -347,7 +378,7 @@ def load_knowledge(
             ):
                 continue
             try:
-                typed = _parse(read, projection.get("data"))
+                typed = _parse(read, projection.get("data"), commerce=commerce is not None)
                 if (
                     getattr(typed, "order_id", None) != order_id
                     or read in {ShadowRead.PAYMENT, ShadowRead.REFUNDS}
@@ -359,13 +390,26 @@ def load_knowledge(
                 if (
                     scope is None
                     or scope.session_id != root.session_id
-                    or scope.source_system != "SIMULATOR"
-                    or scope.source_binding_id is not None
+                    or scope.source_system != ("COMMERCE_HTTP" if commerce else "SIMULATOR")
+                    or scope.source_binding_id != (commerce.binding_id if commerce else None)
+                    or (
+                        commerce
+                        and (
+                            scope.merchant_id,
+                            scope.commerce_session_id,
+                            scope.commerce_world_epoch,
+                        )
+                        != (
+                            commerce.merchant_id,
+                            commerce.commerce_session_id,
+                            commerce.commerce_epoch,
+                        )
+                    )
                     or datetime.fromisoformat(projection["observed_at"]).astimezone(UTC)
                     != result.observed_at
                 ):
                     continue
-            except (ValidationError, TypeError, ValueError):
+            except (KeyError, ValidationError, TypeError, ValueError):
                 continue
             available[ref] = Observation(ref, read, typed, result, task.id)
     return Knowledge(

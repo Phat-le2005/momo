@@ -277,6 +277,7 @@ class Settings(BaseSettings):
     agent_shared_reads_enabled: bool = False
     adaptive_coordinator_enabled: bool = False
     agent_egcr_enabled: bool = False
+    agent_commerce_adaptive_enabled: bool = False
     agent_reasoning_admission_enabled: bool = False
     adaptive_parallel_read_slots: int = Field(default=2, ge=1, le=4)
 

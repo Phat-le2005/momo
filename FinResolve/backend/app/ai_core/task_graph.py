@@ -1,7 +1,7 @@
 """Dependency-aware Read-Task Graph (DAG) validation and source-aware output normalization (B1.1).
 
 Hard Safety Invariants:
-1. Strict read-only allowlist: ONLY tools in `ALLOWED_READ_TOOLS` may enter a task graph.
+1. Strict read-only allowlist: only the task type's approved tools may enter a graph.
 2. Zero partial execution on malformed graphs: full deterministic validation runs BEFORE any
    tool is dispatched.
 3. No arbitrary expressions, JSONPath, eval, URLs, or cross-session scope overrides.
@@ -21,7 +21,6 @@ from datetime import datetime
 from typing import Any
 
 from app.ai_core.schemas import (
-    ALLOWED_READ_TOOLS,
     OUTPUT_TO_INPUT_COMPATIBILITY,
     SUPPORTED_TASK_OUTPUT_FIELDS,
     ReadTaskSpec,
@@ -683,7 +682,9 @@ def validate_read_task_graph(
     """Deterministically validate a READ_TOOL_BATCH DAG before executing any tool."""
     errors: list[str] = []
     prior_sigs = already_executed_signatures or set()
-    contracts = read_tool_contracts_for_source(source_system)
+    contracts = read_tool_contracts_for_source(
+        source_system, include_server_tools=any(task.server_only for task in tasks)
+    )
 
     if not tasks:
         raise TaskGraphValidationError(["READ_TOOL_BATCH must contain at least 1 task."])
@@ -698,7 +699,7 @@ def validate_read_task_graph(
             errors.append(f"Duplicate task_id '{task.task_id}' in READ_TOOL_BATCH.")
         else:
             tasks_by_id[task.task_id] = task
-        if task.tool_name not in ALLOWED_READ_TOOLS:
+        if task.tool_name not in task.allowed_tools:
             errors.append(f"Task '{task.task_id}' uses unauthorized tool '{task.tool_name}'.")
 
     if errors:
@@ -766,7 +767,12 @@ def validate_read_task_graph(
 
         # Validate arguments upfront (using synthetic placeholder values for arg_refs)
         if not task.arg_refs:
-            arg_errs = argument_errors(task.tool_name, task.args, source_system=source_system)
+            arg_errs = argument_errors(
+                task.tool_name,
+                task.args,
+                source_system=source_system,
+                include_server_tools=task.server_only,
+            )
             for err in arg_errs:
                 errors.append(f"Task '{tid}' ({task.tool_name}): {err}")
             sig = make_tool_signature(task.tool_name, task.args)
@@ -786,7 +792,12 @@ def validate_read_task_graph(
             for arg_name in task.arg_refs:
                 prop = allowed_props.get(arg_name) or {}
                 probe_args[arg_name] = 1 if prop.get("type") == "integer" else "__REF__"
-            arg_errs = argument_errors(task.tool_name, probe_args, source_system=source_system)
+            arg_errs = argument_errors(
+                task.tool_name,
+                probe_args,
+                source_system=source_system,
+                include_server_tools=task.server_only,
+            )
             for err in arg_errs:
                 errors.append(f"Task '{tid}' ({task.tool_name}): {err}")
 
@@ -891,7 +902,9 @@ def resolve_task_arguments(
             return None, f"Task '{task.task_id}' skipped: {err}"
         resolved[arg_name] = val
 
-    arg_errs = argument_errors(task.tool_name, resolved, source_system=source_system)
+    arg_errs = argument_errors(
+        task.tool_name, resolved, source_system=source_system, include_server_tools=task.server_only
+    )
     if arg_errs:
         return (
             None,

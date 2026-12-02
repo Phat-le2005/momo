@@ -15,7 +15,7 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -67,6 +67,8 @@ CONFIRMED_409_REJECTION_CODES: frozenset[str] = frozenset(
         "STALE_WORLD_EPOCH",
         "SCOPE_MISMATCH",
         "INVALID_AUTHORIZATION",
+        "OUTBOX_REVISION_CHANGED",
+        "ORDER_SYNC_REQUIRES_MANUAL_REVIEW",
     }
 )
 
@@ -999,7 +1001,14 @@ def execute_and_verify_commerce_recovery(
 
     # Independent post-action verification (NEVER trust HTTP 200 alone!)
     recovered, detail = verify_anomaly_recovery(db, obs=obs, connector=reader)
-    cmd_row.state = "VERIFIED" if recovered else "MANUAL_REVIEW"
+    cmd_row.state = (
+        "VERIFIED"
+        if recovered
+        else "VERIFYING"
+        if (obs.affected_entities_json or {}).get("delivery_skill")
+        and datetime.now(UTC) < cmd_row.created_at + timedelta(minutes=2)
+        else "MANUAL_REVIEW"
+    )
     cmd_row.verification_json = {
         "recovered": recovered,
         "verdict": obs.verification_verdict,
@@ -1071,7 +1080,14 @@ def reconcile_unknown_recovery_command(
     # If already VERIFYING, complete independent postcondition verification directly
     if cmd_row.state == "VERIFYING":
         recovered, detail = verify_anomaly_recovery(db, obs=obs, connector=reader)
-        cmd_row.state = "VERIFIED" if recovered else "MANUAL_REVIEW"
+        cmd_row.state = (
+            "VERIFIED"
+            if recovered
+            else "VERIFYING"
+            if (obs.affected_entities_json or {}).get("delivery_skill")
+            and datetime.now(UTC) < cmd_row.created_at + timedelta(minutes=2)
+            else "MANUAL_REVIEW"
+        )
         cmd_row.verification_json = {
             "recovered": recovered,
             "verdict": obs.verification_verdict,
@@ -1238,7 +1254,14 @@ def reconcile_unknown_recovery_command(
         db.commit()
 
         recovered, detail = verify_anomaly_recovery(db, obs=obs, connector=reader)
-        cmd_row.state = "VERIFIED" if recovered else "MANUAL_REVIEW"
+        cmd_row.state = (
+            "VERIFIED"
+            if recovered
+            else "VERIFYING"
+            if (obs.affected_entities_json or {}).get("delivery_skill")
+            and datetime.now(UTC) < cmd_row.created_at + timedelta(minutes=2)
+            else "MANUAL_REVIEW"
+        )
         cmd_row.verification_json = {
             "recovered": recovered,
             "verdict": obs.verification_verdict,
@@ -1284,8 +1307,6 @@ def reconcile_stranded_recovery_commands(
     stale_executing_seconds: int = 30,
 ) -> int:
     """Reconcile commands stranded in EXECUTING, UNKNOWN_OUTCOME, or VERIFYING."""
-    from datetime import timedelta
-
     now = datetime.now(UTC)
     cutoff = now - timedelta(seconds=max(5, stale_executing_seconds))
     stranded = list(

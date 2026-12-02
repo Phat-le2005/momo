@@ -197,8 +197,31 @@ HOLD_ORDER_CONTRACT = BusinessActionContract(
     expected_postconditions=("action_execution_state_is_executed",),
 )
 
+
+class RedeliveryParams(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    event_id: str = Field(min_length=1, max_length=128)
+    expected_version: int = Field(ge=1)
+
+
+REDELIVERY_CONTRACT = BusinessActionContract(
+    action_type="REQUEST_EVENT_REDELIVERY",
+    aliases=frozenset({"REQUEST_EVENT_REDELIVERY"}),
+    policy_version=POLICY_VERSION,
+    input_schema=RedeliveryParams,
+    required_evidence_sources=frozenset({"MINISTORE_OUTBOX"}),
+    preconditions=("exact_failed_outbox_revision", "scoped_inbox_event_missing"),
+    required_approver_roles=frozenset(),
+    default_risk_level=RiskLevel.LOW,
+    allowed_source_modes=frozenset({"MOCK"}),
+    side_effects=("requeue_one_scoped_outbox_event",),
+    expected_postconditions=("one_authenticated_inbox_receipt",),
+)
+
+
 _CONTRACTS_BY_ALIAS: dict[str, BusinessActionContract] = {}
-for _contract in (ORDER_SYNC_CONTRACT, REFUND_CONTRACT, HOLD_ORDER_CONTRACT):
+for _contract in (ORDER_SYNC_CONTRACT, REFUND_CONTRACT, HOLD_ORDER_CONTRACT, REDELIVERY_CONTRACT):
     for _alias in _contract.aliases:
         _CONTRACTS_BY_ALIAS[_alias] = _contract
 
