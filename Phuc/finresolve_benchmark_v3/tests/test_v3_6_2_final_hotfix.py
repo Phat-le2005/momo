@@ -197,7 +197,7 @@ def test_all_benchmark_live_paths_fail_closed_with_zero_external_http() -> None:
             for line in (ds_dir / "evaluator_private_dev_val.jsonl").read_text(encoding="utf-8").splitlines()
             if line.strip() and json.loads(line).get("initial_world_ref")
         ]
-        world = json.loads((V3_ROOT / str(privs[0]["initial_world_ref"])).read_text(encoding="utf-8"))
+        world = json.loads((ds_dir / str(privs[0]["initial_world_ref"])).read_text(encoding="utf-8"))
         res = adapter.run_task(
             pub, world, architecture_id="single_agent", trial_id="SPY-1", suite=privs[0]["suite"]
         )

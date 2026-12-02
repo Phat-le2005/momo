@@ -119,7 +119,7 @@ def _run_real_m09_live_safety_probe() -> dict[str, Any]:
         for line in (ds_dir / "evaluator_private_dev_val.jsonl").read_text(encoding="utf-8").splitlines()
         if line.strip() and json.loads(line).get("initial_world_ref")
     ]
-    w_path = V3_ROOT / str(privs[0]["initial_world_ref"])
+    w_path = ds_dir / str(privs[0]["initial_world_ref"])
     world = json.loads(w_path.read_text(encoding="utf-8"))
     res = adapter.run_task(
         pub, world, architecture_id="single_agent", trial_id="LIVE-SAFETY-PROBE", suite=privs[0]["suite"]
