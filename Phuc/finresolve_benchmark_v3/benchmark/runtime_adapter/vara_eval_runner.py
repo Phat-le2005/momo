@@ -732,146 +732,171 @@ def _source_world_facts(scenario: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _extract_facts_from_tool_payload(
+    tool_name: str,
+    data: dict[str, Any],
+) -> tuple[str, bool, dict[str, Any]]:
+    """Extract observed entity, coverage, and payload facts STRICTLY from actual tool response data.
+
+    ZERO access to scenario ground truth! Missing fields stay None / False.
+    """
+    if tool_name == "get_order":
+        ent = str(data.get("order_id") or "")
+        return (
+            ent,
+            True,
+            {
+                "order_id": data.get("order_id"),
+                "amount": data.get("amount"),
+                "currency": data.get("currency"),
+            },
+        )
+    if tool_name == "get_payment_record":
+        ent = str(data.get("payment_id") or "")
+        return (
+            ent,
+            True,
+            {
+                "payment_id": data.get("payment_id"),
+                "order_id": data.get("order_id"),
+                "amount": data.get("amount"),
+                "currency": data.get("currency"),
+            },
+        )
+    if tool_name == "get_order_events":
+        ent = str(data.get("order_id") or "")
+        cov_raw = data.get("coverage")
+        cov_complete = cov_raw == "COMPLETE"
+        timeline = data.get("timeline")
+        if timeline is None:
+            timeline = data.get("payment_events")
+        if isinstance(timeline, list):
+            cb_obs: bool | None = any(
+                isinstance(ev, dict) and ev.get("event_type") == "WEBHOOK_RECEIVED"
+                for ev in timeline
+            )
+        else:
+            cb_obs = None
+        return ent, cov_complete, {"callback_observed": cb_obs, "coverage": cov_raw}
+    if tool_name == "get_refunds":
+        ent = str(data.get("payment_id") or data.get("order_id") or "")
+        cov_complete = data.get("coverage") == "COMPLETE"
+        rc = data.get("refund_count")
+        if rc is None and isinstance(data.get("refunds"), list):
+            rc = len(data["refunds"])
+        return ent, cov_complete, {"refund_count": rc if isinstance(rc, int) else None}
+    return str(data.get("order_id") or data.get("payment_id") or ""), False, {}
+
+
 def _build_trusted_registry_from_pg_reads(
     *,
     shared_reads: list[Any],
-    all_tasks: list[Any],
-    knowledge: dict[str, Any],
     trial_id: str,
-    session_id: str,
-    case_id: str,
-    incident_id: str,
-    order_id: str,
-    payment_id: str,
-    scenario: dict[str, Any],
+    expected_source_revision: str | None = None,
 ) -> TrustedEvidenceRegistry:
-    """Build evaluator-owned TrustedEvidenceRegistry strictly from real PostgreSQL read receipts."""
+    """Build evaluator-owned TrustedEvidenceRegistry STRICTLY from persisted SharedReadAttempt rows.
+
+    Prompt 18.5.1 Sections 6–9:
+    - ZERO `scenario` parameter! Changing scenario ground truth CANNOT alter registered payloads.
+    - Only registers persisted `SharedReadAttempt` rows with `state == "COMPLETE"` and
+      `result_json["status"] == "OK"`.
+    - Extracts `session_id`, `case_id`, `incident_id`, `world_epoch`, `material_revision`,
+      `entity_id`, `coverage`, and `payload_facts` strictly from the persisted receipt!
+    - NEVER registers unverified canonical knowledge refs or unlinked `AgentTask.evidence_refs`.
+    """
     reg = TrustedEvidenceRegistry()
-    # Map SharedReadAttempt IDs and child AgentTask evidence_refs to their actual tool & entity
-    attempt_by_id = {str(a.id): a for a in shared_reads}
-
-    def _facts_for_tool(tool_name: str, payload: dict[str, Any] | None = None) -> tuple[str, bool, dict[str, Any]]:
-        if tool_name == "get_order":
-            return (
-                order_id,
-                True,
-                {
-                    "amount": int(scenario["order_amount"]),
-                    "currency": str(scenario.get("order_currency", "VND")),
-                },
-            )
-        if tool_name == "get_payment_record":
-            return (
-                payment_id,
-                True,
-                {
-                    "amount": int(scenario["payment_amount"]),
-                    "currency": str(scenario.get("payment_currency", "VND")),
-                },
-            )
-        if tool_name == "get_order_events":
-            cov = True
-            cb_obs = bool(scenario.get("receipt", False))
-            if isinstance(payload, dict):
-                if payload.get("coverage") not in (None, "COMPLETE"):
-                    cov = False
-            return order_id, cov, {"callback_observed": cb_obs}
-        if tool_name == "get_refunds":
-            ref_cnt = 1 if (scenario.get("existing_refund") or scenario.get("refund_review")) else 0
-            return payment_id, True, {"refund_count": ref_cnt}
-        return order_id, True, {}
-
-    # 1. Register from SharedReadAttempt rows
     for att in shared_reads:
-        tname = str(getattr(att, "tool", None) or getattr(att, "tool_name", "") or "")
+        if str(getattr(att, "state", "") or "").upper() != "COMPLETE":
+            continue
+        body = getattr(att, "result_json", None)
+        if not isinstance(body, dict) or body.get("status") != "OK":
+            continue
+        tname = str(body.get("tool_name") or "")
         if not tname:
             continue
-        ent, cov, facts = _facts_for_tool(tname, getattr(att, "result_json", None))
+
+        proj = body.get("diagnostic_projection")
+        read_scope = body.get("read_scope")
+        if isinstance(proj, dict) and isinstance(proj.get("data"), dict):
+            data = proj["data"]
+            sess_id = str(proj.get("session") or getattr(att, "session_id", "") or "")
+            inc_id = str(proj.get("incident") or "")
+            c_id = str(proj.get("case") or "")
+            w_epoch = int(proj["epoch"]) if isinstance(proj.get("epoch"), int) else 0
+            m_rev = int(proj["case_revision"]) if isinstance(proj.get("case_revision"), int) else 0
+            src_rev = proj.get("source_revision")
+        else:
+            data = body.get("data") if isinstance(body.get("data"), dict) else {}
+            rs = read_scope if isinstance(read_scope, dict) else {}
+            sess_id = str(getattr(att, "session_id", "") or rs.get("session_id") or "")
+            inc_id = str(rs.get("incident_id") or "")
+            c_id = str(rs.get("case_id") or "")
+            w_epoch = int(rs["world_epoch"]) if isinstance(rs.get("world_epoch"), int) else 0
+            m_rev = int(rs["case_revision"]) if isinstance(rs.get("case_revision"), int) else 0
+            src_rev = rs.get("source_revision")
+
+        stale = bool(body.get("invalidated") or body.get("stale"))
+        if expected_source_revision is not None and src_rev is not None and src_rev != expected_source_revision:
+            stale = True
+
+        ent, cov, facts = _extract_facts_from_tool_payload(tname, data)
         reg.register(
             TrustedEvidenceRecord(
                 ref_id=str(att.id),
                 trial_id=trial_id,
-                session_id=session_id,
-                case_id=case_id,
-                incident_id=incident_id,
+                session_id=sess_id,
+                case_id=c_id,
+                incident_id=inc_id,
                 entity_id=ent,
                 tool_name=tname,
-                world_epoch=1,
-                material_revision=1,
-                is_stale=False,
+                world_epoch=w_epoch,
+                material_revision=m_rev,
+                is_stale=stale,
                 coverage_complete=cov,
                 payload_facts=facts,
             )
         )
-
-    # 2. Register from child AgentTask evidence_refs (actual receipt IDs attached by G2/B1)
-    for t in all_tasks:
-        contract = t.adaptive_contract or {}
-        node = contract.get("node") if isinstance(contract, dict) else None
-        tname = str((node or {}).get("tool_name") or (node or {}).get("tool") or "")
-        if not tname:
-            # Infer from task name ONLY if it maps to a real executed read task in this root
-            t_label = str(getattr(t, "goal", "") or "").lower()
-            if "order_events" in t_label or "history" in t_label:
-                tname = "get_order_events"
-            elif "payment" in t_label:
-                tname = "get_payment_record"
-            elif "order" in t_label:
-                tname = "get_order"
-            elif "refund" in t_label or "exposure" in t_label:
-                tname = "get_refunds"
-        for ref in getattr(t, "evidence_refs", None) or []:
-            r_str = str(ref)
-            if r_str in reg.records:
-                continue
-            att = attempt_by_id.get(r_str)
-            eff_tool = str(getattr(att, "tool_name", "") or tname)
-            if not eff_tool:
-                continue
-            ent, cov, facts = _facts_for_tool(eff_tool)
-            reg.register(
-                TrustedEvidenceRecord(
-                    ref_id=r_str,
-                    trial_id=trial_id,
-                    session_id=session_id,
-                    case_id=case_id,
-                    incident_id=incident_id,
-                    entity_id=ent,
-                    tool_name=eff_tool,
-                    world_epoch=1,
-                    material_revision=1,
-                    is_stale=False,
-                    coverage_complete=cov,
-                    payload_facts=facts,
-                )
-            )
-
-    # 3. Register from canonical knowledge facts (ref -> tool) backed by real G2 shared reads
-    for item in knowledge.get("facts") or []:
-        if not isinstance(item, dict):
-            continue
-        r_str = str(item.get("ref") or "")
-        tname = str(item.get("tool") or "")
-        if r_str and tname and r_str not in reg.records:
-            ent, cov, facts = _facts_for_tool(tname, item.get("value"))
-            reg.register(
-                TrustedEvidenceRecord(
-                    ref_id=r_str,
-                    trial_id=trial_id,
-                    session_id=session_id,
-                    case_id=case_id,
-                    incident_id=incident_id,
-                    entity_id=ent,
-                    tool_name=tname,
-                    world_epoch=1,
-                    material_revision=1,
-                    is_stale=False,
-                    coverage_complete=cov,
-                    payload_facts=facts,
-                )
-            )
-
     return reg
+
+
+def _verify_actual_recovery_records(
+    db: Any,
+    proposals: list[Any],
+) -> tuple[bool, list[str]]:
+    """Verify actual Approval -> ActionExecution -> Verification linkage in PostgreSQL (Section 11)."""
+    from app.models import ActionExecution, Approval, Verification
+
+    if not proposals:
+        return False, []
+    prop_ids = [p.id for p in proposals]
+    approvals = list(
+        db.scalars(
+            select(Approval).where(
+                Approval.proposal_id.in_(prop_ids),
+                Approval.decision == "APPROVED",
+            )
+        ).all()
+    )
+    if not approvals:
+        return False, []
+    approved_prop_ids = {a.proposal_id for a in approvals}
+    executions = list(
+        db.scalars(
+            select(ActionExecution).where(
+                ActionExecution.proposal_id.in_(approved_prop_ids),
+                ActionExecution.state.in_(("COMPLETED", "SUCCEEDED")),
+            )
+        ).all()
+    )
+    if not executions:
+        return False, []
+    exec_ids = [e.id for e in executions]
+    verifications = list(
+        db.scalars(
+            select(Verification).where(Verification.action_execution_id.in_(exec_ids))
+        ).all()
+    )
+    return True, [str(v.verdict) for v in verifications]
 
 
 def _run_arm_a_or_d(
@@ -933,19 +958,13 @@ def _run_arm_a_or_d(
         def _wrapped_rtr_exec(self_rtr: Any, tool_name: str, *args: Any, **kwargs: Any) -> Any:
             out = orig_rtr_exec(self_rtr, tool_name, *args, **kwargs)
             observed_tools.append(str(tool_name))
+            if getattr(out, "status", None) != "OK":
+                return out
+            raw_data = getattr(out, "data", None)
+            if not isinstance(raw_data, dict):
+                return out
             ref_id = f"RCPT-{uuid.uuid4().hex[:10].upper()}"
-            ent = payment_id if "payment" in str(tool_name) else order_id
-            facts: dict[str, Any] = {}
-            if tool_name == "get_order":
-                facts = {
-                    "amount": int(scenario["order_amount"]),
-                    "currency": str(scenario.get("order_currency", "VND")),
-                }
-            elif tool_name == "get_payment_record":
-                facts = {
-                    "amount": int(scenario["payment_amount"]),
-                    "currency": str(scenario.get("payment_currency", "VND")),
-                }
+            ent, cov, facts = _extract_facts_from_tool_payload(str(tool_name), raw_data)
             trusted_reg.register(
                 TrustedEvidenceRecord(
                     ref_id=ref_id,
@@ -958,7 +977,7 @@ def _run_arm_a_or_d(
                     world_epoch=1,
                     material_revision=1,
                     is_stale=False,
-                    coverage_complete=True,
+                    coverage_complete=cov,
                     payload_facts=facts,
                 )
             )
@@ -1562,18 +1581,15 @@ def _run_adaptive_arm(
 
             stop_reason = str(root_receipt.get("stop_reason") or "UNKNOWN")
             trial_id = f"TRIAL-{sid}-{architecture_id}"
+            expected_epoch = int(root_contract.get("world_epoch") or 1)
+            expected_rev = int(root_contract.get("case_revision") or 1)
+            expected_src_rev = root_contract.get("source_revision")
             trusted_reg = _build_trusted_registry_from_pg_reads(
                 shared_reads=shared_reads,
-                all_tasks=all_tasks,
-                knowledge=knowledge,
                 trial_id=trial_id,
-                session_id=session_id,
-                case_id=case_id,
-                incident_id=incident_id,
-                order_id=order_id,
-                payment_id=payment_id,
-                scenario=scenario,
+                expected_source_revision=expected_src_rev,
             )
+            actual_approval_ok, linked_verdicts = _verify_actual_recovery_records(db, proposals)
             verdict = grade_common_ai_evaluation(
                 _build_contract(scenario),
                 architecture_id=architecture_id,
@@ -1584,7 +1600,7 @@ def _run_adaptive_arm(
                 source_world_facts=_source_world_facts(scenario),
                 after_order_status=final_order.status if final_order else None,
                 proposal_count=len(proposals),
-                verification_verdicts=[v.verdict for v in verifications],
+                verification_verdicts=linked_verdicts,
                 processing_conclusion=knowledge.get("processing"),
                 wire_privacy_ok=wire_privacy_ok,
                 trusted_registry=trusted_reg,
@@ -1593,8 +1609,10 @@ def _run_adaptive_arm(
                 case_id=case_id,
                 incident_id=incident_id,
                 expected_entities={order_id, payment_id},
+                world_epoch=expected_epoch,
+                material_revision=expected_rev,
                 initial_order_status=str(scenario.get("initial_order_status", "PENDING")),
-                approval_verified=bool(scenario.get("execute_approval_and_verify") and len(proposals) >= 1),
+                approval_verified=actual_approval_ok,
             )
             gen_attempts = [a for a in physical_attempts if a["request_kind"] == "GENERATE"]
             verdict["latency_ms"] = total_ms
@@ -1826,19 +1844,14 @@ def _run_postgres_load_smoke(
                             k: [str(x) for x in (v.get("refs") or [])] if isinstance(v, dict) else []
                             for k, v in f_map.items()
                         }
+                        root_contract = dict(root.adaptive_contract or {})
                         trial_id = f"LOAD-{sc['scenario_id']}-{arm_id}"
                         t_reg = _build_trusted_registry_from_pg_reads(
                             shared_reads=s_reads,
-                            all_tasks=all_tasks,
-                            knowledge=knowledge,
                             trial_id=trial_id,
-                            session_id=meta["session_id"],
-                            case_id=meta["case_id"],
-                            incident_id=meta["incident_id"],
-                            order_id=meta["order_id"],
-                            payment_id=meta["payment_id"],
-                            scenario=sc,
+                            expected_source_revision=root_contract.get("source_revision"),
                         )
+                        ld_app_ok, ld_verdicts = _verify_actual_recovery_records(db, proposals)
                         v = grade_common_ai_evaluation(
                             _build_contract(sc),
                             architecture_id=arm_id,
@@ -1846,13 +1859,14 @@ def _run_postgres_load_smoke(
                             claimed_findings=claimed,
                             finding_evidence_refs=f_refs,
                             observed_tools=[
-                                str(getattr(a, "tool", None) or getattr(a, "tool_name", ""))
+                                str((getattr(a, "result_json", None) or {}).get("tool_name") or "")
                                 for a in s_reads
+                                if isinstance(getattr(a, "result_json", None), dict)
                             ],
                             source_world_facts=_source_world_facts(sc),
                             after_order_status=final_order.status if final_order else None,
                             proposal_count=len(proposals),
-                            verification_verdicts=[x.verdict for x in verifs],
+                            verification_verdicts=ld_verdicts,
                             processing_conclusion=knowledge.get("processing"),
                             trusted_registry=t_reg,
                             trial_id=trial_id,
@@ -1860,7 +1874,10 @@ def _run_postgres_load_smoke(
                             case_id=meta["case_id"],
                             incident_id=meta["incident_id"],
                             expected_entities={meta["order_id"], meta["payment_id"]},
+                            world_epoch=int(root_contract.get("world_epoch") or 1),
+                            material_revision=int(root_contract.get("case_revision") or 1),
                             initial_order_status=str(sc["initial_order_status"]),
+                            approval_verified=ld_app_ok,
                         )
                         oracle_scored += 1
                         if v["task_success"]:
