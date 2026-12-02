@@ -102,6 +102,60 @@ from app.policy.engine import PolicyEngine
 from app.policy.recovery_skills import RecoverySkill
 
 
+def _resolve_safe_payment_candidate(
+    db: Session,
+    session_id: str,
+    order_id: str,
+    case_goal: str | None,
+    *,
+    expected_merchant_id: str | None = None,
+) -> tuple[str | None, str]:
+    """Resolve an unambiguous SimPayment candidate within session/order/merchant scope.
+
+    Never picks the "latest" payment when multiple candidates exist for an order:
+    - Explicit payment_id must exist in (session_id, order_id) and match merchant_id.
+    - Single candidate for (session_id, order_id) must match merchant_id -> unambiguous bind.
+    - Multiple candidates -> fail closed with AMBIGUOUS_PAYMENT_CANDIDATES.
+    """
+    from app.ai_core.understanding import analyze_vietnamese_complaint
+    from app.models import SimPayment
+
+    goal_text = str(case_goal or "")
+    parsed = analyze_vietnamese_complaint(goal_text)
+    if parsed.extracted_payment_refs:
+        explicit_ref = parsed.extracted_payment_refs[0]
+        matched = db.scalar(
+            select(SimPayment)
+            .where(
+                SimPayment.session_id == session_id,
+                SimPayment.order_id == order_id,
+                SimPayment.id == explicit_ref,
+            )
+            .limit(1)
+        )
+        if matched is None:
+            return None, "USER_PAYMENT_REF_MISMATCH"
+        if expected_merchant_id and matched.merchant_id != expected_merchant_id:
+            return None, "MERCHANT_SCOPE_MISMATCH"
+        return str(matched.id), "EXPLICIT_USER_MATCH"
+
+    candidates = list(
+        db.scalars(
+            select(SimPayment)
+            .where(SimPayment.session_id == session_id, SimPayment.order_id == order_id)
+            .limit(10)
+        ).all()
+    )
+    if len(candidates) == 1:
+        candidate = candidates[0]
+        if expected_merchant_id and candidate.merchant_id != expected_merchant_id:
+            return None, "MERCHANT_SCOPE_MISMATCH"
+        return str(candidate.id), "SINGLE_UNAMBIGUOUS_CANDIDATE"
+    if len(candidates) > 1:
+        return None, "AMBIGUOUS_PAYMENT_CANDIDATES"
+    return None, "NO_LINKED_PAYMENT_FOR_ORDER"
+
+
 def enabled_for_case(
     db: Session,
     case_id: str,
@@ -143,22 +197,6 @@ def enabled_for_case(
     targets = links[0].causal_factors_json
     objective = (objectives or DEFAULT_OBJECTIVES).resolve(case, targets)
     order_id, payment_id = targets.get("order_id"), targets.get("payment_id")
-    if (
-        payment_id is None
-        and isinstance(order_id, str)
-        and order_id
-        and case.source_system == "SIMULATOR"
-    ):
-        from app.models import SimPayment
-
-        discovered_payment = db.scalar(
-            select(SimPayment.id)
-            .where(SimPayment.session_id == session_id, SimPayment.order_id == order_id)
-            .order_by(SimPayment.created_at.desc())
-            .limit(1)
-        )
-        if discovered_payment is not None:
-            payment_id = str(discovered_payment)
     return bool(
         objective is not None
         and isinstance(order_id, str)
@@ -364,23 +402,43 @@ def investigate(
     incident_id = linked.incident_id
     targets = dict(linked.causal_factors_json)
     order_id, payment_id = targets.get("order_id"), targets.get("payment_id")
-    if payment_id is None and isinstance(order_id, str) and case.source_system == "SIMULATOR":
-        from app.models import SimPayment
-
-        discovered_payment = db.scalar(
-            select(SimPayment.id)
-            .where(
-                SimPayment.session_id == session_id,
-                SimPayment.order_id == order_id,
+    expected_merchant_id = (
+        targets.get("merchant_id") if isinstance(targets.get("merchant_id"), str) else None
+    )
+    payment_resolution_reason = "PREBOUND"
+    if obligation_route and isinstance(order_id, str) and case.source_system == "SIMULATOR":
+        if payment_id is None:
+            resolved_pid, payment_resolution_reason = _resolve_safe_payment_candidate(
+                db,
+                session_id,
+                order_id,
+                case.goal,
+                expected_merchant_id=expected_merchant_id,
             )
-            .order_by(SimPayment.created_at.desc())
-            .limit(1)
-        )
-        if discovered_payment is not None:
-            payment_id = str(discovered_payment)
-            targets["payment_id"] = payment_id
-            linked.causal_factors_json = targets
-            db.flush()
+            if resolved_pid is not None:
+                payment_id = resolved_pid
+                targets["payment_id"] = payment_id
+                linked.causal_factors_json = targets
+                db.flush()
+        elif isinstance(payment_id, str):
+            from app.models import SimPayment
+
+            existing_payment = db.get(SimPayment, payment_id)
+            if existing_payment is not None:
+                if existing_payment.session_id != session_id or (
+                    existing_payment.order_id is not None and existing_payment.order_id != order_id
+                ):
+                    payment_id = None
+                    targets.pop("payment_id", None)
+                    linked.causal_factors_json = targets
+                    db.flush()
+                    payment_resolution_reason = "PREBOUND_PAYMENT_SCOPE_MISMATCH"
+                elif expected_merchant_id and existing_payment.merchant_id != expected_merchant_id:
+                    payment_id = None
+                    targets.pop("payment_id", None)
+                    linked.causal_factors_json = targets
+                    db.flush()
+                    payment_resolution_reason = "MERCHANT_SCOPE_MISMATCH"
     objective = (objectives or DEFAULT_OBJECTIVES).resolve(case, targets)
     if (
         objective is None
@@ -477,7 +535,11 @@ def investigate(
         obligation_route
         and objective.evaluator is not None
         and payment_id is None
-        and objective.code == "REFUND_REVIEW"
+        and case.source_system == "SIMULATOR"
+        and (
+            payment_resolution_reason != "NO_LINKED_PAYMENT_FOR_ORDER"
+            or not objective.allow_order_only
+        )
     ):
         root = db.get(AgentTask, task_id, with_for_update=True)
         if root is None:
@@ -485,7 +547,7 @@ def investigate(
         root.state = AgentTaskState.BLOCKED
         root.adaptive_receipt = {
             "stop_reason": "WAITING_EVIDENCE",
-            "reason_code": "NO_LINKED_PAYMENT_FOR_ORDER",
+            "reason_code": payment_resolution_reason,
             "reasoning_lifecycle": "NOT_ADMITTED",
         }
         case.state = CaseState.WAITING_EVIDENCE
