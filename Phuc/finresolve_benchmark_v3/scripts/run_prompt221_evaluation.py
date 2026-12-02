@@ -410,6 +410,7 @@ def _run_caro_jb_live(out_dir: Path) -> dict[str, Any]:
     os.environ["GEMINI_GATEWAY_ENV_POOL"] = "true"
     os.environ["GEMINI_GATEWAY_DATA_CLASS"] = "SYNTHETIC"
     os.environ["MODEL_MODE"] = "LLM_API"
+    os.environ["ADAPTIVE_COORDINATOR_ENABLED"] = "true"
     os.environ["AGENT_COMMERCE_ADAPTIVE_ENABLED"] = "true"
     os.environ["AGENT_EGCR_ENABLED"] = "true"
     os.environ["AGENT_REASONING_ADMISSION_ENABLED"] = "true"
@@ -431,17 +432,18 @@ def _run_caro_jb_live(out_dir: Path) -> dict[str, Any]:
         from uuid import uuid4
 
         import httpx
+        from fastapi.testclient import TestClient
         from sqlalchemy import select
 
         from app.ai_core.gemini_env_pool import sync_if_due
         from app.ai_core.gemini_types import GatewayError
         from app.db.session import get_sessionmaker
+        from app.main import create_app
         from app.models import (
             AnomalyObservation,
             Case,
             CaseEvent,
             CommerceSourceBinding,
-            DemoSession,
             GeminiAttempt,
         )
         from app.supervisor.service import (
@@ -451,8 +453,12 @@ def _run_caro_jb_live(out_dir: Path) -> dict[str, Any]:
 
         settings = get_settings()
         sync_if_due(settings)
-        sid = f"SESS-CARO-JB-{uuid4().hex[:10]}"
-        complaint = f"CMP-JB-{uuid4().hex[:8].upper()}"
+        with TestClient(create_app()) as tc:
+            s_res = tc.post("/api/v1/demo/sessions", json={"ttl_minutes": 60, "max_cases": 10})
+            if s_res.status_code != 201:
+                raise RuntimeError(f"Failed to create demo session: {s_res.status_code}")
+            sid = str(s_res.json().get("id") or s_res.json()["session_id"])
+        complaint = f"CMP-{uuid4().hex[:10].upper()}"
         revision = datetime.now(UTC).isoformat()
         case_id = f"CASE-CARO-JB-{uuid4().hex[:8]}"
         binding_id = f"BIND-CARO-{uuid4().hex[:8]}"
@@ -462,14 +468,6 @@ def _run_caro_jb_live(out_dir: Path) -> dict[str, Any]:
         ]
 
         with get_sessionmaker().begin() as db:
-            db.add(
-                DemoSession(
-                    id=sid,
-                    token_hash=hashlib.sha256(sid.encode("utf-8")).hexdigest(),
-                    max_cases=10,
-                )
-            )
-            db.flush()
             binding = CommerceSourceBinding(
                 id=binding_id,
                 session_id=sid,
@@ -530,8 +528,9 @@ def _run_caro_jb_live(out_dir: Path) -> dict[str, Any]:
                 return httpx.Response(
                     200,
                     json={
+                        "id": oid,
                         "order_id": oid,
-                        "status": "PAID" if oid == "ORD-CARO-1" else "PENDING",
+                        "status": "SHIPPED" if oid == "ORD-CARO-1" else "CANCELLED",
                         "payment_status": "PAID" if oid == "ORD-CARO-1" else "UNPAID",
                         "grand_total": 250000,
                         "currency": "VND",
@@ -555,7 +554,8 @@ def _run_caro_jb_live(out_dir: Path) -> dict[str, Any]:
             return httpx.Response(404, json={"error": "not_found"})
 
         transport = httpx.MockTransport(commerce_handler)
-        process_next_supervisor_job(session_id=sid, commerce_transport=transport)
+        job_res = process_next_supervisor_job(session_id=sid, commerce_transport=transport)
+        print(f"[EXP-06 CARO J-B] job_res={job_res}", flush=True)
 
         with get_sessionmaker()() as db:
             final_case = db.get(Case, case_id)
@@ -576,7 +576,7 @@ def _run_caro_jb_live(out_dir: Path) -> dict[str, Any]:
                 model_used = "|".join(sorted({str(a.model) for a in attempts if a.model}))
                 known_t = [int(a.total_tokens) for a in attempts if a.total_tokens is not None]
                 tokens = sum(known_t) if known_t else None
-                succeeded = any(a.status == "SUCCEEDED" for a in attempts)
+                succeeded = any(str(a.status).upper() in {"OK", "SUCCEEDED", "COMPLETED"} for a in attempts)
             else:
                 succeeded = False
 
