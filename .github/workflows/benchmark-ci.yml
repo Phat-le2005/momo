@@ -15,7 +15,7 @@ on:
 
 jobs:
   benchmark-tests:
-    name: Benchmark V2/V3 Regression, DB Isolation & Oracle Integrity
+    name: Benchmark V2/V3, DB Isolation, Oracle Mutations & Product AC-01/EGCR/VARA
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -23,17 +23,19 @@ jobs:
         env:
           POSTGRES_USER: finresolve
           POSTGRES_PASSWORD: ci_benchmark_ephemeral_only
-          POSTGRES_DB: postgres
+          POSTGRES_DB: finresolve_test
         ports:
           - 5544:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U finresolve -d finresolve_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
       APP_ENV: test
       SOURCE_MODE: MOCK
+      DATABASE_URL: postgresql+psycopg://finresolve:ci_benchmark_ephemeral_only@127.0.0.1:5544/finresolve_test
+      TEST_DATABASE_URL: postgresql+psycopg://finresolve:ci_benchmark_ephemeral_only@127.0.0.1:5544/finresolve_test
       FINRESOLVE_BENCHMARK_PG_ADMIN_URL: postgresql+psycopg://finresolve:ci_benchmark_ephemeral_only@127.0.0.1:5544/postgres
     steps:
       - uses: actions/checkout@v4
@@ -44,12 +46,18 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e "FinResolve/backend[dev]" matplotlib
+      - name: Migrate CI PostgreSQL test database to Alembic head
+        working-directory: FinResolve/backend
+        run: python -m alembic upgrade head
+      - name: Run Product AC-01, EGCR & VARA PostgreSQL regression tests
+        working-directory: FinResolve/backend
+        run: python -m pytest tests/test_adaptive_coordinator_ac01.py tests/test_egcr.py tests/test_vara.py -q
       - name: Run Benchmark V2 regression suite
         working-directory: Phuc/finresolve_benchmark_v2
-        run: pytest tests/ -q
-      - name: Run Benchmark V3 full suite (incl. DB safety, Oracle mutations & V3.6.1 acceptance)
+        run: python -m pytest tests/ -q
+      - name: Run Benchmark V3 full suite (DB safety, Oracle mutations, live safety & artifacts)
         working-directory: Phuc/finresolve_benchmark_v3
-        run: pytest tests/ -q
+        run: python -m pytest tests/ -q
       - name: Verify live-pilot dry-run makes 0 provider calls
         working-directory: Phuc/finresolve_benchmark_v3
         run: |
@@ -58,5 +66,5 @@ jobs:
             --arms adaptive_ac01,adaptive_egcr_without_vara,adaptive_egcr_vara \
             --task-limit 6 \
             --repetitions 3 \
-            --evidence-run-dir artifacts/v361_premerge_acceptance \
+            --evidence-run-dir artifacts/v362_final_hotfix \
             --dry-run
