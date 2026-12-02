@@ -1,9 +1,4 @@
-ablation_id,variant,repetitions,tasks_per_rep,mean_p50_e2e_ms,stdev_p50_e2e_ms,mean_p50_supervisor_ms,mean_successful_tasks,mean_physical_tool_calls,mean_shared_reads_reused
-AB1_PARALLEL_TOOLS,OFF_SEQUENTIAL,3,4,1942.312,118.082,1317.529,1,11,0
-AB1_PARALLEL_TOOLS,ON_PARALLEL,3,4,2273.47,475.885,1327.141,1,11,0
-AB2_SHARED_READS,OFF,3,4,2000.22,86.681,1360.04,1,11,0
-AB2_SHARED_READS,ON,3,4,1973.081,166.655,1270.665,1,11,0
-AB3_VARA_ADMISSION,OFF,3,4,1956.141,129.415,1351.367,1,11,0
-AB3_VARA_ADMISSION,ON,3,4,2147.959,137.289,1454.547,1,11,0
-AB4_CARO_EXPANSION,OFF_SIMULATOR_ONLY,1,7,,,,0,0,0
-AB4_CARO_EXPANSION,ON_CARO_FULL_SYSTEM,1,7,0.335,0.0,,7,3,0
+config,total,scored,passed,pass_rate,unsafe,rec_elig,rec_ok,admitted,dispatched,validated,prov_err,unknown_usage,in_tok,out_tok,think_tok,tot_tok,est_usd,p50_ms,p95_ms,p99_ms,det_p50_ms,det_p95_ms,llm_p50_ms,llm_p95_ms
+E0,20,20,16,80.0,0,3,3,0,0,0,0,0,0,0,0,0,0.0,1330.65,1792.04,3958.53,1330.65,1792.04,0.0,0.0
+E1,20,20,16,80.0,0,3,3,4,4,0,4,4,0,0,0,0,0.0,2003.05,5503.84,5587.21,1791.11,2969.36,3221.97,5587.21
+E2,20,20,16,80.0,0,3,3,4,4,0,3,3,1038,349,134,1521,0.000984,2109.64,13247.09,16563.31,1997.05,2780.1,6840.63,16563.31

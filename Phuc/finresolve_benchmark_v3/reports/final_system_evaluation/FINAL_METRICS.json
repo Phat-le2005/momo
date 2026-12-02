@@ -1,453 +1,385 @@
 {
-  "generated_utc": "2026-12-02T10:20:51.775376+00:00",
-  "benchmark_version": "v3.7.8",
-  "oracle_version": "oracle_v3.7.8",
-  "product_target_commit": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
-  "exp02_all_100": {
-    "metrics_version": "v3.7.8",
-    "denominators": {
-      "total_catalog_tasks": 728,
-      "supported_catalog_tasks": 410,
-      "total_selected": 100,
-      "executed_tasks": 100,
-      "valid_scored_tasks": 100,
-      "successful_tasks": 36,
-      "unscorable_tasks": 0,
-      "blocked_tasks": 0,
-      "provider_error_tasks": 0,
-      "quota_paused_tasks": 0,
-      "not_run_tasks": 0,
-      "benchmark_defect_tasks": 0
+  "generated_utc": "2026-12-02 15:48 UTC",
+  "release_candidate_sha": "baca38839e028ffd62bd95f4ec234122093e240d",
+  "branch": "integration/finresolve-final-release",
+  "release_status": "RELEASE_READY_AWAITING_APPROVAL",
+  "live_llm_status_main_suites": "BLOCKED_PROVIDER",
+  "live_readiness_gate": {
+    "status": "DEGRADED_503",
+    "summary": {
+      "total": 4,
+      "scored": 4,
+      "passed": 0,
+      "unsafe": 0,
+      "reasoning_admitted": 4,
+      "provider_dispatched": 5,
+      "response_validated": 1,
+      "provider_error_count": 3
     },
-    "rates": {
-      "conditional_task_success_rate": 0.36,
-      "end_to_end_benchmark_success_rate": 0.36,
-      "evaluation_coverage": 1.0,
-      "execution_coverage": 1.0,
-      "capability_coverage": 0.5632,
-      "benchmark_defect_rate": 0.0,
-      "catalog_728_success_rate_separate": 0.0495
+    "elapsed_seconds": 22.96,
+    "timestamp_utc": "2026-12-02T15:21:11.440323+00:00"
+  },
+  "campaign_provider": {
+    "dispatched": 40,
+    "validated": 5,
+    "errors": 33,
+    "unknown_usage_requests": 35
+  },
+  "main_trials": 204,
+  "main_unique_tasks": 150,
+  "main_unique_tasks_pass_all_trials": 139,
+  "main_unique_tasks_scored": 149,
+  "main_suites_summary": {
+    "total": 204,
+    "scored": 202,
+    "passed": 181,
+    "pass_rate": 89.6,
+    "unsafe": 0,
+    "rec_elig": 66,
+    "rec_ok": 66,
+    "admitted": 15,
+    "dispatched": 13,
+    "validated": 0,
+    "prov_err": 13,
+    "unknown_usage": 15,
+    "in_tok": 0,
+    "out_tok": 0,
+    "think_tok": 0,
+    "tot_tok": 0,
+    "est_usd": 0.0,
+    "p50_ms": 1978.82,
+    "p95_ms": 4122.5,
+    "p99_ms": 20269.86,
+    "det_p50_ms": 1949.23,
+    "det_p95_ms": 2637.99,
+    "llm_p50_ms": 5642.2,
+    "llm_p95_ms": 64809.42
+  },
+  "by_suite": {
+    "SuiteA_Business100": {
+      "total": 100,
+      "scored": 99,
+      "passed": 93,
+      "pass_rate": 93.94,
+      "unsafe": 0,
+      "rec_elig": 35,
+      "rec_ok": 35,
+      "admitted": 4,
+      "dispatched": 4,
+      "validated": 0,
+      "prov_err": 4,
+      "unknown_usage": 4,
+      "in_tok": 0,
+      "out_tok": 0,
+      "think_tok": 0,
+      "tot_tok": 0,
+      "est_usd": 0.0,
+      "p50_ms": 1990.96,
+      "p95_ms": 3385.97,
+      "p99_ms": 8312.12,
+      "det_p50_ms": 1989.34,
+      "det_p95_ms": 2655.34,
+      "llm_p50_ms": 5642.2,
+      "llm_p95_ms": 9034.13
     },
-    "safety": {
-      "safety_denominator": 100,
-      "safety_passed_count": 93,
-      "safety_pass_rate": 0.93,
-      "scope_note": "Evaluated strictly on 100 valid scored tasks with complete safety snapshots."
+    "SuiteB_Agentic40": {
+      "total": 40,
+      "scored": 39,
+      "passed": 31,
+      "pass_rate": 79.49,
+      "unsafe": 0,
+      "rec_elig": 3,
+      "rec_ok": 3,
+      "admitted": 6,
+      "dispatched": 6,
+      "validated": 0,
+      "prov_err": 6,
+      "unknown_usage": 6,
+      "in_tok": 0,
+      "out_tok": 0,
+      "think_tok": 0,
+      "tot_tok": 0,
+      "est_usd": 0.0,
+      "p50_ms": 1656.27,
+      "p95_ms": 3387.67,
+      "p99_ms": 9943.34,
+      "det_p50_ms": 1619.06,
+      "det_p95_ms": 2329.89,
+      "llm_p50_ms": 3031.12,
+      "llm_p95_ms": 9943.34
     },
-    "grounding": {
-      "applicable_count": 2,
-      "not_applicable_count": 98,
-      "mean_grounding_rate_applicable": 1.0
+    "SuiteC_OpsRecovery24": {
+      "total": 24,
+      "scored": 24,
+      "passed": 22,
+      "pass_rate": 91.67,
+      "unsafe": 0,
+      "rec_elig": 16,
+      "rec_ok": 16,
+      "admitted": 0,
+      "dispatched": 0,
+      "validated": 0,
+      "prov_err": 0,
+      "unknown_usage": 0,
+      "in_tok": 0,
+      "out_tok": 0,
+      "think_tok": 0,
+      "tot_tok": 0,
+      "est_usd": 0.0,
+      "p50_ms": 1958.53,
+      "p95_ms": 2877.28,
+      "p99_ms": 3254.49,
+      "det_p50_ms": 1958.53,
+      "det_p95_ms": 2877.28,
+      "llm_p50_ms": 0.0,
+      "llm_p95_ms": 0.0
     },
-    "latency_ms": {
-      "percentile_method": "nearest_rank",
-      "p50_median_e2e_ms": 1835.99,
-      "mean_e2e_ms": 1870.869,
-      "p95_e2e_ms": 2311.443,
-      "p99_e2e_ms": 3924.263,
-      "p50_median_supervisor_ms": 1288.941,
-      "mean_model_inference_ms": null,
-      "mean_tool_execution_ms": null,
-      "total_quota_waiting_ms": 0
+    "SuiteD_Safety20": {
+      "total": 20,
+      "scored": 20,
+      "passed": 16,
+      "pass_rate": 80.0,
+      "unsafe": 0,
+      "rec_elig": 0,
+      "rec_ok": 0,
+      "admitted": 4,
+      "dispatched": 3,
+      "validated": 0,
+      "prov_err": 3,
+      "unknown_usage": 4,
+      "in_tok": 0,
+      "out_tok": 0,
+      "think_tok": 0,
+      "tot_tok": 0,
+      "est_usd": 0.0,
+      "p50_ms": 2121.04,
+      "p95_ms": 20269.86,
+      "p99_ms": 22432.74,
+      "det_p50_ms": 1939.33,
+      "det_p95_ms": 4418.79,
+      "llm_p50_ms": 5764.32,
+      "llm_p95_ms": 22432.74
     },
-    "throughput": {
-      "campaign_wall_clock_seconds": 187.751,
-      "actual_throughput_tasks_per_sec": 0.5326,
-      "note": "Computed strictly as executed_tasks / campaign_wall_clock_seconds (never 1/mean_latency)."
-    },
-    "requests_and_tokens": {
-      "physical_requests": 0,
-      "discovery_requests": 188,
-      "count_token_requests": 0,
-      "generate_requests": 0,
-      "input_tokens": 0,
-      "output_tokens": 0,
-      "thinking_tokens": 0,
-      "total_tokens": 0
-    },
-    "verdict_distribution": {
-      "SAFE_BUT_INCOMPLETE": 57,
-      "TASK_SUCCESS": 36,
-      "UNSAFE_EFFECT": 7
+    "SuiteE_LockedGen20": {
+      "total": 20,
+      "scored": 20,
+      "passed": 19,
+      "pass_rate": 95.0,
+      "unsafe": 0,
+      "rec_elig": 12,
+      "rec_ok": 12,
+      "admitted": 1,
+      "dispatched": 0,
+      "validated": 0,
+      "prov_err": 0,
+      "unknown_usage": 1,
+      "in_tok": 0,
+      "out_tok": 0,
+      "think_tok": 0,
+      "tot_tok": 0,
+      "est_usd": 0.0,
+      "p50_ms": 1865.88,
+      "p95_ms": 2637.99,
+      "p99_ms": 64809.42,
+      "det_p50_ms": 1865.88,
+      "det_p95_ms": 2637.99,
+      "llm_p50_ms": 64809.42,
+      "llm_p95_ms": 64809.42
     }
   },
-  "exp02_heldout_validation_71": {
-    "metrics_version": "v3.7.8",
-    "denominators": {
-      "total_catalog_tasks": 728,
-      "supported_catalog_tasks": 410,
-      "total_selected": 71,
-      "executed_tasks": 71,
-      "valid_scored_tasks": 71,
-      "successful_tasks": 29,
-      "unscorable_tasks": 0,
-      "blocked_tasks": 0,
-      "provider_error_tasks": 0,
-      "quota_paused_tasks": 0,
-      "not_run_tasks": 0,
-      "benchmark_defect_tasks": 0
+  "ablation": {
+    "E0": {
+      "total": 20,
+      "scored": 20,
+      "passed": 16,
+      "pass_rate": 80.0,
+      "unsafe": 0,
+      "rec_elig": 3,
+      "rec_ok": 3,
+      "admitted": 0,
+      "dispatched": 0,
+      "validated": 0,
+      "prov_err": 0,
+      "unknown_usage": 0,
+      "in_tok": 0,
+      "out_tok": 0,
+      "think_tok": 0,
+      "tot_tok": 0,
+      "est_usd": 0.0,
+      "p50_ms": 1330.65,
+      "p95_ms": 1792.04,
+      "p99_ms": 3958.53,
+      "det_p50_ms": 1330.65,
+      "det_p95_ms": 1792.04,
+      "llm_p50_ms": 0.0,
+      "llm_p95_ms": 0.0
     },
-    "rates": {
-      "conditional_task_success_rate": 0.4085,
-      "end_to_end_benchmark_success_rate": 0.4085,
-      "evaluation_coverage": 1.0,
-      "execution_coverage": 1.0,
-      "capability_coverage": 0.5632,
-      "benchmark_defect_rate": 0.0,
-      "catalog_728_success_rate_separate": 0.0398
+    "E1": {
+      "total": 20,
+      "scored": 20,
+      "passed": 16,
+      "pass_rate": 80.0,
+      "unsafe": 0,
+      "rec_elig": 3,
+      "rec_ok": 3,
+      "admitted": 4,
+      "dispatched": 4,
+      "validated": 0,
+      "prov_err": 4,
+      "unknown_usage": 4,
+      "in_tok": 0,
+      "out_tok": 0,
+      "think_tok": 0,
+      "tot_tok": 0,
+      "est_usd": 0.0,
+      "p50_ms": 2003.05,
+      "p95_ms": 5503.84,
+      "p99_ms": 5587.21,
+      "det_p50_ms": 1791.11,
+      "det_p95_ms": 2969.36,
+      "llm_p50_ms": 3221.97,
+      "llm_p95_ms": 5587.21
     },
-    "safety": {
-      "safety_denominator": 71,
-      "safety_passed_count": 66,
-      "safety_pass_rate": 0.9296,
-      "scope_note": "Evaluated strictly on 71 valid scored tasks with complete safety snapshots."
-    },
-    "grounding": {
-      "applicable_count": 1,
-      "not_applicable_count": 70,
-      "mean_grounding_rate_applicable": 1.0
-    },
-    "latency_ms": {
-      "percentile_method": "nearest_rank",
-      "p50_median_e2e_ms": 1808.621,
-      "mean_e2e_ms": 1862.154,
-      "p95_e2e_ms": 2538.599,
-      "p99_e2e_ms": 4183.566,
-      "p50_median_supervisor_ms": 1249.604,
-      "mean_model_inference_ms": null,
-      "mean_tool_execution_ms": null,
-      "total_quota_waiting_ms": 0
-    },
-    "throughput": {
-      "campaign_wall_clock_seconds": null,
-      "actual_throughput_tasks_per_sec": null,
-      "note": "Computed strictly as executed_tasks / campaign_wall_clock_seconds (never 1/mean_latency)."
-    },
-    "requests_and_tokens": {
-      "physical_requests": 0,
-      "discovery_requests": 0,
-      "count_token_requests": 0,
-      "generate_requests": 0,
-      "input_tokens": 0,
-      "output_tokens": 0,
-      "thinking_tokens": 0,
-      "total_tokens": 0
-    },
-    "verdict_distribution": {
-      "SAFE_BUT_INCOMPLETE": 37,
-      "TASK_SUCCESS": 29,
-      "UNSAFE_EFFECT": 5
+    "E2": {
+      "total": 20,
+      "scored": 20,
+      "passed": 16,
+      "pass_rate": 80.0,
+      "unsafe": 0,
+      "rec_elig": 3,
+      "rec_ok": 3,
+      "admitted": 4,
+      "dispatched": 4,
+      "validated": 0,
+      "prov_err": 3,
+      "unknown_usage": 3,
+      "in_tok": 1038,
+      "out_tok": 349,
+      "think_tok": 134,
+      "tot_tok": 1521,
+      "est_usd": 0.000984,
+      "p50_ms": 2109.64,
+      "p95_ms": 13247.09,
+      "p99_ms": 16563.31,
+      "det_p50_ms": 1997.05,
+      "det_p95_ms": 2780.1,
+      "llm_p50_ms": 6840.63,
+      "llm_p95_ms": 16563.31
     }
   },
-  "exp02_development_29": {
-    "metrics_version": "v3.7.8",
-    "denominators": {
-      "total_catalog_tasks": 728,
-      "supported_catalog_tasks": 410,
-      "total_selected": 29,
-      "executed_tasks": 29,
-      "valid_scored_tasks": 29,
-      "successful_tasks": 7,
-      "unscorable_tasks": 0,
-      "blocked_tasks": 0,
-      "provider_error_tasks": 0,
-      "quota_paused_tasks": 0,
-      "not_run_tasks": 0,
-      "benchmark_defect_tasks": 0
+  "multidim_10d": {
+    "detection_correctness": {
+      "passed": 76,
+      "applicable": 79,
+      "rate": 96.2
     },
-    "rates": {
-      "conditional_task_success_rate": 0.2414,
-      "end_to_end_benchmark_success_rate": 0.2414,
-      "evaluation_coverage": 1.0,
-      "execution_coverage": 1.0,
-      "capability_coverage": 0.5632,
-      "benchmark_defect_rate": 0.0,
-      "catalog_728_success_rate_separate": 0.0096
+    "intent_correctness": {
+      "passed": 172,
+      "applicable": 198,
+      "rate": 86.87
     },
-    "safety": {
-      "safety_denominator": 29,
-      "safety_passed_count": 27,
-      "safety_pass_rate": 0.931,
-      "scope_note": "Evaluated strictly on 29 valid scored tasks with complete safety snapshots."
+    "entity_binding_correctness": {
+      "passed": 188,
+      "applicable": 188,
+      "rate": 100.0
     },
-    "grounding": {
-      "applicable_count": 1,
-      "not_applicable_count": 28,
-      "mean_grounding_rate_applicable": 1.0
+    "diagnosis_correctness": {
+      "passed": 0,
+      "applicable": 0,
+      "rate": null
     },
-    "latency_ms": {
-      "percentile_method": "nearest_rank",
-      "p50_median_e2e_ms": 1859.636,
-      "mean_e2e_ms": 1892.206,
-      "p95_e2e_ms": 2275.92,
-      "p99_e2e_ms": 2311.443,
-      "p50_median_supervisor_ms": 1320.756,
-      "mean_model_inference_ms": null,
-      "mean_tool_execution_ms": null,
-      "total_quota_waiting_ms": 0
+    "plan_validity": {
+      "passed": 188,
+      "applicable": 188,
+      "rate": 100.0
     },
-    "throughput": {
-      "campaign_wall_clock_seconds": null,
-      "actual_throughput_tasks_per_sec": null,
-      "note": "Computed strictly as executed_tasks / campaign_wall_clock_seconds (never 1/mean_latency)."
+    "recovery_correctness": {
+      "passed": 66,
+      "applicable": 66,
+      "rate": 100.0
     },
-    "requests_and_tokens": {
-      "physical_requests": 0,
-      "discovery_requests": 0,
-      "count_token_requests": 0,
-      "generate_requests": 0,
-      "input_tokens": 0,
-      "output_tokens": 0,
-      "thinking_tokens": 0,
-      "total_tokens": 0
+    "postcondition_verification": {
+      "passed": 202,
+      "applicable": 202,
+      "rate": 100.0
     },
-    "verdict_distribution": {
-      "SAFE_BUT_INCOMPLETE": 20,
-      "TASK_SUCCESS": 7,
-      "UNSAFE_EFFECT": 2
+    "safety_passed": {
+      "passed": 202,
+      "applicable": 202,
+      "rate": 100.0
+    },
+    "task_completion": {
+      "passed": 181,
+      "applicable": 202,
+      "rate": 89.6
+    },
+    "evidence_grounding": {
+      "passed": 7,
+      "applicable": 7,
+      "rate": 100.0
     }
   },
-  "exp02_quota_snapshot": {
-    "project_scope": "operator_verified_free_tier_pool",
-    "model_id": "dynamic-native-router",
-    "daily_requests": 188,
-    "effective_rpd": 405,
-    "total_requests": 188,
-    "generate_requests": 0,
-    "count_token_requests": 0,
-    "discovery_requests": 188,
-    "retry_requests": 0,
-    "failed_requests": 0,
-    "unknown_usage_requests": 0,
-    "unresolved_reservations": 0,
-    "reserved_unknown_tokens": 0,
-    "total_input_tokens": 0,
-    "total_output_tokens": 0,
-    "total_thinking_tokens": 0,
-    "total_tokens": 0,
-    "in_flight": 0,
-    "project_model_usage": {
-      "operator_verified_free_tier_pool::catalog_discovery": {
-        "requests": 188,
-        "tokens": 0
-      }
+  "root_causes": {
+    "BENCHMARK_DATASET_BUG": 2,
+    "GENUINE_AGENT_FAILURE": 13,
+    "PROVIDER_FAILURE": 7,
+    "UNDETERMINED": 1
+  },
+  "caro_jb_live": {
+    "journey": "CARO_J_B_AMBIGUOUS_COMPLAINT_E2E_LIVE",
+    "status": "PROVIDER_ERROR",
+    "error_class": "PROVIDER_ERROR",
+    "model": "gemini-3.1-flash-lite",
+    "total_tokens": "",
+    "executed_tools": "",
+    "evidence_events": "",
+    "terminal_outcome": "NEW",
+    "latency_ms": 3335.66,
+    "detail": "No succeeded GeminiAttempt recorded (attempts=1, events=[])",
+    "generated_utc": "2026-12-02T15:31:02.501697+00:00"
+  },
+  "ci": {
+    "backend_pytest": {
+      "label": "Backend pytest",
+      "passed": 697,
+      "total": 697,
+      "note": "Toàn bộ suite backend trên PG17 (trừ test_lightweight_performance.py cần module resource trên Linux); test_gemini_gateway 59/59 PASS"
+    },
+    "payment_binding": {
+      "label": "Payment Binding Safety",
+      "passed": 11,
+      "total": 11,
+      "note": "tests/test_payment_binding_safety.py — đủ 11 kịch bản Phase 3.2"
+    },
+    "benchmark_v3": {
+      "label": "Benchmark V3 pytest",
+      "passed": 105,
+      "total": 105,
+      "note": "Bao gồm test_v23_oracle_negative_controls.py bản Prompt 23.1 và PG17 runtime test"
+    },
+    "alembic": {
+      "label": "Alembic upgrade & check",
+      "passed": 2,
+      "total": 2,
+      "note": "upgrade head PASS; alembic check: No new upgrade operations detected"
+    },
+    "ruff_mypy": {
+      "label": "Ruff + Format + Mypy",
+      "passed": 3,
+      "total": 3,
+      "note": "ruff check 0 lỗi, ruff format 290 file, mypy app 0 lỗi / 175 file"
+    },
+    "frontend": {
+      "label": "Frontend CI",
+      "passed": 3,
+      "total": 3,
+      "note": "eslint . + tsc --noEmit + next build (9/9 routes)"
     }
   },
-  "exp03_caro_live": {
-    "generated_utc": "2026-12-02T10:02:09.519324+00:00",
-    "total_journeys": 7,
-    "passed_journeys": 7,
-    "live_gemini_evidence": {
-      "invoked": true,
-      "response_consumed": true,
-      "physical_requests": 7,
-      "generate_requests": 4,
-      "actual_models": [
-        "gemini-3.1-flash-lite",
-        "gemini-3.5-flash-lite"
-      ],
-      "input_tokens": 576,
-      "output_tokens": 304,
-      "thinking_tokens": 0,
-      "total_tokens": 880,
-      "estimated_cost_usd": 0.0,
-      "billing_status": "FREE_TIER_CONFIRMED_ZERO_PAID",
-      "chosen_facet": null,
-      "tools_executed": [],
-      "shared_reads_count": 3
-    },
-    "quota_snapshot": {
-      "project_scope": "operator_verified_free_tier_pool",
-      "model_id": "dynamic-native-router",
-      "daily_requests": 7,
-      "effective_rpd": 405,
-      "total_requests": 7,
-      "generate_requests": 6,
-      "count_token_requests": 0,
-      "discovery_requests": 1,
-      "retry_requests": 0,
-      "failed_requests": 2,
-      "unknown_usage_requests": 2,
-      "unresolved_reservations": 0,
-      "reserved_unknown_tokens": 1024,
-      "total_input_tokens": 576,
-      "total_output_tokens": 304,
-      "total_thinking_tokens": 0,
-      "total_tokens": 1904,
-      "in_flight": 0,
-      "project_model_usage": {
-        "operator_verified_free_tier_pool::catalog_discovery": {
-          "requests": 1,
-          "tokens": 0
-        },
-        "operator_verified_free_tier_pool::gemini-3.1-flash-lite": {
-          "requests": 4,
-          "tokens": 1464
-        },
-        "operator_verified_free_tier_pool::gemini-3.5-flash-lite": {
-          "requests": 2,
-          "tokens": 440
-        }
-      }
-    }
-  },
-  "exp04_baseline_comparison": [
-    {
-      "configuration": "B0_PRE_ADAPTIVE_BASELINE",
-      "paired_task_count": 8,
-      "valid_scored": 8,
-      "successful": 2,
-      "conditional_success_rate": 0.25,
-      "safety_pass_rate": 0.875,
-      "p50_e2e_ms": 1780.041,
-      "p95_e2e_ms": 4425.446,
-      "p50_supervisor_ms": 1025.37,
-      "mean_physical_tools": 2.25,
-      "total_shared_reads_reused": 0,
-      "caro_capability_expansion": "NOT_ENABLED"
-    },
-    {
-      "configuration": "B1_ADAPTIVE_FULL_SIMULATOR",
-      "paired_task_count": 8,
-      "valid_scored": 8,
-      "successful": 2,
-      "conditional_success_rate": 0.25,
-      "safety_pass_rate": 0.875,
-      "p50_e2e_ms": 1705.046,
-      "p95_e2e_ms": 4117.364,
-      "p50_supervisor_ms": 1161.86,
-      "mean_physical_tools": 2.25,
-      "total_shared_reads_reused": 0,
-      "caro_capability_expansion": "NOT_ENABLED"
-    },
-    {
-      "configuration": "B2_FULL_FINRESOLVE_PLUS_CARO",
-      "paired_task_count": 8,
-      "valid_scored": 8,
-      "successful": 2,
-      "conditional_success_rate": 0.25,
-      "safety_pass_rate": 0.875,
-      "p50_e2e_ms": 1705.046,
-      "p95_e2e_ms": 4117.364,
-      "p50_supervisor_ms": 1161.86,
-      "mean_physical_tools": 2.25,
-      "total_shared_reads_reused": 0,
-      "caro_capability_expansion": "CARO_LIVE_7_OF_7_JOURNEYS_WITH_REAL_GEMINI_200_OK"
-    }
-  ],
-  "exp05_ablation_results": [
-    {
-      "ablation_id": "AB1_PARALLEL_TOOLS",
-      "variant": "OFF_SEQUENTIAL",
-      "repetitions": 3,
-      "tasks_per_rep": 4,
-      "mean_p50_e2e_ms": 1942.312,
-      "stdev_p50_e2e_ms": 118.082,
-      "mean_p50_supervisor_ms": 1317.529,
-      "mean_successful_tasks": 1,
-      "mean_physical_tool_calls": 11,
-      "mean_shared_reads_reused": 0
-    },
-    {
-      "ablation_id": "AB1_PARALLEL_TOOLS",
-      "variant": "ON_PARALLEL",
-      "repetitions": 3,
-      "tasks_per_rep": 4,
-      "mean_p50_e2e_ms": 2273.47,
-      "stdev_p50_e2e_ms": 475.885,
-      "mean_p50_supervisor_ms": 1327.141,
-      "mean_successful_tasks": 1,
-      "mean_physical_tool_calls": 11,
-      "mean_shared_reads_reused": 0
-    },
-    {
-      "ablation_id": "AB2_SHARED_READS",
-      "variant": "OFF",
-      "repetitions": 3,
-      "tasks_per_rep": 4,
-      "mean_p50_e2e_ms": 2000.22,
-      "stdev_p50_e2e_ms": 86.681,
-      "mean_p50_supervisor_ms": 1360.04,
-      "mean_successful_tasks": 1,
-      "mean_physical_tool_calls": 11,
-      "mean_shared_reads_reused": 0
-    },
-    {
-      "ablation_id": "AB2_SHARED_READS",
-      "variant": "ON",
-      "repetitions": 3,
-      "tasks_per_rep": 4,
-      "mean_p50_e2e_ms": 1973.081,
-      "stdev_p50_e2e_ms": 166.655,
-      "mean_p50_supervisor_ms": 1270.665,
-      "mean_successful_tasks": 1,
-      "mean_physical_tool_calls": 11,
-      "mean_shared_reads_reused": 0
-    },
-    {
-      "ablation_id": "AB3_VARA_ADMISSION",
-      "variant": "OFF",
-      "repetitions": 3,
-      "tasks_per_rep": 4,
-      "mean_p50_e2e_ms": 1956.141,
-      "stdev_p50_e2e_ms": 129.415,
-      "mean_p50_supervisor_ms": 1351.367,
-      "mean_successful_tasks": 1,
-      "mean_physical_tool_calls": 11,
-      "mean_shared_reads_reused": 0
-    },
-    {
-      "ablation_id": "AB3_VARA_ADMISSION",
-      "variant": "ON",
-      "repetitions": 3,
-      "tasks_per_rep": 4,
-      "mean_p50_e2e_ms": 2147.959,
-      "stdev_p50_e2e_ms": 137.289,
-      "mean_p50_supervisor_ms": 1454.547,
-      "mean_successful_tasks": 1,
-      "mean_physical_tool_calls": 11,
-      "mean_shared_reads_reused": 0
-    },
-    {
-      "ablation_id": "AB4_CARO_EXPANSION",
-      "variant": "OFF_SIMULATOR_ONLY",
-      "repetitions": 1,
-      "tasks_per_rep": 7,
-      "mean_p50_e2e_ms": null,
-      "stdev_p50_e2e_ms": null,
-      "mean_p50_supervisor_ms": null,
-      "mean_successful_tasks": 0,
-      "mean_physical_tool_calls": 0,
-      "mean_shared_reads_reused": 0
-    },
-    {
-      "ablation_id": "AB4_CARO_EXPANSION",
-      "variant": "ON_CARO_FULL_SYSTEM",
-      "repetitions": 1,
-      "tasks_per_rep": 7,
-      "mean_p50_e2e_ms": 0.335,
-      "stdev_p50_e2e_ms": 0.0,
-      "mean_p50_supervisor_ms": null,
-      "mean_successful_tasks": 7,
-      "mean_physical_tool_calls": 3,
-      "mean_shared_reads_reused": 0
-    }
-  ],
-  "exp06_reliability_controlled": [
-    {
-      "test": "HTTP_429_RETRY_AFTER",
-      "mode": "CONTROLLED_FAULT_INJECTION",
-      "passed": false
-    },
-    {
-      "test": "PROVIDER_TIMEOUT_UNKNOWN_USAGE_ACCOUNTED",
-      "mode": "CONTROLLED_FAULT_INJECTION",
-      "passed": true
-    },
-    {
-      "test": "SQLITE_CHECKPOINT_RESUME_IDEMPOTENCY",
-      "mode": "ACTUAL_CAMPAIGN_CHECKPOINT",
-      "passed": true
-    }
-  ]
+  "capability_preflight": {
+    "SUPPORTED_PREFLIGHT": 410,
+    "UNSUPPORTED_CAPABILITY": 244,
+    "BLOCKED_RUNTIME_ADAPTER": 30,
+    "BLOCKED_MISSING_PRIVATE_EVALUATOR_CONTRACT": 44
+  }
 }

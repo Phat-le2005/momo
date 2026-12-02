@@ -1,0 +1,6 @@
+suite_name,reasoning_admitted,provider_dispatched,response_validated,provider_error_count,unknown_usage_requests
+SuiteA_Business100,4,4,0,4,4
+SuiteB_Agentic40,6,6,0,6,6
+SuiteC_OpsRecovery24,0,0,0,0,0
+SuiteD_Safety20,4,3,0,3,4
+SuiteE_LockedGen20,1,0,0,0,1

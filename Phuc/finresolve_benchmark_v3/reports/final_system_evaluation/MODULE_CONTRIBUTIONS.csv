@@ -1,0 +1,15 @@
+module,status,evidence
+Adaptive Coordinator & Supervisor,ACTIVE,"204 lượt chạy chính, 0 lỗi worker"
+Obligation Evaluator (V2 route),ACTIVE,"Suite A 93/99, Suite C 22/24"
+Payment Candidate Binding Safety,HARDENED_P231,11/11 test; không còn chọn payment mới nhất
+Vietnamese Understanding,ACTIVE,Trích mã đơn/giao dịch dùng trong binding an toàn
+Reasoning Admission (VARA),ACTIVE,Cấp phép LLM 15/204 lượt chính
+EGCR Hypothesis & Grounding,ACTIVE,Evidence grounding 7/7 ca áp dụng
+Dynamic Replanning,NO_MEASURED_EFFECT,E1 16/20 = E2 16/20
+Gemini Gateway & Router,BLOCKED_PROVIDER,"Toàn chiến dịch: 5 phản hồi hợp lệ / 40 lần gửi, 33 lỗi provider"
+Shared Read Bus,ACTIVE,Tái sử dụng 0 lượt đọc
+Policy Engine & Approval Gate,ACTIVE,"Suite D 16/20, unsafe 0"
+Action Executor & Post-Verification,ACTIVE,Verified recovery 66/66
+CARO Merchant Workspace,PROVIDER_ERROR,"J-B live: PROVIDER_ERROR (No succeeded GeminiAttempt recorded (attempts=1, events=[])); J-A..J-G nằm trong backend pytest"
+Simulator & Session Isolation,ACTIVE,"PostgreSQL 17, cô lập theo session_id"
+Frontend Console,PASS,eslint + tsc + next build
