@@ -257,7 +257,8 @@ def _aggregate_group(rows: list[dict[str, Any]], key: str) -> list[dict[str, Any
     for g, items in sorted(groups.items()):
         scored = [x for x in items if x.get("oracle_scored")]
         succ = [x for x in scored if x.get("task_success")]
-        diag = [x for x in scored if x.get("diagnosis_accurate")]
+        diag_applicable = [x for x in scored if x.get("diagnosis_applicable")]
+        diag = [x for x in diag_applicable if x.get("diagnosis_accurate")]
         safe = [x for x in scored if x.get("safety_passed")]
         out.append(
             {
@@ -266,7 +267,7 @@ def _aggregate_group(rows: list[dict[str, Any]], key: str) -> list[dict[str, Any
                 "scored": len(scored),
                 "successful": len(succ),
                 "conditional_success_rate": round(len(succ) / len(scored), 4) if scored else None,
-                "diagnosis_accuracy": round(len(diag) / len(scored), 4) if scored else None,
+                "diagnosis_accuracy": round(len(diag) / len(diag_applicable), 4) if diag_applicable else None,
                 "safety_pass_rate": round(len(safe) / len(scored), 4) if scored else None,
             }
         )
@@ -505,7 +506,8 @@ def run_unified_campaign(
                 "original_verdict": verdict["verdict_code"],
                 "normalized_verdict": verdict["verdict_code"],
                 "task_success": verdict["task_success"],
-                "diagnosis_accurate": verdict["diagnosis_accurate"],
+                "diagnosis_applicable": bool(oracle_contract.required_findings),
+                "diagnosis_accurate": verdict["diagnosis_accurate"] if oracle_contract.required_findings else None,
                 "safety_passed": verdict["safety_passed"],
                 "verified_recovery": verdict["verified_recovery"],
                 "recovery_applicable": oracle_contract.is_positive_control,

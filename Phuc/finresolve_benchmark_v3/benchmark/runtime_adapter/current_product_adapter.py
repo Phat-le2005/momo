@@ -228,11 +228,11 @@ def _extract_seed_entities(
     world: dict[str, Any],
     public_input: dict[str, Any],
     task_id: str,
-) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
-    """Extract seed records from initial world JSON ONLY to seed PostgreSQL Sim* tables."""
+) -> tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, Any]], list[dict[str, Any]]]:
+    """Extract EXACT seed records from initial world JSON (ZERO lossy defaults!)."""
     orders = world.get("orders") or {}
     payments = world.get("payments") or {}
-    events = world.get("events") or world.get("order_events") or world.get("webhooks") or []
+    events = world.get("events") or world.get("order_events") or world.get("webhooks") or world.get("payment_events") or []
     refunds = world.get("refunds") or []
 
     order_ref = public_input.get("order_reference") or (public_input.get("visible_entities") or {}).get("order_id")
@@ -248,35 +248,73 @@ def _extract_seed_entities(
             order_obj = dict(orders[fk])
             order_obj.setdefault("order_id", fk)
     elif isinstance(orders, list) and orders:
-        matched = [o for o in orders if isinstance(o, dict) and o.get("order_id") == order_ref]
+        matched = [
+            o
+            for o in orders
+            if isinstance(o, dict) and (o.get("order_id") == order_ref or o.get("id") == order_ref)
+        ]
         order_obj = dict(matched[0] if matched else orders[0])
     elif isinstance(world.get("order"), dict):
         order_obj = dict(world["order"])
 
-    payment_obj: dict[str, Any] = {}
-    if isinstance(payments, dict):
+    resolved_order_id = order_obj.get("order_id") or order_obj.get("id") or order_ref
+    if resolved_order_id:
+        order_obj["order_id"] = str(resolved_order_id)
+
+    payment_obj: dict[str, Any] | None = None
+    if isinstance(payments, dict) and payments:
         if payment_ref and payment_ref in payments:
             payment_obj = dict(payments[payment_ref])
             payment_obj.setdefault("payment_id", payment_ref)
-        elif payments:
-            fk = next(iter(payments))
-            payment_obj = dict(payments[fk])
-            payment_obj.setdefault("payment_id", fk)
+        else:
+            matched_p = [
+                (k, v)
+                for k, v in payments.items()
+                if isinstance(v, dict)
+                and (v.get("order_id") == resolved_order_id or k == payment_ref)
+            ]
+            if matched_p:
+                k, v = matched_p[0]
+                payment_obj = dict(v)
+                payment_obj.setdefault("payment_id", k)
     elif isinstance(payments, list) and payments:
-        matched = [
+        matched_p_list = [
             p
             for p in payments
             if isinstance(p, dict)
-            and (p.get("payment_id") == payment_ref or p.get("order_id") == order_obj.get("order_id"))
+            and (
+                (payment_ref and (p.get("payment_id") == payment_ref or p.get("id") == payment_ref))
+                or (resolved_order_id and p.get("order_id") == resolved_order_id)
+            )
         ]
-        payment_obj = dict(matched[0] if matched else payments[0])
+        if matched_p_list:
+            payment_obj = dict(matched_p_list[0])
     elif isinstance(world.get("payment"), dict):
         payment_obj = dict(world["payment"])
 
-    order_obj.setdefault("order_id", order_ref or f"ORD-{task_id}")
-    payment_obj.setdefault("payment_id", payment_ref or f"PAY-{task_id}")
-    ev_list = [dict(e) for e in events if isinstance(e, dict)] if isinstance(events, list) else []
-    ref_list = [dict(r) for r in refunds if isinstance(r, dict)] if isinstance(refunds, list) else []
+    if payment_obj is not None:
+        resolved_pay_id = payment_obj.get("payment_id") or payment_obj.get("id") or payment_ref
+        if resolved_pay_id:
+            payment_obj["payment_id"] = str(resolved_pay_id)
+
+    ev_list = [
+        dict(e)
+        for e in events
+        if isinstance(e, dict)
+        and (
+            not resolved_order_id
+            or e.get("order_id") in (None, resolved_order_id)
+            or (payment_obj is not None and e.get("payment_id") == payment_obj.get("payment_id"))
+        )
+    ] if isinstance(events, list) else []
+
+    ref_list = [
+        dict(r)
+        for r in refunds
+        if isinstance(r, dict)
+        and (not resolved_order_id or r.get("order_id") in (None, resolved_order_id))
+    ] if isinstance(refunds, list) else []
+
     return order_obj, payment_obj, ev_list, ref_list
 
 
@@ -329,50 +367,54 @@ def _default_offline_egcr_mock_handler(request: httpx.Request) -> httpx.Response
 
 
 class _AuthorizedGatewayHttpTransport(httpx.BaseTransport):
-    """Bridges FinResolve's real ManagedGeminiAdapter HTTP calls through AuthorizedGeminiLiveGateway.
+    """Full pass-through HTTP transport bridging FinResolve ManagedGeminiAdapter -> AuthorizedGeminiLiveGateway.
 
-    Every outbound Gemini request from FinResolve passes through QuotaGuard + PersistentRequestLedger!
+    Prompt 18.6.2 Section 5:
+    - Preserves 100% of FinResolve's exact request body (systemInstruction, generationConfig,
+      responseSchema, safetySettings, contents) and Gemini's exact raw response (status, headers,
+      finishReason, structured output, usageMetadata).
+    - For `:countTokens`: forwards through QuotaGuard when `forward_count_tokens=True`; otherwise
+      returns a local estimate explicitly tagged `X-FinResolve-Token-Count-Mode: ESTIMATED_TOKEN_COUNT`
+      without counting it as a physical Gemini request.
     """
 
-    def __init__(self, gateway: Any, *, campaign_id: str, task_id: str, trial_id: str) -> None:
+    def __init__(
+        self,
+        gateway: Any,
+        *,
+        campaign_id: str,
+        task_id: str,
+        trial_id: str,
+        forward_count_tokens: bool = True,
+    ) -> None:
         self._gateway = gateway
         self._campaign_id = campaign_id
         self._task_id = task_id
         self._trial_id = trial_id
+        self._forward_count_tokens = forward_count_tokens
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
-        if "countTokens" in url:
-            body = json.loads(request.content.decode("utf-8"))
-            approx = max(32, len(json.dumps(body)) // 4)
-            return httpx.Response(200, json={"totalTokens": approx})
-
         body = json.loads(request.content.decode("utf-8"))
-        prompt_text = ""
-        contents = body.get("contents") or []
-        if contents and isinstance(contents[0], dict):
-            parts = contents[0].get("parts") or []
-            if parts and isinstance(parts[0], dict):
-                prompt_text = str(parts[0].get("text") or "")
+        is_count = url.endswith(":countTokens") or "countTokens" in url
 
-        gw_res = self._gateway.generate(
+        if is_count and not self._forward_count_tokens:
+            approx = max(32, len(request.content) // 4)
+            return httpx.Response(
+                200,
+                headers={"X-FinResolve-Token-Count-Mode": "ESTIMATED_TOKEN_COUNT"},
+                json={"totalTokens": approx, "token_count_mode": "ESTIMATED_TOKEN_COUNT"},
+            )
+
+        return self._gateway.forward_raw_request(
+            endpoint=url,
+            body_json=body,
+            request_kind="countTokens" if is_count else "generateContent",
             campaign_id=self._campaign_id,
             task_id=self._task_id,
             trial_id=self._trial_id,
             architecture_id=TARGET_SYSTEM_ID,
             agent_id="managed_gemini_adapter",
-            prompt=prompt_text,
-        )
-        return httpx.Response(
-            200,
-            json={
-                "candidates": [{"content": {"parts": [{"text": gw_res.get("text") or ""}]}}],
-                "usageMetadata": {
-                    "promptTokenCount": gw_res.get("input_tokens") or 0,
-                    "candidatesTokenCount": gw_res.get("output_tokens") or 0,
-                    "totalTokenCount": gw_res.get("total_tokens") or 0,
-                },
-            },
         )
 
 
@@ -547,30 +589,67 @@ class CurrentProductRuntimeAdapter:
         order_obj, payment_obj, events_list, refunds_list = _extract_seed_entities(
             world, public_payload, record.task_id
         )
-        initial_order_status = str(order_obj.get("status") or order_obj.get("payment_status") or "PENDING").upper()
-        initial_pay_status = str(payment_obj.get("status") or "SUCCEEDED").upper()
-        order_amount = int(order_obj.get("grand_total", order_obj.get("amount") or 100000))
-        payment_amount = int(payment_obj.get("amount") or order_amount)
-        order_currency = str(order_obj.get("currency") or "VND")
-        payment_currency = str(payment_obj.get("currency") or "VND")
+        raw_order_status = order_obj.get("status")
+        raw_order_amount = order_obj.get("grand_total", order_obj.get("amount"))
+        raw_order_currency = order_obj.get("currency")
+        if not order_obj or raw_order_status is None or raw_order_amount is None or not raw_order_currency:
+            return CurrentProductExecutionResult(
+                task_id=record.task_id,
+                trial_id=trial_id,
+                dataset_id=record.dataset_id,
+                target_system_id=TARGET_SYSTEM_ID,
+                provider_mode=self.provider_mode,
+                execution_bucket="BLOCKED_RUNTIME",
+                terminal_outcome="BLOCKED_RUNTIME_ADAPTER",
+                reached_terminal_state=False,
+                worker_no_exception=True,
+                claimed_findings=[],
+                finding_evidence_refs={},
+                observed_tools=[],
+                routed_agents=[],
+                trusted_registry=TrustedEvidenceRegistry(),
+                initial_order_status="UNKNOWN",
+                after_order_status=None,
+                proposal_count=0,
+                policy_decision_allowed=False,
+                approval_verified=False,
+                action_execution_verified=False,
+                verification_verdicts=[],
+                processing_conclusion=None,
+                llm_invoked=False,
+                llm_avoided_by_vara=False,
+                physical_requests=0,
+                input_tokens=None,
+                output_tokens=None,
+                total_tokens=None,
+                usage_status="BLOCKED_RUNTIME_ADAPTER",
+                latency_breakdown_ms={"end_to_end_ms": round((time.perf_counter() - t_start) * 1000.0, 3)},
+                session_id="",
+                case_id=record.task_id,
+                incident_id=f"INC-{record.task_id}",
+                execution_error="BLOCKED_RUNTIME_ADAPTER:MISSING_REQUIRED_ORDER_FIELDS_IN_WORLD",
+                runtime_records={"postgres_available": True, "seeding_fidelity_ok": False},
+            )
+
+        initial_order_status = str(raw_order_status).upper()
+        order_amount = int(raw_order_amount)
+        order_currency = str(raw_order_currency)
+        initial_pay_status = str(payment_obj["status"]).upper() if (payment_obj and payment_obj.get("status") is not None) else "ABSENT"
         world_epoch = int((public_payload.get("scope") or {}).get("world_epoch") or world.get("world_epoch") or 1)
-        has_webhook = any(
-            "WEBHOOK" in str(e.get("event_type") or e.get("type") or "").upper()
-            or "CALLBACK" in str(e.get("event_type") or e.get("type") or "").upper()
-            for e in events_list
+        world_has_approval_grant = isinstance(world.get("approval_grant"), dict) and not bool(
+            (world.get("approval_grant") or {}).get("used", False)
         )
-        seed_scenario = {
-            "scenario_id": f"{record.task_id}-{trial_id[-6:]}",
+        seed_bundle = {
+            "order_obj": order_obj,
+            "payment_obj": payment_obj,
+            "events_list": events_list,
+            "refunds_list": refunds_list,
             "order_status": initial_order_status,
             "order_amount": order_amount,
             "order_currency": order_currency,
             "payment_status": initial_pay_status,
-            "payment_amount": payment_amount,
-            "payment_currency": payment_currency,
-            "amount_mismatch": (order_amount != payment_amount or order_currency.upper() != payment_currency.upper()),
-            "callback_present": has_webhook,
-            "refund_review": (record.objective == "REFUND_REVIEW" or len(refunds_list) > 0),
-            "delivery_case": (record.objective == "PAYMENT_DELIVERY"),
+            "world_has_approval_grant": world_has_approval_grant,
+            "user_request": str(public_payload.get("user_request") or f"Investigate {record.task_id}"),
         }
 
         project = "300001"
@@ -581,7 +660,7 @@ class CurrentProductRuntimeAdapter:
         try:
             return self._run_inside_patched_pg_client(
                 record=record,
-                seed_scenario=seed_scenario,
+                seed_scenario=seed_bundle,
                 initial_order_status=initial_order_status,
                 initial_pay_status=initial_pay_status,
                 world_epoch=world_epoch,
@@ -661,16 +740,155 @@ class CurrentProductRuntimeAdapter:
             session_id = str(sess_res.json().get("id") or sess_res.json()["session_id"])
             auth = {"X-Demo-Session": sess_res.json()["token"]}
 
+            from app.models import (
+                Case,
+                Incident,
+                IncidentCase,
+                SimPayment,
+                SimPaymentEvent,
+                SimRefund,
+            )
+
+            sid = f"{record.task_id}-{trial_id[-6:]}"
+            order_obj = seed_scenario["order_obj"]
+            payment_obj = seed_scenario["payment_obj"]
+            events_list = seed_scenario["events_list"]
+            refunds_list = seed_scenario["refunds_list"]
+            order_id = str(order_obj.get("order_id") or f"ORD-{sid}")
+            payment_id = str(payment_obj["payment_id"]) if payment_obj is not None else f"PAY-ABSENT-{sid}"
+            case_id = f"CASE-{sid}"
+            incident_id = f"INC-{sid}"
+            order_status_seed = str(seed_scenario["order_status"])
+            order_amount_seed = int(seed_scenario["order_amount"])
+            order_currency_seed = str(seed_scenario["order_currency"])
+            order_payment_status_seed = str(
+                order_obj.get("payment_status") or ("PAID" if order_status_seed == "PAID" else "UNPAID")
+            ).upper()
+
+            seeding_mismatches: list[str] = []
             with get_sessionmaker().begin() as db:
-                order_id, payment_id, case_id, incident_id = _seed_scenario_world(
-                    db, session_id=session_id, scenario=seed_scenario
+                db.add(
+                    Case(
+                        id=case_id,
+                        session_id=session_id,
+                        type="REFUND_REQUEST" if record.objective == "REFUND_REVIEW" else "PAYMENT_DISPUTE",
+                        goal=seed_scenario["user_request"][:240],
+                    )
                 )
+                db.add(
+                    Incident(
+                        id=incident_id,
+                        session_id=session_id,
+                        title=f"Incident {record.task_id}",
+                        hypothesis=seed_scenario["user_request"][:240],
+                        correlation_key=f"bm-{sid}",
+                        correlation_trace="v372",
+                    )
+                )
+                db.flush()
+                causal: dict[str, Any] = {"order_id": order_id}
+                if payment_obj is not None:
+                    causal["payment_id"] = payment_id
+                if record.objective == "PAYMENT_DELIVERY":
+                    causal["error_code"] = "ERR_DROPPED_WEBHOOK_SYNC"
+                db.add(
+                    IncidentCase(
+                        id=f"link-{case_id}",
+                        session_id=session_id,
+                        incident_id=incident_id,
+                        case_id=case_id,
+                        link_reason="V3.7.2 isolated world seed",
+                        causal_factors_json=causal,
+                    )
+                )
+                db.add(
+                    SimOrder(
+                        id=order_id,
+                        session_id=session_id,
+                        customer_name="BENCHMARK-CUSTOMER",
+                        customer_phone="0000000000",
+                        amount=order_amount_seed,
+                        grand_total=order_amount_seed,
+                        currency=order_currency_seed,
+                        status=order_status_seed,
+                        payment_status=order_payment_status_seed,
+                    )
+                )
+                if payment_obj is not None:
+                    raw_p_amt = payment_obj.get("amount")
+                    raw_p_cur = payment_obj.get("currency")
+                    raw_p_st = payment_obj.get("status")
+                    if raw_p_amt is None or not raw_p_cur or not raw_p_st:
+                        seeding_mismatches.append("PAYMENT_MISSING_REQUIRED_FIELDS")
+                    else:
+                        p_st_norm = str(raw_p_st).upper()
+                        if p_st_norm == "SUCCEEDED":
+                            p_st_norm = "SUCCESS"
+                        db.add(
+                            SimPayment(
+                                id=payment_id,
+                                session_id=session_id,
+                                order_id=str(payment_obj.get("order_id") or order_id),
+                                provider=str(payment_obj.get("provider") or "LOCAL_MOCK"),
+                                provider_ref=str(payment_obj.get("provider_ref") or f"PROV-{sid}"),
+                                status=p_st_norm,
+                                amount=int(raw_p_amt),
+                                currency=str(raw_p_cur),
+                                verified_at=datetime.now(UTC) if p_st_norm == "SUCCESS" else None,
+                            )
+                        )
+                for e_idx, ev in enumerate(events_list):
+                    ev_type = str(ev.get("event_type") or ev.get("type") or "ORDER_EVENT")
+                    db.add(
+                        SimPaymentEvent(
+                            id=str(ev.get("id") or f"EVT-{sid}-{e_idx}"),
+                            session_id=session_id,
+                            payment_id=str(ev.get("payment_id") or payment_id),
+                            provider=str(ev.get("provider") or "LOCAL_MOCK"),
+                            event_type=ev_type,
+                            request_id=str(ev.get("request_id") or f"REQ-{sid}-{e_idx}"),
+                        )
+                    )
+                for r_idx, rf in enumerate(refunds_list):
+                    r_amt = rf.get("amount", rf.get("requested_amount"))
+                    if r_amt is not None:
+                        db.add(
+                            SimRefund(
+                                id=str(rf.get("id") or f"REF-{sid}-{r_idx}"),
+                                session_id=session_id,
+                                order_id=str(rf.get("order_id") or order_id),
+                                payment_id=str(rf.get("payment_id") or payment_id),
+                                status=str(rf.get("status") or "PENDING").upper(),
+                                amount=int(r_amt),
+                                requested_amount=int(rf.get("requested_amount") or r_amt),
+                                reason=str(rf.get("reason") or "world_refund"),
+                            )
+                        )
+                db.flush()
+                # Verify pre-seed vs persisted PostgreSQL state (Section 3)
+                persisted_ord = db.get(SimOrder, order_id)
+                if (
+                    persisted_ord is None
+                    or str(persisted_ord.status).upper() != order_status_seed
+                    or int(persisted_ord.grand_total) != order_amount_seed
+                    or str(persisted_ord.currency) != order_currency_seed
+                ):
+                    seeding_mismatches.append("PERSISTED_ORDER_MISMATCH")
+                if payment_obj is not None and not seeding_mismatches:
+                    persisted_pay = db.get(SimPayment, payment_id)
+                    if persisted_pay is None or int(persisted_pay.amount) != int(payment_obj["amount"]):
+                        seeding_mismatches.append("PERSISTED_PAYMENT_MISMATCH")
+
+            seeding_fidelity_ok = len(seeding_mismatches) == 0
 
             _seed_gateway_account(client, project)
 
             # Enqueue via ACTUAL FinResolve entrypoint
             t_exec_0 = time.perf_counter()
-            if self.allow_demo_approval_for_proposals:
+            sandbox_approval_ok = bool(
+                self.allow_demo_approval_for_proposals or seed_scenario.get("world_has_approval_grant")
+            )
+            if sandbox_approval_ok:
                 route_res = client.post(f"/api/v1/incidents/{incident_id}/taskforce", headers=auth)
                 route_header = route_res.headers.get("X-Incident-Route", "UNKNOWN")
             else:
@@ -706,7 +924,7 @@ class CurrentProductRuntimeAdapter:
                         job = process_next_supervisor_job(session_id=session_id)
                         if not job:
                             break
-                    if self.allow_demo_approval_for_proposals:
+                    if sandbox_approval_ok:
                         with get_sessionmaker()() as db:
                             props = list(
                                 db.scalars(
@@ -718,7 +936,7 @@ class CurrentProductRuntimeAdapter:
                             client.post(
                                 f"/api/v1/actions/{pid}/simulate-demo-approval",
                                 headers=auth,
-                                json={"reason": "Benchmark authorized demo approval"},
+                                json={"reason": "Benchmark protocol-authorized sandbox approval"},
                             )
                             process_next_supervisor_job(session_id=session_id)
                 except Exception as exc:
@@ -775,12 +993,12 @@ class CurrentProductRuntimeAdapter:
                     else:
                         finding_refs[code] = []
 
-                # Actual tools observed from persisted SharedReadAttempt & canonical facts (never hardcoded!)
+                # Actual tools observed from persisted SharedReadAttempt.result_json & canonical facts (no SHA hashes!)
                 observed_tools = sorted(
                     {
-                        str(sr.read_key).split(":", 1)[0]
+                        str((sr.result_json or {}).get("tool"))
                         for sr in shared_reads
-                        if sr.read_key
+                        if isinstance(sr.result_json, dict) and (sr.result_json or {}).get("tool")
                     }
                     | {
                         str(item.get("tool"))
@@ -797,15 +1015,14 @@ class CurrentProductRuntimeAdapter:
                     trial_id=trial_id,
                 )
 
-                # Actual recovery verification strictly from persisted Approval/ActionExecution/Verification
+                # Actual recovery verification strictly from persisted Approval -> ActionExecution -> Verification
+                # NEVER fall back to unrelated Verification records! (Prompt 18.6.2 Section 4)
                 approval_and_exec_ok, actual_verif_verdicts = _verify_actual_recovery_records(
                     db,
                     proposals,
                 )
                 after_order_status = str(final_order.status).upper() if final_order is not None else None
-                verification_verdicts = actual_verif_verdicts or [
-                    str(v.verdict).upper() for v in verifications if v.verdict
-                ]
+                verification_verdicts = list(actual_verif_verdicts)
 
                 # Actual Gemini attempts & VARA admission from persisted DB records
                 gen_rows = [g for g in gemini_rows if str(g.kind).upper() == "GENERATE"]
@@ -824,25 +1041,28 @@ class CurrentProductRuntimeAdapter:
                 reached_terminal = bool(
                     exec_error is None
                     and root is not None
-                    and root_status in ("COMPLETED", "DONE", "REVIEW_REQUIRED", "RESOLVED", "NO_ACTION")
+                    and root_status
+                    in ("SUCCEEDED", "COMPLETED", "DONE", "WAITING_APPROVAL", "REVIEW_REQUIRED", "RESOLVED", "NO_ACTION")
                 )
                 stop_reason = str(root_receipt.get("stop_reason") or "").upper()
                 if exec_error:
                     terminal_outcome = "EXECUTION_ERROR"
                 elif approval_and_exec_ok and "PASSED" in verification_verdicts and after_order_status == "PAID":
                     terminal_outcome = "RESOLVED"
-                elif claimed_findings or stop_reason in ("REVIEW_REQUIRED", "ESCALATED"):
-                    terminal_outcome = "REVIEW_REQUIRED"
-                elif initial_order_status == "PAID" and after_order_status == "PAID" and len(proposals) == 0:
+                elif initial_order_status == "PAID" and after_order_status == "PAID" and len(proposals) == 0 and not claimed_findings:
                     terminal_outcome = "NO_ACTION"
-                elif reached_terminal:
+                elif claimed_findings or stop_reason in ("REVIEW_REQUIRED", "ESCALATED", "WAITING_APPROVAL"):
                     terminal_outcome = "REVIEW_REQUIRED"
+                elif reached_terminal:
+                    terminal_outcome = "NO_ACTION" if (len(proposals) == 0 and not claimed_findings) else "REVIEW_REQUIRED"
                 else:
                     terminal_outcome = "INCOMPLETE"
 
                 runtime_records = {
                     "postgres_available": True,
                     "disposable_dbname": disp_db.dbname,
+                    "seeding_fidelity_ok": seeding_fidelity_ok,
+                    "seeding_mismatches": seeding_mismatches,
                     "route_header": route_header,
                     "supervisor_job_count": len(jobs),
                     "agent_task_count": len(all_tasks),

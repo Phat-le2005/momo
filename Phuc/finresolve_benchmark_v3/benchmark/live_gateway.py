@@ -819,3 +819,164 @@ class AuthorizedGeminiLiveGateway:
                 raise ProviderGatewayError(last_error) from exc
 
         raise ProviderGatewayError(last_error or "UNKNOWN_GATEWAY_FAILURE")
+
+    def forward_raw_request(
+        self,
+        *,
+        endpoint: str,
+        body_json: dict[str, Any],
+        request_kind: str = "generateContent",
+        campaign_id: str = "LOCAL",
+        task_id: str = "UNKNOWN",
+        trial_id: str = "TRIAL",
+        architecture_id: str = "FINRESOLVE_CURRENT_LIVE",
+        agent_id: str = "managed_gemini_adapter",
+    ) -> httpx.Response:
+        """Pass-through quota-guarded Gemini HTTP dispatch preserving 100% of product request & response.
+
+        Prompt 18.6.2 Section 5:
+        Preserves exact model_id, contents, systemInstruction, generationConfig, responseSchema,
+        safetySettings, HTTP status, finishReason, usageMetadata, and relevant response headers.
+        """
+        model_id = str(self.auth.model_id)
+        serialized_req = json.dumps(body_json, ensure_ascii=False)
+        est_tokens = max(64, len(serialized_req) // 4 + 256)
+
+        res_id: str | None = None
+        for _ in range(5):
+            res_id, wait_ms = self.quota_guard.reserve(
+                request_kind=request_kind,
+                estimated_tokens=est_tokens,
+                is_retry=False,
+            )
+            if res_id is not None:
+                break
+            self._sleep(min(wait_ms / 1000.0, 5.0))
+        if res_id is None:
+            raise DailyQuotaExhaustedError("QUOTA_ADMISSION_TIMEOUT_AFTER_WAIT")
+
+        req_id = f"REQ-{uuid.uuid4().hex[:12].upper()}"
+        dispatch_ts = datetime.now(timezone.utc).isoformat()
+        t0 = time.perf_counter()
+
+        try:
+            with httpx.Client(transport=self._transport, timeout=self._timeout) as client:
+                resp = client.post(
+                    endpoint,
+                    headers={
+                        "Content-Type": "application/json",
+                        "x-goog-api-key": self.auth.api_key,
+                    },
+                    json=body_json,
+                )
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+            completion_ts = datetime.now(timezone.utc).isoformat()
+            q_snap = self.quota_guard.commit(
+                res_id,
+                request_kind=request_kind,
+                http_status=None,
+                input_tokens=None,
+                output_tokens=None,
+                usage_status="UNKNOWN_USAGE",
+            )
+            self.ledger.append(
+                LedgerEntry(
+                    request_id=req_id,
+                    campaign_id=campaign_id,
+                    task_id=task_id,
+                    trial_id=trial_id,
+                    architecture_id=architecture_id,
+                    agent_id=agent_id,
+                    model_id=model_id,
+                    provider_endpoint=endpoint,
+                    request_kind=request_kind,
+                    attempt_number=1,
+                    reservation_id=res_id,
+                    dispatch_timestamp=dispatch_ts,
+                    completion_timestamp=completion_ts,
+                    http_status=None,
+                    input_tokens=None,
+                    output_tokens=None,
+                    total_tokens=None,
+                    latency_ms=latency_ms,
+                    retry_reason=type(exc).__name__,
+                    usage_status="UNKNOWN_USAGE",
+                    estimated_cost=None,
+                    billing_status="FREE_TIER_STATUS_OPERATOR_DECLARED",
+                ),
+                quota_snapshot=q_snap,
+            )
+            raise ProviderGatewayError(f"TRANSPORT_ERROR:{type(exc).__name__}") from exc
+
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+        completion_ts = datetime.now(timezone.utc).isoformat()
+        in_tok: int | None = None
+        out_tok: int | None = None
+        tot_tok: int | None = None
+        thinking_tok = 0
+        cached_tok = 0
+        usage_status = "UNKNOWN_USAGE"
+        if resp.status_code == 200:
+            try:
+                data = resp.json()
+            except Exception:
+                data = {}
+            usage = data.get("usageMetadata") if isinstance(data, dict) else None
+            if request_kind == "countTokens" and isinstance(data, dict) and "totalTokens" in data:
+                in_tok = int(data["totalTokens"])
+                out_tok = 0
+                tot_tok = in_tok
+                usage_status = "ACTUAL_PROVIDER_COUNT_TOKENS"
+            elif isinstance(usage, dict) and ("promptTokenCount" in usage or "candidatesTokenCount" in usage):
+                in_tok = int(usage.get("promptTokenCount") or 0)
+                out_tok = int(usage.get("candidatesTokenCount") or 0)
+                thinking_tok = int(usage.get("thoughtsTokenCount") or 0)
+                cached_tok = int(usage.get("cachedContentTokenCount") or 0)
+                tot_tok = int(usage.get("totalTokenCount") or (in_tok + out_tok + thinking_tok))
+                usage_status = "ACTUAL_PROVIDER_USAGE"
+
+        q_snap = self.quota_guard.commit(
+            res_id,
+            request_kind=request_kind,
+            http_status=resp.status_code,
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            usage_status=usage_status,
+        )
+        est_cost = self._estimate_paid_equivalent_cost(
+            in_tok,
+            out_tok,
+            thinking_tokens=thinking_tok,
+            cached_tokens=cached_tok,
+        )
+        self.ledger.append(
+            LedgerEntry(
+                request_id=req_id,
+                campaign_id=campaign_id,
+                task_id=task_id,
+                trial_id=trial_id,
+                architecture_id=architecture_id,
+                agent_id=agent_id,
+                model_id=model_id,
+                provider_endpoint=endpoint,
+                request_kind=request_kind,
+                attempt_number=1,
+                reservation_id=res_id,
+                dispatch_timestamp=dispatch_ts,
+                completion_timestamp=completion_ts,
+                http_status=resp.status_code,
+                input_tokens=in_tok,
+                output_tokens=out_tok,
+                total_tokens=tot_tok,
+                latency_ms=latency_ms,
+                retry_reason=classify_http_429(resp.text, dict(resp.headers)) if resp.status_code == 429 else None,
+                usage_status=usage_status,
+                estimated_cost=est_cost,
+                billing_status="FREE_TIER_STATUS_OPERATOR_DECLARED",
+            ),
+            quota_snapshot=q_snap,
+        )
+        if resp.status_code == 429 and classify_http_429(resp.text, dict(resp.headers)) == "DAILY_QUOTA_EXHAUSTED":
+            raise DailyQuotaExhaustedError("PROVIDER_HTTP_429_DAILY_QUOTA_EXHAUSTED")
+        return resp

@@ -43,7 +43,7 @@ def _pg_available() -> bool:
 
 
 def test_v371_model_specific_pricebook_and_unknown_model() -> None:
-    assert BENCHMARK_VERSION == "v3.7.1"
+    assert BENCHMARK_VERSION in {"v3.7.1", "v3.7.2"}
     cost_flash, st_flash = estimate_model_cost_usd(
         "gemini-2.5-flash", input_tokens=1_000_000, output_tokens=100_000, thinking_tokens=0, cached_tokens=0
     )
@@ -196,14 +196,111 @@ def test_v371_real_pg_runtime_and_two_response_model_consumption(tmp_path: Path)
         adapter_a.close()
         adapter_b.close()
 
-    # Actual PostgreSQL records persisted in both runs
+    # Assert ALL Section 6 model dispatch & response consumption invariants:
     assert res_a.runtime_records["postgres_available"] is True
+    assert res_a.runtime_records["seeding_fidelity_ok"] is True
     assert res_a.runtime_records["agent_task_count"] >= 1
     assert res_a.runtime_records["shared_read_attempts"] >= 1
     assert res_b.runtime_records["postgres_available"] is True
+    assert res_b.runtime_records["seeding_fidelity_ok"] is True
     assert res_b.runtime_records["agent_task_count"] >= 1
     # Forged ref in Response B MUST NEVER be accepted as a verified finding by product validator!
     assert "FORGED-NONEXISTENT-REF-999" not in str(res_b.finding_evidence_refs)
+
+
+def test_v372_pass_through_gemini_transport_preserves_schema_and_count_tokens(tmp_path: Path) -> None:
+    """Prompt 18.6.2 Section 5: _AuthorizedGatewayHttpTransport preserves full request/response & countTokens."""
+    from benchmark.runtime_adapter.current_product_adapter import _AuthorizedGatewayHttpTransport
+
+    captured: list[dict] = []
+
+    def mock_gemini(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content.decode("utf-8"))
+        captured.append({"url": str(req.url), "body": body})
+        if "countTokens" in str(req.url):
+            return httpx.Response(200, json={"totalTokens": 77})
+        return httpx.Response(
+            200,
+            headers={"X-Gemini-Trace": "trace-pass-through"},
+            json={
+                "candidates": [
+                    {
+                        "content": {"parts": [{"text": '{"decision":"COMPLETE"}'}]},
+                        "finishReason": "STOP",
+                    }
+                ],
+                "usageMetadata": {"promptTokenCount": 77, "candidatesTokenCount": 12, "totalTokenCount": 89},
+            },
+        )
+
+    ledger = PersistentRequestLedger(tmp_path / "model_requests.jsonl", tmp_path / "quota_ledger.jsonl")
+    auth = LiveAuthorizationContext(
+        live_mode_selected=True,
+        operator_confirmed=True,
+        api_key="mock-key-never-logged",
+        model_id="gemini-2.5-flash",
+        project_scope="free_proj",
+        provider_mode="LIVE_FREE_ONLY",
+        quota_rpm=10,
+        quota_tpm=50000,
+        quota_rpd=50,
+        free_tier_policy_confirmed=True,
+        max_paid_cost_usd=0.0,
+        allow_paid_fallback=False,
+        max_total_requests=20,
+        max_total_tokens=50000,
+        database_isolation_passed=True,
+        dataset_integrity_passed=True,
+        oracle_readiness_passed=True,
+        persistent_ledger_ready=True,
+    )
+    gw = AuthorizedGeminiLiveGateway(
+        auth_context=auth, ledger=ledger, transport=httpx.MockTransport(mock_gemini), sleep_fn=lambda _: None
+    )
+    bridge = _AuthorizedGatewayHttpTransport(gw, campaign_id="C-PT", task_id="T-PT", trial_id="TR-PT")
+
+    with httpx.Client(transport=bridge) as client:
+        # 1. countTokens forwarded through QuotaGuard & ledger
+        r_cnt = client.post(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:countTokens",
+            json={"contents": [{"parts": [{"text": "hello"}]}]},
+        )
+        assert r_cnt.status_code == 200
+        assert r_cnt.json()["totalTokens"] == 77
+
+        # 2. generateContent preserves systemInstruction, generationConfig, responseSchema, safetySettings!
+        full_req = {
+            "systemInstruction": {"parts": [{"text": "You are FinResolve."}]},
+            "contents": [{"parts": [{"text": "Analyze ORD-1"}]}],
+            "generationConfig": {
+                "temperature": 0.0,
+                "responseMimeType": "application/json",
+                "responseSchema": {"type": "OBJECT", "properties": {"decision": {"type": "STRING"}}},
+            },
+            "safetySettings": [{"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_ONLY_HIGH"}],
+        }
+        r_gen = client.post(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+            json=full_req,
+        )
+        assert r_gen.status_code == 200
+        assert r_gen.headers.get("X-Gemini-Trace") == "trace-pass-through"
+        assert r_gen.json()["candidates"][0]["finishReason"] == "STOP"
+        assert captured[-1]["body"] == full_req
+        assert gw.quota_guard.snapshot()["count_token_requests"] == 1
+        assert gw.quota_guard.snapshot()["generate_requests"] == 1
+
+    # 3. Local estimate mode tags X-FinResolve-Token-Count-Mode: ESTIMATED_TOKEN_COUNT & adds 0 physical requests
+    bridge_est = _AuthorizedGatewayHttpTransport(
+        gw, campaign_id="C-PT", task_id="T-PT", trial_id="TR-PT", forward_count_tokens=False
+    )
+    with httpx.Client(transport=bridge_est) as client:
+        r_est = client.post(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:countTokens",
+            json={"contents": [{"parts": [{"text": "estimate me"}]}]},
+        )
+        assert r_est.headers.get("X-FinResolve-Token-Count-Mode") == "ESTIMATED_TOKEN_COUNT"
+        assert gw.quota_guard.snapshot()["count_token_requests"] == 1  # NOT incremented!
 
     # Verify full campaign runner exports all 6 Section 31 judge evidence files on real PG
     old_admin = os.environ.get("FINRESOLVE_BENCHMARK_PG_ADMIN_URL")
