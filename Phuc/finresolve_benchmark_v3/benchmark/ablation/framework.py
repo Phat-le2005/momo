@@ -266,6 +266,18 @@ ABLATION_REGISTRY: dict[str, AblationSpec] = {
         feature_flag_verified=False,
         blocker_reason="G2 shared read admission is mandatory in AC-01/EGCR with no separate disable flag.",
     ),
+    "AB-18": AblationSpec(
+        ablation_id="AB-18",
+        baseline_name="AC-01 + EGCR (Without VARA)",
+        improved_name="AC-01 + EGCR + VARA (Value-Aware Reasoning Admission)",
+        objective="Isolate VARA deterministic-first admission savings, finding retention, and selective residual reasoning",
+        experimental_variable="agent_reasoning_admission_enabled",
+        status="READY_REAL_POSTGRES",
+        baseline_arm="adaptive_egcr_without_vara",
+        improved_arm="adaptive_egcr_vara",
+        feature_flag_verified=True,
+        blocker_reason=None,
+    ),
 }
 
 
