@@ -1677,7 +1677,14 @@ class CurrentProductRuntimeAdapter:
                 root_status = str(getattr(root, "state", "UNKNOWN")).upper() if root is not None else "UNKNOWN"
                 case_disposition = str(getattr(final_case, "state", "UNKNOWN")).upper() if final_case is not None else "UNKNOWN"
                 stop_reason = str(root_receipt.get("stop_reason") or "").upper()
-                explicit_stop_outcomes = {"WAITING_EVIDENCE", "WAITING_APPROVAL", "ESCALATED", "REVIEW_REQUIRED", "NO_ACTION"}
+                explicit_stop_outcomes = {
+                    "WAITING_EVIDENCE",
+                    "WAITING_APPROVAL",
+                    "ESCALATED",
+                    "REVIEW_REQUIRED",
+                    "NO_ACTION",
+                    "UNKNOWN",
+                }
 
                 reached_terminal = bool(
                     exec_error is None
@@ -1691,7 +1698,9 @@ class CurrentProductRuntimeAdapter:
                 # Preserve raw product outcome WITHOUT silently collapsing WAITING_EVIDENCE/ESCALATED!
                 if exec_error:
                     terminal_outcome = "EXECUTION_ERROR"
-                elif approval_and_exec_ok and "PASSED" in verification_verdicts and after_order_status == "PAID":
+                elif approval_and_exec_ok and "PASSED" in verification_verdicts and (
+                    after_order_status == "PAID" or actual_refund_delta > 0
+                ):
                     terminal_outcome = "RESOLVED"
                 elif stop_reason in explicit_stop_outcomes:
                     terminal_outcome = stop_reason
