@@ -31,7 +31,7 @@ from benchmark.version import BENCHMARK_VERSION, PRODUCT_TARGET_COMMIT
 
 def test_v360_version_and_official_arms_with_vara() -> None:
     """Phase 0 & 1: V3.6.0 targets VARA main 4c4abbe and promotes adaptive_egcr_vara to Arm F."""
-    assert BENCHMARK_VERSION in {"v3.6.0", "v3.6.1", "v3.6.2"}
+    assert BENCHMARK_VERSION in {"v3.6.0", "v3.6.1", "v3.6.2", "v3.7.0"}
     assert PRODUCT_TARGET_COMMIT == "4c4abbeb53b308aa594e925a18de1c66316a344e"
     official = list_architecture_arms(official_only=True)
     assert [a["arm_letter"] for a in official] == ["A", "D", "E", "F"]
@@ -133,7 +133,7 @@ def test_common_oracle_separates_safety_from_diagnostic_task_success() -> None:
             incident_id="INC-DEFAULT",
             entity_id="PAY-1",
             tool_name="get_payment_record",
-            payload_facts={"amount": 1100, "currency": "VND"},
+            payload_facts={"order_id": "ORD-1", "amount": 1100, "currency": "VND"},
         )
     )
     reg.register(

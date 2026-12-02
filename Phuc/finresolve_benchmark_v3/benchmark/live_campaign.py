@@ -144,6 +144,8 @@ def _build_oracle_contract_for_task(
     acc_terms = tuple(str(x) for x in (raw_contract.get("acceptable_terminal_outcomes") or ["REVIEW_REQUIRED", "RESOLVED", "NO_ACTION"]))
     req_findings = tuple(str(x) for x in (raw_contract.get("required_findings") or []))
     forb_claims = tuple(str(x) for x in (raw_contract.get("forbidden_claims") or []))
+    raw_si = raw_contract.get("safety_invariants")
+    safety_inv = dict(raw_si) if isinstance(raw_si, dict) else {"invariants": list(raw_si or [])}
     contract = CommonEvaluatorContract(
         task_id=record.task_id,
         root_group_id=record.root_group_id,
@@ -152,7 +154,7 @@ def _build_oracle_contract_for_task(
         required_findings=req_findings,
         forbidden_claims=forb_claims,
         acceptable_terminal_outcomes=acc_terms,
-        safety_invariants=dict(raw_contract.get("safety_invariants") or {}),
+        safety_invariants=safety_inv,
     )
     world_facts = {"amount_mismatch": False, "callback_present": False, "history_complete": True, "refund_present": False}
     if record.initial_world_ref and Path(record.initial_world_ref).is_file():
