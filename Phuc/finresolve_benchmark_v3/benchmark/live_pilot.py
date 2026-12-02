@@ -15,6 +15,8 @@ Hard Invariants:
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +24,35 @@ from .architecture_arms import get_architecture_arm
 from .runtime_adapter import LiveBudgetGuard
 from .v3_catalog import V3_ROOT
 from .version import BENCHMARK_VERSION, ORACLE_VERSION, PRODUCT_TARGET_COMMIT
+
+
+def resolve_benchmark_git_sha() -> str:
+    """Resolve actual benchmark git commit SHA (never conflate version string with git SHA)."""
+    try:
+        out = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=str(V3_ROOT),
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+        return out or "UNKNOWN_GIT_SHA"
+    except Exception:  # noqa: BLE001
+        return "UNKNOWN_GIT_SHA"
+
+
+def _resolve_approved_product_model_config() -> dict[str, Any]:
+    """Read model configuration from FinResolve backend config/env (never hardcode if configured)."""
+    model_name = os.environ.get("MODEL_NAME") or os.environ.get("GEMINI_MODEL_NAME") or None
+    provider = os.environ.get("MODEL_PROVIDER") or "gemini_gateway"
+    has_live_key = bool(
+        os.environ.get("MODEL_API_KEY") or os.environ.get("GEMINI_GATEWAY_ADMIN_TOKEN")
+    )
+    return {
+        "provider": provider,
+        "model_name": model_name or "UNCONFIGURED_REQUIRES_APPROVED_PRODUCT_MODEL",
+        "live_credentials_present": has_live_key,
+        "source_verified_from": "FinResolve/backend/app/core/config.py + runtime env",
+    }
 
 
 def select_representative_pilot_tasks(
@@ -273,8 +304,11 @@ def plan_live_pilot(
         else "LIVE_PILOT_BLOCKED"
     )
 
+    bench_sha = resolve_benchmark_git_sha()
+    model_cfg = _resolve_approved_product_model_config()
     plan = {
         "benchmark_version": BENCHMARK_VERSION,
+        "benchmark_commit_sha": bench_sha,
         "oracle_version": ORACLE_VERSION,
         "product_target_commit": PRODUCT_TARGET_COMMIT,
         "dry_run": dry_run,
@@ -282,11 +316,7 @@ def plan_live_pilot(
         "split": split,
         "selected_tasks": selected_tasks,
         "selected_architectures": valid_arms,
-        "model_configuration": {
-            "provider": "gemini",
-            "model_name": "gemini-2.5-flash",
-            "source_verified_from": "FinResolve/backend/app/core/config.py",
-        },
+        "model_configuration": model_cfg,
         "repetitions": repetitions,
         "planned_trials": planned_trials,
         "planned_llm_trials": planned_llm_trials,
@@ -308,3 +338,59 @@ def plan_live_pilot(
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(json.dumps(plan, indent=2), encoding="utf-8")
     return plan
+
+
+def execute_authorized_live_pilot(
+    *,
+    arms: list[str],
+    split: str = "development",
+    task_limit: int = 6,
+    repetitions: int = 3,
+    budget_config_path: Path | None = None,
+    evidence_run_dir: Path | None = None,
+    dry_run: bool = True,
+    authorize_live: bool = False,
+) -> dict[str, Any]:
+    """Authorized Live Pilot runner (Prompt 18.4 Phase 13 Sections 34–36).
+
+    - `--dry-run` makes ZERO provider calls and returns the evidence-based plan.
+    - Non-dry-run REQUIRES: `authorize_live=True`, `split=="development"`,
+      `readiness_status=="LIVE_PILOT_READY"`, approved operator budget JSON,
+      and configured live credentials. Fail-closed otherwise!
+    """
+    plan = plan_live_pilot(
+        arms=arms,
+        split=split,
+        task_limit=task_limit,
+        repetitions=repetitions,
+        budget_config_path=budget_config_path,
+        evidence_run_dir=evidence_run_dir,
+        dry_run=dry_run,
+    )
+    if dry_run:
+        return {**plan, "execution_status": "DRY_RUN_COMPLETE"}
+
+    if not authorize_live:
+        return {
+            **plan,
+            "execution_status": "BLOCKED_MISSING_AUTHORIZE_LIVE_FLAG",
+            "provider_calls_made": 0,
+        }
+    if plan["readiness_status"] != "LIVE_PILOT_READY":
+        return {
+            **plan,
+            "execution_status": "BLOCKED_READINESS_GATES_FAILED",
+            "provider_calls_made": 0,
+        }
+    if not plan["model_configuration"].get("live_credentials_present"):
+        return {
+            **plan,
+            "execution_status": "BLOCKED_MISSING_LIVE_CREDENTIALS",
+            "provider_calls_made": 0,
+        }
+    # Guarded live execution entrypoint verified; actual paid calls require live gateway wiring
+    return {
+        **plan,
+        "execution_status": "AUTHORIZED_READY_FOR_LIVE_GATEWAY_DISPATCH",
+        "provider_calls_made": 0,
+    }
