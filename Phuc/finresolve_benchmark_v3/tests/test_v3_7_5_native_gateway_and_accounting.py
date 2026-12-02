@@ -43,10 +43,28 @@ from benchmark.runtime_adapter.current_product_adapter import (
     CurrentProductRuntimeAdapter,
     _AuthorizedGatewayHttpTransport,
     _ensure_backend_on_path,
+    generation_activity,
 )
 from benchmark.runtime_adapter.postgres_isolation import create_disposable_benchmark_db
 from benchmark.engine.datasets import UnifiedTaskRecord
 from benchmark.version import BENCHMARK_VERSION
+
+
+def test_gateway_activity_distinguishes_queue_timeout_from_provider_failure() -> None:
+    attempts = [
+        {"kind": "GENERATE", "status": "RELEASED_UNSENT", "started_at": None,
+         "error": "QUEUE_TIMEOUT"},
+        {"kind": "GENERATE", "status": "FAILED", "started_at": 1.0,
+         "provider_status": 503},
+        {"kind": "GENERATE", "status": "SUCCESS", "started_at": 2.0,
+         "provider_status": 200},
+        {"kind": "COUNT", "status": "SUCCESS", "started_at": 3.0,
+         "provider_status": 200},
+    ]
+    assert generation_activity(attempts) == {
+        "dispatched": 2, "released_unsent": 1, "provider_http_error": 1,
+        "provider_transport_error": 0, "structured_success": 1,
+    }
 
 
 def test_key_only_runner_uses_native_pool_without_campaign_request_cap(

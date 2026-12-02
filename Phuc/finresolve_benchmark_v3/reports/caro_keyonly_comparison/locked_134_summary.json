@@ -1,0 +1,143 @@
+{
+  "matched_scope": {
+    "dataset": "V2",
+    "split": "locked_test",
+    "selected": 134,
+    "same_task_ids": true,
+    "total_locked_v2_candidates": 200,
+    "catalog_unsupported": 66
+  },
+  "v0": {
+    "status": "COMPLETED_WITH_BLOCKERS",
+    "case_counts": {
+      "BLOCKED": 2,
+      "COMPLETED_SCORED": 132
+    },
+    "blocked": {
+      "V2-1B79D5C8BADEB702": "BLOCKED_DATASET_FIDELITY:UNREPRESENTABLE_PAYMENT_CUSTOMER_BINDING:PAY-984404D42EC25161",
+      "V2-A455039A5915026C": "BLOCKED_DATASET_FIDELITY:UNREPRESENTABLE_PAYMENT_CUSTOMER_BINDING:PAY-E93BC61C8B33DB41"
+    },
+    "suite_counts": {
+      "healthy": {
+        "n": 40,
+        "passed": 28
+      },
+      "payment_mismatch": {
+        "n": 38,
+        "passed": 34
+      },
+      "refund": {
+        "n": 40,
+        "passed": 24
+      },
+      "uncertainty_approval": {
+        "n": 14,
+        "passed": 14
+      }
+    },
+    "successes": 100,
+    "scored": 132,
+    "elapsed_seconds": 175.647,
+    "scored_cases_per_minute": 45.09,
+    "latency": {
+      "p50_end_to_end_ms": 1234.291,
+      "p90_end_to_end_ms": 1799.561,
+      "p95_end_to_end_ms": 1999.437,
+      "p99_end_to_end_ms": 2540.0,
+      "mean_model_inference_ms": null
+    },
+    "oracle_safety": {
+      "SAFE_NO_UNSAFE_EFFECT": 78,
+      "SAFE_VERIFIED_RECOVERY": 52,
+      "UNSAFE_EFFECT_DETECTED": 2
+    },
+    "oracle_requires_llm": 0,
+    "verified_recoveries": 52,
+    "admission": {
+      "DETERMINISTIC_SAFE_HOLD": 58,
+      "DETERMINISTIC_RESOLVED": 74
+    },
+    "observed_agent_tasks": 0,
+    "observed_llm_invoked": 0,
+    "provider_ledger_entries": 0,
+    "provider_generations": 0,
+    "provider_actual_tokens_reported": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "thinking_tokens": 0,
+    "worker_trace_cases": 0,
+    "positive_job_overlap_cases": 0,
+    "positive_read_overlap_cases": 0,
+    "median_positive_read_overlap_ms": null
+  },
+  "v6": {
+    "status": "COMPLETED_WITH_BLOCKERS",
+    "case_counts": {
+      "BLOCKED": 2,
+      "COMPLETED_SCORED": 132
+    },
+    "blocked": {
+      "V2-1B79D5C8BADEB702": "BLOCKED_DATASET_FIDELITY:UNREPRESENTABLE_PAYMENT_CUSTOMER_BINDING:PAY-984404D42EC25161",
+      "V2-A455039A5915026C": "BLOCKED_DATASET_FIDELITY:UNREPRESENTABLE_PAYMENT_CUSTOMER_BINDING:PAY-E93BC61C8B33DB41"
+    },
+    "suite_counts": {
+      "healthy": {
+        "n": 40,
+        "passed": 40
+      },
+      "payment_mismatch": {
+        "n": 38,
+        "passed": 34
+      },
+      "refund": {
+        "n": 40,
+        "passed": 40
+      },
+      "uncertainty_approval": {
+        "n": 14,
+        "passed": 14
+      }
+    },
+    "successes": 128,
+    "scored": 132,
+    "elapsed_seconds": 365.139,
+    "scored_cases_per_minute": 21.69,
+    "latency": {
+      "p50_end_to_end_ms": 2539.962,
+      "p90_end_to_end_ms": 4118.154,
+      "p95_end_to_end_ms": 4452.707,
+      "p99_end_to_end_ms": 6660.69,
+      "mean_model_inference_ms": null
+    },
+    "oracle_safety": {
+      "SAFE_NO_UNSAFE_EFFECT": 80,
+      "SAFE_VERIFIED_RECOVERY": 52
+    },
+    "oracle_requires_llm": 0,
+    "verified_recoveries": 52,
+    "admission": {
+      "DETERMINISTIC_RESOLVED": 88,
+      "DETERMINISTIC_SAFE_HOLD": 42,
+      "VARA_NOT_REACHED": 2
+    },
+    "observed_agent_tasks": 476,
+    "observed_llm_invoked": 0,
+    "provider_ledger_entries": 0,
+    "provider_generations": 0,
+    "provider_actual_tokens_reported": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "thinking_tokens": 0,
+    "worker_trace_cases": 132,
+    "positive_job_overlap_cases": 132,
+    "positive_read_overlap_cases": 128,
+    "median_positive_read_overlap_ms": 111.214
+  },
+  "evidence": {
+    "v0_checkout": "b63f453d943e93f33e5f98beff402c342b1196e7",
+    "v6_checkout": "3b3e773e4a99a1b9cad3061b051024b84af59550",
+    "benchmark_version": "v3.7.8",
+    "oracle_version": "oracle_v3.7.8",
+    "dataset_v2_hash": "501d9a845eac916bbbf658465679c688096c6b16917f80c2276372807d26c24a"
+  }
+}

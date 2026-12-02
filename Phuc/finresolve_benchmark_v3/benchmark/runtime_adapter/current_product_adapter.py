@@ -28,10 +28,10 @@ import os
 import sys
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
-from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -66,6 +66,23 @@ TARGET_SYSTEM_ID = "FINRESOLVE_CURRENT_LIVE"
 CARO_ARMS = frozenset({"V6", "CARO_SEQUENTIAL", "CARO_PARALLEL", "CARO_NO_LLM"})
 RULES_ARMS = frozenset({"V0", "CARO_NO_LLM"})
 EVALUATION_ARMS = CARO_ARMS | {"V0", "V1"}
+
+
+def generation_activity(attempts: list[dict[str, Any]]) -> dict[str, int]:
+    generated = [row for row in attempts if row.get("kind") == "GENERATE"]
+    dispatched = [row for row in generated
+                  if row.get("started_at") is not None and row.get("status") != "RELEASED_UNSENT"]
+    return {
+        "dispatched": len(dispatched),
+        "released_unsent": sum(row["status"] == "RELEASED_UNSENT" for row in generated),
+        "provider_http_error": sum((row.get("provider_status") or 0) >= 400 for row in dispatched),
+        "provider_transport_error": sum(
+            row.get("provider_status") is None and row.get("error") in {
+                "PROVIDER_TIMEOUT", "PROVIDER_UNAVAILABLE",
+            } for row in dispatched
+        ),
+        "structured_success": sum(row["status"] == "SUCCESS" for row in dispatched),
+    }
 REPO_ROOT = V3_ROOT.parents[1]
 BACKEND_DIR = REPO_ROOT / "FinResolve" / "backend"
 
@@ -1454,7 +1471,8 @@ class CurrentProductRuntimeAdapter:
                 if self.evaluation_arm in RULES_ARMS
                 else ManagedGeminiAdapter(settings, transport_client)
             )
-            if self.allow_key_only and self.model_id not in (None, "dynamic-native-router"):
+            if (self.allow_key_only and self.evaluation_arm not in RULES_ARMS
+                    and self.model_id not in (None, "dynamic-native-router")):
                 prod_adapter.gateway.run = partial(prod_adapter.gateway.run, model=self.model_id)
             from app.ai_core import caro_complaint_reasoning, runtime
 
@@ -1754,8 +1772,11 @@ class CurrentProductRuntimeAdapter:
                 verification_verdicts = list(actual_verif_verdicts)
 
                 # Actual Gemini attempts & VARA admission from persisted DB records (Section 7)
-                gen_rows = [g for g in gemini_rows if str(g.kind).upper() == "GENERATE"]
-                phys_reqs = len(gemini_rows)
+                dispatched_rows = [
+                    g for g in gemini_rows if g.started_at is not None and g.status != "RELEASED_UNSENT"
+                ]
+                gen_rows = [g for g in dispatched_rows if str(g.kind).upper() == "GENERATE"]
+                phys_reqs = len(dispatched_rows)
                 in_tok = sum(int(g.input_tokens or 0) for g in gen_rows) if gen_rows else 0
                 out_tok = sum(int(g.output_tokens or 0) for g in gen_rows) if gen_rows else 0
                 think_tok = sum(int(g.thinking_tokens or 0) for g in gen_rows) if gen_rows else 0
@@ -1895,14 +1916,15 @@ class CurrentProductRuntimeAdapter:
                             break
 
                 # Phase 3: 8-state Reasoning Admission Trace (NEVER conflate VARA_NOT_REACHED with VARA_EVALUATED_DENIED!)
-                has_provider_fail = any(
-                    (getattr(g, "provider_status", None) is None or int(getattr(g, "provider_status", 200)) >= 400)
-                    for g in gen_rows
-                )
-                if llm_invoked and has_provider_fail:
+                generation_trace = generation_activity(gemini_attempt_records)
+                if generation_trace["structured_success"]:
+                    reasoning_admission_state = "LLM_RESPONSE_VALIDATED"
+                elif generation_trace["provider_http_error"] or generation_trace["provider_transport_error"]:
                     reasoning_admission_state = "LLM_PROVIDER_FAILED"
                 elif llm_invoked:
-                    reasoning_admission_state = "LLM_RESPONSE_CONSUMED"
+                    reasoning_admission_state = "LLM_DISPATCHED_OTHER_OUTCOME"
+                elif generation_trace["released_unsent"]:
+                    reasoning_admission_state = "LLM_BLOCKED_BEFORE_DISPATCH"
                 elif vara_admission_receipt is not None:
                     admitted_flag = bool(
                         isinstance(vara_admission_receipt, dict)
@@ -1924,6 +1946,7 @@ class CurrentProductRuntimeAdapter:
                     "vara_receipt_present": vara_admission_receipt is not None,
                     "vara_receipt": vara_admission_receipt,
                     "llm_dispatched_count": len(gen_rows),
+                    "generation_activity": generation_trace,
                     "reasoning_admission_state": reasoning_admission_state,
                     "final_decision": terminal_outcome,
                 }

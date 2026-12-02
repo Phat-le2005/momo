@@ -74,6 +74,9 @@ From this benchmark directory:
 python run_benchmark.py --mode live --key-only --gemini-env ../../FinResolve/infra/.env --split development --limit 5 --authorize-live --confirm-free-tier
 ```
 
+See the [CARO comparison and replay](reports/caro_keyonly_comparison/README.md)
+for the matched six-arm protocol, results, and execution traces.
+
 For a controlled run with a verified Project and explicit model:
 
 1. Export `GEMINI_API_KEY` (or place it in git-ignored `.env`, copied from `.env.example`):

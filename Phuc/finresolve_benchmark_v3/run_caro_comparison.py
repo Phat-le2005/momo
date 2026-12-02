@@ -12,7 +12,10 @@ from benchmark.engine.datasets import UnifiedDatasetRegistry
 from benchmark.live_gateway import PersistentRequestLedger, key_only_gateway_env
 from benchmark.runtime_adapter.current_product_adapter import _ensure_backend_on_path
 from benchmark.runtime_adapter.postgres_isolation import create_disposable_benchmark_db
-from benchmark.runtime_adapter.vara_eval_runner import _clear_backend_caches, _configure_env_for_disposable_db
+from benchmark.runtime_adapter.vara_eval_runner import (
+    _clear_backend_caches,
+    _configure_env_for_disposable_db,
+)
 from run_benchmark import _build_live_auth, _build_preflight_status
 
 ARMS = (
@@ -74,7 +77,7 @@ def main() -> None:
     (args.output / "protocol.json").write_text(json.dumps({
         "task_ids": ids, "split": args.split, "seed": 29112026,
         "slot": args.slot, "controlled_model": args.controlled_model,
-        "arms": [dict(name=name, supervisor_workers=n, live=live) for name, n, live in ARMS],
+        "arms": [{"name": name, "supervisor_workers": n, "live": live} for name, n, live in ARMS],
         "local_limits": {"rpm": auth.quota_rpm, "tpm": auth.quota_tpm, "rpd": auth.quota_rpd},
     }, indent=2) + "\n", encoding="utf-8")
 
