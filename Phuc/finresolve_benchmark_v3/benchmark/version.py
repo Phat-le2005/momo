@@ -1,11 +1,11 @@
-"""Unified Version & Provenance Contract for FinResolve Benchmark V3.6.2."""
+"""Unified Version & Provenance Contract for FinResolve Benchmark V3.7.0."""
 
 from __future__ import annotations
 
-BENCHMARK_VERSION = "v3.6.2"
-ORACLE_VERSION = "oracle_v3.6.2"
-METRICS_VERSION = "v3.6.2"
-TELEMETRY_SCHEMA_VERSION = "span_v1.3.2"
+BENCHMARK_VERSION = "v3.7.0"
+ORACLE_VERSION = "oracle_v3.7.0"
+METRICS_VERSION = "v3.7.0"
+TELEMETRY_SCHEMA_VERSION = "span_v1.4.0"
 DATASET_VERSION = "finresolve_benchmark_v3.2.0"
 PRODUCT_TARGET_COMMIT = "4c4abbeb53b308aa594e925a18de1c66316a344e"
 PRICEBOOK_VERSION = "gemini-ref-2026-12-02"
@@ -21,4 +21,5 @@ VERSION_HISTORY = (
     "v3.6.0 (VARA main 4c4abbe sync; historical evidence grounding & load verified TPS corrected in v3.6.1)",
     "v3.6.1 (pre-merge hardening; superseded by v3.6.2 hotfix for CI python -m pytest, independent runtime receipt extraction, zero hardcoded merge gates, and all live paths fail-closed)",
     "v3.6.2 (final pre-merge hotfix: GitHub CI python -m pytest + PG17, strict receipt-only TrustedEvidenceRegistry + actual Approval/ActionExecution verification, zero hardcoded M01..M12 gates, all benchmark live paths disabled fail-closed)",
+    "v3.7.0 (unified 728-task FINRESOLVE_CURRENT_LIVE benchmark: actual V2+V3 task registry, capability matrix, authorized Gemini Free-Tier Live Gateway, quota-aware persistent ledger, SQLite checkpoint/resume, hardened Oracle, comprehensive AI metrics, cross-platform setup & launcher)",
 )
