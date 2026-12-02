@@ -127,11 +127,11 @@ function VnpayReturnContent({ queryString }: { queryString: string }) {
   return (
     <StoreShell customerName={customer?.display_name}>
       <div className="mx-auto max-w-2xl space-y-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
+        <div className="fs-card fs-payment-card">
           <span className="rounded-full bg-blue-50 px-3 py-1 text-[11px] font-bold text-blue-800">
             VNPAY SANDBOX — KẾT QUẢ CHUYỂN HƯỚNG (RETURN URL)
           </span>
-          <h1 className="mt-3 text-lg font-extrabold text-slate-900">
+          <h1 className="fs-heading mt-3">
             Trạng thái xác minh thanh toán
           </h1>
 

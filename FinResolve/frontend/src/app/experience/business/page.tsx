@@ -208,7 +208,7 @@ export default function ExperienceBusinessPage() {
         </a>
       </div>
 
-      {overview?.caro_available && <Link href="/experience/business/caro" className="inline-block rounded-xl border bg-white px-3.5 py-2 text-sm font-semibold text-[#0B1739]">
+      {overview?.caro_available && <Link href="/experience/business/caro?view=settlements" className="inline-block rounded-xl border bg-white px-3.5 py-2 text-sm font-semibold text-[#0B1739]">
         Công việc và đối soát
       </Link>}
 
@@ -266,7 +266,7 @@ export default function ExperienceBusinessPage() {
 
       {/* TAB 1 (Preview) & TAB 2: ĐƠN HÀNG THỰC (1 order = 1 row) */}
       {(tab === "overview" || tab === "orders") && (
-        <section className="rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+        <section className="fr-panel fr-panel-pad">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-[#0B1739]">
@@ -436,7 +436,7 @@ export default function ExperienceBusinessPage() {
 
       {/* TAB 3: THANH TOÁN (1 payment = 1 row) */}
       {tab === "payments" && (
-        <section className="rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+        <section className="fr-panel fr-panel-pad">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-[#0B1739]">
               Giao dịch thanh toán ({paymentsRes?.total ?? 0})
@@ -525,7 +525,7 @@ export default function ExperienceBusinessPage() {
 
       {/* TAB 4: HOÀN TIỀN THỰC */}
       {tab === "refunds" && (
-        <section className="rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+        <section className="fr-panel fr-panel-pad">
           <h2 className="text-sm font-bold text-[#0B1739]">
             Bản ghi hoàn tiền ({refundsRes?.total ?? 0})
           </h2>
@@ -593,7 +593,7 @@ export default function ExperienceBusinessPage() {
 
       {/* TAB 5: TỒN KHO THỰC */}
       {tab === "inventory" && (
-        <section className="rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+        <section className="fr-panel fr-panel-pad">
           <h2 className="text-sm font-bold text-[#0B1739]">
             Tồn kho sản phẩm ({inventoryRes?.total ?? 0})
           </h2>

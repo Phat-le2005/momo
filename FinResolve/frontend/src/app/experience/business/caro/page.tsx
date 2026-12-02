@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { type FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import {
   acknowledgeMerchantWork,
   getMerchantOperations,
@@ -27,15 +28,27 @@ const display = (number: number | null | undefined, format: Intl.NumberFormat) =
   number == null ? "Chưa xác định" : format.format(number);
 const fieldStyle = "block w-full rounded border p-2";
 
+const sections = [
+  ["work", "Việc cần xử lý"],
+  ["health", "Tình hình vận hành"],
+  ["settlements", "Đối soát quyết toán"],
+] as const;
+
 export default function MerchantOperationsPage() {
-  const { sessionToken, worldEpoch, isReadOnlyPreview } = useExperienceSession();
-  return <MerchantOperations key={JSON.stringify([sessionToken, worldEpoch, isReadOnlyPreview])}
-    sessionToken={sessionToken} isReadOnlyPreview={isReadOnlyPreview} />;
+  return <Suspense fallback={<p role="status">Đang mở dữ liệu MiniStore…</p>}><ScopedMerchantOperations /></Suspense>;
 }
 
-function MerchantOperations({ sessionToken, isReadOnlyPreview }: {
-  sessionToken: string | null; isReadOnlyPreview: boolean;
+function ScopedMerchantOperations() {
+  const { sessionToken, worldEpoch, isReadOnlyPreview } = useExperienceSession();
+  const view = useSearchParams().get("view");
+  return <MerchantOperations key={JSON.stringify([sessionToken, worldEpoch, isReadOnlyPreview])}
+    sessionToken={sessionToken} isReadOnlyPreview={isReadOnlyPreview} view={view} />;
+}
+
+function MerchantOperations({ sessionToken, isReadOnlyPreview, view }: {
+  sessionToken: string | null; isReadOnlyPreview: boolean; view: string | null;
 }) {
+  const isSingle = sections.some(([key]) => key === view);
   const [data, setData] = useState<Awaited<ReturnType<typeof getMerchantOperations>>>();
   const [readError, setReadError] = useState("");
   const [notice, setNotice] = useState("");
@@ -135,9 +148,14 @@ function MerchantOperations({ sessionToken, isReadOnlyPreview }: {
   }
 
   return (
-    <main className="space-y-6">
-      <Link href="/experience/business" className="text-sm font-medium text-blue-700">Quản lý kinh doanh</Link>
-      <h1 className="text-2xl font-semibold">Công việc và đối soát</h1>
+    <div className="space-y-4">
+      <Link href="/experience/business" className="fr-link text-sm">← Giao dịch &amp; đối soát</Link>
+      <header className="fr-page-header"><h1>Công việc và đối soát</h1></header>
+      <nav aria-label="Khung nhìn MiniStore" className="fr-section-links">
+        <Link href="/experience/business/caro" aria-current={!isSingle ? "page" : undefined}>Tất cả</Link>
+        {sections.map(([key,label]) => <Link key={key} href={"/experience/business/caro?view=" + key}
+          aria-current={view === key ? "page" : undefined}>{label}</Link>)}
+      </nav>
       {notice && <p role="status" className="rounded-lg bg-slate-100 p-3">{notice}</p>}
       {readError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">
         {readError} {data && "Đang hiển thị dữ liệu của lần đọc trước."}
@@ -149,7 +167,7 @@ function MerchantOperations({ sessionToken, isReadOnlyPreview }: {
       {!data && !readError && <p role="status">Đang tải dữ liệu vận hành</p>}
       {data && (
         <>
-          <section className="space-y-3 rounded-xl border bg-white p-5" aria-labelledby="caro-work">
+          <section hidden={isSingle && view !== "work"} className="fr-panel fr-panel-pad space-y-3" aria-labelledby="caro-work">
             <h2 id="caro-work" className="text-lg font-semibold">Việc cần xử lý</h2>
             {!data.work.items.length && <p>Chưa có công việc trong phạm vi đang xem.</p>}
             {data.work.items.map((item) => (
@@ -170,7 +188,7 @@ function MerchantOperations({ sessionToken, isReadOnlyPreview }: {
               {data.work.has_more && <button onClick={() => setOffset(offset + 25)} className="text-sm text-blue-700">Trang sau</button>}
             </div>
           </section>
-          <section className="space-y-3 rounded-xl border bg-white p-5" aria-labelledby="caro-health">
+          <section hidden={isSingle && view !== "health"} className="fr-panel fr-panel-pad space-y-3" aria-labelledby="caro-health">
             <h2 id="caro-health" className="text-lg font-semibold">Tình hình vận hành</h2>
             <p>{labels[data.health.status] ?? data.health.status} · {data.health.coverage === "COMPLETE" ? "Đã quét toàn phạm vi" : "Nguồn chưa đủ độ phủ"}</p>
             <dl className="grid gap-3 sm:grid-cols-3">
@@ -209,9 +227,11 @@ function MerchantOperations({ sessionToken, isReadOnlyPreview }: {
               </div>
             ))}
           </section>
-          <section className="space-y-3 rounded-xl border bg-white p-5" aria-labelledby="caro-settlements">
+          <section hidden={isSingle && view !== "settlements"} className="fr-panel fr-panel-pad space-y-3" aria-labelledby="caro-settlements">
             <h2 id="caro-settlements" className="text-lg font-semibold">Đối soát quyết toán</h2>
-            <form onSubmit={(event) => void upload(event)} className="grid gap-3 text-sm sm:grid-cols-2">
+            <details className="rounded-lg border border-slate-300 p-3">
+              <summary className="cursor-pointer text-sm font-semibold">Nhập chứng từ CSV</summary>
+              <form onSubmit={(event) => void upload(event)} className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
               <label>Mã chứng từ <input required name="statement_ref" maxLength={64} className={fieldStyle} /></label>
               <label>Mã đợt <input required name="batch_ref" maxLength={64} className={fieldStyle} /></label>
               <label>Bắt đầu kỳ <input required name="period_start" placeholder="2026-12-01T00:00:00+07:00" className={fieldStyle} /></label>
@@ -225,7 +245,8 @@ function MerchantOperations({ sessionToken, isReadOnlyPreview }: {
               <label>Tệp CSV <input required type="file" name="file" accept=".csv,text/csv" /></label>
               <label><input name="declared_complete" type="checkbox" /> Chứng từ khai báo đủ dữ liệu</label>
               <button disabled={pending} className="rounded-lg bg-blue-700 px-4 py-2 font-medium text-white" type="submit">Nhập chứng từ</button>
-            </form>
+              </form>
+            </details>
             {data.settlements.items.map((statement) => (
               <article key={statement.ref} className="space-y-1 border-t pt-3 text-sm">
                 <p className="font-medium">{statement.batch} · {statement.ref} · {labels[statement.comparison.status] ?? statement.comparison.status}</p>
@@ -237,6 +258,6 @@ function MerchantOperations({ sessionToken, isReadOnlyPreview }: {
           </section>
         </>
       )}
-    </main>
+    </div>
   );
 }

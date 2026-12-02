@@ -139,10 +139,17 @@ function LiveShopping() {
   const cartCount = cart ? cart.items.reduce((s, i) => s + i.quantity, 0) : 0;
 
   return (
-    <div className="min-h-screen bg-[#0b0c10] text-white">
-      <div className="mx-auto flex min-h-screen max-w-6xl flex-col items-center justify-center gap-6 px-3 py-4 lg:flex-row lg:items-stretch">
+    <main className="fs-live-room min-h-screen bg-[#11121a] text-white">
+      <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight">FinShop LIVE</h1>
+          <p className="mt-1 text-sm text-slate-300">Phiên mua sắm mô phỏng</p>
+        </div>
+        <Link href="/" className="rounded-lg border border-slate-600 px-3 py-2 text-sm font-semibold">Về cửa hàng</Link>
+      </header>
+      <div className="mx-auto flex max-w-6xl flex-col items-center justify-center gap-5 px-3 pb-5 lg:flex-row lg:items-start">
         {/* 9:16 Vertical Immersive Live Stage */}
-        <div className="relative flex aspect-[9/16] w-full max-w-[420px] flex-col justify-between overflow-hidden rounded-3xl border border-white/15 bg-[#161823] p-4 shadow-2xl">
+        <div className="relative flex aspect-[9/15] w-full max-w-[420px] flex-col justify-between overflow-hidden rounded-2xl border border-white/15 bg-[#161823] p-4 shadow-2xl">
           {/* Top Bar */}
           <div className="z-10 flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 rounded-full bg-black/55 px-3 py-1.5 backdrop-blur">
@@ -152,8 +159,7 @@ function LiveShopping() {
                   {live?.merchant_name || "FinShop Official"}
                 </p>
                 <p className="text-[10px] text-slate-300">
-                  {live?.active_participants_count ?? 0} tài khoản test ·{" "}
-                  {live?.session_orders_count ?? 0} đơn trong phiên
+                  {live ? <>{live.active_participants_count} tài khoản test · {live.session_orders_count} đơn trong phiên</> : "Đang đọc phiên"}
                 </p>
               </div>
             </div>
@@ -162,14 +168,9 @@ function LiveShopping() {
                 href="/cart"
                 className="rounded-full bg-black/55 px-3 py-1.5 text-xs font-bold backdrop-blur"
               >
-                🛒 {cartCount}
+                Giỏ {cart ? cartCount : "—"}
               </Link>
-              <Link
-                href="/"
-                className="rounded-full bg-black/55 px-3 py-1.5 text-xs font-semibold text-slate-200 backdrop-blur"
-              >
-                ✕
-              </Link>
+
             </div>
           </div>
 
@@ -489,6 +490,6 @@ function LiveShopping() {
           </div>
         </aside>
       </div>
-    </div>
+    </main>
   );
 }

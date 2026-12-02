@@ -115,7 +115,11 @@ def finresolve(proofs: dict[str, dict]) -> dict:
 
 if __name__ == "__main__":
     if os.environ.get("UW01_PROJECT") not in {
-        "finresolve-uw01-candidate", "finresolve-uw01-candidate-final", "finresolve-uw01-candidate-workflow"
+        "finresolve-uw01-candidate",
+        "finresolve-uw01-candidate-final",
+        "finresolve-uw01-candidate-workflow",
+        "finresolve-ux01-candidate",
+        "finresolve-ux01-candidate-workflow",
     }:
         raise SystemExit("Requires the dedicated UW01 Compose project")
     observations = {

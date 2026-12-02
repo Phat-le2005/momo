@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { FinResolveBrand } from "@/components/WorkspaceNavigation";
 import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
@@ -9,18 +10,20 @@ export const metadata: Metadata = {
 
 export default function PoliciesLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-screen bg-[#f4f8ff] text-[#0b1739]">
-      <header className="border-b border-blue-100 bg-white">
+    <div className="fr-workspace">
+      <a className="fr-skip" href="#main">Đến nội dung chính</a>
+      <header className="fr-site-header">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <Link href="/" className="text-lg font-bold text-blue-800">FinResolve AI</Link>
+          <FinResolveBrand />
           <nav aria-label="Điều hướng kho tri thức" className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-slate-700">
             <Link prefetch={false} href="/policies">Kho chính sách</Link>
             <Link prefetch={false} href="/policies/sources">Danh mục nguồn</Link>
             <Link prefetch={false} href="/policies/playground">Mô phỏng</Link>
+            <Link prefetch={false} href="/experience">Không gian vận hành</Link>
           </nav>
         </div>
       </header>
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 sm:py-12">{children}</div>
+      <main id="main" className="mx-auto w-full max-w-6xl min-w-0 space-y-6 px-4 py-8 sm:px-6 sm:py-10">{children}</main>
       <footer className="mx-auto max-w-6xl border-t border-blue-100 px-4 py-6 text-sm text-slate-600 sm:px-6">
         Kho nghiên cứu độc lập của FinResolve. Không phải trang chính thức của MoMo hay các đơn vị phát hành.
       </footer>

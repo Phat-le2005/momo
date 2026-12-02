@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { StoreShell } from "@/components/StoreShell";
+import { StoreDialog } from "@/components/StoreDialog";
 import {
   CommerceApiError,
   type ComplaintDTO,
@@ -221,7 +222,7 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
 
   return (
     <StoreShell customerName={customer?.display_name}>
-      <h1 className="mb-4 text-lg font-extrabold text-slate-900">Lịch sử đơn hàng</h1>
+      <h1 className="fs-heading mb-4">Lịch sử đơn hàng</h1>
 
       {message && (
         <div className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-2xs">
@@ -239,7 +240,7 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
       ) : !orders ? null : orders.length === 0 && !orderId ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
           Bạn chưa có đơn hàng nào.{" "}
-          <Link href="/" className="font-bold text-[#fe2c55] hover:underline">
+          <Link href="/" className="font-bold text-[var(--fs-action)] hover:underline">
             Mua sắm ngay →
           </Link>
         </div>
@@ -254,7 +255,7 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
             return (
             <article
               key={ord.id}
-              className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"
+              className="fs-card p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div>
@@ -267,7 +268,7 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
                   <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-800">
                     Đơn hàng: {orderStatusLabelVi(ord.status)}
                   </span>
-                  <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-[#fe2c55]">
+                  <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-[var(--fs-action)]">
                     Thanh toán: {view.uncertain ? "Chưa xác định · cần đối soát"
                       : view.awaitingSync ? "Đã ghi nhận · đang đồng bộ đơn"
                       : paymentStatusLabelVi(ord.payment_status, ord.payment?.provider, ord.payment?.credential_scope)}
@@ -311,7 +312,7 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
                 <div className="text-sm">
                   Tổng tiền:{" "}
-                  <strong className="text-base font-black text-[#fe2c55]">
+                  <strong className="text-base font-black text-[var(--fs-action)]">
                     {formatVnd(ord.total_vnd)}
                   </strong>
                 </div>
@@ -323,7 +324,7 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
                   {view.canSimulate || view.canOpenCheckout || view.canResumeSameAttempt ? (
                     <Link href={hostedPaymentReturnPath(ord.payment?.provider ?? "", ord.id) ??
                         "/checkout?order_id=" + encodeURIComponent(ord.id)}
-                      className="rounded-xl bg-[#fe2c55] px-3 py-1.5 text-xs font-bold text-white">
+                      className="rounded-xl bg-[var(--fs-action)] px-3 py-1.5 text-xs font-bold text-white">
                       {view.canSimulate ? "Thanh toán MOCK" : "Xem thanh toán"}
                     </Link>
                   ) : null}
@@ -402,10 +403,10 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
 
       {/* Complaint Modal */}
       {activeComplaintOrder && (
-        <div role="dialog" aria-modal="true" aria-label="Khiếu nại đơn hàng" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <StoreDialog label="Khiếu nại đơn hàng" onClose={() => setActiveComplaintOrder(null)}>
           <form
             onSubmit={handleSubmitComplaint}
-            className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-xl"
+            className="space-y-3"
           >
             <h2 className="text-sm font-extrabold">{supplementId ? "Bổ sung mã giao dịch" : "Gửi khiếu nại đơn hàng"}</h2>
             <p className="text-[11px] text-slate-500">
@@ -418,7 +419,7 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
               rows={3}
               value={complaintText}
               onChange={(e) => setComplaintText(e.target.value)}
-              placeholder="Mô tả vấn đề bạn gặp phải..."
+              aria-label="Mô tả vấn đề" placeholder="Mô tả vấn đề bạn gặp phải..."
               className="w-full rounded-xl border border-slate-300 p-2.5 text-xs outline-none focus:border-[#fe2c55]"
             />}
             <input
@@ -426,7 +427,7 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
               maxLength={128}
               value={receiptRef}
               onChange={(e) => setReceiptRef(e.target.value)}
-              placeholder="Mã biên lai tham chiếu (tùy chọn, VD: RCPT-MOCK-01)"
+              aria-label="Mã biên lai tham chiếu" placeholder="Mã biên lai tham chiếu (tùy chọn, VD: RCPT-MOCK-01)"
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none"
             />
             <div className="flex justify-end gap-2">
@@ -440,21 +441,21 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
               <button
                 type="submit"
                 disabled={pending}
-                className="rounded-xl bg-[#fe2c55] px-4 py-2 text-xs font-bold text-white"
+                className="rounded-xl bg-[var(--fs-action)] px-4 py-2 text-xs font-bold text-white"
               >
                 {supplementId ? "Lưu mã giao dịch" : "Gửi khiếu nại"}
               </button>
             </div>
           </form>
-        </div>
+        </StoreDialog>
       )}
 
       {/* Refund Request Modal */}
       {activeRefundOrder && (
-        <div role="dialog" aria-modal="true" aria-label="Yêu cầu hoàn tiền" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <StoreDialog label="Yêu cầu hoàn tiền" onClose={() => setActiveRefundOrder(null)}>
           <form
             onSubmit={handleSubmitRefund}
-            className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-xl"
+            className="space-y-3"
           >
             <h2 className="text-sm font-extrabold">
               Yêu cầu hoàn tiền ({activeRefundOrder.order_code})
@@ -474,7 +475,7 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
               min={1} step={1} max={activeRefundOrder.payment?.refundable_remaining_vnd ?? 0}
               value={refundAmount}
               onChange={(e) => setRefundAmount(e.target.value)}
-              placeholder="Số tiền yêu cầu hoàn (VND)"
+              aria-label="Số tiền yêu cầu hoàn (VND)" placeholder="Số tiền yêu cầu hoàn (VND)"
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none"
             />
             <input
@@ -482,7 +483,7 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
               minLength={3} maxLength={500}
               value={refundReason}
               onChange={(e) => setRefundReason(e.target.value)}
-              placeholder="Lý do hoàn tiền..."
+              aria-label="Lý do hoàn tiền" placeholder="Lý do hoàn tiền..."
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none"
             />
             <div className="flex justify-end gap-2">
@@ -496,13 +497,13 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
               <button
                 type="submit"
                 disabled={pending}
-                className="rounded-xl bg-[#fe2c55] px-4 py-2 text-xs font-bold text-white"
+                className="rounded-xl bg-[var(--fs-action)] px-4 py-2 text-xs font-bold text-white"
               >
                 Gửi yêu cầu hoàn tiền
               </button>
             </div>
           </form>
-        </div>
+        </StoreDialog>
       )}
     </StoreShell>
   );

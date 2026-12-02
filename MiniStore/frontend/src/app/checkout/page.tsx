@@ -264,10 +264,10 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
         method.available && ["STRIPE_SANDBOX", "ZALOPAY_SANDBOX"].includes(method.id)
       )}
     >
-      <h1 className="mb-4 text-lg font-extrabold text-slate-900">Thanh toán đơn hàng</h1>
+      <h1 className="fs-heading mb-4">Thanh toán đơn hàng</h1>
 
       {error && (
-        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+        <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
           {error}
         </div>
       )}
@@ -287,7 +287,7 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
             </div>
             <div className="text-right">
               <p className="text-xs text-slate-500">Tổng thanh toán xác thực</p>
-              <p className="text-xl font-black text-[#fe2c55]">
+              <p className="text-xl font-black text-[var(--fs-action)]">
                 {formatVnd(createdOrder.total_vnd)}
               </p>
             </div>
@@ -345,7 +345,7 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
                   type="button"
                   disabled={paying}
                   onClick={() => void handleSimulateMockPayment("SUCCEEDED")}
-                  className="rounded-xl bg-[#fe2c55] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#e02047] disabled:bg-slate-300"
+                  className="rounded-xl bg-[var(--fs-action)] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#e02047] disabled:bg-slate-300"
                 >
                   ✓ Thanh toán thành công (SUCCEEDED)
                 </button>
@@ -392,9 +392,9 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
       ) : existingOrderId !== null || pendingKey ? (
         <Link href="/orders" className="text-sm font-bold text-blue-700">Mở lịch sử đơn hàng</Link>
       ) : (
-        <form onSubmit={handleCreateOrder} className="grid gap-4 lg:grid-cols-3">
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-2">
-            <h2 className="text-sm font-extrabold text-slate-900">Thông tin nhận hàng</h2>
+        <form onSubmit={handleCreateOrder} className="fs-order-grid">
+          <div className="fs-card fs-checkout-form space-y-4 p-5">
+            <h2 className="text-base font-bold text-slate-900">Thông tin nhận hàng</h2>
             {customer && (
               <button type="button" className="text-xs font-bold text-blue-700" onClick={() => {
                 setRecipientName(customer.display_name);
@@ -448,7 +448,7 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
             </label>
 
             <div className="border-t border-slate-100 pt-4">
-              <h2 className="text-sm font-extrabold text-slate-900">Phương thức thanh toán</h2>
+              <h2 className="text-base font-bold text-slate-900">Phương thức thanh toán</h2>
               <div className="mt-2.5 space-y-2">
                 {paymentMethods.map((pm) => {
                   const selected = paymentMethod === pm.id;
@@ -498,8 +498,8 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
             </div>
           </div>
 
-          <aside className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
-            <h2 className="text-sm font-extrabold text-slate-900">Tóm tắt đơn hàng</h2>
+          <aside className="fs-card fs-order-summary space-y-3 p-5">
+            <h2 className="text-base font-bold text-slate-900">Tóm tắt đơn hàng</h2>
             {liveSessionId && <p className="text-xs text-slate-600">Mua từ phiên LIVE</p>}
             {cart?.voucher_error && <p role="alert" className="text-xs text-rose-700">{cart.voucher_error}</p>}
             {cart ? (
@@ -528,7 +528,7 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
                   </div>
                   <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-black text-slate-900">
                     <span>Tổng cộng</span>
-                    <span className="text-[#fe2c55]">{formatVnd(cart.total_vnd)}</span>
+                    <span className="text-[var(--fs-action)]">{formatVnd(cart.total_vnd)}</span>
                   </div>
                 </div>
               </div>
@@ -537,7 +537,7 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
             <button
               type="submit"
               disabled={!canSubmit}
-              className="w-full rounded-xl bg-[#fe2c55] py-3 text-sm font-extrabold text-white hover:bg-[#e02047] disabled:bg-slate-300"
+              className="w-full rounded-xl bg-[var(--fs-action)] py-3 text-sm font-extrabold text-white hover:bg-[#e02047] disabled:bg-slate-300"
             >
               {submitting ? "Đang tạo đơn..." : "Đặt hàng ngay"}
             </button>

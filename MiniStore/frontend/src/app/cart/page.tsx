@@ -107,7 +107,7 @@ function CartWorkspace() {
 
   return (
     <StoreShell cartCount={cartCount}>
-      <h1 className="mb-4 text-lg font-extrabold text-slate-900">Giỏ hàng của bạn</h1>
+      <h1 className="fs-heading mb-4">Giỏ hàng của bạn</h1>
 
       {error && (
         <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
@@ -129,18 +129,18 @@ function CartWorkspace() {
           <p className="text-sm text-slate-600">Giỏ hàng đang trống.</p>
           <Link
             href="/"
-            className="mt-4 inline-block rounded-xl bg-[#fe2c55] px-5 py-2.5 text-xs font-bold text-white"
+            className="mt-4 inline-block rounded-xl bg-[var(--fs-action)] px-5 py-2.5 text-xs font-bold text-white"
           >
             Khám phá sản phẩm ngay
           </Link>
         </div>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-3">
-          <div className="space-y-3 lg:col-span-2">
+        <div className="fs-order-grid">
+          <div className="space-y-3">
             {cart.items.map((item) => (
               <div
                 key={item.variant_id}
-                className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3.5"
+                className="fs-card flex min-w-0 items-center gap-3 p-3.5"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -151,7 +151,7 @@ function CartWorkspace() {
                 <div className="min-w-0 flex-1">
                   <Link
                     href={`/products/${item.product_id}`}
-                    className="line-clamp-1 text-sm font-bold text-slate-900 hover:text-[#fe2c55]"
+                    className="line-clamp-1 text-sm font-bold text-slate-900 hover:text-[var(--fs-action)]"
                   >
                     {item.product_title}
                   </Link>
@@ -159,11 +159,11 @@ function CartWorkspace() {
                     {item.variant_title} · Kho: {item.available_qty}
                   </p>
                   <div className="mt-1 flex items-baseline gap-2">
-                    <span className="text-sm font-extrabold text-[#fe2c55]">
+                    <span className="text-sm font-extrabold text-[var(--fs-action)]">
                       {formatVnd(item.unit_price_vnd)}
                     </span>
                     {item.is_flash_sale_price && (
-                      <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-[#fe2c55]">
+                      <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-[var(--fs-action)]">
                         Giá Flash Sale
                       </span>
                     )}
@@ -208,7 +208,7 @@ function CartWorkspace() {
             ))}
           </div>
 
-          <aside className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
+          <aside className="fs-card fs-order-summary space-y-4 p-4">
             <h2 className="text-sm font-extrabold text-slate-900">Mã giảm giá (Voucher)</h2>
             <div className="flex gap-2">
               <input
@@ -272,7 +272,7 @@ function CartWorkspace() {
               </div>
               <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-black text-slate-900">
                 <span>Tổng thanh toán</span>
-                <span className="text-[#fe2c55]">{formatVnd(cart.total_vnd)}</span>
+                <span className="text-[var(--fs-action)]">{formatVnd(cart.total_vnd)}</span>
               </div>
             </div>
 
@@ -280,7 +280,7 @@ function CartWorkspace() {
               <p role="status" className="text-center text-xs">Kiểm tra số lượng và voucher trước khi thanh toán.</p>
             ) : <Link
               href="/checkout"
-              className="block w-full rounded-xl bg-[#fe2c55] py-3 text-center text-sm font-extrabold text-white hover:bg-[#e02047]"
+              className="block w-full rounded-xl bg-[var(--fs-action)] py-3 text-center text-sm font-extrabold text-white hover:bg-[#e02047]"
             >
               Tiến hành thanh toán →
             </Link>}

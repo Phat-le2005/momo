@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { StoreShell } from "@/components/StoreShell";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CommerceApiError, commerceFetch, getStoredCustomerToken, paymentCheckoutUrl, subscribeCustomerSession, type PaymentDTO } from "@/lib/commerce-api";
@@ -109,8 +110,9 @@ function HostedStatusPanel({ path, expectedProvider, token }: {
     ? paymentCheckoutUrl(details.payment) : null;
 
   return (
-    <main className="mx-auto max-w-xl space-y-5 px-6 py-12 text-slate-900">
-      <h1 className="text-2xl font-black">Trạng thái thanh toán Sandbox</h1>
+    <StoreShell hostedSandbox>
+    <section className="fs-card fs-payment-card space-y-4">
+      <h1 className="fs-heading">Trạng thái thanh toán Sandbox</h1>
       <p className="text-sm text-slate-600">
         {shared
           ? "ZaloPay Shared Sandbox · chỉ dùng thẻ test. FinShop đối soát qua Query. Callback không được hỗ trợ."
@@ -141,12 +143,13 @@ function HostedStatusPanel({ path, expectedProvider, token }: {
       )}
       {redirect && <a href={redirect}>Mở phiên thanh toán</a>}
       {canResume && (
-        <button type="button" className="rounded-lg bg-slate-900 px-4 py-2 text-white" onClick={() => void resume()} disabled={resuming}>
+        <button type="button" className="rounded-lg bg-[var(--fs-action)] px-4 py-2 font-semibold text-white" onClick={() => void resume()} disabled={resuming}>
           Tiếp tục phiên hiện tại
         </button>
       )}
-      <div><Link href="/orders" className="text-blue-700 underline">Xem đơn hàng</Link></div>
-    </main>
+      <div><Link href="/orders" className="fs-quiet-link">Xem đơn hàng</Link></div>
+    </section>
+    </StoreShell>
   );
 }
 

@@ -739,7 +739,7 @@ async function scopeProof(page) {
 }
 
 async function run() {
-  assert.match(process.env.UW01_PROJECT ?? "", /^finresolve-uw01-candidate(?:-final|-workflow)?$/);
+  assert.match(process.env.UW01_PROJECT ?? "", /^finresolve-(?:uw01-candidate(?:-final|-workflow)?|ux01-candidate(?:-workflow)?)$/);
   assert.ok(process.env.UW01_OPERATOR_TOKEN && process.env.UW01_MERCHANT_PASSWORD);
   browser = await chromium.launch();
   api = await request.newContext();

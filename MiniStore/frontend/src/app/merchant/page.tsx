@@ -50,6 +50,14 @@ const SIDEBAR_TABS: Array<{ key: TabKey; label: string }> = [
   { key: "live", label: "Phiên LIVE" },
   { key: "events", label: "Nhật ký & Outbox" },
 ];
+const MERCHANT_GROUPS: { label: string; tabs: TabKey[] }[] = [
+  { label: "Theo dõi", tabs: ["overview"] },
+  { label: "Bán hàng", tabs: ["orders", "products", "inventory"] },
+  { label: "LIVE và ưu đãi", tabs: ["live", "vouchers"] },
+  { label: "Tài chính và hỗ trợ", tabs: ["payments", "refunds"] },
+  { label: "Hệ thống", tabs: ["events"] },
+];
+
 
 type DataKey = Exclude<TabKey, "inventory"> | "complaints";
 type DataStatus = "loading" | "refreshing" | "ready" | "stale" | "error";
@@ -385,17 +393,15 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
   }
 
   return (
-    <div className="min-h-screen bg-[#f4f5f7] text-[#161823]">
-      <header className="border-b border-slate-200 bg-white px-6 py-3.5">
+    <div className="fs-merchant">
+      <header className="fs-merchant-header">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#161823] text-xs font-black text-white">
               MC
             </span>
             <div>
-              <h1 className="text-base font-extrabold">
-                FinShop LIVE — Kênh Người Bán (Merchant Center)
-              </h1>
+              <p className="fs-merchant-brand">FinShop · Kênh Người Bán</p>
               <p className="text-[11px] text-slate-500">
                 Quản trị viên: <strong>{operatorId || "merchant_owner"}</strong> ·{" "}
                 {overview?.source_mode === "SHARED_SANDBOX"
@@ -422,38 +428,31 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-7xl gap-5 px-4 py-5 lg:grid-cols-[230px_1fr]">
-        <aside className="rounded-2xl border border-slate-200 bg-white p-2.5">
-          <nav className="space-y-1">
-            {SIDEBAR_TABS.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setTab(item.key)}
-                className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-bold transition ${
-                  tab === item.key
-                    ? "bg-[#fe2c55] text-white"
-                    : "text-slate-700 hover:bg-slate-100"
-                }`}
-              >
-                <span>{item.label}</span>
-                {item.key === "orders" &&
-                  overview &&
-                  overview.reconciliation_required_count > 0 && (
-                    <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-900">
-                      {overview.reconciliation_required_count}
-                    </span>
-                  )}
-              </button>
-            ))}
+      <div className="fs-merchant-frame">
+        <aside className="fs-merchant-rail">
+          <nav aria-label="Điều hướng kênh người bán" className="fs-merchant-nav">
+            {MERCHANT_GROUPS.map(group => <section key={group.label} className="fs-merchant-nav-group">
+              <h2>{group.label}</h2>
+              {group.tabs.map(key => {
+                const item = SIDEBAR_TABS.find(entry => entry.key === key)!;
+                return <button key={key} type="button" onClick={() => setTab(key)} aria-current={tab === key ? "page" : undefined}>
+                  <span>{item.label}</span>
+                  {key === "orders" && !!overview?.reconciliation_required_count &&
+                    <span className="fs-order-count">{overview.reconciliation_required_count}</span>}
+                </button>;
+              })}
+            </section>)}
           </nav>
         </aside>
 
-        <main className="space-y-4">
-          <button type="button" className="rounded-xl border bg-white px-3 py-2 text-xs font-semibold"
-            onClick={() => void Promise.all(activeSections.map((key) => loadSection(key, merchantToken)))}>
-            Tải lại mục này
-          </button>
+        <main className="fs-merchant-content space-y-4">
+          <header className="fs-merchant-page-heading">
+            <h1 className="fs-heading">{SIDEBAR_TABS.find(item => item.key === tab)?.label}</h1>
+            <button type="button" className="fs-quiet-link"
+              onClick={() => void Promise.all(activeSections.map((key) => loadSection(key, merchantToken)))}>
+              Tải lại mục này
+            </button>
+          </header>
           {partialRead && <p role="alert" className="text-xs text-rose-700">
             Chưa tải lại được một phần dữ liệu. Nếu thấy dữ liệu cũ, hãy tải lại trước khi thao tác.
           </p>}
@@ -466,33 +465,28 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
 
           {tab === "overview" && overview && (
             <div className="space-y-4">
-              <p className="text-xs text-slate-500">{overview.metrics_note_vi}</p>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <p className="fs-caption">{overview.metrics_note_vi}</p>
+              <dl className="fs-merchant-facts">
                 {[
-                  {
-                    label: "Doanh thu test đã xác nhận",
-                    value: formatVnd(overview.confirmed_revenue_vnd),
-                  },
-                  { label: "Tổng số đơn hàng", value: String(overview.order_count) },
-                  { label: "Đơn cần đối soát", value: String(overview.reconciliation_required_count) },
-                  { label: "Đơn chờ đóng gói / giao", value: String(overview.pending_fulfillment) },
-                  { label: "Thanh toán đang chờ", value: String(overview.pending_payments) },
-                  { label: "Yêu cầu hoàn tiền chờ duyệt", value: String(overview.refund_requests) },
-                  { label: "Khiếu nại đang mở", value: String(overview.open_complaints) },
-                  {
-                    label: "Outbox chờ / Dead-letter",
-                    value: `${overview.outbox_pending_count} / ${overview.outbox_dead_letter_count}`,
-                  },
-                ].map((m) => (
-                  <div
-                    key={m.label}
-                    className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"
-                  >
-                    <p className="text-[11px] font-semibold text-slate-500">{m.label}</p>
-                    <p className="mt-1.5 text-xl font-black text-slate-900">{m.value}</p>
-                  </div>
-                ))}
-              </div>
+                  ["Doanh thu test đã xác nhận", formatVnd(overview.confirmed_revenue_vnd)],
+                  ["Tổng số đơn hàng", overview.order_count],
+                  ["Thanh toán đang chờ", overview.pending_payments],
+                  ["Outbox chờ / Dead-letter", String(overview.outbox_pending_count) + " / " + overview.outbox_dead_letter_count],
+                ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+              </dl>
+              <section className="fs-merchant-queue">
+                <h2>Việc cần xử lý</h2>
+                <ul>{([
+                  ["Đơn chờ đóng gói / giao", overview.pending_fulfillment, "orders"],
+                  ["Đơn cần đối soát", overview.reconciliation_required_count, "orders"],
+                  ["Yêu cầu hoàn tiền chờ duyệt", overview.refund_requests, "refunds"],
+                  ["Khiếu nại đang mở", overview.open_complaints, "refunds"],
+                ] as const).map(([label, count, target]) => <li key={label}>
+                  <button type="button" onClick={() => setTab(target)}>
+                    <span>{label}</span><strong>{count}</strong><span aria-hidden="true">→</span>
+                  </button>
+                </li>)}</ul>
+              </section>
             </div>
           )}
 
@@ -550,7 +544,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
               </form>
 
               <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-                <table className="w-full text-left text-xs">
+                <table className="fs-merchant-table w-full text-left">
                   <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
                     <tr>
                       <th className="p-3">Sản phẩm</th>
@@ -738,7 +732,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
 
           {showPanel && tab === "inventory" && (
             <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-              <table className="w-full text-left text-xs">
+              <table className="fs-merchant-table w-full text-left">
                 <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
                   <tr>
                     <th className="p-3">SKU</th>
@@ -822,7 +816,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                 </button>
               </div>
               <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-                <table className="w-full text-left text-xs">
+                <table className="fs-merchant-table w-full text-left">
                   <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
                     <tr>
                       <th className="p-3">Cổng / Môi trường</th>

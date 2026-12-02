@@ -20,26 +20,36 @@ function formatAmount(amount: number | null): string {
 }
 
 export default function ExperienceReportsPage() {
-  const { sessionToken, worldEpoch, overview, incidentSummary } = useExperienceSession();
+  const session = useExperienceSession();
+  return <Reports key={JSON.stringify([session.sessionToken, session.worldEpoch])} session={session} />;
+}
+
+function Reports({ session }: { session: ReturnType<typeof useExperienceSession> }) {
+  const { sessionToken, overview, incidentSummary } = session;
   const [impact, setImpact] = useState<ExperienceGuardianImpactResponse | null>(null);
+  const [impactError, setImpactError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
     if (!sessionToken) return;
     const controller = new AbortController();
     getExperienceGuardianImpact(sessionToken, controller.signal)
-      .then((res) => setImpact(res))
-      .catch(() => {
-        // non-blocking
-      });
+      .then(res => {
+        if (!controller.signal.aborted) {
+          setImpact(res);
+          setImpactError(false);
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setImpactError(true); });
     return () => controller.abort();
-  }, [sessionToken, worldEpoch, overview?.updated_at]);
+  }, [sessionToken, overview?.updated_at, refresh]);
 
   const byCategory = incidentSummary?.counts.by_category ?? {};
   const catEntries = Object.entries(byCategory);
 
   return (
     <div className="space-y-6">
-      <section className="rounded-3xl border border-[#DBEAFE] bg-white p-6 shadow-xs">
+      <section className="fr-panel fr-panel-pad">
         <h2 className="text-base font-bold text-[#0B1739]">
           Báo cáo hiệu quả bảo vệ AI Guardian (Dữ liệu xác định trong phiên)
         </h2>
@@ -48,34 +58,36 @@ export default function ExperienceReportsPage() {
           dịch thành số tiền tiết kiệm nếu chưa có bằng chứng định lượng.
         </p>
 
-        <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {impactError && <p role="alert" className="mt-3 flex flex-wrap items-center gap-3 text-sm text-red-800">
+          {impact ? "Chưa đọc lại được báo cáo. Đang hiển thị lần đọc trước." : "Chưa đọc được báo cáo."}
+          <button type="button" className="fr-button" onClick={() => setRefresh(n => n + 1)}>Đọc lại báo cáo</button>
+        </p>}
+        {!impact && !impactError && <p role="status" className="fr-explainer mt-3">Đang đọc báo cáo trong phiên…</p>}
+        <dl className="fr-panel fr-facts mt-5">
           {[
-            { label: "Sự cố đã phát hiện", val: impact?.counts.detected ?? 0 },
-            { label: "Đã kiểm chứng phục hồi", val: impact?.counts.verified_recovered ?? 0 },
-            { label: "Chuyển nhân viên hỗ trợ", val: impact?.counts.escalated_to_human ?? 0 },
+            { label: "Sự cố đã phát hiện", val: impact?.counts.detected ?? "—" },
+            { label: "Đã kiểm chứng phục hồi", val: impact?.counts.verified_recovered ?? "—" },
+            { label: "Chuyển nhân viên hỗ trợ", val: impact?.counts.escalated_to_human ?? "—" },
             {
               label: "Thời gian phục hồi trung vị",
               val: formatDurationMs(impact?.resolution_latency_ms.median_ms ?? null),
             },
           ].map((k) => (
-            <div key={k.label} className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
-              <p className="text-xs text-[#64748B]">{k.label}</p>
-              <p className="mt-1 tabular-nums text-xl font-bold text-[#0B1739]">{k.val}</p>
-            </div>
+            <div key={k.label}><dt>{k.label}</dt><dd>{k.val}</dd></div>
           ))}
-        </div>
+        </dl>
 
         <div className="mt-4 grid gap-4 sm:grid-cols-2 text-xs">
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
             <p className="text-[#64748B]">Lệnh chưa xác định kết quả (Uncertainty Guard)</p>
             <p className="mt-1 tabular-nums text-lg font-bold text-[#DC2626]">
-              {impact?.counts.uncertain_outcome ?? 0} lệnh
+              {impact?.counts.uncertain_outcome ?? "—"} lệnh
             </p>
           </div>
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
             <p className="text-[#64748B]">Hành động bị Policy Engine chặn</p>
             <p className="mt-1 tabular-nums text-lg font-bold text-[#0B1739]">
-              {impact?.counts.policy_denied_actions ?? 0} hành động
+              {impact?.counts.policy_denied_actions ?? "—"} hành động
             </p>
           </div>
         </div>
@@ -117,10 +129,10 @@ export default function ExperienceReportsPage() {
         )}
       </section>
 
-      <section className="rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-xs">
+      <section className="fr-panel fr-panel-pad">
         <h3 className="text-sm font-bold text-[#0B1739]">Phân bố sự cố theo nhóm nghiệp vụ</h3>
         {catEntries.length === 0 ? (
-          <p className="mt-3 text-xs text-[#64748B]">Chưa có sự cố nào được ghi nhận trong phiên.</p>
+          <p className="mt-3 text-xs text-[#64748B]">{incidentSummary ? "Chưa có sự cố nào được ghi nhận trong phiên." : "Chưa đọc được phân bố sự cố."}</p>
         ) : (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-left text-xs">

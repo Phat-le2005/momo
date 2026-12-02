@@ -190,6 +190,8 @@ export default function IncidentDetailPage() {
         </span>
       </nav>
 
+      {!anom && <h1 className="fr-technical-page-heading">Hồ sơ sự cố</h1>}
+
       {loading && !data && (
         <div className="space-y-4" aria-busy="true">
           <div className="h-28 animate-pulse rounded-3xl bg-white" />
@@ -229,7 +231,7 @@ export default function IncidentDetailPage() {
       {anom && data && (
         <>
           {/* Sticky-style Executive Incident Header (NO big Case ID on primary actions) */}
-          <section className="rounded-3xl border border-[#DBEAFE] bg-white p-6 shadow-xs">
+          <section className="fr-panel fr-panel-pad">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -243,9 +245,9 @@ export default function IncidentDetailPage() {
                     {inc?.execution_state_vi ?? inc?.lifecycle_state_vi ?? anom.lifecycle_state}
                   </span>
                 </div>
-                <h2 className="mt-2.5 text-xl font-bold text-[#0B1739]">
+                <h1 className="fr-technical-page-heading mt-2 leading-snug">
                   {inc?.title_vi ?? labelAnomalyType(anom.anomaly_type)}
-                </h2>
+                </h1>
                 <p className="mt-1 text-xs text-[#64748B]">
                   Phát hiện lúc {formatViDateTime(anom.first_observed_at)} · Cập nhật gần nhất{" "}
                   {formatViDateTime(anom.last_observed_at)}
@@ -264,8 +266,8 @@ export default function IncidentDetailPage() {
                 )}
               </div>
 
-              <div className="flex shrink-0 flex-wrap gap-2">
-                {caseId && <Link href={"/cases?case=" + encodeURIComponent(caseId)}
+              <div className="flex w-full min-w-0 flex-wrap gap-2 xl:w-auto">
+                {caseId && <Link href={"/cases?" + new URLSearchParams({case: caseId, incident: incidentId})}
                   className="rounded-xl border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-semibold text-[#334155] hover:bg-[#F8FAFC]">
                   Mở hồ sơ Case
                 </Link>}
@@ -294,7 +296,7 @@ export default function IncidentDetailPage() {
             <div
               role="tablist"
               aria-label="Các mục hồ sơ sự cố"
-              className="mt-5 flex flex-wrap gap-1 border-t border-[#F1F5F9] pt-4"
+              className="fr-tabstrip mt-4"
             >
               {TABS.map((t) => (
                 <button
@@ -302,12 +304,18 @@ export default function IncidentDetailPage() {
                   type="button"
                   role="tab"
                   aria-selected={activeTab === t.id}
+                  tabIndex={activeTab === t.id ? 0 : -1}
                   onClick={() => setTab(t.id)}
-                  className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
-                    activeTab === t.id
-                      ? "bg-[#0B1739] text-white"
-                      : "text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0B1739]"
-                  }`}
+                  onKeyDown={event => {
+                    const index = TABS.findIndex(tab => tab.id === t.id);
+                    const target = event.key === "Home" ? 0 : event.key === "End" ? TABS.length - 1
+                      : event.key === "ArrowRight" ? (index + 1) % TABS.length
+                      : event.key === "ArrowLeft" ? (index + TABS.length - 1) % TABS.length : -1;
+                    if (target === -1) return;
+                    event.preventDefault();
+                    setTab(TABS[target].id);
+                    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus();
+                  }}
                 >
                   {t.label}
                 </button>
@@ -328,7 +336,7 @@ export default function IncidentDetailPage() {
                 </section>
               )}
 
-              <section className="rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+              <section className="fr-panel fr-panel-pad">
                 <h3 className="text-sm font-bold text-[#0B1739]">Điều gì đang sai?</h3>
                 <p className="mt-1 text-xs leading-relaxed text-[#475569]">
                   {inc?.summary_vi ?? humanizeAnomalyRationale(anom.rationale, anom.anomaly_type)}
@@ -343,7 +351,7 @@ export default function IncidentDetailPage() {
               </section>
 
               <div className="grid gap-4 md:grid-cols-2">
-                <section className="rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+                <section className="fr-panel fr-panel-pad">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#64748B]">
                     Mức độ ảnh hưởng
                   </h3>
@@ -355,7 +363,7 @@ export default function IncidentDetailPage() {
                   </p>
                 </section>
 
-                <section className="rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+                <section className="fr-panel fr-panel-pad">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#64748B]">
                     Nguyên nhân gốc
                   </h3>
@@ -378,7 +386,7 @@ export default function IncidentDetailPage() {
                 <p className="mt-1 text-xs opacity-90">{execBanner.detail}</p>
               </section>
 
-              <section className="rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+              <section className="fr-panel fr-panel-pad">
                 <h3 className="text-sm font-bold text-[#0B1739]">
                   Diễn biến điều tra thực tế ({data.timeline.length})
                 </h3>
@@ -408,7 +416,7 @@ export default function IncidentDetailPage() {
           {/* TAB 3: BẰNG CHỨNG */}
           {activeTab === "evidence" && (
             <div className="space-y-4">
-              <section className="rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+              <section className="fr-panel fr-panel-pad">
                 <h3 className="mb-3 text-sm font-bold text-[#0B1739]">
                   Dữ liệu đối chiếu xác thực
                 </h3>
@@ -419,7 +427,7 @@ export default function IncidentDetailPage() {
                 />
               </section>
 
-              <section className="rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+              <section className="fr-panel fr-panel-pad">
                 <h3 className="text-sm font-bold text-[#0B1739]">
                   Bản ghi bằng chứng từ hệ thống nguồn ({data.evidences.length})
                 </h3>
@@ -460,7 +468,7 @@ export default function IncidentDetailPage() {
           {/* TAB 4: XỬ LÝ & KẾT QUẢ */}
           {activeTab === "resolution" && (
             <div className="space-y-4">
-              <section className="rounded-3xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
+              <section className="fr-panel fr-panel-pad">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-[#0B1739]">
                     Hành động khắc phục có kiểm soát ({data.recovery_commands.length})

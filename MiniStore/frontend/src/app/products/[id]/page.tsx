@@ -111,7 +111,7 @@ function ProductDetail({ id }: { id: string }) {
   return (
     <StoreShell cartCount={cartCount}>
       <div className="mb-3">
-        <Link href="/" className="text-xs font-semibold text-slate-600 hover:text-[#fe2c55]">
+        <Link href="/" className="text-xs font-semibold text-slate-600 hover:text-[var(--fs-action)]">
           ← Quay lại Trang chủ
         </Link>
       </div>
@@ -138,7 +138,7 @@ function ProductDetail({ id }: { id: string }) {
                 className="h-full w-full object-cover"
               />
               {activeVariant.is_flash_sale && (
-                <span className="absolute left-3 top-3 rounded-lg bg-[#fe2c55] px-2.5 py-1 text-xs font-bold text-white">
+                <span className="absolute left-3 top-3 rounded-lg bg-[var(--fs-action)] px-2.5 py-1 text-xs font-bold text-white">
                   ⚡ FLASH SALE LIVE
                 </span>
               )}
@@ -153,10 +153,10 @@ function ProductDetail({ id }: { id: string }) {
               <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
                 {product.category}
               </span>
-              <h1 className="mt-2 text-xl font-extrabold text-slate-900">{product.title}</h1>
+              <h1 className="fs-heading mt-2">{product.title}</h1>
 
               <div className="mt-3 flex items-baseline gap-2">
-                <span className="text-2xl font-black text-[#fe2c55]">
+                <span className="text-2xl font-black text-[var(--fs-action)]">
                   {formatVnd(activeVariant.effective_price_vnd)}
                 </span>
                 {activeVariant.compare_at_price_vnd && (
@@ -169,7 +169,7 @@ function ProductDetail({ id }: { id: string }) {
                     activeVariant.compare_at_price_vnd,
                     activeVariant.effective_price_vnd,
                   ) && (
-                    <span className="rounded bg-rose-50 px-1.5 py-0.5 text-xs font-bold text-[#fe2c55]">
+                    <span className="rounded bg-rose-50 px-1.5 py-0.5 text-xs font-bold text-[var(--fs-action)]">
                       {formatDiscountBadge(
                         activeVariant.compare_at_price_vnd,
                         activeVariant.effective_price_vnd,
@@ -198,7 +198,7 @@ function ProductDetail({ id }: { id: string }) {
                         }}
                         className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                           active
-                            ? "border-[#fe2c55] bg-rose-50 text-[#fe2c55]"
+                            ? "border-[#fe2c55] bg-rose-50 text-[var(--fs-action)]"
                             : "border-slate-200 bg-white text-slate-800 hover:border-slate-400"
                         }`}
                       >
@@ -265,7 +265,7 @@ function ProductDetail({ id }: { id: string }) {
                 type="button"
                 disabled={pending || !canBuy}
                 onClick={() => void handleAddToCart()}
-                className="flex-1 rounded-xl border-2 border-[#fe2c55] bg-white py-3 text-sm font-bold text-[#fe2c55] hover:bg-rose-50 disabled:opacity-40"
+                className="flex-1 rounded-xl border-2 border-[#fe2c55] bg-white py-3 text-sm font-bold text-[var(--fs-action)] hover:bg-rose-50 disabled:opacity-40"
               >
                 Thêm vào giỏ
               </button>
@@ -273,7 +273,7 @@ function ProductDetail({ id }: { id: string }) {
                 type="button"
                 disabled={pending || !canBuy}
                 onClick={handleBuyNow}
-                className="flex-1 rounded-xl bg-[#fe2c55] py-3 text-sm font-bold text-white hover:bg-[#e02047] disabled:bg-slate-300"
+                className="flex-1 rounded-xl bg-[var(--fs-action)] py-3 text-sm font-bold text-white hover:bg-[#e02047] disabled:bg-slate-300"
               >
                 {activeVariant.available_qty > 0 ? "Mua ngay" : "Hết hàng"}
               </button>

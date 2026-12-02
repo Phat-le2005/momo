@@ -151,8 +151,11 @@ function ShopHome() {
         }}>Tải lại cửa hàng</button>
       </div>}
 
-      {/* Search Bar */}
-      <form
+      <header className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="fs-heading">Cửa hàng FinShop</h1>
+        <Link href="#danh-muc-san-pham" className="fs-quiet-link">Xem sản phẩm</Link>
+      </header>
+      <form role="search" aria-label="Tìm sản phẩm"
         onSubmit={(e) => {
           e.preventDefault();
           void runFilter(selectedCategory, searchText);
@@ -161,14 +164,15 @@ function ShopHome() {
       >
         <input
           type="search"
+          aria-label="Tên sản phẩm"
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
           placeholder="Tìm áo khoác UV, tai nghe ANC, serum B5, cà phê..."
-          className="w-full bg-transparent px-2 py-1.5 text-sm outline-none"
+          className="min-w-0 w-full rounded-lg bg-transparent px-2 py-1.5 text-sm"
         />
         <button
           type="submit"
-          className="shrink-0 rounded-xl bg-[#fe2c55] px-4 py-2 text-xs font-bold text-white hover:bg-[#e02047]"
+          className="shrink-0 rounded-xl bg-[var(--fs-action)] px-4 py-2 text-xs font-bold text-white hover:bg-[#e02047]"
         >
           Tìm kiếm
         </button>
@@ -176,11 +180,11 @@ function ShopHome() {
 
       {/* Live Shopping Entry Banner */}
       {liveSession && (
-        <section className="mb-5 overflow-hidden rounded-2xl bg-[#161823] p-4 text-white sm:p-5">
+        <section className="fs-live-highlight mb-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="max-w-xl">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#fe2c55] px-2.5 py-0.5 text-[11px] font-bold">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--fs-action)] px-2.5 py-0.5 text-[11px] font-bold">
                   ● LIVE MÔ PHỎNG
                 </span>
                 <span className="text-xs text-slate-300">
@@ -188,12 +192,12 @@ function ShopHome() {
                   {liveSession.session_orders_count} đơn thực tế
                 </span>
               </div>
-              <h1 className="mt-2 text-lg font-extrabold sm:text-xl">{liveSession.title}</h1>
+              <h2 className="mt-2 text-lg font-bold sm:text-xl">{liveSession.title}</h2>
               <p className="mt-1 text-xs text-slate-300">{liveSession.media_label_vi}</p>
             </div>
             <Link
               href="/live"
-              className="rounded-xl bg-[#fe2c55] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#e02047]"
+              className="rounded-xl bg-[var(--fs-action)] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#e02047]"
             >
               Vào xem LIVE & Săn Deal →
             </Link>
@@ -203,15 +207,15 @@ function ShopHome() {
 
       {/* Flash Sale Section */}
       {liveSession && liveSession.products.length > 0 && (
-        <section className="mb-6 rounded-2xl border border-rose-100 bg-white p-4 shadow-xs">
+        <section className="fs-card mb-5 p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="text-base font-extrabold text-[#fe2c55]">⚡ FLASH SALE</span>
+              <span className="text-base font-extrabold text-[var(--fs-action)]">Ưu đãi trong LIVE</span>
               <span className="rounded-lg bg-[#161823] px-2 py-0.5 font-mono text-xs font-bold text-white">
                 {formatCountdown(liveSession.products[0]?.flash_sale_ends_at, nowMs)}
               </span>
             </div>
-            <Link href="/live" className="text-xs font-semibold text-[#fe2c55] hover:underline">
+            <Link href="/live" className="text-xs font-semibold text-[var(--fs-action)] hover:underline">
               Xem tất cả trong LIVE →
             </Link>
           </div>
@@ -232,7 +236,7 @@ function ShopHome() {
                         className="h-full w-full object-cover"
                       />
                       {badge && (
-                        <span className="absolute left-1.5 top-1.5 rounded-md bg-[#fe2c55] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        <span className="absolute left-1.5 top-1.5 rounded-md bg-[var(--fs-action)] px-1.5 py-0.5 text-[10px] font-bold text-white">
                           {badge}
                         </span>
                       )}
@@ -242,7 +246,7 @@ function ShopHome() {
                     </p>
                   </Link>
                   <div className="mt-2">
-                    <p className="text-sm font-extrabold text-[#fe2c55]">
+                    <p className="text-sm font-extrabold text-[var(--fs-action)]">
                       {formatVnd(lp.effective_price_vnd)}
                     </p>
                     <p className="text-[11px] text-slate-400 line-through">
@@ -256,7 +260,7 @@ function ShopHome() {
                       type="button"
                       disabled={lp.available_qty <= 0}
                       onClick={() => void quickAddToCart(lp.variant_id, liveSession.id)}
-                      className="mt-2 w-full rounded-lg bg-[#fe2c55] py-1.5 text-xs font-bold text-white hover:bg-[#e02047] disabled:bg-slate-300"
+                      className="mt-2 w-full rounded-lg bg-[var(--fs-action)] py-1.5 text-xs font-bold text-white hover:bg-[#e02047] disabled:bg-slate-300"
                     >
                       {lp.available_qty > 0 ? "Thêm giá LIVE" : "Hết hàng"}
                     </button>
@@ -276,6 +280,7 @@ function ShopHome() {
             <button
               key={cat}
               type="button"
+              aria-pressed={active}
               onClick={() => void runFilter(cat, searchText)}
               className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                 active
@@ -290,7 +295,7 @@ function ShopHome() {
       </div>
 
       {/* Product Feed */}
-      <section className="mb-8">
+      <section className="mb-8" id="danh-muc-san-pham">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-base font-extrabold text-slate-900">
             {selectedCategory === "Tất cả" ? "Sản phẩm nổi bật (Dữ liệu Test)" : selectedCategory}
@@ -330,7 +335,7 @@ function ShopHome() {
                         className="h-full w-full object-cover"
                       />
                       {badge && (
-                        <span className="absolute left-2 top-2 rounded-md bg-[#fe2c55] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        <span className="absolute left-2 top-2 rounded-md bg-[var(--fs-action)] px-1.5 py-0.5 text-[10px] font-bold text-white">
                           {badge}
                         </span>
                       )}
@@ -348,7 +353,7 @@ function ShopHome() {
 
                   <div className="mt-3">
                     <div className="flex items-baseline gap-1.5">
-                      <span className="text-base font-extrabold text-[#fe2c55]">
+                      <span className="text-base font-extrabold text-[var(--fs-action)]">
                         {formatVnd(prod.min_price_vnd)}
                       </span>
                       {firstVar?.compare_at_price_vnd && (
@@ -366,13 +371,13 @@ function ShopHome() {
                           type="button"
                           disabled={firstVar.available_qty <= 0}
                           onClick={() => void quickAddToCart(firstVar.id)}
-                          className="flex-1 rounded-xl border border-slate-300 bg-white py-1.5 text-xs font-bold text-slate-800 hover:border-[#fe2c55] hover:text-[#fe2c55] disabled:opacity-40"
+                          className="flex-1 rounded-xl border border-slate-300 bg-white py-1.5 text-xs font-bold text-slate-800 hover:border-[#fe2c55] hover:text-[var(--fs-action)] disabled:opacity-40"
                         >
                           + Giỏ
                         </button>
                         <Link
                           href={`/products/${prod.id}`}
-                          className="flex-1 rounded-xl bg-[#fe2c55] py-1.5 text-center text-xs font-bold text-white hover:bg-[#e02047]"
+                          className="flex-1 rounded-xl bg-[var(--fs-action)] py-1.5 text-center text-xs font-bold text-white hover:bg-[#e02047]"
                         >
                           Mua ngay
                         </Link>
@@ -410,7 +415,7 @@ function ShopHome() {
                 />
                 <div className="min-w-0">
                   <p className="line-clamp-1 text-xs font-bold text-slate-900">{p.title}</p>
-                  <p className="mt-0.5 text-xs font-extrabold text-[#fe2c55]">
+                  <p className="mt-0.5 text-xs font-extrabold text-[var(--fs-action)]">
                     {formatVnd(p.min_price_vnd)}
                   </p>
                   <p className="text-[10px] text-slate-500">Kho: {p.total_available_qty}</p>

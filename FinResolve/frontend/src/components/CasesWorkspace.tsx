@@ -35,11 +35,11 @@ function CasesRoute() {
   const state = useDemoSession({ existingOnly: linkedCase !== null });
   const { session } = state;
   return <ScopedCasesWorkspace key={JSON.stringify([session?.session_id, session?.token, session?.world_epoch])}
-    state={state} linkedCase={linkedCase} />;
+    state={state} linkedCase={linkedCase} incidentId={params.get("incident")} />;
 }
 
-function ScopedCasesWorkspace({ state, linkedCase }: {
-  state: ReturnType<typeof useDemoSession>; linkedCase: string | null;
+function ScopedCasesWorkspace({ state, linkedCase, incidentId }: {
+  state: ReturnType<typeof useDemoSession>; linkedCase: string | null; incidentId: string | null;
 }) {
   const { session, loading, error: sessionError, reload } = state;
   const readOnly = session?.workspace_role === "READ_ONLY_PREVIEW";
@@ -427,8 +427,11 @@ function ScopedCasesWorkspace({ state, linkedCase }: {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-5">
+      {incidentId && linkedCase && <Link className="fr-link text-sm" href={"/experience/incidents/" + encodeURIComponent(incidentId) + "?tab=investigation"}>
+        ← Quay lại hồ sơ sự cố
+      </Link>}
+      <div className="fr-page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="mb-2">
             <MockBadge compact />
@@ -481,7 +484,7 @@ function ScopedCasesWorkspace({ state, linkedCase }: {
         </p>
       )}
       <div className="grid gap-5 lg:grid-cols-[310px_minmax(0,1fr)]">
-        <aside className="space-y-3">
+        <aside className="fr-panel fr-panel-pad min-w-0 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="font-semibold">Case của phiên{listReady ? " (" + allCases.length + ")" : ""}</h2>
             <Link href="/demo" className="text-xs text-indigo-700 underline">
