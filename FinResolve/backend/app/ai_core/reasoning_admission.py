@@ -366,11 +366,30 @@ def assess_resolution(
                     "VALIDATED_DIAGNOSTIC_HANDOFF",
                     (requested[0],),
                 )
-        # Otherwise, if unresolved evidence remains AND unexplored authorized read capabilities exist:
-        unresolved_problem = hard_block or any(
-            o.state in {"UNAVAILABLE", "CONFLICT", "MISSING"} for o in assessment.obligations
+        # Only admit generalized reasoning for RESOLVABLE conflicts/ambiguities — NEVER for
+        # already-proven business violations (NO_VERIFIED_SUCCESS, MERCHANT_MISMATCH, refund cap/hold).
+        proven_violation_reasons = {
+            "NO_VERIFIED_SUCCESS",
+            "MERCHANT_MISMATCH",
+            "REFUND_EXCEEDS_REMAINING_CAP",
+            "REFUND_PENDING_IN_FLIGHT",
+            "REFUND_REQUEST_KEY_CONFLICT",
+            "REFUND_UNKNOWN_OUTCOME",
+        }
+        has_proven_violation = any(
+            o.reason_code in proven_violation_reasons for o in assessment.obligations
         )
-        if unresolved_problem and unexplored and read_capacity:
+        resolvable_conflict = (
+            not has_proven_violation
+            and (
+                hard_block
+                or any(
+                    o.predicate == "delivery_event" and o.state == "UNAVAILABLE"
+                    for o in assessment.obligations
+                )
+            )
+        )
+        if resolvable_conflict and unexplored and read_capacity:
             gen_tasks = [
                 (name, t) for name, t in children.items() if name.startswith("generalized_reason_r")
             ]

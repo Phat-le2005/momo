@@ -503,6 +503,7 @@ class CurrentProductRuntimeAdapter:
         allow_unmapped_discovery: bool = False,
         allow_key_only: bool = False,
         end_to_end_mode: bool = False,
+        gemini_enabled: bool = True,
     ) -> None:
         self.provider_mode = provider_mode
         self.live_gateway = live_gateway
@@ -516,6 +517,7 @@ class CurrentProductRuntimeAdapter:
         self.allow_unmapped_discovery = allow_unmapped_discovery
         self.allow_key_only = allow_key_only
         self.end_to_end_mode = end_to_end_mode
+        self.gemini_enabled = gemini_enabled
         self.runtime_audit = audit_current_finresolve_runtime()
         self._disposable_db: DisposablePostgresDB | None = None
 
@@ -619,6 +621,10 @@ class CurrentProductRuntimeAdapter:
         t_start: float,
     ) -> CurrentProductExecutionResult:
         _configure_env_for_disposable_db(disp_db.db_url)
+        if not self.gemini_enabled:
+            os.environ["GEMINI_GATEWAY_ENABLED"] = "false"
+            os.environ["MODEL_MODE"] = "RULE_BASED"
+            os.environ["GEMINI_GATEWAY_ENV_POOL"] = "false"
         if self.provider_mode == "LIVE_FREE_ONLY":
             # Live mode MUST NEVER inject synthetic project 300001 or gemini-test-fast (Prompt 18.7.2 Section 3)
             os.environ.pop("GEMINI_GATEWAY_PROJECT_POLICIES", None)
