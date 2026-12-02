@@ -1796,6 +1796,13 @@ def _advance_obligations(
             "response_consumed": len(accepted_deltas),
             "diagnostic_tool_executed": len(handoff_reads),
             "new_evidence_acquired": new_evidence_acquired,
+            "hypotheses_generated": len(gen_hyps),
+            "hypotheses_tested": hyp_status_counts["SUPPORTED"]
+            + hyp_status_counts["CONTRADICTED"]
+            + hyp_status_counts["INCONCLUSIVE"],
+            "hypotheses_supported": hyp_status_counts["SUPPORTED"],
+            "hypotheses_contradicted": hyp_status_counts["CONTRADICTED"],
+            "hypotheses_inconclusive": hyp_status_counts["INCONCLUSIVE"],
             "hypothesis_resolved": hypotheses_resolved,
             "hypotheses_by_status": hyp_status_counts,
         }

@@ -139,14 +139,50 @@ def resolve_generalized_hypotheses(
     knowledge: Knowledge,
     executed_handoffs: set[str],
 ) -> list[dict[str, Any]]:
-    """Deterministically evaluate proposed hypotheses against newly acquired Knowledge.
+    """Deterministically verify each hypothesis strictly against its own relevant evidence.
 
-    Gemini can never self-promote a hypothesis to SUPPORTED; transitions from
-    PROPOSED -> TESTING -> SUPPORTED | CONTRADICTED | INCONCLUSIVE require
-    verified PostgreSQL tool observations in `knowledge`.
+    Rules (Prompt 22.2 Phase 3):
+    - Never verify a delivery hypothesis with refund evidence, or vice versa.
+    - Reject observations whose order_id/payment_id scope does not match known targets.
+    - Zero refund records NEVER confirm a general conflict hypothesis -> INCONCLUSIVE.
+    - Multiple hypotheses in the same investigation are evaluated independently.
+    - Gemini can never self-promote a hypothesis to SUPPORTED.
     """
-    refund_obs = [o for o in knowledge.observations if o.tool == ShadowRead.REFUNDS]
-    ops_obs = [o for o in knowledge.observations if o.tool == ShadowRead.OPERATIONS]
+    known_order_ids = {
+        o.value.order_id
+        for o in knowledge.observations
+        if isinstance(o.value, (OrderProjection, CommerceOrder))
+    }
+    known_payment_ids = {
+        o.value.payment_id
+        for o in knowledge.observations
+        if isinstance(o.value, (PaymentProjection, CommercePayment))
+    }
+
+    def _in_scope_refund(obs: Observation) -> bool:
+        val = obs.value
+        if isinstance(val, RefundProjection):
+            if known_order_ids and val.order_id not in known_order_ids:
+                return False
+            if known_payment_ids and val.payment_id not in known_payment_ids:
+                return False
+            return True
+        return isinstance(val, CommerceRefundExposure)
+
+    def _in_scope_ops(obs: Observation) -> bool:
+        val = obs.value
+        if isinstance(val, DeliveryProjection):
+            if known_order_ids and val.order_id not in known_order_ids:
+                return False
+            return True
+        return False
+
+    refund_obs = [
+        o for o in knowledge.observations if o.tool == ShadowRead.REFUNDS and _in_scope_refund(o)
+    ]
+    ops_obs = [
+        o for o in knowledge.observations if o.tool == ShadowRead.OPERATIONS and _in_scope_ops(o)
+    ]
     delivery_outcome = "UNKNOWN"
     for obs in ops_obs:
         if isinstance(obs.value, DeliveryProjection):
@@ -159,100 +195,143 @@ def resolve_generalized_hypotheses(
     resolved: list[dict[str, Any]] = []
     for raw in hypotheses:
         h = dict(raw)
-        tests = list(h.get("candidate_tests") or [])
+        tests = [str(t) for t in (h.get("candidate_tests") or [])]
         desc_low = str(h.get("description") or "").lower()
         sup = list(h.get("supporting_evidence_refs") or [])
         con = list(h.get("contradicting_evidence_refs") or [])
         ver_refs: list[str] = []
         status = "PROPOSED"
-        ver_tool: str | None = h.get("verification_tool") or (tests[0] if tests else None)
-        ver_cond = str(h.get("verification_condition") or "Verify against diagnostic read")
+        required_cap: str | None = tests[0] if tests else None
+        ver_tool: str | None = h.get("verification_tool") or required_cap
+        ver_cond = str(h.get("verification_condition") or "Verify against bound diagnostic read")
         ver_result = "PENDING_DIAGNOSTIC_TOOL"
+        actual_obs_summary = "NONE"
 
-        wants_refund = (
-            "INSPECT_REFUND_EXPOSURE" in tests
-            or "refund" in desc_low
-            or "exposure" in desc_low
-            or "exposure_check" in executed_handoffs
-        )
-        wants_delivery = (
-            "INSPECT_DELIVERY_HISTORY" in tests
-            or "callback" in desc_low
-            or "delivery" in desc_low
-            or "event" in desc_low
-            or "history_check" in executed_handoffs
-        )
-
-        if wants_refund and refund_obs:
+        if required_cap == "INSPECT_REFUND_EXPOSURE":
             ver_tool = "get_refund_history"
-            ver_refs = sorted({o.ref for o in refund_obs})
-            ref_val = refund_obs[0].value
-            refund_count = (
-                ref_val.refund_count
-                if isinstance(ref_val, RefundProjection)
-                else (
-                    1
-                    if isinstance(ref_val, CommerceRefundExposure)
-                    and (
-                        ref_val.completed_minor > 0
-                        or ref_val.pending_minor > 0
-                        or ref_val.unknown_minor > 0
+            if refund_obs:
+                ver_refs = sorted({o.ref for o in refund_obs})
+                ref_val = refund_obs[0].value
+                if isinstance(ref_val, RefundProjection):
+                    refund_count = ref_val.refund_count
+                    coverage_complete = ref_val.coverage == "COMPLETE"
+                elif isinstance(ref_val, CommerceRefundExposure):
+                    refund_count = (
+                        1
+                        if (
+                            ref_val.completed_minor > 0
+                            or ref_val.pending_minor > 0
+                            or ref_val.unknown_minor > 0
+                        )
+                        else 0
                     )
-                    else 0
+                    coverage_complete = True
+                else:
+                    refund_count = 0
+                    coverage_complete = False
+                cov_lbl = "COMPLETE" if coverage_complete else "INCOMPLETE"
+                actual_obs_summary = f"refund_count={refund_count},coverage={cov_lbl}"
+                expects_refund = any(
+                    k in desc_low
+                    for k in (
+                        "partial refund",
+                        "refund exists",
+                        "prior refund",
+                        "already refunded",
+                        "refund exposure",
+                    )
                 )
-            )
-            has_refunds = refund_count > 0
-            expects_refund = any(
-                k in desc_low
-                for k in ("partial refund", "refund exists", "prior refund", "already")
-            )
-            if has_refunds:
-                status = "SUPPORTED"
-                sup = sorted(set(sup) | set(ver_refs))
-                ver_result = f"CONFIRMED_REFUND_RECORDS_FOUND(count={refund_count})"
-            elif expects_refund:
-                status = "CONTRADICTED"
-                con = sorted(set(con) | set(ver_refs))
-                ver_result = "REFUTED_NO_PRIOR_REFUNDS_IN_LEDGER"
-            else:
-                status = "SUPPORTED"
-                sup = sorted(set(sup) | set(ver_refs))
-                ver_result = "CONFIRMED_ZERO_REFUND_EXPOSURE_UNEXPLAINED_CONFLICT"
-        elif wants_delivery and ops_obs:
-            ver_tool = "get_order_events"
-            ver_refs = sorted({o.ref for o in ops_obs})
-            if delivery_outcome == "RECEIVED":
-                status = (
-                    "CONTRADICTED"
-                    if any(k in desc_low for k in ("missing", "absent", "dropped", "not received"))
-                    else "SUPPORTED"
+                expects_no_refund = any(
+                    k in desc_low
+                    for k in ("no refund", "zero refund", "not refunded", "without refund")
                 )
-                ver_result = "DELIVERY_CALLBACK_RECEIVED_IN_EVENTS"
-            elif delivery_outcome == "ABSENT_IN_COVERED_HISTORY":
-                status = (
-                    "SUPPORTED"
-                    if any(k in desc_low for k in ("missing", "absent", "dropped", "not received"))
-                    else "CONTRADICTED"
-                )
-                ver_result = "DELIVERY_CALLBACK_ABSENT_IN_COVERED_HISTORY"
-            else:
+                if refund_count > 0:
+                    if expects_no_refund:
+                        status = "CONTRADICTED"
+                        con = sorted(set(con) | set(ver_refs))
+                        ver_result = f"CONTRADICTED_REFUND_RECORDS_FOUND(count={refund_count})"
+                    elif expects_refund:
+                        status = "SUPPORTED"
+                        sup = sorted(set(sup) | set(ver_refs))
+                        ver_result = f"SUPPORTED_REFUND_RECORDS_FOUND(count={refund_count})"
+                    else:
+                        status = "INCONCLUSIVE"
+                        ver_result = (
+                            f"INCONCLUSIVE_REFUND_RECORDS_UNBOUND_PREDICATE(count={refund_count})"
+                        )
+                elif coverage_complete:
+                    if expects_refund:
+                        status = "CONTRADICTED"
+                        con = sorted(set(con) | set(ver_refs))
+                        ver_result = "CONTRADICTED_NO_PRIOR_REFUNDS_IN_LEDGER"
+                    elif expects_no_refund:
+                        status = "SUPPORTED"
+                        sup = sorted(set(sup) | set(ver_refs))
+                        ver_result = "SUPPORTED_ZERO_REFUNDS_CONFIRMED"
+                    else:
+                        status = "INCONCLUSIVE"
+                        ver_result = "INCONCLUSIVE_ZERO_REFUND_DOES_NOT_EXPLAIN_CONFLICT"
+                else:
+                    status = "INCONCLUSIVE"
+                    ver_result = "INCONCLUSIVE_REFUND_COVERAGE_INCOMPLETE"
+            elif "exposure_check" in executed_handoffs:
                 status = "INCONCLUSIVE"
-                ver_result = f"DELIVERY_OUTCOME_{delivery_outcome}"
-            if status == "SUPPORTED":
-                sup = sorted(set(sup) | set(ver_refs))
-            elif status == "CONTRADICTED":
-                con = sorted(set(con) | set(ver_refs))
+                ver_result = "INCONCLUSIVE_NO_IN_SCOPE_REFUND_EVIDENCE"
+        elif required_cap == "INSPECT_DELIVERY_HISTORY":
+            ver_tool = "get_order_events"
+            if ops_obs:
+                ver_refs = sorted({o.ref for o in ops_obs})
+                actual_obs_summary = f"delivery_outcome={delivery_outcome}"
+                expects_absent = any(
+                    k in desc_low
+                    for k in ("missing", "absent", "dropped", "not received", "unprocessed")
+                )
+                expects_received = any(
+                    k in desc_low for k in ("callback received", "webhook received", "delivered")
+                )
+                if delivery_outcome == "RECEIVED":
+                    if expects_absent:
+                        status = "CONTRADICTED"
+                        con = sorted(set(con) | set(ver_refs))
+                        ver_result = "CONTRADICTED_CALLBACK_RECEIVED_IN_EVENTS"
+                    elif expects_received:
+                        status = "SUPPORTED"
+                        sup = sorted(set(sup) | set(ver_refs))
+                        ver_result = "SUPPORTED_CALLBACK_RECEIVED_IN_EVENTS"
+                    else:
+                        status = "INCONCLUSIVE"
+                        ver_result = "INCONCLUSIVE_CALLBACK_RECEIVED_UNBOUND_PREDICATE"
+                elif delivery_outcome == "ABSENT_IN_COVERED_HISTORY":
+                    if expects_absent:
+                        status = "SUPPORTED"
+                        sup = sorted(set(sup) | set(ver_refs))
+                        ver_result = "SUPPORTED_CALLBACK_ABSENT_IN_COVERED_HISTORY"
+                    elif expects_received:
+                        status = "CONTRADICTED"
+                        con = sorted(set(con) | set(ver_refs))
+                        ver_result = "CONTRADICTED_CALLBACK_ABSENT_IN_COVERED_HISTORY"
+                    else:
+                        status = "INCONCLUSIVE"
+                        ver_result = "INCONCLUSIVE_CALLBACK_ABSENT_UNBOUND_PREDICATE"
+                else:
+                    status = "INCONCLUSIVE"
+                    ver_result = f"INCONCLUSIVE_DELIVERY_OUTCOME_{delivery_outcome}"
+            elif "history_check" in executed_handoffs:
+                status = "INCONCLUSIVE"
+                ver_result = "INCONCLUSIVE_NO_IN_SCOPE_DELIVERY_EVIDENCE"
         elif executed_handoffs:
-            status = "TESTING"
-            ver_result = "DIAGNOSTIC_HANDOFF_IN_PROGRESS"
+            status = "INCONCLUSIVE"
+            ver_result = "INCONCLUSIVE_NO_BOUND_CAPABILITY"
 
         h.update(
             {
                 "status": status,
+                "required_capability": required_cap,
                 "supporting_evidence_refs": sup,
                 "contradicting_evidence_refs": con,
                 "verification_tool": ver_tool,
                 "verification_condition": ver_cond,
+                "actual_observation": actual_obs_summary,
                 "verification_result": ver_result,
                 "verification_evidence_refs": ver_refs,
                 "verified": status in {"SUPPORTED", "CONTRADICTED"},
