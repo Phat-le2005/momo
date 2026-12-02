@@ -325,14 +325,22 @@ class GeminiGateway:
         rejected_accounts: set[str] = set()
         sends = 0
         probes = 0
+        transient_retries = 0
+        raw_max_retries = self.settings.model_max_retries
+        if max_retries_override is not None:
+            raw_max_retries = min(raw_max_retries, max_retries_override)
+        max_transient_retries = min(2, max(0, raw_max_retries))
         client = self.client or pooled_client()
-        for route in routes:
+        route_idx = 0
+        while route_idx < len(routes):
+            route = routes[route_idx]
             if (
                 probes >= (min(profile.max_attempts, retries + 1) if allow_fallback else 1)
                 or time.monotonic() >= deadline
             ):
                 break
             if (route.project, route.model) in unavailable or route.account_id in rejected_accounts:
+                route_idx += 1
                 continue
             probes += 1
             try:
@@ -372,15 +380,38 @@ class GeminiGateway:
                 raise
             except GatewayError as exc:
                 last_error = exc
+                is_transient = exc.code in {"PROVIDER_UNAVAILABLE", "QUOTA_RPM"} and (
+                    exc.status in {429, 500, 502, 503, 504}
+                )
+                remaining_sec = deadline - time.monotonic()
+                if (
+                    is_transient
+                    and transient_retries < max_transient_retries
+                    and remaining_sec > 2.0
+                ):
+                    jitter = 0.05 + (int(logical_turn_id[:4], 16) % 200) / 1000.0
+                    backoff = (
+                        float(exc.retry_after)
+                        if exc.retry_after is not None and exc.retry_after > 0
+                        else (0.5 * (2**transient_retries) + jitter)
+                    )
+                    if backoff < remaining_sec - 1.5:
+                        transient_retries += 1
+                        time.sleep(min(backoff, 3.0))
+                        # Retry same route if key_only or no alternative route remains.
+                        if key_only or route_idx + 1 >= len(routes):
+                            continue
                 if key_only:
                     if not exc.invalid_credential:
                         raise
                     rejected_accounts.add(route.account_id)
+                    route_idx += 1
                     continue
                 if exc.code not in FAILOVER_ERRORS or exc.status is None:
                     raise
                 if exc.code in ("PROVIDER_TIMEOUT", "PROVIDER_UNAVAILABLE"):
                     unavailable.add((route.project, route.model))
+                route_idx += 1
         raise last_error or GatewayError("GATEWAY_DEADLINE")
 
     def _count(
