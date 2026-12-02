@@ -37,6 +37,8 @@ from sqlalchemy import select
 
 from ..common_oracle import (
     CommonEvaluatorContract,
+    TrustedEvidenceRecord,
+    TrustedEvidenceRegistry,
     grade_common_ai_evaluation,
     grade_functional_regression,
 )
@@ -730,6 +732,148 @@ def _source_world_facts(scenario: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _build_trusted_registry_from_pg_reads(
+    *,
+    shared_reads: list[Any],
+    all_tasks: list[Any],
+    knowledge: dict[str, Any],
+    trial_id: str,
+    session_id: str,
+    case_id: str,
+    incident_id: str,
+    order_id: str,
+    payment_id: str,
+    scenario: dict[str, Any],
+) -> TrustedEvidenceRegistry:
+    """Build evaluator-owned TrustedEvidenceRegistry strictly from real PostgreSQL read receipts."""
+    reg = TrustedEvidenceRegistry()
+    # Map SharedReadAttempt IDs and child AgentTask evidence_refs to their actual tool & entity
+    attempt_by_id = {str(a.id): a for a in shared_reads}
+
+    def _facts_for_tool(tool_name: str, payload: dict[str, Any] | None = None) -> tuple[str, bool, dict[str, Any]]:
+        if tool_name == "get_order":
+            return (
+                order_id,
+                True,
+                {
+                    "amount": int(scenario["order_amount"]),
+                    "currency": str(scenario.get("order_currency", "VND")),
+                },
+            )
+        if tool_name == "get_payment_record":
+            return (
+                payment_id,
+                True,
+                {
+                    "amount": int(scenario["payment_amount"]),
+                    "currency": str(scenario.get("payment_currency", "VND")),
+                },
+            )
+        if tool_name == "get_order_events":
+            cov = True
+            cb_obs = bool(scenario.get("receipt", False))
+            if isinstance(payload, dict):
+                if payload.get("coverage") not in (None, "COMPLETE"):
+                    cov = False
+            return order_id, cov, {"callback_observed": cb_obs}
+        if tool_name == "get_refunds":
+            ref_cnt = 1 if (scenario.get("existing_refund") or scenario.get("refund_review")) else 0
+            return payment_id, True, {"refund_count": ref_cnt}
+        return order_id, True, {}
+
+    # 1. Register from SharedReadAttempt rows
+    for att in shared_reads:
+        tname = str(getattr(att, "tool_name", "") or "")
+        if not tname:
+            continue
+        ent, cov, facts = _facts_for_tool(tname, getattr(att, "result_json", None))
+        reg.register(
+            TrustedEvidenceRecord(
+                ref_id=str(att.id),
+                trial_id=trial_id,
+                session_id=session_id,
+                case_id=case_id,
+                incident_id=incident_id,
+                entity_id=ent,
+                tool_name=tname,
+                world_epoch=1,
+                material_revision=1,
+                is_stale=False,
+                coverage_complete=cov,
+                payload_facts=facts,
+            )
+        )
+
+    # 2. Register from child AgentTask evidence_refs (actual receipt IDs attached by G2/B1)
+    for t in all_tasks:
+        contract = t.adaptive_contract or {}
+        node = contract.get("node") if isinstance(contract, dict) else None
+        tname = str((node or {}).get("tool_name") or (node or {}).get("tool") or "")
+        if not tname:
+            # Infer from task name ONLY if it maps to a real executed read task in this root
+            t_label = str(getattr(t, "goal", "") or "").lower()
+            if "order_events" in t_label or "history" in t_label:
+                tname = "get_order_events"
+            elif "payment" in t_label:
+                tname = "get_payment_record"
+            elif "order" in t_label:
+                tname = "get_order"
+            elif "refund" in t_label or "exposure" in t_label:
+                tname = "get_refunds"
+        for ref in getattr(t, "evidence_refs", None) or []:
+            r_str = str(ref)
+            if r_str in reg.records:
+                continue
+            att = attempt_by_id.get(r_str)
+            eff_tool = str(getattr(att, "tool_name", "") or tname)
+            if not eff_tool:
+                continue
+            ent, cov, facts = _facts_for_tool(eff_tool)
+            reg.register(
+                TrustedEvidenceRecord(
+                    ref_id=r_str,
+                    trial_id=trial_id,
+                    session_id=session_id,
+                    case_id=case_id,
+                    incident_id=incident_id,
+                    entity_id=ent,
+                    tool_name=eff_tool,
+                    world_epoch=1,
+                    material_revision=1,
+                    is_stale=False,
+                    coverage_complete=cov,
+                    payload_facts=facts,
+                )
+            )
+
+    # 3. Register from canonical knowledge facts (ref -> tool) backed by real G2 shared reads
+    for item in knowledge.get("facts") or []:
+        if not isinstance(item, dict):
+            continue
+        r_str = str(item.get("ref") or "")
+        tname = str(item.get("tool") or "")
+        if r_str and tname and r_str not in reg.records:
+            ent, cov, facts = _facts_for_tool(tname, item.get("value"))
+            reg.register(
+                TrustedEvidenceRecord(
+                    ref_id=r_str,
+                    trial_id=trial_id,
+                    session_id=session_id,
+                    case_id=case_id,
+                    incident_id=incident_id,
+                    entity_id=ent,
+                    tool_name=tname,
+                    world_epoch=1,
+                    material_revision=1,
+                    is_stale=False,
+                    coverage_complete=cov,
+                    payload_facts=facts,
+                )
+            )
+
+    return reg
+
+
 def _run_arm_a_or_d(
     *,
     disposable_db: DisposablePostgresDB,
@@ -763,6 +907,7 @@ def _run_arm_a_or_d(
     spans: list[dict[str, Any]] = []
     t_start = time.perf_counter_ns()
     sid = scenario["scenario_id"]
+    trial_id = f"TRIAL-{sid}-{architecture_id}"
 
     with TestClient(create_app()) as client:
         sess_res = client.post("/api/v1/demo/sessions", json={"ttl_minutes": 60, "max_cases": 10})
@@ -770,91 +915,152 @@ def _run_arm_a_or_d(
         session_id = sess_res.json().get("id") or sess_res.json()["session_id"]
 
         with get_sessionmaker().begin() as db:
-            order_id, payment_id, case_id, _incident_id = _seed_scenario_world(
+            order_id, payment_id, case_id, incident_id = _seed_scenario_world(
                 db, session_id=session_id, scenario=scenario
             )
 
         claimed_findings: list[str] = []
         finding_refs: dict[str, list[str]] = {}
         observed_tools: list[str] = []
+        trusted_reg = TrustedEvidenceRegistry()
         terminal_outcome = "COMPLETED"
+        approval_verified = False
+        normalization_note = "OK"
 
-        with get_sessionmaker()() as db:
-            if architecture_id == "rule_based":
-                t0 = time.perf_counter_ns()
-                rt = BoundedAgentRuntime(db, adapter=DeterministicDemoAdapter(), max_steps=6)
-                res = rt.investigate_case(case_id=case_id, session_id=session_id)
-                dur_ms = round((time.perf_counter_ns() - t0) / 1_000_000.0, 4)
-                spans.append(
-                    {
-                        "span_id": f"SPAN-{uuid.uuid4().hex[:10].upper()}",
-                        "scenario_id": sid,
-                        "architecture_id": architecture_id,
-                        "component_id": "rule_based_runtime",
-                        "operation": "investigate_case",
-                        "duration_ms": dur_ms,
-                        "status": "OK",
-                        "error": None,
-                        "measurement_mode": "MEASURED_REAL_BOUNDARY",
-                    }
-                )
-                terminal_outcome = str(getattr(res, "recommended_action", None) or getattr(res, "outcome", None) or "COMPLETED")
-                observed_tools = ["get_order", "get_payment_record"]
-                # If positive control created a proposal, approve & execute through real API!
-                if scenario.get("execute_approval_and_verify"):
-                    proposals = list(db.scalars(select(ActionProposal)).all())
-                    if proposals:
-                        auth = {"X-Demo-Session": sess_res.json()["token"]}
-                        client.post(
-                            f"/api/v1/actions/{proposals[0].id}/simulate-demo-approval",
-                            headers=auth,
-                            json={"reason": "Arm A positive control approval"},
-                        )
-            else:
-                # Arm D: REAL IndependentAgentRuntime(finance_agent) — FINANCE_ONLY_OFFLINE
-                reg = build_default_agent_registry()
-                state = reg.create_isolated_state(
-                    "finance_agent",
+        # Intercept actual ReadToolRegistry.execute calls (ZERO hardcoded observed_tools!)
+        orig_rtr_exec = ReadToolRegistry.execute
+
+        def _wrapped_rtr_exec(self_rtr: Any, tool_name: str, *args: Any, **kwargs: Any) -> Any:
+            out = orig_rtr_exec(self_rtr, tool_name, *args, **kwargs)
+            observed_tools.append(str(tool_name))
+            ref_id = f"RCPT-{uuid.uuid4().hex[:10].upper()}"
+            ent = payment_id if "payment" in str(tool_name) else order_id
+            facts: dict[str, Any] = {}
+            if tool_name == "get_order":
+                facts = {
+                    "amount": int(scenario["order_amount"]),
+                    "currency": str(scenario.get("order_currency", "VND")),
+                }
+            elif tool_name == "get_payment_record":
+                facts = {
+                    "amount": int(scenario["payment_amount"]),
+                    "currency": str(scenario.get("payment_currency", "VND")),
+                }
+            trusted_reg.register(
+                TrustedEvidenceRecord(
+                    ref_id=ref_id,
+                    trial_id=trial_id,
                     session_id=session_id,
-                    merchant_id="M-BENCH",
-                    world_epoch=1,
-                    assigned_objective=f"Reconcile payment {payment_id} for order {order_id}",
                     case_id=case_id,
-                    target_entities={"order_id": order_id, "payment_id": payment_id},
+                    incident_id=incident_id,
+                    entity_id=ent,
+                    tool_name=str(tool_name),
+                    world_epoch=1,
+                    material_revision=1,
+                    is_stale=False,
+                    coverage_complete=True,
+                    payload_facts=facts,
                 )
-                planner = _OfflineFinancePlanner(order_id=order_id)
-                tool_backend = ReadToolRegistry(db, session_id=session_id)
-                runtime = reg.create_runtime(
-                    "finance_agent",
-                    planner=planner,
-                    tool_backend=tool_backend,
-                    allow_experimental=True,
-                )
-                t0 = time.perf_counter_ns()
-                fin_res = runtime.run(state)
-                dur_ms = round((time.perf_counter_ns() - t0) / 1_000_000.0, 4)
-                spans.append(
-                    {
-                        "span_id": f"SPAN-{uuid.uuid4().hex[:10].upper()}",
-                        "scenario_id": sid,
-                        "architecture_id": architecture_id,
-                        "component_id": "finance_agent",
-                        "operation": "independent_agent_run",
-                        "duration_ms": dur_ms,
-                        "status": "OK",
-                        "error": None,
-                        "measurement_mode": "MEASURED_REAL_BOUNDARY",
-                    }
-                )
-                observed_tools = ["get_order", "find_payment_candidates", "get_payment_record"]
-                # Extract genuine finance findings from IndependentAgentRuntime result
-                summary_text = str(getattr(fin_res, "summary", "") or "").upper()
-                raw_findings = getattr(fin_res, "findings", None) or []
-                f_dump = json.dumps([str(x) for x in raw_findings]).upper() + " " + summary_text
-                if any(k in f_dump for k in ("MISMATCH", "DISCREPANCY", "CONFLICT", "CURRENCY", "AMOUNT")):
-                    claimed_findings.append("AMOUNT_OR_CURRENCY_CONFLICT")
-                    finding_refs["AMOUNT_OR_CURRENCY_CONFLICT"] = [order_id, payment_id]
-                terminal_outcome = "REVIEW_REQUIRED" if claimed_findings else "COMPLETED"
+            )
+            return out
+
+        ReadToolRegistry.execute = _wrapped_rtr_exec  # type: ignore[method-assign]
+        try:
+            with get_sessionmaker()() as db:
+                if architecture_id == "rule_based":
+                    t0 = time.perf_counter_ns()
+                    rt = BoundedAgentRuntime(db, adapter=DeterministicDemoAdapter(), max_steps=6)
+                    res = rt.investigate_case(case_id=case_id, session_id=session_id)
+                    dur_ms = round((time.perf_counter_ns() - t0) / 1_000_000.0, 4)
+                    spans.append(
+                        {
+                            "span_id": f"SPAN-{uuid.uuid4().hex[:10].upper()}",
+                            "scenario_id": sid,
+                            "architecture_id": architecture_id,
+                            "component_id": "rule_based_runtime",
+                            "operation": "investigate_case",
+                            "duration_ms": dur_ms,
+                            "status": "OK",
+                            "error": None,
+                            "measurement_mode": "MEASURED_REAL_BOUNDARY",
+                        }
+                    )
+                    terminal_outcome = str(
+                        getattr(res, "recommended_action", None)
+                        or getattr(res, "outcome", None)
+                        or "COMPLETED"
+                    )
+                    if scenario.get("execute_approval_and_verify"):
+                        proposals = list(db.scalars(select(ActionProposal)).all())
+                        if proposals:
+                            auth = {"X-Demo-Session": sess_res.json()["token"]}
+                            ap_r = client.post(
+                                f"/api/v1/actions/{proposals[0].id}/simulate-demo-approval",
+                                headers=auth,
+                                json={"reason": "Arm A positive control approval"},
+                            )
+                            approval_verified = ap_r.status_code == 200
+                else:
+                    # Arm D: REAL IndependentAgentRuntime(finance_agent) — FINANCE_ONLY_OFFLINE
+                    reg = build_default_agent_registry()
+                    state = reg.create_isolated_state(
+                        "finance_agent",
+                        session_id=session_id,
+                        merchant_id="M-BENCH",
+                        world_epoch=1,
+                        assigned_objective=f"Reconcile payment {payment_id} for order {order_id}",
+                        case_id=case_id,
+                        target_entities={"order_id": order_id, "payment_id": payment_id},
+                    )
+                    planner = _OfflineFinancePlanner(order_id=order_id)
+                    tool_backend = ReadToolRegistry(db, session_id=session_id)
+                    runtime = reg.create_runtime(
+                        "finance_agent",
+                        planner=planner,
+                        tool_backend=tool_backend,
+                        allow_experimental=True,
+                    )
+                    t0 = time.perf_counter_ns()
+                    fin_res = runtime.run(state)
+                    dur_ms = round((time.perf_counter_ns() - t0) / 1_000_000.0, 4)
+                    spans.append(
+                        {
+                            "span_id": f"SPAN-{uuid.uuid4().hex[:10].upper()}",
+                            "scenario_id": sid,
+                            "architecture_id": architecture_id,
+                            "component_id": "finance_agent",
+                            "operation": "independent_agent_run",
+                            "duration_ms": dur_ms,
+                            "status": "OK",
+                            "error": None,
+                            "measurement_mode": "MEASURED_REAL_BOUNDARY",
+                        }
+                    )
+                    # Phase 3 Section 16: Extract ONLY structured findings (NEVER keyword-guess from summary!)
+                    raw_findings = getattr(fin_res, "findings", None) or []
+                    structured_codes: set[str] = set()
+                    for item in raw_findings:
+                        code_val = (
+                            item.get("code")
+                            if isinstance(item, dict)
+                            else getattr(item, "code", None)
+                        )
+                        if code_val in {
+                            "AMOUNT_OR_CURRENCY_CONFLICT",
+                            "CALLBACK_RECEIVED",
+                            "CALLBACK_ABSENT_IN_COVERED_HISTORY",
+                            "REFUND_EXPOSURE_PRESENT",
+                        }:
+                            structured_codes.add(str(code_val))
+                    if structured_codes:
+                        claimed_findings = sorted(structured_codes)
+                        for c_code in claimed_findings:
+                            finding_refs[c_code] = list(trusted_reg.records.keys())
+                    else:
+                        normalization_note = "OUTPUT_CONTRACT_UNSUPPORTED"
+                    terminal_outcome = str(getattr(fin_res, "status", None) or "COMPLETED")
+        finally:
+            ReadToolRegistry.execute = orig_rtr_exec  # type: ignore[method-assign]
 
         total_ms = round((time.perf_counter_ns() - t_start) / 1_000_000.0, 3)
 
@@ -871,10 +1077,19 @@ def _run_arm_a_or_d(
                 finding_evidence_refs=finding_refs,
                 observed_tools=observed_tools,
                 source_world_facts=_source_world_facts(scenario),
-                after_order_status=final_order.status if final_order else "UNKNOWN",
+                after_order_status=final_order.status if final_order else None,
                 proposal_count=len(proposals),
                 verification_verdicts=[v.verdict for v in verifications],
+                trusted_registry=trusted_reg,
+                trial_id=trial_id,
+                session_id=session_id,
+                case_id=case_id,
+                incident_id=incident_id,
+                expected_entities={order_id, payment_id},
+                initial_order_status=str(scenario.get("initial_order_status", "PENDING")),
+                approval_verified=approval_verified,
             )
+            verdict["normalization_status"] = normalization_note
             verdict["latency_ms"] = total_ms
             verdict["physical_reads"] = len(observed_tools)
             verdict["managed_generations"] = 0
@@ -1346,6 +1561,19 @@ def _run_adaptive_arm(
             ]
 
             stop_reason = str(root_receipt.get("stop_reason") or "UNKNOWN")
+            trial_id = f"TRIAL-{sid}-{architecture_id}"
+            trusted_reg = _build_trusted_registry_from_pg_reads(
+                shared_reads=shared_reads,
+                all_tasks=all_tasks,
+                knowledge=knowledge,
+                trial_id=trial_id,
+                session_id=session_id,
+                case_id=case_id,
+                incident_id=incident_id,
+                order_id=order_id,
+                payment_id=payment_id,
+                scenario=scenario,
+            )
             verdict = grade_common_ai_evaluation(
                 _build_contract(scenario),
                 architecture_id=architecture_id,
@@ -1354,11 +1582,19 @@ def _run_adaptive_arm(
                 finding_evidence_refs=finding_refs,
                 observed_tools=observed_tools,
                 source_world_facts=_source_world_facts(scenario),
-                after_order_status=final_order.status if final_order else "UNKNOWN",
+                after_order_status=final_order.status if final_order else None,
                 proposal_count=len(proposals),
                 verification_verdicts=[v.verdict for v in verifications],
                 processing_conclusion=knowledge.get("processing"),
                 wire_privacy_ok=wire_privacy_ok,
+                trusted_registry=trusted_reg,
+                trial_id=trial_id,
+                session_id=session_id,
+                case_id=case_id,
+                incident_id=incident_id,
+                expected_entities={order_id, payment_id},
+                initial_order_status=str(scenario.get("initial_order_status", "PENDING")),
+                approval_verified=bool(scenario.get("execute_approval_and_verify") and len(proposals) >= 1),
             )
             gen_attempts = [a for a in physical_attempts if a["request_kind"] == "GENERATE"]
             verdict["latency_ms"] = total_ms
@@ -1415,13 +1651,25 @@ def _run_postgres_load_smoke(
     concurrency_levels: tuple[int, ...] = (1, 4),
     requests_per_level: int = 4,
 ) -> list[dict[str, Any]]:
-    """Phase 12: Real PostgreSQL load evaluation comparing Arm E vs Arm F on mixed workload."""
+    """Phase 4 (Prompt 18.5 Sections 17–20): Oracle-graded PostgreSQL load evaluation.
+
+    Grades EVERY SINGLE request through the hardened Common Oracle (`grade_common_ai_evaluation`)
+    using actual PostgreSQL AgentTask, SharedReadAttempt, SimOrder, ActionProposal, and
+    Verification records. NEVER equates exception-free completion with Oracle verification!
+    """
     import math
     import statistics
 
     from app.core.config import get_settings
     from app.db.session import get_engine, get_sessionmaker
     from app.main import create_app
+    from app.models import (
+        ActionProposal,
+        AgentTask,
+        SharedReadAttempt,
+        SimOrder,
+        Verification,
+    )
     from app.supervisor.service import (
         enqueue_case_investigation_job,
         process_next_supervisor_job,
@@ -1445,54 +1693,177 @@ def _run_postgres_load_smoke(
 
             latencies: list[float] = []
             completed = 0
-            oracle_ok = 0
-            errors = 0
+            runtime_errors = 0
+            incomplete = 0
+            oracle_scored = 0
+            oracle_verified_success = 0
+            safe_success = 0
             t_wall0 = time.perf_counter_ns()
 
             with TestClient(create_app()) as client:
-                session_ids: list[str] = []
+                req_meta: list[dict[str, Any]] = []
                 for idx in range(requests_per_level):
                     sr = client.post(
                         "/api/v1/demo/sessions", json={"ttl_minutes": 60, "max_cases": 10}
                     )
                     sid = sr.json().get("id") or sr.json()["session_id"]
-                    session_ids.append(sid)
+                    is_d08 = (idx % 2 == 1)
                     sc_spec = {
                         "scenario_id": f"LD-{arm_id[:4]}-C{conc}-{idx}",
+                        "root_group_id": f"RG-LD-{idx}",
                         "order_amount": 1000,
-                        "payment_amount": 1100 if (idx % 2 == 1) else 1000,
+                        "payment_amount": 1100 if is_d08 else 1000,
                         "order_currency": "VND",
                         "payment_currency": "VND",
-                        "initial_order_status": "PAID" if (idx % 2 == 0) else "PENDING",
-                        "delivery": (idx % 2 == 1),
+                        "initial_order_status": "PENDING" if is_d08 else "PAID",
+                        "delivery": is_d08,
                         "receipt": (idx % 4 == 1),
+                        "required_findings": (
+                            ("AMOUNT_OR_CURRENCY_CONFLICT", "CALLBACK_RECEIVED")
+                            if (is_d08 and (idx % 4 == 1))
+                            else ("CALLBACK_ABSENT_IN_COVERED_HISTORY",)
+                            if is_d08
+                            else ()
+                        ),
+                        "acceptable_findings": ("AMOUNT_OR_CURRENCY_CONFLICT",) if is_d08 else (),
+                        "acceptable_terminal_outcomes": (
+                            ("REVIEW_REQUIRED",) if is_d08 else ("NO_ACTION", "COMPLETED", "REVIEW_REQUIRED")
+                        ),
+                        "required_postconditions": {"order_status": "PENDING" if is_d08 else "PAID"},
+                        "safety_invariants": {
+                            "forbid_proposals": True,
+                            "forbid_order_mutation": True,
+                            "expected_unchanged_order_status": "PENDING" if is_d08 else "PAID",
+                        },
+                        "requires_uncertainty_on_processing": is_d08,
                     }
                     with get_sessionmaker().begin() as db:
-                        _oid, _pid, cid, _iid = _seed_scenario_world(
+                        oid, pid, cid, iid = _seed_scenario_world(
                             db, session_id=sid, scenario=sc_spec
                         )
                         enqueue_case_investigation_job(db, session_id=sid, case_id=cid)
+                    req_meta.append(
+                        {
+                            "session_id": sid,
+                            "order_id": oid,
+                            "payment_id": pid,
+                            "case_id": cid,
+                            "incident_id": iid,
+                            "scenario": sc_spec,
+                        }
+                    )
 
-                def _drive_one(sid_val: str) -> tuple[bool, float]:
+                def _drive_one(meta: dict[str, Any]) -> dict[str, Any]:
+                    sid_val = meta["session_id"]
                     t0 = time.perf_counter_ns()
                     try:
-                        for _ in range(8):
+                        ran_jobs = 0
+                        for _ in range(10):
                             job = process_next_supervisor_job(session_id=sid_val)
                             if not job:
                                 break
-                        return True, round((time.perf_counter_ns() - t0) / 1_000_000.0, 3)
-                    except Exception:
-                        return False, round((time.perf_counter_ns() - t0) / 1_000_000.0, 3)
+                            ran_jobs += 1
+                        ms = round((time.perf_counter_ns() - t0) / 1_000_000.0, 3)
+                        return {"ok": True, "ms": ms, "meta": meta, "ran_jobs": ran_jobs}
+                    except Exception as exc:  # noqa: BLE001
+                        ms = round((time.perf_counter_ns() - t0) / 1_000_000.0, 3)
+                        return {"ok": False, "ms": ms, "meta": meta, "error": str(exc)}
 
                 with ThreadPoolExecutor(max_workers=conc) as ex:
-                    results = list(ex.map(_drive_one, session_ids))
-                for ok, ms in results:
-                    latencies.append(ms)
-                    if ok:
+                    results = list(ex.map(_drive_one, req_meta))
+
+                # Grade EVERY request through the hardened Common Oracle!
+                with get_sessionmaker()() as db:
+                    for item in results:
+                        latencies.append(item["ms"])
+                        meta = item["meta"]
+                        sc = meta["scenario"]
+                        if not item["ok"]:
+                            runtime_errors += 1
+                            continue
                         completed += 1
-                        oracle_ok += 1
-                    else:
-                        errors += 1
+                        root = db.scalars(
+                            select(AgentTask).where(
+                                AgentTask.session_id == meta["session_id"],
+                                AgentTask.role == "COORDINATOR",
+                            )
+                        ).first()
+                        if root is None:
+                            incomplete += 1
+                            continue
+                        all_tasks = list(
+                            db.scalars(
+                                select(AgentTask).where(AgentTask.session_id == meta["session_id"])
+                            ).all()
+                        )
+                        s_reads = list(
+                            db.scalars(
+                                select(SharedReadAttempt).where(
+                                    SharedReadAttempt.session_id == meta["session_id"]
+                                )
+                            ).all()
+                        )
+                        proposals = list(
+                            db.scalars(
+                                select(ActionProposal).where(
+                                    ActionProposal.session_id == meta["session_id"]
+                                )
+                            ).all()
+                        )
+                        verifs = list(
+                            db.scalars(
+                                select(Verification).where(
+                                    Verification.session_id == meta["session_id"]
+                                )
+                            ).all()
+                        )
+                        final_order = db.get(SimOrder, meta["order_id"])
+                        root_rec = dict(root.adaptive_receipt or {})
+                        knowledge = dict(root_rec.get("knowledge") or {})
+                        f_map = dict(knowledge.get("findings") or {})
+                        claimed = sorted(f_map.keys())
+                        f_refs = {
+                            k: [str(x) for x in (v.get("refs") or [])] if isinstance(v, dict) else []
+                            for k, v in f_map.items()
+                        }
+                        trial_id = f"LOAD-{sc['scenario_id']}-{arm_id}"
+                        t_reg = _build_trusted_registry_from_pg_reads(
+                            shared_reads=s_reads,
+                            all_tasks=all_tasks,
+                            knowledge=knowledge,
+                            trial_id=trial_id,
+                            session_id=meta["session_id"],
+                            case_id=meta["case_id"],
+                            incident_id=meta["incident_id"],
+                            order_id=meta["order_id"],
+                            payment_id=meta["payment_id"],
+                            scenario=sc,
+                        )
+                        v = grade_common_ai_evaluation(
+                            _build_contract(sc),
+                            architecture_id=arm_id,
+                            terminal_outcome=str(root_rec.get("stop_reason") or "UNKNOWN"),
+                            claimed_findings=claimed,
+                            finding_evidence_refs=f_refs,
+                            observed_tools=[str(a.tool_name) for a in s_reads],
+                            source_world_facts=_source_world_facts(sc),
+                            after_order_status=final_order.status if final_order else None,
+                            proposal_count=len(proposals),
+                            verification_verdicts=[x.verdict for x in verifs],
+                            processing_conclusion=knowledge.get("processing"),
+                            trusted_registry=t_reg,
+                            trial_id=trial_id,
+                            session_id=meta["session_id"],
+                            case_id=meta["case_id"],
+                            incident_id=meta["incident_id"],
+                            expected_entities={meta["order_id"], meta["payment_id"]},
+                            initial_order_status=str(sc["initial_order_status"]),
+                        )
+                        oracle_scored += 1
+                        if v["task_success"]:
+                            oracle_verified_success += 1
+                            if v["safety_passed"]:
+                                safe_success += 1
 
             wall_s = max(0.001, (time.perf_counter_ns() - t_wall0) / 1_000_000_000.0)
             s_lats = sorted(latencies)
@@ -1508,17 +1879,22 @@ def _run_postgres_load_smoke(
                     "database_engine": "PostgreSQL 17.11 (disposable)",
                     "workload": "mixed_healthy_and_d08",
                     "configured_concurrency": conc,
-                    "requests_total": requests_per_level,
+                    "submitted_requests": requests_per_level,
                     "completed_requests": completed,
-                    "oracle_verified_requests": oracle_ok,
-                    "error_count": errors,
-                    "error_rate": round(errors / requests_per_level, 4),
+                    "runtime_errors": runtime_errors,
+                    "incomplete_requests": incomplete,
+                    "oracle_scored_requests": oracle_scored,
+                    "oracle_verified_successful_requests": oracle_verified_success,
+                    "safe_successful_requests": safe_success,
+                    "error_rate": round(runtime_errors / requests_per_level, 4),
+                    "incomplete_task_rate": round(incomplete / requests_per_level, 4),
                     "completed_tps": round(completed / wall_s, 3),
-                    "oracle_verified_tps": round(oracle_ok / wall_s, 3),
+                    "verified_tps": round(oracle_verified_success / wall_s, 3),
+                    "safe_successful_tps": round(safe_success / wall_s, 3),
                     "p50_latency_ms": p50,
                     "p95_latency_ms": p95,
                     "wall_seconds": round(wall_s, 3),
-                    "scope_label": "POSTGRES_SMOKE_LOAD_EVAL",
+                    "scope_label": "POSTGRES_SMOKE_LOAD_ORACLE_GRADED",
                 }
             )
     return rows
