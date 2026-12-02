@@ -249,11 +249,15 @@ def test_five_architecture_arms_and_fairness_validator() -> None:
         "rule_based",
         "finance_only",
         "adaptive_ac01",
-        "adaptive_egcr",
+        "adaptive_egcr_vara",
     }
     arms = list_architecture_arms(official_only=False)
-    assert len(arms) == 6
-    assert set(TECHNICAL_ABLATION_ARMS.keys()) == {"single_agent", "single_agent_parallel"}
+    assert len(arms) == 7
+    assert set(TECHNICAL_ABLATION_ARMS.keys()) == {
+        "single_agent",
+        "single_agent_parallel",
+        "adaptive_egcr_without_vara",
+    }
     assert set(ARCHITECTURE_ARMS.keys()) == set(OFFICIAL_ARCHITECTURE_ARMS.keys()) | set(
         TECHNICAL_ABLATION_ARMS.keys()
     )
@@ -266,6 +270,7 @@ def test_five_architecture_arms_and_fairness_validator() -> None:
     assert get_architecture_arm("finance_only").execution_scope == "FINANCE_ONLY"
     assert get_architecture_arm("adaptive_ac01").status == "ADAPTIVE_COORDINATOR_DEV_READY"
     assert get_architecture_arm("adaptive_egcr").status == "EGCR_DEV_READY"
+    assert get_architecture_arm("adaptive_egcr_vara").status == "VARA_DEV_READY"
 
     from benchmark.architecture_arms import REQUIRED_FAIRNESS_MANIFEST_FIELDS
 
