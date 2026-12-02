@@ -272,7 +272,9 @@ def _run_cohort(
             "template_id": str(raw_c.get("template_id") or rec.suite),
             "variant": str(raw_c.get("variant") or ""),
             "objective": rec.objective,
-            "evaluation_mode": rr.get("evaluation_mode") or ("MODE_B_END_TO_END" if end_to_end_mode else "MODE_A_KNOWN_INCIDENT"),
+            "evaluation_mode": "PARTIALLY_IDENTIFIED_INVESTIGATION"
+            if end_to_end_mode
+            else "KNOWN_INCIDENT_RESOLUTION",
             "initial_order_status": exec_res.initial_order_status,
             "acceptable_outcomes": "|".join(oracle_c.acceptable_terminal_outcomes),
             "raw_terminal_outcome": exec_res.terminal_outcome,
@@ -295,6 +297,10 @@ def _run_cohort(
             "diagnostic_tool_executed": int(rm.get("diagnostic_tool_executed", 0)),
             "new_evidence_acquired": int(rm.get("new_evidence_acquired", 0)),
             "hypotheses_generated": int(rr.get("hypotheses_generated", 0)),
+            "hypotheses_tested": int(rm.get("hypotheses_tested", 0)),
+            "hypotheses_supported": int(rm.get("hypotheses_supported", 0)),
+            "hypotheses_contradicted": int(rm.get("hypotheses_contradicted", 0)),
+            "hypotheses_inconclusive": int(rm.get("hypotheses_inconclusive", 0)),
             "hypotheses_resolved": int(rr.get("hypotheses_resolved", 0)),
             "replanning_rounds": int(rr.get("replanning_rounds", 0)),
             "handoff_reads_completed": "|".join(rr.get("handoff_reads_completed") or []),
@@ -624,7 +630,7 @@ def main() -> None:
     parser.add_argument("--out-dir", required=True)
     parser.add_argument(
         "--stage",
-        choices=["smoke", "ablation", "reg100", "locked", "caro", "all"],
+        choices=["smoke", "refund6", "ablation", "reg100", "locked", "caro", "all"],
         default="all",
     )
     args = parser.parse_args()
@@ -655,7 +661,25 @@ def main() -> None:
         pair for pair in challenge20 if str(pair[1].get("variant") or "") in {"wrong_amount", "cancelled_success"}
     ][:4]
 
-    used_ids = set(reg100_ids) | set(challenge20_ids) | set(unseen10_ids)
+    refund6_ids = [
+        "V2-76069D9150F9E0B8",
+        "V2-CF832FCDE7BF8CE6",
+        "V2-8D24D2515F5BE0A4",
+        "V2-FCE74CB0D762150B",
+        "V2-37B890F83C8146F7",
+        "V2-55A0E528A0A098B2",
+    ]
+    refund6 = [rec_by_id[tid] for tid in refund6_ids if tid in rec_by_id]
+
+    p221_locked_manifest = V3_ROOT / "reports" / "prompt221_agentic_fix" / "TASK_MANIFEST.csv"
+    prior_locked_ids: set[str] = set()
+    if p221_locked_manifest.exists():
+        with p221_locked_manifest.open("r", encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                if r.get("cohort") == "LOCKED_TEST_10_MODE_B":
+                    prior_locked_ids.add(r["task_id"])
+
+    used_ids = set(reg100_ids) | set(challenge20_ids) | set(unseen10_ids) | prior_locked_ids
     locked_candidates = [
         (r, raw_by_id.get(r.task_id) or {})
         for r in all_records
@@ -665,6 +689,18 @@ def main() -> None:
     ]
     locked_candidates.sort(key=lambda pair: (0 if "test" in pair[0].split.lower() else 1, pair[0].task_id))
     locked10 = locked_candidates[:10]
+
+    if args.stage in {"refund6"}:
+        _run_cohort(
+            config_name="EXP02_refund6_regression",
+            records=refund6,
+            provider_mode="OFFLINE_MOCK_SMOKE",
+            end_to_end_mode=True,
+            generalized_enabled=True,
+            replanning_enabled=True,
+            gemini_enabled=False,
+            out_dir=out_dir,
+        )
 
     if args.stage in {"smoke", "all"}:
         _run_cohort(
@@ -680,7 +716,7 @@ def main() -> None:
 
     if args.stage in {"ablation", "all"}:
         _run_cohort(
-            config_name="B0_prompt21_baseline",
+            config_name="B0_current_arch_generalized_off",
             records=challenge20,
             provider_mode="OFFLINE_MOCK_SMOKE",
             end_to_end_mode=True,

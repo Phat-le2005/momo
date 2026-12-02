@@ -186,7 +186,10 @@ def resolve_generalized_hypotheses(
     delivery_outcome = "UNKNOWN"
     for obs in ops_obs:
         if isinstance(obs.value, DeliveryProjection):
-            if any(ev.event_type == "CALLBACK_RECEIVED" for ev in obs.value.timeline):
+            if any(
+                str(ev.event_type) in {"WEBHOOK_RECEIVED", "CALLBACK_RECEIVED"}
+                for ev in obs.value.timeline
+            ):
                 delivery_outcome = "RECEIVED"
             elif obs.value.coverage == "COMPLETE":
                 delivery_outcome = "ABSENT_IN_COVERED_HISTORY"
