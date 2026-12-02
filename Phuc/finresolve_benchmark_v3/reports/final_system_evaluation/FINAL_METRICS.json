@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-02 15:48 UTC",
+  "generated_utc": "2026-12-02 16:15 UTC",
   "release_candidate_sha": "baca38839e028ffd62bd95f4ec234122093e240d",
   "branch": "integration/finresolve-final-release",
   "release_status": "RELEASE_READY_AWAITING_APPROVAL",
@@ -341,21 +341,27 @@
   "ci": {
     "backend_pytest": {
       "label": "Backend pytest",
-      "passed": 697,
-      "total": 697,
-      "note": "Toàn bộ suite backend trên PG17 (trừ test_lightweight_performance.py cần module resource trên Linux); test_gemini_gateway 59/59 PASS"
+      "passed": 702,
+      "total": 702,
+      "note": "Toàn bộ suite backend trên PG17 (trừ test_lightweight_performance.py cần module resource trên Linux)"
     },
     "payment_binding": {
       "label": "Payment Binding Safety",
-      "passed": 11,
-      "total": 11,
-      "note": "tests/test_payment_binding_safety.py — đủ 11 kịch bản Phase 3.2"
+      "passed": 16,
+      "total": 16,
+      "note": "tests/test_payment_binding_safety.py — đủ 16 kịch bản (gồm multi-ref, nonexistent, unlinked, merchant, mutation)"
     },
     "benchmark_v3": {
       "label": "Benchmark V3 pytest",
-      "passed": 105,
-      "total": 105,
-      "note": "Bao gồm test_v23_oracle_negative_controls.py bản Prompt 23.1 và PG17 runtime test"
+      "passed": 106,
+      "total": 106,
+      "note": "Gồm test_generalization_disjoint.py, test_v23_oracle_negative_controls.py và PG17 runtime test"
+    },
+    "benchmark_v2": {
+      "label": "Benchmark V2 pytest",
+      "passed": 36,
+      "total": 36,
+      "note": "Phuc/finresolve_benchmark_v2/tests (36 passed, 20 subtests)"
     },
     "alembic": {
       "label": "Alembic upgrade & check",
@@ -370,10 +376,16 @@
       "note": "ruff check 0 lỗi, ruff format 290 file, mypy app 0 lỗi / 175 file"
     },
     "frontend": {
-      "label": "Frontend CI",
-      "passed": 3,
-      "total": 3,
-      "note": "eslint . + tsc --noEmit + next build (9/9 routes)"
+      "label": "FinResolve Web CI",
+      "passed": 4,
+      "total": 4,
+      "note": "eslint . + tsc --noEmit + test:unit + next build (9/9 routes)"
+    },
+    "commerce_web": {
+      "label": "FinShop Commerce Web CI",
+      "passed": 4,
+      "total": 4,
+      "note": "eslint . + tsc --noEmit + commerce-utils.test.mts (4/4) + next build (10/10 routes)"
     }
   },
   "capability_preflight": {

@@ -438,6 +438,84 @@ def _pick_by_predicate(
     return picked
 
 
+def load_opened_task_ids(v3_root: Path = V3_ROOT) -> set[str]:
+    """Load all previously opened task IDs across Prompt 21, 22, 22.1, 22.2, and 23.0 manifests.
+
+    Supports both `eval_suite` (Prompt 23.0) and `suite_name` (Prompt 23.1+) schemas.
+    """
+    opened: set[str] = set()
+    p21_path = v3_root / "reports" / "prompt21_product_optimization" / "TASK_LEVEL_COMPARISON.csv"
+    if p21_path.exists():
+        with p21_path.open(encoding="utf-8") as fh:
+            opened.update(r["task_id"] for r in csv.DictReader(fh) if r.get("task_id"))
+
+    p22_path = v3_root / "reports" / "prompt22_agentic_intelligence" / "TASK_MANIFEST.csv"
+    if p22_path.exists():
+        with p22_path.open(encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                if r.get("task_id") and (
+                    r.get("cohort") in {"AGENTIC_CHALLENGE_20_MODE_B", "UNSEEN_GENERALIZATION_10_MODE_B"}
+                    or r.get("split") == "locked_test"
+                ):
+                    opened.add(r["task_id"])
+
+    p221_path = v3_root / "reports" / "prompt221_agentic_fix" / "TASK_MANIFEST.csv"
+    if p221_path.exists():
+        with p221_path.open(encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                if r.get("task_id") and (
+                    r.get("cohort") == "LOCKED_TEST_10_MODE_B" or r.get("split") == "locked_test"
+                ):
+                    opened.add(r["task_id"])
+
+    p222_path = v3_root / "reports" / "prompt222_hotfix_validation" / "TASK_MANIFEST.csv"
+    if p222_path.exists():
+        with p222_path.open(encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                if r.get("task_id") and r.get("split") == "locked_test":
+                    opened.add(r["task_id"])
+
+    p230_manifest = v3_root / "reports" / "final_live_llm_evaluation" / "TASK_MANIFEST.csv"
+    if p230_manifest.exists():
+        with p230_manifest.open(encoding="utf-8") as fh:
+            for r in csv.DictReader(fh):
+                suite_col = str(r.get("eval_suite") or r.get("suite_name") or "")
+                if r.get("task_id") and ("SuiteE" in suite_col or r.get("split") == "locked_test"):
+                    opened.add(r["task_id"])
+
+    return opened
+
+
+def select_unseen_locked_test_tasks(
+    all_records: list[Any],
+    raw_by_id: dict[str, dict[str, Any]],
+    supported_ids: set[str],
+    rec_by_id: dict[str, tuple[Any, dict[str, Any]]],
+    opened_ids: set[str],
+    per_suite_limit: int = 5,
+) -> list[tuple[Any, dict[str, Any]]]:
+    """Select strictly unseen locked_test tasks disjoint from all opened_ids."""
+    se_ex = set(opened_ids)
+    selected: list[tuple[Any, dict[str, Any]]] = []
+    for st in ("healthy", "payment_mismatch", "refund", "uncertainty_approval"):
+        selected.extend(
+            _pick_by_predicate(
+                all_records,
+                raw_by_id,
+                supported_ids,
+                rec_by_id,
+                predicate=lambda r, raw, s=st: r.split == "locked_test" and r.suite == s,
+                limit=per_suite_limit,
+                exclude=se_ex,
+            )
+        )
+    selected_ids = {p[0].task_id for p in selected}
+    overlap = selected_ids & opened_ids
+    if overlap:
+        raise RuntimeError(f"UNSEEN_GENERALIZATION_OVERLAP_DETECTED: {sorted(overlap)}")
+    return selected
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out-dir", required=True)
@@ -487,15 +565,7 @@ def main() -> None:
         )
         if r.get("cohort") == "LOCKED_TEST_10_MODE_B"
     ]
-    p230_manifest = V3_ROOT / "reports" / "final_live_llm_evaluation" / "TASK_MANIFEST.csv"
-    p230_locked_ids: list[str] = []
-    if p230_manifest.exists():
-        p230_locked_ids = [
-            r["task_id"]
-            for r in csv.DictReader(p230_manifest.open(encoding="utf-8"))
-            if "SuiteE" in str(r.get("suite_name") or "")
-        ]
-    opened_ids = set(p21_ids) | set(challenge20_ids) | set(unseen10_ids) | set(p221_locked_ids) | set(p230_locked_ids)
+    opened_ids = load_opened_task_ids(V3_ROOT)
 
     # 1. Suite A (100 historical Prompt 21 tasks)
     suite_a_100 = [rec_by_id[tid] for tid in p21_ids if tid in rec_by_id]
@@ -617,20 +687,14 @@ def main() -> None:
         )
 
     # 6. Suite E (20 strictly unopened locked_test tasks: 5 per suite)
-    se_ex = set(opened_ids)
-    suite_e_20: list[tuple[Any, dict[str, Any]]] = []
-    for st in ("healthy", "payment_mismatch", "refund", "uncertainty_approval"):
-        suite_e_20.extend(
-            _pick_by_predicate(
-                all_records,
-                raw_by_id,
-                supported_ids,
-                rec_by_id,
-                predicate=lambda r, raw, s=st: r.split == "locked_test" and r.suite == s,
-                limit=5,
-                exclude=se_ex,
-            )
-        )
+    suite_e_20 = select_unseen_locked_test_tasks(
+        all_records,
+        raw_by_id,
+        supported_ids,
+        rec_by_id,
+        opened_ids,
+        per_suite_limit=5,
+    )
 
     if args.stage in {"gate", "all"}:
         gate_meta = _run_suite(

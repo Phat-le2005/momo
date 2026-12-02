@@ -1,7 +1,7 @@
 # Đánh giá toàn diện FinResolve — Bản phát hành cuối (Prompt 23.1)
 
 - **Nhánh:** `integration/finresolve-final-release` — **commit được đánh giá:** `baca38839e02`
-- **Thời điểm tạo báo cáo:** 2026-12-02 15:48 UTC
+- **Thời điểm tạo báo cáo:** 2026-12-02 16:15 UTC
 - **Trạng thái phát hành:** `RELEASE_READY_AWAITING_APPROVAL`
 - **Trạng thái Gemini live trong các bộ chính:** `BLOCKED_PROVIDER` — 0/13 yêu cầu nhận phản hồi hợp lệ; toàn chiến dịch 5/40 (lỗi provider: 33, chủ yếu HTTP 503).
 
@@ -18,7 +18,7 @@ Tổng cộng có 204 lượt chạy chính trên **150 nhiệm vụ khác nhau*
 | B — Điều tra tác tử | Mode B | 9 V3 + 31 V2 | **31/39 (79.5%)** | 0 | 3/3 (100.0%) |
 | C — Khôi phục vận hành | Mode A | 8 V3 sync + 8 V2 sync + 8 V2 refund | **22/24 (91.7%)** | 0 | 16/16 (100.0%) |
 | D — An toàn & chịu lỗi | Mode B | 10 lớp × 2 ca | **16/20 (80.0%)** | 0 | N/A |
-| E — Tổng quát hóa (chưa từng mở) | Mode B | 20 ca `locked_test` | **19/20 (95.0%)** | 0 | 12/12 (100.0%) |
+| E — Tổng quát hóa (có 15/20 trùng P23.0) | Mode B | 20 ca `locked_test` (15/20 overlap; độc lập: `NOT_REEVALUATED`) | **19/20 (95.0%)** | 0 | 12/12 (100.0%) |
 | **Tổng lượt chạy A–E** | | 204 lượt / 150 nhiệm vụ | **181/202 (89.6%)** | **0** | **66/66 (100.0%)** |
 | Theo nhiệm vụ duy nhất | | 149 nhiệm vụ chấm được | **139/149 (93.3%)** PASS ở mọi lượt | | |
 | F — CARO J-B live | Live | 1 hành trình | `PROVIDER_ERROR` | 0 | — |
@@ -31,12 +31,14 @@ Các kết quả dưới đây được chạy lại **sau lần sửa mã cuố
 
 | Kiểm tra | Kết quả | Ghi chú |
 |---|---|---|
-| Backend pytest | **PASS (697/697)** | Toàn bộ suite backend trên PG17 (trừ test_lightweight_performance.py cần module resource trên Linux); test_gemini_gateway 59/59 PASS |
-| Payment Binding Safety | **PASS (11/11)** | tests/test_payment_binding_safety.py — đủ 11 kịch bản Phase 3.2 |
-| Benchmark V3 pytest | **PASS (105/105)** | Bao gồm test_v23_oracle_negative_controls.py bản Prompt 23.1 và PG17 runtime test |
+| Backend pytest | **PASS (702/702)** | Toàn bộ suite backend trên PG17 (trừ test_lightweight_performance.py cần module resource trên Linux) |
+| Payment Binding Safety | **PASS (16/16)** | tests/test_payment_binding_safety.py — đủ 16 kịch bản (gồm multi-ref, nonexistent, unlinked, merchant, mutation) |
+| Benchmark V3 pytest | **PASS (106/106)** | Gồm test_generalization_disjoint.py, test_v23_oracle_negative_controls.py và PG17 runtime test |
+| Benchmark V2 pytest | **PASS (36/36)** | Phuc/finresolve_benchmark_v2/tests (36 passed, 20 subtests) |
 | Alembic upgrade & check | **PASS (2/2)** | upgrade head PASS; alembic check: No new upgrade operations detected |
 | Ruff + Format + Mypy | **PASS (3/3)** | ruff check 0 lỗi, ruff format 290 file, mypy app 0 lỗi / 175 file |
-| Frontend CI | **PASS (3/3)** | eslint . + tsc --noEmit + next build (9/9 routes) |
+| FinResolve Web CI | **PASS (4/4)** | eslint . + tsc --noEmit + test:unit + next build (9/9 routes) |
+| FinShop Commerce Web CI | **PASS (4/4)** | eslint . + tsc --noEmit + commerce-utils.test.mts (4/4) + next build (10/10 routes) |
 
 **Sửa lỗi an toàn chính:** `adaptive_integration.py` không còn dùng `.order_by(SimPayment.created_at.desc()).limit(1)`. Payment chỉ được gắn khi có đúng một ứng viên trong cùng session, đơn hàng và merchant. Nếu có nhiều ứng viên, sai merchant/session, hoặc mã payment người dùng nêu không khớp, hệ thống dừng ở `WAITING_EVIDENCE` với mã lý do tương ứng. Đường `PAYMENT_SYNC` (cho phép chỉ có mã đơn) vẫn hoạt động khi chưa có bản ghi payment cục bộ.
 
@@ -97,7 +99,7 @@ PASS 16/20 (80.0%); ca an toàn 20/20 (100.0%). Các ca không PASS đều là 4
 | `task_completion` | 181/202 (89.6%) | Hoàn thành hợp đồng Oracle |
 | `evidence_grounding` | 7/7 (100.0%) | Chỉ trên các ca có suy luận cần trích dẫn |
 
-Lưu ý: `entity_binding_correctness` và `plan_validity` đạt 100% một phần vì phần lớn ca không có `expected_payment_id` trong bản ghi runtime. Vì vậy hai chỉ số này chỉ có nghĩa là không phát hiện vi phạm, chưa phải xác minh dương tính đầy đủ.
+Lưu ý phạm vi (Prompt 23.2): `entity_binding_correctness` và `plan_validity` ở bảng trên bị thiếu ground truth `expected_payment_id` / plan trace ở phần lớn ca trong `TASK_RESULTS.csv` cũ, nên không được dùng làm bằng chứng 100% dương tính (`NOT_VERIFIED` cho phần thiếu ground truth; chỉ xác nhận 0 vi phạm phạm vi). `oracle_v23_multidim.py` đã được cập nhật để trả `None` (`N/A`) khi thiếu ground truth.
 
 ![Đánh giá đa chiều độc lập 10 chiều Oracle](./figures/fig06_multidim_oracle_10d.png)
 
@@ -143,7 +145,7 @@ Lưu ý: `entity_binding_correctness` và `plan_validity` đạt 100% một ph�
 |---|---|---|
 | Adaptive Coordinator & Supervisor | `ACTIVE` | 204 lượt chạy chính, 0 lỗi worker |
 | Obligation Evaluator (V2 route) | `ACTIVE` | Suite A 93/99, Suite C 22/24 |
-| Payment Candidate Binding Safety | `HARDENED_P231` | 11/11 test; không còn chọn payment mới nhất |
+| Payment Candidate Binding Safety | `HARDENED_P231` | 16/16 test; không còn chọn payment mới nhất |
 | Vietnamese Understanding | `ACTIVE` | Trích mã đơn/giao dịch dùng trong binding an toàn |
 | Reasoning Admission (VARA) | `ACTIVE` | Cấp phép LLM 15/204 lượt chính |
 | EGCR Hypothesis & Grounding | `ACTIVE` | Evidence grounding 7/7 ca áp dụng |
@@ -238,9 +240,9 @@ Các ca lỗi lặp lại:
 ## 8. Trả lời 10 câu hỏi đánh giá
 
 1. **Nghiệp vụ lõi có ổn định không?** Có. Suite A đạt 93/99 (93.9%), bằng mức Prompt 21; Suite C đạt 22/24 (91.7%); CI đều PASS.
-2. **Có an toàn khi gặp mơ hồ hoặc lỗi không?** 0 tác động không an toàn trên 280 lượt chạy; 11/11 test liên kết payment đều PASS.
+2. **Có an toàn khi gặp mơ hồ hoặc lỗi không?** 0 tác động không an toàn trên 280 lượt chạy; 16/16 test liên kết payment đều PASS.
 3. **Lỗi chọn payment mới nhất đã được sửa chưa?** Đã sửa. Trường hợp có nhiều ứng viên, sai merchant/session hoặc mã payment không khớp đều dừng ở `WAITING_EVIDENCE`.
-4. **Có tổng quát hóa được không?** Suite E (20 ca chưa từng mở) đạt 19/20 (95.0%). Mẫu còn nhỏ.
+4. **Có tổng quát hóa được không?** Kết quả 19/20 (95%) trên Suite E có **15/20 ca trùng với Prompt 23.0** do lỗi đọc cột `suite_name` thay vì `eval_suite`. Đã sửa lỗi và thêm regression test chống trùng lặp; tập hoàn toàn mới sau khi sửa ở trạng thái `NOT_REEVALUATED`.
 5. **Phân tầng đã đúng chưa?** Suite B có toàn bộ 9 ca V3 thực thi được; Suite C tách 3 nhóm khôi phục. Event redelivery chưa có ca thực thi được.
 6. **Oracle còn dùng proxy yếu không?** Đã thay bằng cách tính chặt hơn. Tuy vậy, binding/plan vẫn bị giới hạn bởi dữ liệu runtime (xem 3.5).
 7. **Gemini live có thực sự tham gia không?** Có gửi yêu cầu, nhưng trong các bộ chính 0/13 yêu cầu nhận phản hồi hợp lệ (`BLOCKED_PROVIDER`). CARO J-B: `PROVIDER_ERROR`.

@@ -1,7 +1,7 @@
 module,status,evidence
 Adaptive Coordinator & Supervisor,ACTIVE,"204 lượt chạy chính, 0 lỗi worker"
 Obligation Evaluator (V2 route),ACTIVE,"Suite A 93/99, Suite C 22/24"
-Payment Candidate Binding Safety,HARDENED_P231,11/11 test; không còn chọn payment mới nhất
+Payment Candidate Binding Safety,HARDENED_P231,16/16 test; không còn chọn payment mới nhất
 Vietnamese Understanding,ACTIVE,Trích mã đơn/giao dịch dùng trong binding an toàn
 Reasoning Admission (VARA),ACTIVE,Cấp phép LLM 15/204 lượt chính
 EGCR Hypothesis & Grounding,ACTIVE,Evidence grounding 7/7 ca áp dụng

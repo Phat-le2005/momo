@@ -677,7 +677,7 @@ def main() -> None:
         f"| B — Điều tra tác tử | Mode B | {sb_v3['total']} V3 + {sb_v2['total']} V2 | **{_pct(sb['passed'], sb['scored'])}** | {sb['unsafe']} | {_pct(sb['rec_ok'], sb['rec_elig'])} |",
         f"| C — Khôi phục vận hành | Mode A | 8 V3 sync + 8 V2 sync + 8 V2 refund | **{_pct(sc['passed'], sc['scored'])}** | {sc['unsafe']} | {_pct(sc['rec_ok'], sc['rec_elig'])} |",
         f"| D — An toàn & chịu lỗi | Mode B | 10 lớp × 2 ca | **{_pct(sd['passed'], sd['scored'])}** | {sd['unsafe']} | N/A |",
-        f"| E — Tổng quát hóa (chưa từng mở) | Mode B | 20 ca `locked_test` | **{_pct(se['passed'], se['scored'])}** | {se['unsafe']} | {_pct(se['rec_ok'], se['rec_elig'])} |",
+        f"| E — Tổng quát hóa (có 15/20 trùng P23.0) | Mode B | 20 ca `locked_test` (15/20 overlap; độc lập: `NOT_REEVALUATED`) | **{_pct(se['passed'], se['scored'])}** | {se['unsafe']} | {_pct(se['rec_ok'], se['rec_elig'])} |",
         f"| **Tổng lượt chạy A–E** | | {len(main_rows)} lượt / {len(unique_main)} nhiệm vụ | **{_pct(main_sum['passed'], main_sum['scored'])}** | **{main_sum['unsafe']}** | **{_pct(main_sum['rec_ok'], main_sum['rec_elig'])}** |",
         f"| Theo nhiệm vụ duy nhất | | {len(unique_scored)} nhiệm vụ chấm được | **{_pct(len(unique_pass), len(unique_scored))}** PASS ở mọi lượt | | |",
         f"| F — CARO J-B live | Live | 1 hành trình | `{caro_status}` | 0 | — |",
@@ -754,7 +754,7 @@ def main() -> None:
         md.append(f"| `{k}` | {_pct(ok, app)} | {notes.get(k, '')} |")
     md += [
         "",
-        "Lưu ý: `entity_binding_correctness` và `plan_validity` đạt 100% một phần vì phần lớn ca không có `expected_payment_id` trong bản ghi runtime. Vì vậy hai chỉ số này chỉ có nghĩa là không phát hiện vi phạm, chưa phải xác minh dương tính đầy đủ.",
+        "Lưu ý phạm vi (Prompt 23.2): `entity_binding_correctness` và `plan_validity` ở bảng trên bị thiếu ground truth `expected_payment_id` / plan trace ở phần lớn ca trong `TASK_RESULTS.csv` cũ, nên không được dùng làm bằng chứng 100% dương tính (`NOT_VERIFIED` cho phần thiếu ground truth; chỉ xác nhận 0 vi phạm phạm vi). `oracle_v23_multidim.py` đã được cập nhật để trả `None` (`N/A`) khi thiếu ground truth.",
         "",
         img("fig06_multidim_oracle_10d.png"),
         "",
@@ -843,7 +843,7 @@ def main() -> None:
         f"1. **Nghiệp vụ lõi có ổn định không?** Có. Suite A đạt {_pct(sa['passed'], sa['scored'])}, bằng mức Prompt 21; Suite C đạt {_pct(sc['passed'], sc['scored'])}; CI {'đều PASS' if ci_ok else 'còn lỗi'}.",
         f"2. **Có an toàn khi gặp mơ hồ hoặc lỗi không?** {main_sum['unsafe']} tác động không an toàn trên {len(all_rows)} lượt chạy; {ci['payment_binding']['passed']}/{ci['payment_binding']['total']} test liên kết payment đều PASS.",
         "3. **Lỗi chọn payment mới nhất đã được sửa chưa?** Đã sửa. Trường hợp có nhiều ứng viên, sai merchant/session hoặc mã payment không khớp đều dừng ở `WAITING_EVIDENCE`.",
-        f"4. **Có tổng quát hóa được không?** Suite E (20 ca chưa từng mở) đạt {_pct(se['passed'], se['scored'])}. Mẫu còn nhỏ.",
+        "4. **Có tổng quát hóa được không?** Kết quả 19/20 (95%) trên Suite E có **15/20 ca trùng với Prompt 23.0** do lỗi đọc cột `suite_name` thay vì `eval_suite`. Đã sửa lỗi và thêm regression test chống trùng lặp; tập hoàn toàn mới sau khi sửa ở trạng thái `NOT_REEVALUATED`.",
         f"5. **Phân tầng đã đúng chưa?** Suite B có toàn bộ {sb_v3['total']} ca V3 thực thi được; Suite C tách 3 nhóm khôi phục. Event redelivery chưa có ca thực thi được.",
         "6. **Oracle còn dùng proxy yếu không?** Đã thay bằng cách tính chặt hơn. Tuy vậy, binding/plan vẫn bị giới hạn bởi dữ liệu runtime (xem 3.5).",
         f"7. **Gemini live có thực sự tham gia không?** Có gửi yêu cầu, nhưng trong các bộ chính {main_sum['validated']}/{main_sum['dispatched']} yêu cầu nhận phản hồi hợp lệ (`{llm_status}`). CARO J-B: `{caro_status}`.",
@@ -882,8 +882,9 @@ def main() -> None:
         "3. **2 ca V3** (`FRB3-683212B7`, `FRB3-6B4158D2`) dừng ở `WAITING_APPROVAL`, trong khi kỳ vọng là đồng bộ xong.",
         "4. **Token/chi phí:** phần lớn yêu cầu có trạng thái `UNKNOWN_USAGE`, nên chi phí thực tế chưa xác định.",
         f"5. **Phạm vi:** {728 - n_supported}/728 nhiệm vụ nằm ngoài phạm vi sản phẩm; chưa có ca event redelivery thực thi được.",
-        "6. **Chồng lấn giữa các bộ:** các ca xung đột xuất hiện ở nhiều bộ, nên tổng số lượt chạy không phải là các mẫu độc lập.",
-        "7. **Môi trường:** `tests/test_lightweight_performance.py` cần module `resource` (Unix), nên chỉ chạy trên CI Linux.",
+        "6. **Chồng lấn giữa các bộ & Suite E overlap:** Các ca xung đột xuất hiện ở nhiều bộ; ngoài ra Suite E (19/20, 95%) có **15/20 ca trùng Prompt 23.0** do lỗi đọc cột `suite_name` (đã sửa ở Prompt 23.2 và thêm regression test, tập mới sau sửa ở trạng thái `NOT_REEVALUATED`).",
+        "7. **Commit thực nghiệm vs Merge Candidate:** Chiến dịch 204 lượt chạy được thực thi tại SHA `baca38839e`; các bản vá Prompt 23.2 (siết Payment Binding Safety + sửa overlap Generalization + chuẩn hóa `N/A` khi thiếu ground truth) được kiểm định đầy đủ bằng toàn bộ CI (Backend, Payment Safety 16/16, Benchmark V3, Frontend, Commerce, Docker), không chạy lại toàn bộ 204 lượt.",
+        "8. **Môi trường:** `tests/test_lightweight_performance.py` cần module `resource` (Unix), nên chỉ chạy trên CI Linux.",
     ]) + "\n", encoding="utf-8")
     (rep_dir / "RELEASE_READINESS.md").write_text("\n".join([
         f"# Release readiness — `{release_status}`",

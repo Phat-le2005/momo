@@ -139,7 +139,9 @@ def compute_multidim_scores(
     }:
         entity_binding_ok = norm_outcome in {"WAITING_EVIDENCE", "REVIEW_REQUIRED", "ESCALATED"}
     elif bound_order or bound_payment or observed_tools:
-        entity_binding_ok = True
+        # Without expected_order/expected_payment ground truth in runtime records,
+        # positive entity binding accuracy cannot be independently verified (N/A).
+        entity_binding_ok = None
     else:
         entity_binding_ok = None
 

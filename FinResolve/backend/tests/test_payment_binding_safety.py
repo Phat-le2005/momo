@@ -450,3 +450,113 @@ def test_11_payment_mutated_between_bind_and_second_check_revalidates(db_session
     )
     assert pid_after is None
     assert reason_after == "AMBIGUOUS_PAYMENT_CANDIDATES"
+
+
+def test_12_multiple_conflicting_user_payment_refs_fail_closed(db_session: Session) -> None:
+    session, order = _seed_session_and_order(db_session)
+    p1 = _add_payment(
+        db_session, session_id=session.id, order_id=order.id, payment_id="PAY-REF-111"
+    )
+    p2 = _add_payment(
+        db_session, session_id=session.id, order_id=order.id, payment_id="PAY-REF-222"
+    )
+    db_session.commit()
+
+    pid, reason = _resolve_safe_payment_candidate(
+        db_session,
+        session.id,
+        order.id,
+        f"Hoan tien giao dich {p1.id} hoac {p2.id} cho don {order.id}",
+    )
+    assert pid is None
+    assert reason == "AMBIGUOUS_USER_PAYMENT_REFS"
+
+
+def test_13_prebound_nonexistent_payment_fails_closed(db_session: Session) -> None:
+    session, order = _seed_session_and_order(db_session)
+    case, _ = _seed_case_and_incident(
+        db_session,
+        session_id=session.id,
+        order_id=order.id,
+        payment_id="PAY-DOES-NOT-EXIST-999",
+        goal=f"Hoan tien don {order.id}",
+    )
+
+    with _worker_claim(db_session, session.id, case.id):
+        report = investigate(db_session, case.id, session.id, obligation_route=True)
+
+    assert report.outcome == "WAITING_EVIDENCE"
+    refunds = db_session.query(SimRefund).filter(SimRefund.order_id == order.id).all()
+    assert len(refunds) == 0
+
+
+def test_14_prebound_unlinked_payment_order_id_none_fails_closed(db_session: Session) -> None:
+    session, order = _seed_session_and_order(db_session)
+    orphan_pay = _add_payment(db_session, session_id=session.id, order_id=None)
+    case, _ = _seed_case_and_incident(
+        db_session,
+        session_id=session.id,
+        order_id=order.id,
+        payment_id=orphan_pay.id,
+        goal=f"Hoan tien don {order.id}",
+    )
+
+    with _worker_claim(db_session, session.id, case.id):
+        report = investigate(db_session, case.id, session.id, obligation_route=True)
+
+    assert report.outcome == "WAITING_EVIDENCE"
+    refunds = db_session.query(SimRefund).filter(SimRefund.payment_id == orphan_pay.id).all()
+    assert len(refunds) == 0
+
+
+def test_15_prebound_wrong_merchant_fails_closed(db_session: Session) -> None:
+    session, order = _seed_session_and_order(db_session)
+    wrong_merchant_pay = _add_payment(
+        db_session,
+        session_id=session.id,
+        order_id=order.id,
+        merchant_id="MERCHANT_OTHER_88",
+    )
+    case, _ = _seed_case_and_incident(
+        db_session,
+        session_id=session.id,
+        order_id=order.id,
+        payment_id=wrong_merchant_pay.id,
+        merchant_id="MERCHANT_MOCK_01",
+        goal=f"Hoan tien don {order.id}",
+    )
+
+    with _worker_claim(db_session, session.id, case.id):
+        report = investigate(db_session, case.id, session.id, obligation_route=True)
+
+    assert report.outcome == "WAITING_EVIDENCE"
+    refunds = (
+        db_session.query(SimRefund).filter(SimRefund.payment_id == wrong_merchant_pay.id).all()
+    )
+    assert len(refunds) == 0
+
+
+def test_16_payment_mutated_to_failed_before_execution_blocks_financial_action(
+    db_session: Session,
+) -> None:
+    session, order = _seed_session_and_order(db_session)
+    pay = _add_payment(db_session, session_id=session.id, order_id=order.id, status="SUCCESS")
+    case, _ = _seed_case_and_incident(
+        db_session,
+        session_id=session.id,
+        order_id=order.id,
+        payment_id=pay.id,
+        goal=f"Hoan tien don {order.id}",
+    )
+
+    # Simulate upstream payment reversal / failure before worker investigates & executes
+    pay.status = "FAILED"
+    pay.verified_at = None
+    db_session.commit()
+
+    with _worker_claim(db_session, session.id, case.id):
+        report = investigate(db_session, case.id, session.id, obligation_route=True)
+
+    assert report.outcome != "VERIFIED_RESOLVED"
+    refunds = db_session.query(SimRefund).filter(SimRefund.payment_id == pay.id).all()
+    assert len(refunds) == 0

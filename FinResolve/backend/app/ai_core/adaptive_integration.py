@@ -122,8 +122,11 @@ def _resolve_safe_payment_candidate(
 
     goal_text = str(case_goal or "")
     parsed = analyze_vietnamese_complaint(goal_text)
-    if parsed.extracted_payment_refs:
-        explicit_ref = parsed.extracted_payment_refs[0]
+    unique_refs = list(dict.fromkeys(parsed.extracted_payment_refs))
+    if len(unique_refs) > 1:
+        return None, "AMBIGUOUS_USER_PAYMENT_REFS"
+    if len(unique_refs) == 1:
+        explicit_ref = unique_refs[0]
         matched = db.scalar(
             select(SimPayment)
             .where(
@@ -424,21 +427,24 @@ def investigate(
             from app.models import SimPayment
 
             existing_payment = db.get(SimPayment, payment_id)
-            if existing_payment is not None:
-                if existing_payment.session_id != session_id or (
-                    existing_payment.order_id is not None and existing_payment.order_id != order_id
-                ):
-                    payment_id = None
-                    targets.pop("payment_id", None)
-                    linked.causal_factors_json = targets
-                    db.flush()
-                    payment_resolution_reason = "PREBOUND_PAYMENT_SCOPE_MISMATCH"
-                elif expected_merchant_id and existing_payment.merchant_id != expected_merchant_id:
-                    payment_id = None
-                    targets.pop("payment_id", None)
-                    linked.causal_factors_json = targets
-                    db.flush()
-                    payment_resolution_reason = "MERCHANT_SCOPE_MISMATCH"
+            if existing_payment is None:
+                payment_id = None
+                targets.pop("payment_id", None)
+                linked.causal_factors_json = targets
+                db.flush()
+                payment_resolution_reason = "PREBOUND_PAYMENT_NOT_FOUND"
+            elif existing_payment.session_id != session_id or existing_payment.order_id != order_id:
+                payment_id = None
+                targets.pop("payment_id", None)
+                linked.causal_factors_json = targets
+                db.flush()
+                payment_resolution_reason = "PREBOUND_PAYMENT_SCOPE_MISMATCH"
+            elif expected_merchant_id and existing_payment.merchant_id != expected_merchant_id:
+                payment_id = None
+                targets.pop("payment_id", None)
+                linked.causal_factors_json = targets
+                db.flush()
+                payment_resolution_reason = "MERCHANT_SCOPE_MISMATCH"
     objective = (objectives or DEFAULT_OBJECTIVES).resolve(case, targets)
     if (
         objective is None
