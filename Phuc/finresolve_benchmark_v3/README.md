@@ -1,4 +1,4 @@
-# FinResolve Benchmark V3 (`v3.7.2` — Unified 728-Task Live Benchmark)
+# FinResolve Benchmark V3 (`v3.7.3` — Unified 728-Task Live Benchmark)
 
 Unified evaluation harness for **`FINRESOLVE_CURRENT_LIVE`** across the **728-task** corpus (`600` V2 Financial Core + `128` V3 Agentic AI Expansion), executing on **disposable PostgreSQL 17** with the real FinResolve Supervisor runtime, lossless world seeding & fidelity verification, full pass-through Free-Tier Gemini Live Gateway (`QuotaGuard` + 22-field `PersistentRequestLedger`), SQLite checkpoint/resume, and hardened Independent Oracle (`oracle_v3.7.2`).
 

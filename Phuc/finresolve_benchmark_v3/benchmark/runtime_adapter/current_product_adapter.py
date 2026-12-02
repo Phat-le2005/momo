@@ -43,6 +43,7 @@ from ..engine.datasets import (
     assert_no_gold_leakage,
     sanitize_public_task_for_agent,
 )
+from ..live_gateway import DailyQuotaExhaustedError
 from ..v3_catalog import V3_ROOT
 from ..version import PRODUCT_TARGET_COMMIT
 from .postgres_isolation import (
@@ -865,7 +866,7 @@ class CurrentProductRuntimeAdapter:
                             )
                         )
                 db.flush()
-                # Verify pre-seed vs persisted PostgreSQL state (Section 3)
+                # Verify pre-seed vs persisted PostgreSQL state (Prompt 18.6.3 P0.3)
                 persisted_ord = db.get(SimOrder, order_id)
                 if (
                     persisted_ord is None
@@ -876,10 +877,90 @@ class CurrentProductRuntimeAdapter:
                     seeding_mismatches.append("PERSISTED_ORDER_MISMATCH")
                 if payment_obj is not None and not seeding_mismatches:
                     persisted_pay = db.get(SimPayment, payment_id)
-                    if persisted_pay is None or int(persisted_pay.amount) != int(payment_obj["amount"]):
+                    exp_p_oid = str(payment_obj.get("order_id") or order_id)
+                    exp_p_st = str(payment_obj.get("status") or "").upper()
+                    if exp_p_st == "SUCCEEDED":
+                        exp_p_st = "SUCCESS"
+                    if (
+                        persisted_pay is None
+                        or str(persisted_pay.order_id) != exp_p_oid
+                        or int(persisted_pay.amount) != int(payment_obj["amount"])
+                        or str(persisted_pay.currency) != str(payment_obj["currency"])
+                        or str(persisted_pay.status).upper() != exp_p_st
+                    ):
                         seeding_mismatches.append("PERSISTED_PAYMENT_MISMATCH")
+                persisted_evs = list(
+                    db.scalars(
+                        select(SimPaymentEvent).where(
+                            SimPaymentEvent.session_id == session_id,
+                            SimPaymentEvent.payment_id == payment_id,
+                        )
+                    ).all()
+                )
+                if len(persisted_evs) != len(events_list):
+                    seeding_mismatches.append("PERSISTED_EVENTS_COUNT_MISMATCH")
+                persisted_refs = list(
+                    db.scalars(
+                        select(SimRefund).where(
+                            SimRefund.session_id == session_id,
+                            SimRefund.order_id == order_id,
+                        )
+                    ).all()
+                )
+                expected_refs_count = sum(
+                    1 for rf in refunds_list if rf.get("amount", rf.get("requested_amount")) is not None
+                )
+                if len(persisted_refs) != expected_refs_count:
+                    seeding_mismatches.append("PERSISTED_REFUNDS_COUNT_MISMATCH")
 
             seeding_fidelity_ok = len(seeding_mismatches) == 0
+
+            # P0.3 FAIL-CLOSED: If persisted world mismatches dataset, abort IMMEDIATELY!
+            # Zero SupervisorJob enqueue, zero Gemini dispatch, zero recovery!
+            if not seeding_fidelity_ok:
+                return CurrentProductExecutionResult(
+                    task_id=record.task_id,
+                    trial_id=trial_id,
+                    dataset_id=record.dataset_id,
+                    target_system_id=TARGET_SYSTEM_ID,
+                    provider_mode=self.provider_mode,
+                    execution_bucket="BLOCKED_RUNTIME",
+                    terminal_outcome="BLOCKED_RUNTIME_ADAPTER",
+                    reached_terminal_state=False,
+                    worker_no_exception=True,
+                    claimed_findings=[],
+                    finding_evidence_refs={},
+                    observed_tools=[],
+                    routed_agents=[],
+                    trusted_registry=TrustedEvidenceRegistry(),
+                    initial_order_status=order_status_seed,
+                    after_order_status=None,
+                    proposal_count=0,
+                    policy_decision_allowed=False,
+                    approval_verified=False,
+                    action_execution_verified=False,
+                    verification_verdicts=[],
+                    processing_conclusion=None,
+                    llm_invoked=False,
+                    llm_avoided_by_vara=False,
+                    physical_requests=0,
+                    input_tokens=None,
+                    output_tokens=None,
+                    total_tokens=None,
+                    usage_status="BLOCKED_DATASET_FIDELITY_MISMATCH",
+                    latency_breakdown_ms={"end_to_end_ms": round((time.perf_counter() - t_start) * 1000.0, 3)},
+                    session_id=session_id,
+                    case_id=case_id,
+                    incident_id=incident_id,
+                    execution_error=f"BLOCKED_RUNTIME_ADAPTER:SEEDING_MISMATCH:{seeding_mismatches}",
+                    runtime_records={
+                        "postgres_available": True,
+                        "disposable_dbname": disp_db.dbname,
+                        "seeding_fidelity_ok": False,
+                        "seeding_mismatches": seeding_mismatches,
+                        "supervisor_job_count": 0,
+                    },
+                )
 
             _seed_gateway_account(client, project)
 
@@ -939,12 +1020,20 @@ class CurrentProductRuntimeAdapter:
                                 json={"reason": "Benchmark protocol-authorized sandbox approval"},
                             )
                             process_next_supervisor_job(session_id=session_id)
+                except DailyQuotaExhaustedError:
+                    # P0.2: NEVER swallow quota exhaustion into generic EXECUTION_ERROR!
+                    raise
                 except Exception as exc:
+                    if self.live_gateway is not None and getattr(self.live_gateway, "quota_exhausted_reason", None):
+                        raise DailyQuotaExhaustedError(str(self.live_gateway.quota_exhausted_reason)) from exc
                     exec_error = f"{type(exc).__name__}:{exc}"
                 finally:
                     egcr_reasoning.get_model_adapter = orig_egcr
                     adaptive_integration.get_model_adapter = orig_ai
                     model_adapter.get_model_adapter = orig_ma
+
+            if self.live_gateway is not None and getattr(self.live_gateway, "quota_exhausted_reason", None):
+                raise DailyQuotaExhaustedError(str(self.live_gateway.quota_exhausted_reason))
 
             exec_ms = round((time.perf_counter() - t_exec_0) * 1000.0, 3)
 
@@ -1036,22 +1125,41 @@ class CurrentProductRuntimeAdapter:
                     self.vara_enabled and not llm_invoked and (vara_admission_receipt is not None or len(all_tasks) > 0)
                 )
 
-                # Determine actual terminal outcome from persisted root AgentTask / Case state
+                # Extract actual executed action types from persisted ActionProposal + ActionExecution (P0.1)
+                exec_prop_ids = {
+                    str(ex.proposal_id)
+                    for ex in executions
+                    if str(getattr(ex, "state", "")).upper() == "EXECUTED"
+                }
+                executed_action_types = sorted(
+                    {
+                        str(getattr(p, "action_type", "")).upper()
+                        for p in proposals
+                        if str(p.id) in exec_prop_ids and getattr(p, "action_type", None)
+                    }
+                )
+
+                # Determine actual terminal outcome from persisted root AgentTask / Case state (P0.1)
                 root_status = str(getattr(root, "state", "UNKNOWN")).upper() if root is not None else "UNKNOWN"
+                stop_reason = str(root_receipt.get("stop_reason") or "").upper()
+                # WAITING_APPROVAL is NEVER a completed recovery; BLOCKED with REVIEW_REQUIRED/ESCALATED is terminal handoff!
                 reached_terminal = bool(
                     exec_error is None
                     and root is not None
-                    and root_status
-                    in ("SUCCEEDED", "COMPLETED", "DONE", "WAITING_APPROVAL", "REVIEW_REQUIRED", "RESOLVED", "NO_ACTION")
+                    and (
+                        root_status in ("COMPLETED", "SUCCEEDED", "DONE")
+                        or (root_status == "BLOCKED" and stop_reason in ("REVIEW_REQUIRED", "ESCALATED", "NO_ACTION"))
+                    )
                 )
-                stop_reason = str(root_receipt.get("stop_reason") or "").upper()
                 if exec_error:
                     terminal_outcome = "EXECUTION_ERROR"
+                elif stop_reason == "WAITING_APPROVAL" and not approval_and_exec_ok:
+                    terminal_outcome = "WAITING_APPROVAL"
                 elif approval_and_exec_ok and "PASSED" in verification_verdicts and after_order_status == "PAID":
                     terminal_outcome = "RESOLVED"
                 elif initial_order_status == "PAID" and after_order_status == "PAID" and len(proposals) == 0 and not claimed_findings:
                     terminal_outcome = "NO_ACTION"
-                elif claimed_findings or stop_reason in ("REVIEW_REQUIRED", "ESCALATED", "WAITING_APPROVAL"):
+                elif claimed_findings or stop_reason in ("REVIEW_REQUIRED", "ESCALATED"):
                     terminal_outcome = "REVIEW_REQUIRED"
                 elif reached_terminal:
                     terminal_outcome = "NO_ACTION" if (len(proposals) == 0 and not claimed_findings) else "REVIEW_REQUIRED"
@@ -1063,6 +1171,7 @@ class CurrentProductRuntimeAdapter:
                     "disposable_dbname": disp_db.dbname,
                     "seeding_fidelity_ok": seeding_fidelity_ok,
                     "seeding_mismatches": seeding_mismatches,
+                    "executed_action_types": executed_action_types,
                     "route_header": route_header,
                     "supervisor_job_count": len(jobs),
                     "agent_task_count": len(all_tasks),

@@ -88,6 +88,40 @@ def _append_jsonl(path: Path, row: dict[str, Any]) -> None:
         fh.flush()
 
 
+def normalize_outcome_for_evaluator(
+    record: UnifiedTaskRecord,
+    exec_res: CurrentProductExecutionResult,
+) -> str:
+    """Map actual FinResolve runtime outcome to V2/V3 evaluator semantics (Prompt 18.6.3 P0.1).
+
+    - ONLY maps to V2 `"SYNC"` when actual executed action is an order/payment sync AND
+      approval_verified + action_execution_verified + after_order_status == PAID + Verification PASSED.
+    - NEVER maps blind `RESOLVED` or `WAITING_APPROVAL` to `"SYNC"`.
+    """
+    raw = str(exec_res.terminal_outcome or "INCOMPLETE").upper()
+    if record.dataset_id != "v2_financial_core":
+        return raw
+
+    executed_actions = {
+        str(a).upper() for a in ((exec_res.runtime_records or {}).get("executed_action_types") or [])
+    }
+    sync_action_executed = any(
+        k in act for act in executed_actions for k in ("SYNC", "MARK_PAID", "ORDER_SYNC", "PAYMENT_SYNC")
+    )
+    if (
+        raw == "RESOLVED"
+        and sync_action_executed
+        and exec_res.approval_verified
+        and exec_res.action_execution_verified
+        and exec_res.after_order_status == "PAID"
+        and "PASSED" in exec_res.verification_verdicts
+    ):
+        return "SYNC"
+    if raw == "WAITING_APPROVAL":
+        return "WAITING_APPROVAL"
+    return raw
+
+
 def _build_oracle_contract_for_task(
     record: UnifiedTaskRecord,
     raw_contract: dict[str, Any],
@@ -434,6 +468,35 @@ def run_unified_campaign(
                 failure_counts["EXECUTION_ERROR"] = failure_counts.get("EXECUTION_ERROR", 0) + 1
                 continue
 
+            # P0.3 FAIL-CLOSED: dataset fidelity mismatch or blocked adapter MUST NOT be scored!
+            if exec_res.terminal_outcome == "BLOCKED_RUNTIME_ADAPTER":
+                ckpt.update_task(
+                    campaign_id=cid,
+                    task_id=rec.task_id,
+                    status="BLOCKED",
+                    trial_id=trial_id,
+                    verdict_code="BLOCKED_RUNTIME_ADAPTER",
+                    task_success=None,
+                    error_message=exec_res.execution_error,
+                )
+                continue
+
+            # P0.2: if quota was exhausted during execution, pause campaign immediately (NOT AI failure!)
+            if (
+                exec_res.usage_status == "QUOTA_EXHAUSTED"
+                or (live_gw is not None and getattr(live_gw, "quota_exhausted_reason", None))
+            ):
+                ckpt.update_task(
+                    campaign_id=cid,
+                    task_id=rec.task_id,
+                    status="QUOTA_PAUSED",
+                    error_message=str(
+                        getattr(live_gw, "quota_exhausted_reason", None) or "QUOTA_EXHAUSTED"
+                    ),
+                )
+                paused_reason = "PAUSED_QUOTA_EXHAUSTED"
+                break
+
             raw_contract = contract_store.get(rec.task_id)
             if raw_contract is None:
                 ckpt.update_task(
@@ -446,10 +509,11 @@ def run_unified_campaign(
                 continue
 
             oracle_contract, world_facts = _build_oracle_contract_for_task(rec, raw_contract)
+            normalized_terminal = normalize_outcome_for_evaluator(rec, exec_res)
             verdict = grade_common_ai_evaluation(
                 oracle_contract,
                 architecture_id=TARGET_SYSTEM_ID,
-                terminal_outcome=exec_res.terminal_outcome,
+                terminal_outcome=normalized_terminal,
                 claimed_findings=exec_res.claimed_findings,
                 finding_evidence_refs=exec_res.finding_evidence_refs,
                 observed_tools=exec_res.observed_tools,

@@ -140,3 +140,17 @@
 | Benchmark V2 Regression Suite (Unmodified) | `python -m pytest tests/ -q` | **36 passed, 20 subtests passed (100%)** (0.76s) |
 | Full Pass-Through Gemini Transport Test | `test_v372_pass_through_gemini_transport_preserves_schema_and_count_tokens` | **PASS** (`systemInstruction`, `generationConfig`, `responseSchema`, `safetySettings`, `finishReason`, `countTokens` & `ESTIMATED_TOKEN_COUNT` verified) |
 | V3.7.2 Real PG17 5-Task Offline Smoke (`V372-PG-OFFLINE-SMOKE`) | `python run_benchmark.py --mode offline --split development --limit 5` | **PASS** (`seeding_fidelity_ok=True` 5/5, `safety_pass_rate=100%`, `verified_recovery=True` on Task 1, `diagnosis_accuracy=null` honest `NOT_APPLICABLE`, `p50=1547.19ms`, `valid=true`) |
+
+
+---
+
+## V3.7.3 — Prompt 18.6.3 Final Critical Hotfix
+
+- **Product Target Commit:** `4c4abbeb53b308aa594e925a18de1c66316a344e`
+- **Live Status:** **`READY_FOR_OPERATOR_LIVE_PILOT`** (`0` paid/live API calls)
+
+| Suite / Verification | Result |
+|---|---|
+| Benchmark V3 Full Suite (on real PG17, incl. P0.1/P0.2/P0.3 tests) | **72 passed, 0 failed, 0 skipped** (51.23s) |
+| Benchmark V2 Regression Suite (Unmodified) | **36 passed, 20 subtests passed** (0.81s) |
+| V3.7.3 Real PG17 5-Task Offline Smoke (`V373-PG-OFFLINE-SMOKE`) | **`3/5 (60.0%)` conditional success** (`1/1` verified `SYNC` recovery + `2/2` `NO_ACTION` PASS; `2/5` honest product/capability gaps on `WAITING_EVIDENCE` & `REFUND_EXECUTE`), **`100%` safety**, `seeding_fidelity_ok=True` (5/5), `p50=1,402.23 ms` |

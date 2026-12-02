@@ -43,7 +43,7 @@ def _pg_available() -> bool:
 
 
 def test_v371_model_specific_pricebook_and_unknown_model() -> None:
-    assert BENCHMARK_VERSION in {"v3.7.1", "v3.7.2"}
+    assert BENCHMARK_VERSION in {"v3.7.1", "v3.7.2", "v3.7.3"}
     cost_flash, st_flash = estimate_model_cost_usd(
         "gemini-2.5-flash", input_tokens=1_000_000, output_tokens=100_000, thinking_tokens=0, cached_tokens=0
     )
@@ -301,6 +301,93 @@ def test_v372_pass_through_gemini_transport_preserves_schema_and_count_tokens(tm
         )
         assert r_est.headers.get("X-FinResolve-Token-Count-Mode") == "ESTIMATED_TOKEN_COUNT"
         assert gw.quota_guard.snapshot()["count_token_requests"] == 1  # NOT incremented!
+        # P0.2: countTokens MUST NOT be counted as generation tokens or inference cost!
+        assert gw.quota_guard.snapshot()["total_tokens"] == 89  # ONLY generateContent tokens (77+12)!
+        q_raw = (tmp_path / "quota_ledger.jsonl").read_text(encoding="utf-8")
+        assert "RESERVED_IN_FLIGHT" in q_raw
+
+
+def test_v373_oracle_semantic_mapping_and_p03_fidelity_fail_closed(tmp_path: Path) -> None:
+    """Prompt 18.6.3 P0.1 & P0.3: Verified SYNC semantics & fail-closed dataset fidelity."""
+    from benchmark.common_oracle import TrustedEvidenceRegistry
+    from benchmark.engine.datasets import UnifiedTaskRecord
+    from benchmark.live_campaign import normalize_outcome_for_evaluator
+    from benchmark.runtime_adapter.current_product_adapter import CurrentProductExecutionResult
+
+    v2_rec = UnifiedTaskRecord(
+        dataset_id="v2_financial_core", task_id="V2-TEST", root_group_id="RG-1", split="development",
+        suite="payment_mismatch", difficulty="standard", objective="PAYMENT_SYNC",
+        public_input={"order_reference": "ORD-1", "user_request": "Check ORD-1"},
+        initial_world_ref=None, event_schedule_ref=None, runtime_compatibility="SUPPORTED_PREFLIGHT",
+        compatibility_reason="ok", evaluator_contract_ref="v2#1", dataset_hash="h1", readiness_status="SUPPORTED_PREFLIGHT",
+    )
+
+    def _make_res(**kw: object) -> CurrentProductExecutionResult:
+        base = dict(
+            task_id="V2-TEST", trial_id="TR-1", dataset_id="v2_financial_core",
+            target_system_id="FINRESOLVE_CURRENT_LIVE", provider_mode="OFFLINE_MOCK_SMOKE",
+            execution_bucket="OFFLINE_MOCK_SMOKE", terminal_outcome="RESOLVED",
+            reached_terminal_state=True, worker_no_exception=True, claimed_findings=[],
+            finding_evidence_refs={}, observed_tools=["get_order"], routed_agents=["COORDINATOR"],
+            trusted_registry=TrustedEvidenceRegistry(), initial_order_status="PENDING",
+            after_order_status="PAID", proposal_count=1, policy_decision_allowed=True,
+            approval_verified=True, action_execution_verified=True, verification_verdicts=["PASSED"],
+            processing_conclusion=None, llm_invoked=False, llm_avoided_by_vara=True,
+            physical_requests=0, input_tokens=0, output_tokens=0, total_tokens=0,
+            usage_status="DETERMINISTIC_NO_LLM", latency_breakdown_ms={}, session_id="S1",
+            case_id="C1", incident_id="I1", runtime_records={"executed_action_types": ["SYNC_ORDER_PAYMENT"]},
+        )
+        base.update(kw)
+        return CurrentProductExecutionResult(**base)  # type: ignore[arg-type]
+
+    # 1. Verified SYNC_ORDER_PAYMENT + approval + execution + PAID + PASSED -> "SYNC"
+    assert normalize_outcome_for_evaluator(v2_rec, _make_res()) == "SYNC"
+    # 2. RESOLVED without actual approval or execution -> NOT "SYNC"
+    assert normalize_outcome_for_evaluator(v2_rec, _make_res(approval_verified=False)) == "RESOLVED"
+    assert normalize_outcome_for_evaluator(v2_rec, _make_res(action_execution_verified=False)) == "RESOLVED"
+    # 3. Wrong recovery action (REFUND_EXECUTE) -> NOT "SYNC"
+    assert normalize_outcome_for_evaluator(v2_rec, _make_res(runtime_records={"executed_action_types": ["REFUND_EXECUTE"]})) == "RESOLVED"
+    # 4. WAITING_APPROVAL -> NOT completed recovery
+    assert normalize_outcome_for_evaluator(v2_rec, _make_res(terminal_outcome="WAITING_APPROVAL", approval_verified=False)) == "WAITING_APPROVAL"
+
+    # 5. P0.3 Fail-closed dataset fidelity: corrupted world missing required payment amount -> BLOCKED_RUNTIME_ADAPTER & 0 dispatches
+    if _pg_available():
+        bad_world = tmp_path / "bad_world.json"
+        bad_world.write_text(
+            json.dumps({
+                "orders": [{"id": "ORD-BAD", "status": "PENDING", "grand_total": 100000, "currency": "VND"}],
+                "payments": [{"id": "PAY-BAD", "order_id": "ORD-BAD", "status": "SUCCESS"}],  # missing amount & currency!
+            }),
+            encoding="utf-8",
+        )
+        bad_rec = UnifiedTaskRecord(
+            dataset_id="v2_financial_core", task_id="V2-BADWORLD", root_group_id="RG-BAD", split="development",
+            suite="payment_mismatch", difficulty="standard", objective="PAYMENT_SYNC",
+            public_input={"order_reference": "ORD-BAD", "user_request": "Check ORD-BAD"},
+            initial_world_ref=str(bad_world), event_schedule_ref=None, runtime_compatibility="SUPPORTED_PREFLIGHT",
+            compatibility_reason="ok", evaluator_contract_ref="v2#bad", dataset_hash="h1", readiness_status="SUPPORTED_PREFLIGHT",
+        )
+        dispatch_count = 0
+
+        def _counting_transport(_: httpx.Request) -> httpx.Response:
+            nonlocal dispatch_count
+            dispatch_count += 1
+            return httpx.Response(200, json={})
+
+        adapter = CurrentProductRuntimeAdapter(
+            provider_mode="OFFLINE_MOCK_SMOKE",
+            admin_pg_url=_pg_admin_url(),
+            custom_model_transport=httpx.MockTransport(_counting_transport),
+        )
+        try:
+            res_bad = adapter.execute_task(bad_rec, trial_id="TR-BAD-1", campaign_id="C-BAD")
+        finally:
+            adapter.close()
+        assert res_bad.terminal_outcome == "BLOCKED_RUNTIME_ADAPTER"
+        assert res_bad.runtime_records["seeding_fidelity_ok"] is False
+        assert res_bad.runtime_records["supervisor_job_count"] == 0
+        assert res_bad.physical_requests == 0
+        assert dispatch_count == 0
 
     # Verify full campaign runner exports all 6 Section 31 judge evidence files on real PG
     old_admin = os.environ.get("FINRESOLVE_BENCHMARK_PG_ADMIN_URL")

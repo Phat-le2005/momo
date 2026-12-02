@@ -233,6 +233,32 @@ class PersistentRequestLedger:
                 qf.write(json.dumps(q_row, ensure_ascii=False) + "\n")
                 qf.flush()
 
+    def record_reservation(
+        self,
+        *,
+        reservation_id: str,
+        campaign_id: str,
+        task_id: str,
+        model_id: str,
+        request_kind: str,
+        estimated_tokens: int,
+    ) -> None:
+        """Persist reservation BEFORE outbound dispatch so process crash never loses accounting (P0.2)."""
+        row = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "event": "RESERVED_IN_FLIGHT",
+            "reservation_id": reservation_id,
+            "campaign_id": campaign_id,
+            "task_id": task_id,
+            "model_id": model_id,
+            "request_kind": request_kind,
+            "estimated_tokens": estimated_tokens,
+        }
+        with self._lock:
+            with self.quota_ledger_path.open("a", encoding="utf-8") as qf:
+                qf.write(json.dumps(row, ensure_ascii=False) + "\n")
+                qf.flush()
+
     def load_entries(self) -> list[dict[str, Any]]:
         if not self.model_requests_path.is_file():
             return []
@@ -444,6 +470,9 @@ class QuotaGuard:
                 # Section 17: NEVER assume 0 tokens or refund reservation on UNKNOWN_USAGE!
                 self.unknown_usage_requests += 1
                 self._minute_tok_events.append((now, est_tok))
+            elif request_kind == "countTokens":
+                # P0.2: countTokens MUST NOT be counted as generation tokens or inference cost!
+                pass
             else:
                 in_t = max(0, int(input_tokens))
                 out_t = max(0, int(output_tokens))
@@ -511,6 +540,7 @@ class AuthorizedGeminiLiveGateway:
         )
         # Restore any previously recorded ledger usage on startup/resume (Section 12)
         self.quota_guard.restore_from_ledger(ledger)
+        self.quota_exhausted_reason: str | None = None
 
     def _estimate_paid_equivalent_cost(
         self,
@@ -844,16 +874,31 @@ class AuthorizedGeminiLiveGateway:
 
         res_id: str | None = None
         for _ in range(5):
-            res_id, wait_ms = self.quota_guard.reserve(
-                request_kind=request_kind,
-                estimated_tokens=est_tokens,
-                is_retry=False,
-            )
+            try:
+                res_id, wait_ms = self.quota_guard.reserve(
+                    request_kind=request_kind,
+                    estimated_tokens=est_tokens,
+                    is_retry=False,
+                )
+            except DailyQuotaExhaustedError as exc:
+                self.quota_exhausted_reason = str(exc)
+                raise
             if res_id is not None:
                 break
             self._sleep(min(wait_ms / 1000.0, 5.0))
         if res_id is None:
-            raise DailyQuotaExhaustedError("QUOTA_ADMISSION_TIMEOUT_AFTER_WAIT")
+            self.quota_exhausted_reason = "QUOTA_ADMISSION_TIMEOUT_AFTER_WAIT"
+            raise DailyQuotaExhaustedError(self.quota_exhausted_reason)
+
+        # Persist reservation BEFORE outbound HTTP dispatch (P0.2)
+        self.ledger.record_reservation(
+            reservation_id=res_id,
+            campaign_id=campaign_id,
+            task_id=task_id,
+            model_id=model_id,
+            request_kind=request_kind,
+            estimated_tokens=est_tokens,
+        )
 
         req_id = f"REQ-{uuid.uuid4().hex[:12].upper()}"
         dispatch_ts = datetime.now(timezone.utc).isoformat()
@@ -944,11 +989,15 @@ class AuthorizedGeminiLiveGateway:
             output_tokens=out_tok,
             usage_status=usage_status,
         )
-        est_cost = self._estimate_paid_equivalent_cost(
-            in_tok,
-            out_tok,
-            thinking_tokens=thinking_tok,
-            cached_tokens=cached_tok,
+        est_cost = (
+            None
+            if request_kind == "countTokens"
+            else self._estimate_paid_equivalent_cost(
+                in_tok,
+                out_tok,
+                thinking_tokens=thinking_tok,
+                cached_tokens=cached_tok,
+            )
         )
         self.ledger.append(
             LedgerEntry(
@@ -978,5 +1027,6 @@ class AuthorizedGeminiLiveGateway:
             quota_snapshot=q_snap,
         )
         if resp.status_code == 429 and classify_http_429(resp.text, dict(resp.headers)) == "DAILY_QUOTA_EXHAUSTED":
-            raise DailyQuotaExhaustedError("PROVIDER_HTTP_429_DAILY_QUOTA_EXHAUSTED")
+            self.quota_exhausted_reason = "PROVIDER_HTTP_429_DAILY_QUOTA_EXHAUSTED"
+            raise DailyQuotaExhaustedError(self.quota_exhausted_reason)
         return resp
