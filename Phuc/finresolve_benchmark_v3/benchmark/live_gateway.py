@@ -25,10 +25,12 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+ALLOWED_PROVIDER_HOSTS = frozenset({"generativelanguage.googleapis.com"})
 _MODEL_URL_RE = re.compile(r"/models/([^/:?]+)(?::([A-Za-z0-9_]+))?")
 
 ALLOWED_GEMINI_ENV_EXACT = frozenset(
@@ -39,6 +41,60 @@ ALLOWED_GEMINI_ENV_PREFIXES = (
     "GEMINI_BUDGET_",
     "GEMINI_API_KEY_",
 )
+
+
+def validate_provider_endpoint(url: str) -> None:
+    """Enforce strict network boundary: credentials may ONLY be sent to allowed Google API hosts over HTTPS."""
+    parsed = urlparse(str(url or ""))
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme.lower() != "https" or host not in ALLOWED_PROVIDER_HOSTS:
+        raise LiveAuthorizationError(
+            f"NETWORK_BOUNDARY_VIOLATION:DISALLOWED_PROVIDER_ENDPOINT:{parsed.scheme}://{host}"
+        )
+
+
+def estimate_request_token_exposure(
+    body_json: dict[str, Any] | None,
+    *,
+    model_id: str | None = None,
+    request_kind: str = "generateContent",
+) -> int:
+    """Conservative pre-dispatch token exposure bound (Prompt 18.8 Section 6).
+
+    Combines:
+      - Conservative input token bound (char_len // 3 + safety margin)
+      - Declared `generationConfig.maxOutputTokens` (or conservative default 1024)
+      - Declared `generationConfig.thinkingConfig.thinkingBudget` (or model-appropriate upper bound)
+    Non-generation requests (`listModels`, `countTokens`) have 0 generation token exposure.
+    """
+    if request_kind in ("listModels", "countTokens", "catalog_discovery"):
+        return 0
+    if not isinstance(body_json, dict):
+        return 1024
+    serialized = json.dumps(body_json, ensure_ascii=False)
+    # Conservative input bound (~3 chars/token + 64 framing overhead)
+    input_bound = max(64, (len(serialized) // 3) + 64)
+    gen_cfg = body_json.get("generationConfig") if isinstance(body_json.get("generationConfig"), dict) else {}
+    max_out = gen_cfg.get("maxOutputTokens")
+    output_bound = max(64, int(max_out)) if isinstance(max_out, (int, float)) and max_out > 0 else 1024
+
+    think_cfg = gen_cfg.get("thinkingConfig") if isinstance(gen_cfg.get("thinkingConfig"), dict) else {}
+    think_budget = think_cfg.get("thinkingBudget")
+    if isinstance(think_budget, (int, float)) and think_budget >= 0:
+        thinking_bound = int(think_budget)
+    else:
+        level = str(think_cfg.get("thinkingLevel") or "").upper()
+        if level == "HIGH":
+            thinking_bound = 2048
+        elif level == "MEDIUM":
+            thinking_bound = 1024
+        elif level in ("LOW", "MINIMAL"):
+            thinking_bound = 512
+        else:
+            # Conservative model upper bound when thinkingConfig is omitted
+            mid = str(model_id or "").lower()
+            thinking_bound = 0 if "2.0-flash" in mid else 512
+    return int(input_bound + output_bound + thinking_bound)
 
 
 def parse_model_and_kind_from_url(url: str, method: str = "POST") -> tuple[str | None, str]:
@@ -57,13 +113,15 @@ def load_gemini_only_env(
     env_path: Path,
     *,
     allow_unmapped_discovery: bool = False,
+    allow_key_only: bool = False,
     overwrite: bool = False,
 ) -> dict[str, str]:
     """Import ONLY Gemini Gateway/Pool/Routing env vars from a .env file.
 
     Strictly ignores DATABASE_URL, COMMERCE_*, DEMO_APPROVAL_SECRET, MODEL_API_KEY,
     and all non-Gemini infrastructure variables so isolated benchmark DBs are never touched.
-    Never logs or returns raw secret values in error messages.
+    Enforces GEMINI_GATEWAY_KEY_ONLY=false and GEMINI_GATEWAY_DISCOVER_UNMAPPED=false by default.
+    Never logs or returns raw secret values.
     """
     from dotenv import dotenv_values
 
@@ -77,6 +135,8 @@ def load_gemini_only_env(
         if name in ALLOWED_GEMINI_ENV_EXACT or name.startswith(ALLOWED_GEMINI_ENV_PREFIXES):
             if name == "GEMINI_GATEWAY_DISCOVER_UNMAPPED" and not allow_unmapped_discovery:
                 val = "false"
+            elif name == "GEMINI_GATEWAY_KEY_ONLY" and not allow_key_only:
+                val = "false"
             else:
                 val = str(value)
             if overwrite or name not in os.environ:
@@ -84,6 +144,8 @@ def load_gemini_only_env(
                 imported_keys[name] = "<REDACTED>" if ("KEY" in name or "TOKEN" in name) else val
     if not allow_unmapped_discovery:
         os.environ["GEMINI_GATEWAY_DISCOVER_UNMAPPED"] = "false"
+    if not allow_key_only:
+        os.environ["GEMINI_GATEWAY_KEY_ONLY"] = "false"
     return imported_keys
 
 # Synchronized with FinResolve/backend/app/ai_core/pricebook.py (Prompt 18.7.1 Section 6).
@@ -262,6 +324,7 @@ class LiveAuthorizationContext:
     persistent_ledger_ready: bool = False
     max_retry_attempts: int = 2
     respect_retry_after: bool = True
+    native_env_pool_mode: bool = False
 
     def validate(self) -> list[str]:
         """Return list of missing/invalid preconditions; empty list means authorized."""
@@ -270,10 +333,11 @@ class LiveAuthorizationContext:
             errors.append("LIVE_MODE_NOT_SELECTED")
         if not self.operator_confirmed:
             errors.append("OPERATOR_CONFIRMATION_REQUIRED")
-        if not str(self.api_key or "").strip():
-            errors.append("MISSING_GEMINI_API_KEY")
-        if not str(self.model_id or "").strip():
-            errors.append("MODEL_ID_NOT_SPECIFIED")
+        if not self.native_env_pool_mode:
+            if not str(self.api_key or "").strip():
+                errors.append("MISSING_GEMINI_API_KEY")
+            if not str(self.model_id or "").strip():
+                errors.append("MODEL_ID_NOT_SPECIFIED")
         if self.provider_mode != "LIVE_FREE_ONLY":
             errors.append(f"UNSUPPORTED_PROVIDER_MODE:{self.provider_mode}")
         if not self.free_tier_policy_confirmed:
@@ -1113,18 +1177,20 @@ class AuthorizedGeminiLiveGateway:
           - Supports GET `/v1beta/models` (catalog discovery), POST `:countTokens`, and POST `:generateContent`.
           - Persists `RESERVED_IN_FLIGHT` before outbound dispatch and records exact usage & cost.
         """
+        # Strict network boundary: NEVER forward credentials to non-Google hosts (Prompt 18.8 Section 7)
+        validate_provider_endpoint(endpoint)
+
         parsed_model, parsed_kind = parse_model_and_kind_from_url(endpoint, method=method)
         actual_model_id = parsed_model or (
-            "catalog_discovery" if parsed_kind == "listModels" else str(self.auth.model_id)
+            "catalog_discovery" if parsed_kind == "listModels" else str(self.auth.model_id or "dynamic-native-router")
         )
         actual_kind = request_kind or parsed_kind
         req_method = str(method or "POST").upper()
 
-        serialized_req = json.dumps(body_json, ensure_ascii=False) if body_json is not None else ""
-        est_tokens = (
-            0
-            if actual_kind in ("listModels", "countTokens")
-            else max(64, len(serialized_req) // 4 + 256)
+        est_tokens = estimate_request_token_exposure(
+            body_json,
+            model_id=actual_model_id,
+            request_kind=actual_kind,
         )
 
         res_id: str | None = None

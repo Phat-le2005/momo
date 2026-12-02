@@ -35,6 +35,207 @@ def _parse_iso_dt(value: Any) -> datetime | None:
         return None
 
 
+def reconcile_orm_and_ledger_attempts(
+    orm_attempts: list[dict[str, Any]],
+    ledger_entries: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Strict per-attempt field-level reconciliation between PostgreSQL GeminiAttempt and Provider Ledger.
+
+    Prompt 18.8 Section 5 (`PER_ATTEMPT_RECONCILIATION_PASS`):
+      - NEVER declares MATCHED based on counts or list order alone.
+      - Checks duplicate request IDs, missing attempts, model, project, input/output/thinking/total
+        tokens, HTTP status, and unknown usage / timeouts.
+      - Returns status in: `MATCHED`, `PARTIAL_MATCH`, `MISMATCH`, `NOT_APPLICABLE`, `UNKNOWN_USAGE`.
+    """
+    orm_gens = [a for a in orm_attempts if str(a.get("kind") or "GENERATE").upper() == "GENERATE"]
+    led_gens = [
+        e for e in ledger_entries if str(e.get("request_kind") or "generateContent") == "generateContent"
+    ]
+
+    if not orm_gens and not led_gens:
+        return {
+            "status": "NOT_APPLICABLE",
+            "orm_generation_count": 0,
+            "ledger_generation_count": 0,
+            "matched_attempts": 0,
+            "discrepancies": [],
+        }
+
+    discrepancies: list[str] = []
+
+    # 1. Duplicate request_id check across ALL ledger entries
+    seen_req_ids: set[str] = set()
+    for e in ledger_entries:
+        rid = str(e.get("request_id") or "").strip()
+        if rid:
+            if rid in seen_req_ids:
+                discrepancies.append(f"DUPLICATE_REQUEST_ID:{rid}")
+            seen_req_ids.add(rid)
+    if discrepancies:
+        return {
+            "status": "MISMATCH",
+            "orm_generation_count": len(orm_gens),
+            "ledger_generation_count": len(led_gens),
+            "matched_attempts": 0,
+            "discrepancies": discrepancies,
+        }
+
+    # 2. Check for provider timeouts or unknown usage in either source
+    has_unknown_usage = False
+    for e in led_gens:
+        if (
+            str(e.get("usage_status") or "") == "UNKNOWN_USAGE"
+            or e.get("http_status") is None
+            or e.get("input_tokens") is None
+            or e.get("output_tokens") is None
+        ):
+            has_unknown_usage = True
+    for a in orm_gens:
+        if (
+            a.get("provider_status") is None
+            or a.get("input_tokens") is None
+            or a.get("output_tokens") is None
+            or "timeout" in str(a.get("error") or "").lower()
+        ):
+            has_unknown_usage = True
+
+    if not orm_gens or not led_gens:
+        if has_unknown_usage:
+            return {
+                "status": "UNKNOWN_USAGE",
+                "orm_generation_count": len(orm_gens),
+                "ledger_generation_count": len(led_gens),
+                "matched_attempts": 0,
+                "discrepancies": ["SINGLE_SOURCE_WITH_UNKNOWN_USAGE"],
+            }
+        return {
+            "status": "MISMATCH",
+            "orm_generation_count": len(orm_gens),
+            "ledger_generation_count": len(led_gens),
+            "matched_attempts": 0,
+            "discrepancies": [
+                f"MISSING_SOURCE:orm={len(orm_gens)},ledger={len(led_gens)}"
+            ],
+        }
+
+    # 3. Correlate attempts strictly by explicit correlation/attempt/request ID if present,
+    #    otherwise by exact multi-field tuple (never blind positional index matching!).
+    used_led_idx: set[int] = set()
+    matched = 0
+
+    def _norm_project(val: Any) -> str | None:
+        s = str(val or "").strip()
+        if not s or s.upper() in ("UNSPECIFIED", "NONE") or s in ("operator_declared_free_project", "multi-project-test"):
+            return None
+        return s
+
+    for a in orm_gens:
+        a_id = str(a.get("attempt_id") or a.get("request_id") or "").strip()
+        a_model = str(a.get("model") or "").strip()
+        a_proj = _norm_project(a.get("project"))
+        a_in = a.get("input_tokens")
+        a_out = a.get("output_tokens")
+        a_think = int(a.get("thinking_tokens") or 0)
+        a_tot = a.get("total_tokens")
+        a_http = a.get("provider_status")
+
+        # Try explicit ID correlation first
+        candidate_idx: int | None = None
+        if a_id:
+            for idx, e in enumerate(led_gens):
+                if idx in used_led_idx:
+                    continue
+                if str(e.get("attempt_id") or "").strip() == a_id or str(e.get("request_id") or "").strip() == a_id:
+                    candidate_idx = idx
+                    break
+
+        # If no explicit ID on ledger, find an exact field-level match (model + tokens + http_status + project)
+        if candidate_idx is None:
+            for idx, e in enumerate(led_gens):
+                if idx in used_led_idx:
+                    continue
+                e_model = str(e.get("model_id") or "").strip()
+                e_proj = _norm_project(e.get("project_id"))
+                e_in = e.get("input_tokens")
+                e_out = e.get("output_tokens")
+                e_tot = e.get("total_tokens")
+                e_http = e.get("http_status")
+                e_think = (
+                    max(0, int(e_tot) - int(e_in) - int(e_out))
+                    if (e_tot is not None and e_in is not None and e_out is not None)
+                    else 0
+                )
+                proj_ok = (a_proj is None or e_proj is None or a_proj == e_proj)
+                if (
+                    e_model == a_model
+                    and proj_ok
+                    and e_in == a_in
+                    and e_out == a_out
+                    and e_think == a_think
+                    and e_http == a_http
+                ):
+                    candidate_idx = idx
+                    break
+
+        if candidate_idx is None:
+            discrepancies.append(f"UNMATCHED_ORM_ATTEMPT:model={a_model},project={a_proj},tokens={a_in}/{a_out}")
+            continue
+
+        used_led_idx.add(candidate_idx)
+        e = led_gens[candidate_idx]
+        e_model = str(e.get("model_id") or "").strip()
+        e_proj = _norm_project(e.get("project_id"))
+        e_in = e.get("input_tokens")
+        e_out = e.get("output_tokens")
+        e_tot = e.get("total_tokens")
+        e_http = e.get("http_status")
+        e_think = (
+            max(0, int(e_tot) - int(e_in) - int(e_out))
+            if (e_tot is not None and e_in is not None and e_out is not None)
+            else 0
+        )
+
+        field_errs: list[str] = []
+        if e_model != a_model:
+            field_errs.append(f"MODEL_MISMATCH:{a_model}!={e_model}")
+        if a_proj is not None and e_proj is not None and a_proj != e_proj:
+            field_errs.append(f"PROJECT_MISMATCH:{a_proj}!={e_proj}")
+        if e_in != a_in or e_out != a_out or e_think != a_think:
+            field_errs.append(f"TOKEN_USAGE_MISMATCH:orm={a_in}/{a_out}/{a_think}!=led={e_in}/{e_out}/{e_think}")
+        if e_http != a_http:
+            field_errs.append(f"HTTP_STATUS_MISMATCH:{a_http}!={e_http}")
+
+        if field_errs:
+            discrepancies.extend(field_errs)
+        else:
+            matched += 1
+
+    if len(used_led_idx) < len(led_gens):
+        discrepancies.append(f"UNMATCHED_LEDGER_ATTEMPTS:{len(led_gens) - len(used_led_idx)}")
+
+    if has_unknown_usage and not discrepancies:
+        status = "UNKNOWN_USAGE"
+    elif not discrepancies and matched == len(orm_gens) == len(led_gens):
+        status = "MATCHED"
+    elif has_unknown_usage and matched == 0:
+        status = "UNKNOWN_USAGE"
+    elif matched > 0 and len(orm_gens) != len(led_gens) and not any(
+        d.startswith(("MODEL_MISMATCH", "PROJECT_MISMATCH", "TOKEN_USAGE_MISMATCH", "HTTP_STATUS_MISMATCH"))
+        for d in discrepancies
+    ):
+        status = "PARTIAL_MATCH"
+    else:
+        status = "MISMATCH"
+
+    return {
+        "status": status,
+        "orm_generation_count": len(orm_gens),
+        "ledger_generation_count": len(led_gens),
+        "matched_attempts": matched,
+        "discrepancies": discrepancies,
+    }
+
+
 def compute_per_attempt_cost_accounting(
     *,
     campaign_id: str,
@@ -228,12 +429,13 @@ def compute_per_attempt_cost_accounting(
     cost_per_succ = round(est_total / succ_n, 8) if (est_total is not None and succ_n > 0) else None
     cost_per_1k = round(cost_per_task * 1000.0, 6) if cost_per_task is not None else None
 
-    orm_gen_count = sum(1 for a in orm_attempts if str(a.get("kind") or "").upper() == "GENERATE")
-    ledger_gen_count = sum(
-        1 for e in ledger if str(e.get("request_kind") or "generateContent") == "generateContent"
-    )
+    rec_report = reconcile_orm_and_ledger_attempts(orm_attempts, ledger)
     if ledger and orm_attempts:
-        reconciled = "MATCHED" if orm_gen_count == ledger_gen_count else f"MISMATCH:orm={orm_gen_count},ledger={ledger_gen_count}"
+        reconciled = rec_report["status"]
+    elif not orm_attempts and not ledger:
+        reconciled = "NOT_APPLICABLE"
+    elif unknown_usage_reqs > 0:
+        reconciled = "UNKNOWN_USAGE"
     else:
         reconciled = "SINGLE_SOURCE_OK"
 

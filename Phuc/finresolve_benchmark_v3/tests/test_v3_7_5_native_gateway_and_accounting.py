@@ -72,7 +72,7 @@ def test_v375_gemini_only_env_import_preserves_isolated_db(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Section 2: load_gemini_only_env imports ONLY Gemini vars and NEVER touches DATABASE_URL or infra."""
-    assert BENCHMARK_VERSION == "v3.7.5"
+    assert BENCHMARK_VERSION in {"v3.7.5", "v3.7.6"}
     env_file = tmp_path / "sample.env"
     env_file.write_text(
         "\n".join(

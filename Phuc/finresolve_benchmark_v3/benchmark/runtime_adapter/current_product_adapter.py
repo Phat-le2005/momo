@@ -444,6 +444,7 @@ class CurrentProductRuntimeAdapter:
         allow_demo_approval_for_proposals: bool = False,
         gemini_env_path: Path | None = None,
         allow_unmapped_discovery: bool = False,
+        allow_key_only: bool = False,
     ) -> None:
         self.provider_mode = provider_mode
         self.live_gateway = live_gateway
@@ -455,6 +456,7 @@ class CurrentProductRuntimeAdapter:
         self.allow_demo_approval_for_proposals = allow_demo_approval_for_proposals
         self.gemini_env_path = gemini_env_path
         self.allow_unmapped_discovery = allow_unmapped_discovery
+        self.allow_key_only = allow_key_only
         self.runtime_audit = audit_current_finresolve_runtime()
         self._disposable_db: DisposablePostgresDB | None = None
 
@@ -561,12 +563,16 @@ class CurrentProductRuntimeAdapter:
         if self.provider_mode == "LIVE_FREE_ONLY":
             # Live mode MUST NEVER inject synthetic project 300001 or gemini-test-fast (Prompt 18.7.2 Section 3)
             os.environ.pop("GEMINI_GATEWAY_PROJECT_POLICIES", None)
+            if not self.allow_key_only:
+                # Prompt 18.8 Section 4: Verified Project Mode is the strict default for LIVE_FREE_ONLY
+                os.environ["GEMINI_GATEWAY_KEY_ONLY"] = "false"
             if self.gemini_env_path is not None:
                 from ..live_gateway import load_gemini_only_env
 
                 load_gemini_only_env(
                     self.gemini_env_path,
                     allow_unmapped_discovery=self.allow_unmapped_discovery,
+                    allow_key_only=self.allow_key_only,
                     overwrite=True,
                 )
             # Ensure isolated benchmark DB is NEVER overwritten by .env
@@ -1372,6 +1378,8 @@ class CurrentProductRuntimeAdapter:
                         "agent_parallel_tools_enabled": bool(settings.agent_parallel_tools_enabled),
                         "agent_shared_reads_enabled": bool(settings.agent_shared_reads_enabled),
                         "gemini_gateway_enabled": bool(settings.gemini_gateway_enabled),
+                        "gemini_gateway_key_only": bool(getattr(settings, "gemini_gateway_key_only", False)),
+                        "gemini_key_only_active": bool(getattr(settings, "gemini_key_only_active", False)),
                         "gemini_dynamic_routing_enabled": bool(getattr(settings, "gemini_dynamic_routing_enabled", False)),
                         "gemini_gateway_count_strategy": str(getattr(settings, "gemini_gateway_count_strategy", "")),
                     },

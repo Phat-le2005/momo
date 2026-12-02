@@ -33,6 +33,7 @@ from benchmark.live_gateway import LiveAuthorizationContext, LiveAuthorizationEr
 from benchmark.version import BENCHMARK_VERSION, PRODUCT_TARGET_COMMIT
 
 DEFAULT_CONFIG_PATH = BENCHMARK_V3_DIR / "configs" / "live_benchmark.local.json"
+DEFAULT_GEMINI_ENV_PATH = BENCHMARK_V3_DIR / ".env.gemini.local"
 EXAMPLE_CONFIG_PATH = BENCHMARK_V3_DIR / "configs" / "live_benchmark.example.json"
 CAMPAIGNS_ROOT = BENCHMARK_V3_DIR / "artifacts" / "campaigns"
 
@@ -68,22 +69,39 @@ def _build_preflight_status(cfg: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _resolve_gemini_env_path(cli_path: Path | None, cfg: dict[str, Any]) -> Path | None:
+    if cli_path is not None:
+        return cli_path
+    cfg_val = cfg.get("gemini_env_path")
+    if cfg_val:
+        p = Path(str(cfg_val))
+        return p if p.is_absolute() else (BENCHMARK_V3_DIR / p)
+    if DEFAULT_GEMINI_ENV_PATH.is_file():
+        return DEFAULT_GEMINI_ENV_PATH
+    return None
+
+
 def _build_live_auth(
     cfg: dict[str, Any],
     *,
     authorize_live: bool,
     confirm_free_tier: bool,
     preflight: dict[str, Any],
+    gemini_env_path: Path | None = None,
 ) -> LiveAuthorizationContext:
     quota = cfg.get("quota") or {}
     budget = cfg.get("budget") or {}
     retry = cfg.get("retry") or {}
     ds_ready = preflight["dataset_readiness"]
+    native_pool = bool(
+        (gemini_env_path is not None and gemini_env_path.is_file())
+        or os.getenv("GEMINI_API_KEYS", "").strip()
+    )
     return LiveAuthorizationContext(
         live_mode_selected=True,
         operator_confirmed=bool(authorize_live),
         api_key=os.getenv("GEMINI_API_KEY", "").strip(),
-        model_id=cfg.get("model") or os.getenv("FINRESOLVE_LIVE_MODEL") or None,
+        model_id=cfg.get("model") or os.getenv("FINRESOLVE_LIVE_MODEL") or ("dynamic-native-router" if native_pool else None),
         project_scope=str(cfg.get("project_scope") or "operator_declared_free_project"),
         provider_mode=str(cfg.get("provider_mode") or "LIVE_FREE_ONLY"),
         quota_rpm=quota.get("requests_per_minute"),
@@ -101,6 +119,7 @@ def _build_live_auth(
         persistent_ledger_ready=True,
         max_retry_attempts=int(retry.get("max_attempts", 2)),
         respect_retry_after=bool(retry.get("respect_retry_after", True)),
+        native_env_pool_mode=native_pool,
     )
 
 
@@ -145,12 +164,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", metavar="CAMPAIGN_ID", default=None, help="Show report summary for a campaign")
     parser.add_argument("--experiment", choices=["paired-baseline", "targeted-ablation"], default=None, help="Inspect verified EXP-02 paired baseline or EXP-03 targeted ablation evidence")
     parser.add_argument("--config", type=Path, default=None, help="Path to local live benchmark config JSON")
+    parser.add_argument("--gemini-env", type=Path, default=None, help="Path to Native Gemini Gateway .env file (e.g. .env.gemini.local)")
     parser.add_argument("--authorize-live", action="store_true", help="Explicit operator authorization for live Gemini calls")
     parser.add_argument("--confirm-free-tier", action="store_true", help="Confirm operator-declared Free Tier policy")
     args = parser.parse_args(argv)
 
     cfg = _load_config(args.config)
+    gemini_env_path = _resolve_gemini_env_path(args.gemini_env, cfg)
     pf = _build_preflight_status(cfg)
+    pf["gemini_env_configured"] = bool(gemini_env_path is not None and gemini_env_path.is_file())
 
     if args.preflight:
         print(json.dumps(pf, indent=2))
@@ -234,6 +256,7 @@ def main(argv: list[str] | None = None) -> int:
                 authorize_live=args.authorize_live,
                 confirm_free_tier=args.confirm_free_tier,
                 preflight=pf,
+                gemini_env_path=gemini_env_path,
             )
             errs = auth.validate()
             if errs:
@@ -260,6 +283,7 @@ def main(argv: list[str] | None = None) -> int:
                     model_id=auth.model_id,
                     auth_context=auth,
                     resume=bool(args.resume),
+                    gemini_env_path=gemini_env_path,
                 )
                 print(json.dumps(res, indent=2))
                 return 0

@@ -2,6 +2,8 @@ __pycache__/
 .pytest_cache/
 .env
 .env.local
+.env.gemini.local
+.env.*.local
 configs/live_benchmark.local.json
 datasets/evaluator_private_locked.jsonl
 artifacts/campaigns/

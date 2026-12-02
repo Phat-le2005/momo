@@ -324,6 +324,9 @@ def run_unified_campaign(
     seed: int = 29112026,
     repetitions: int = 1,
     concurrency: int = 1,
+    gemini_env_path: Path | None = None,
+    allow_unmapped_discovery: bool = False,
+    allow_key_only: bool = False,
 ) -> dict[str, Any]:
     """Run or resume a unified FINRESOLVE_CURRENT_LIVE benchmark campaign."""
     cid = campaign_id or f"CAMP-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6].upper()}"
@@ -355,6 +358,9 @@ def run_unified_campaign(
         provider_mode=provider_mode,
         live_gateway=live_gw,
         model_id=model_id,
+        gemini_env_path=gemini_env_path,
+        allow_unmapped_discovery=allow_unmapped_discovery,
+        allow_key_only=allow_key_only,
     )
 
     cfg_hash = hashlib.sha256(
