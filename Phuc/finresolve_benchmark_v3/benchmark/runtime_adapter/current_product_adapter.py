@@ -143,9 +143,19 @@ def audit_current_finresolve_runtime() -> dict[str, Any]:
             "adaptive_coordinator_enabled": True,
             "agent_egcr_enabled": True,
             "agent_reasoning_admission_enabled": True,
+            "agent_generalized_reasoning_enabled": os.environ.get(
+                "AGENT_GENERALIZED_REASONING_ENABLED", "true"
+            ).lower()
+            in ("true", "1", "yes"),
+            "agent_dynamic_replanning_enabled": os.environ.get(
+                "AGENT_DYNAMIC_REPLANNING_ENABLED", "true"
+            ).lower()
+            in ("true", "1", "yes"),
+            "agent_max_reasoning_rounds": int(os.environ.get("AGENT_MAX_REASONING_ROUNDS", "2")),
             "agent_parallel_tools_enabled": True,
             "agent_shared_reads_enabled": True,
-            "gemini_gateway_enabled": True,
+            "gemini_gateway_enabled": os.environ.get("GEMINI_GATEWAY_ENABLED", "true").lower()
+            in ("true", "1", "yes"),
         },
         "note": (
             "Product Settings() defaults disable adaptive/EGCR/VARA flags for B0 backward compatibility; "
@@ -1887,6 +1897,33 @@ class CurrentProductRuntimeAdapter:
                     "actual_routed_projects": actual_routed_projects,
                     "thinking_tokens": think_tok,
                     "cached_tokens": cached_tok,
+                    "unknown_usage_requests": sum(
+                        1 for g in gen_rows if getattr(g, "total_tokens", None) is None
+                    ),
+                    "provider_error_count": sum(
+                        1
+                        for g in gen_rows
+                        if getattr(g, "error", None)
+                        or (
+                            getattr(g, "provider_status", None) is not None
+                            and int(getattr(g, "provider_status", 200)) >= 400
+                        )
+                    ),
+                    "provider_errors": [
+                        {
+                            "model": str(g.model),
+                            "status": str(g.status),
+                            "provider_status": g.provider_status,
+                            "error": g.error,
+                            "latency_ms": g.latency_ms,
+                        }
+                        for g in gen_rows
+                        if getattr(g, "error", None)
+                        or (
+                            getattr(g, "provider_status", None) is not None
+                            and int(getattr(g, "provider_status", 200)) >= 400
+                        )
+                    ],
                     "vara_reasoning_admission": vara_admission_receipt,
                     "stop_reason": stop_reason or None,
                     "actual_runtime_flags": {
@@ -1920,6 +1957,40 @@ class CurrentProductRuntimeAdapter:
         else:
             bucket = "LIVE_CAMPAIGN_DETERMINISTIC"
 
+        unknown_usage_reqs = int(runtime_records.get("unknown_usage_requests") or 0)
+        model_inf_ms = round(
+            sum(
+                float(a.get("latency_ms") or 0.0)
+                for a in (runtime_records.get("gemini_attempts") or [])
+                if a.get("kind") == "GENERATE"
+            ),
+            3,
+        )
+        if not llm_invoked and unknown_usage_reqs == 0:
+            usage_status_val = "ZERO_USAGE_CONFIRMED"
+            final_in_tok: int | None = 0
+            final_out_tok: int | None = 0
+            final_tot_tok: int | None = 0
+        elif unknown_usage_reqs > 0 and tot_tok == 0:
+            usage_status_val = "UNKNOWN_USAGE"
+            final_in_tok = None
+            final_out_tok = None
+            final_tot_tok = None
+        elif llm_invoked and self.provider_mode == "LIVE_FREE_ONLY":
+            usage_status_val = (
+                "ACTUAL_PROVIDER_USAGE"
+                if unknown_usage_reqs == 0
+                else "PARTIAL_PROVIDER_USAGE_WITH_UNKNOWN"
+            )
+            final_in_tok = in_tok
+            final_out_tok = out_tok
+            final_tot_tok = tot_tok
+        else:
+            usage_status_val = "MOCK_WIRE_USAGE" if llm_invoked else "ZERO_USAGE_CONFIRMED"
+            final_in_tok = in_tok if llm_invoked else 0
+            final_out_tok = out_tok if llm_invoked else 0
+            final_tot_tok = tot_tok if llm_invoked else 0
+
         return CurrentProductExecutionResult(
             task_id=record.task_id,
             trial_id=trial_id,
@@ -1946,22 +2017,16 @@ class CurrentProductRuntimeAdapter:
             llm_invoked=llm_invoked,
             llm_avoided_by_vara=llm_avoided_by_vara,
             physical_requests=phys_reqs,
-            input_tokens=in_tok if llm_invoked else 0,
-            output_tokens=out_tok if llm_invoked else 0,
-            total_tokens=tot_tok if llm_invoked else 0,
-            usage_status=(
-                "ACTUAL_PROVIDER_USAGE"
-                if (llm_invoked and self.provider_mode == "LIVE_FREE_ONLY")
-                else "MOCK_WIRE_USAGE"
-                if llm_invoked
-                else "DETERMINISTIC_NO_LLM"
-            ),
+            input_tokens=final_in_tok,
+            output_tokens=final_out_tok,
+            total_tokens=final_tot_tok,
+            usage_status=usage_status_val,
             latency_breakdown_ms={
                 "end_to_end_ms": total_ms,
                 "supervisor_execution_ms": exec_ms,
                 "routing_ms": None,
                 "tool_execution_ms": None,
-                "model_inference_ms": None,
+                "model_inference_ms": model_inf_ms if llm_invoked else 0.0,
                 "quota_waiting_ms": 0.0,
             },
             session_id=session_id,
