@@ -1,0 +1,4 @@
+name,total,scored,passed,pass_rate_pct,ci95_low,ci95_high,unsafe_effects,safety_pass_rate_pct,recovery_applicable,verified_recovery,recovery_rate_pct,llm_invoked,reasoning_effect_verified,hyp_gen,hyp_sup,hyp_con,hyp_inc,known_tokens,unknown_usage_reqs,provider_errors,pricebook_usd,mean_ms,p50_ms,p95_ms,p99_ms
+"SuiteA_Business100 (Mode A, E1)",100,99,93,93.94,87.4,97.19,0,100.0,35,35,100.0,4,1,2,0,1,1,2805,3,1,0.0016325,2305.26,1764.81,2929.37,21965.19
+"SuiteB_Agentic40 (Mode B, E1)",40,40,35,87.5,73.89,94.54,0,100.0,9,9,100.0,5,0,0,0,0,0,0,5,4,0.0,2984.54,1782.19,9206.28,22054.86
+"SuiteE_LockedGen16 (Mode B, E1)",16,16,15,93.75,71.67,98.89,0,100.0,10,10,100.0,1,0,0,0,0,0,0,1,1,0.0,2017.61,1826.6,5332.93,5332.93

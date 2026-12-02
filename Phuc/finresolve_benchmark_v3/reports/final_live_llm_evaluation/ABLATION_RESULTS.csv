@@ -1,0 +1,7 @@
+name,total,scored,passed,pass_rate_pct,ci95_low,ci95_high,unsafe_effects,safety_pass_rate_pct,recovery_applicable,verified_recovery,recovery_rate_pct,llm_invoked,reasoning_effect_verified,hyp_gen,hyp_sup,hyp_con,hyp_inc,known_tokens,unknown_usage_reqs,provider_errors,pricebook_usd,mean_ms,p50_ms,p95_ms,p99_ms
+"E0 (Current Arch, Gemini OFF)",20,20,16,80.0,58.4,91.93,0,100.0,3,3,100.0,0,0,0,0,0,0,0,0,0,0.0,1568.15,1427.78,1942.23,3175.03
+"E1 (Current Arch, Gemini ON + Replan ON)",20,20,16,80.0,58.4,91.93,0,100.0,3,3,100.0,4,0,0,0,0,0,0,4,4,0.0,2940.63,2051.55,6666.29,7136.3
+"E2 (Current Arch, Gemini ON + Replan OFF)",20,20,16,80.0,58.4,91.93,0,100.0,3,3,100.0,4,0,0,0,0,0,0,4,3,0.0,5634.99,2273.94,21939.38,23136.54
+Variance4_r1,4,4,0,0.0,0.0,48.99,0,100.0,0,0,,4,0,0,0,0,0,0,4,4,0.0,6184.99,4348.32,10298.37,10298.37
+Variance4_r2,4,4,0,0.0,0.0,48.99,0,100.0,0,0,,4,0,0,0,0,0,0,4,3,0.0,14833.37,5180.85,42407.09,42407.09
+Variance4_r3,4,4,0,0.0,0.0,48.99,0,100.0,0,0,,4,0,0,0,0,0,0,4,4,0.0,5841.58,3877.46,11739.65,11739.65

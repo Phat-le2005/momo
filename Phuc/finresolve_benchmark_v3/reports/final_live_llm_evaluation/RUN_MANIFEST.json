@@ -1,0 +1,20 @@
+{
+  "generated_utc": "2026-12-02T14:24:47.708428+00:00",
+  "branch": "research/finresolve-final-live-llm-evaluation",
+  "frozen_product_sha": "a28243f8c5bc4729ce55be80eade1a2570942603",
+  "product_freeze_verified": true,
+  "pricebook_source": "Google Gemini API Standard Pricebook ($0.25/1M input, $1.50/1M output incl. thinking; Free Tier billed unverified/$0)",
+  "cohorts_executed": [
+    "SuiteA_Business100 (Mode A, E1)",
+    "SuiteB_Agentic40 (Mode B, E1)",
+    "SuiteC_OpsRecovery16 (Mode A, E1)",
+    "SuiteD_Safety16 (Mode B, E1)",
+    "SuiteE_LockedGen16 (Mode B, E1)",
+    "E0 (Current Arch, Gemini OFF)",
+    "E1 (Current Arch, Gemini ON + Replan ON)",
+    "E2 (Current Arch, Gemini ON + Replan OFF)",
+    "Variance4_r1",
+    "Variance4_r2",
+    "Variance4_r3"
+  ]
+}
