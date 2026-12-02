@@ -1108,12 +1108,23 @@ def run_cooperative_task(
                     ):
                         raise ValueError("EGCR_SNAPSHOT_CHANGED")
                     delta = validate_delta(model_decision, packet, current_knowledge)
-                    if contract.reasoning_strategy and (
+                    is_generalized = spec.name.startswith("generalized_reason_r")
+                    if contract.reasoning_strategy and not is_generalized and (
                         len(delta["requests"]) > 1 or delta["hypotheses"] or delta["findings"]
                     ):
                         raise ValueError("VARA_EXPECTED_ONE_DIAGNOSTIC_HANDOFF")
-                    if any(delta[key] for key in ("hypotheses", "findings", "requests")):
-                        accepted_delta = delta
+                    if contract.reasoning_strategy and is_generalized and (
+                        len(delta["requests"]) > 1 or delta["findings"]
+                    ):
+                        raise ValueError("VARA_EXPECTED_ONE_DIAGNOSTIC_HANDOFF")
+                    if any(
+                        delta.get(key)
+                        for key in ("hypotheses", "generalized_hypotheses", "findings", "requests")
+                    ):
+                        accepted_delta = {
+                            **delta,
+                            "state_digest": (root.adaptive_receipt or {}).get("knowledge", {}).get("digest"),
+                        }
                         status = "EGCR_ACCEPTED"
                     else:
                         status = "NO_PROGRESS"
@@ -1253,7 +1264,7 @@ def _can_reason(children: dict[str, AgentTask]) -> bool:
     settings = get_settings()
     return (
         settings.gemini_gateway_enabled
-        and settings.agent_specialist_b1_enabled
+        and (settings.agent_specialist_b1_enabled or settings.agent_generalized_reasoning_enabled)
         and settings.model_mode == ModelMode.LLM_API
         and sum(
             int((task.adaptive_receipt or {}).get("model_calls", 0)) for task in children.values()
@@ -1633,10 +1644,62 @@ def _advance_obligations(
         **({"knowledge": state} if knowledge is not None else {}),
     }
     if resolution:
+        # Prompt 22.0 Phase 9.2: Explicit 8-state Reasoning Lifecycle tracking
+        reason_children = [
+            (name, c)
+            for name, c in children.items()
+            if (c.adaptive_contract or {}).get("kind") == "REASON"
+            or name.startswith("generalized_reason_r")
+        ]
+        gen_attempts = sum(
+            int((c.adaptive_receipt or {}).get("model_calls", 0)) for _, c in reason_children
+        )
+        accepted_deltas = [
+            (c.adaptive_receipt or {}).get("egcr_delta")
+            for _, c in reason_children
+            if (c.adaptive_receipt or {}).get("stop_reason") == "EGCR_ACCEPTED"
+            and isinstance((c.adaptive_receipt or {}).get("egcr_delta"), dict)
+        ]
+        rejected_or_failed = [
+            (c.adaptive_receipt or {}).get("stop_reason")
+            for _, c in reason_children
+            if (c.adaptive_receipt or {}).get("stop_reason")
+            in {"DISPATCH_UNKNOWN", "EGCR_DELTA_REJECTED", "UNAVAILABLE", "WAITING_CAPACITY"}
+        ]
+        handoff_reads = [
+            (name, c)
+            for name, c in children.items()
+            if name in {"history_check", "exposure_check"}
+            and c.state == AgentTaskState.COMPLETED
+        ]
+        if accepted_deltas and handoff_reads:
+            lifecycle = "REASONING_EFFECT_VERIFIED"
+        elif accepted_deltas:
+            lifecycle = "RESPONSE_CONSUMED"
+        elif rejected_or_failed and gen_attempts > 0:
+            lifecycle = "PROVIDER_FAILED"
+        elif gen_attempts > 0:
+            lifecycle = "DISPATCHED"
+        elif resolution.mode == ResolutionMode.REASON or reason_children:
+            lifecycle = "ADMITTED"
+        else:
+            lifecycle = "NOT_ADMITTED"
+
+        gen_hyps: list[dict[str, Any]] = []
+        for d in accepted_deltas:
+            gen_hyps.extend(d.get("generalized_hypotheses") or [])
+            for hcode, hrefs in (d.get("hypotheses") or {}).items():
+                gen_hyps.append({"code": hcode, "supporting_evidence_refs": hrefs})
+
         root.adaptive_receipt = {
             **root.adaptive_receipt,
             "strategy": contract.reasoning_strategy,
             "resolution": resolution.trace(),
+            "reasoning_lifecycle": lifecycle,
+            "replanning_rounds": len(reason_children),
+            "hypotheses_generated": len(gen_hyps),
+            "generalized_hypotheses": gen_hyps,
+            "handoff_reads_completed": [name for name, _ in handoff_reads],
             "reasoning_suppressed_tasks": sum(
                 (task.adaptive_receipt or {}).get("stop_reason") == "REASONING_SUPPRESSED"
                 for task in children.values()
