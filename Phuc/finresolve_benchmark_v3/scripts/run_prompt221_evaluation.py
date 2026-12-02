@@ -576,7 +576,10 @@ def _run_caro_jb_live(out_dir: Path) -> dict[str, Any]:
                 model_used = "|".join(sorted({str(a.model) for a in attempts if a.model}))
                 known_t = [int(a.total_tokens) for a in attempts if a.total_tokens is not None]
                 tokens = sum(known_t) if known_t else None
-                succeeded = any(str(a.status).upper() in {"OK", "SUCCEEDED", "COMPLETED"} for a in attempts)
+                succeeded = any(
+                    str(a.status).upper() in {"SUCCESS", "OK", "SUCCEEDED", "COMPLETED"}
+                    for a in attempts
+                )
             else:
                 succeeded = False
 
