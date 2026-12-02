@@ -61,6 +61,21 @@ python run_benchmark.py --preflight
 
 ## 4. Configure Local Gemini Free Tier (Never Committed)
 
+For synthetic key-only campaigns, provide the Free Tier keys in `FinResolve/infra/.env`
+as `GEMINI_API_KEYS` or numbered `GEMINI_API_KEY_N` entries. The Gateway discovers
+models for each key and uses one shared quota pool. Use the operator's conservative
+`GEMINI_GATEWAY_ENV_RPM`, `GEMINI_GATEWAY_ENV_TPM` and `GEMINI_GATEWAY_ENV_RPD`
+ceilings when needed. A single campaign can share quota across tasks and workers.
+Run only one active key-only campaign per key pool.
+
+From this benchmark directory:
+
+```powershell
+python run_benchmark.py --mode live --key-only --gemini-env ../../FinResolve/infra/.env --split development --limit 5 --authorize-live --confirm-free-tier
+```
+
+For a controlled run with a verified Project and explicit model:
+
 1. Export `GEMINI_API_KEY` (or place it in git-ignored `.env`, copied from `.env.example`):
    - **Windows (PowerShell):** `$env:GEMINI_API_KEY = "YOUR_FREE_TIER_KEY"`
    - **Linux / macOS:** `export GEMINI_API_KEY="YOUR_FREE_TIER_KEY"`

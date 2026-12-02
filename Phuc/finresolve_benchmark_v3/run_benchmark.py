@@ -29,7 +29,8 @@ if str(BENCHMARK_V3_DIR) not in sys.path:
 from benchmark.campaign_state import CampaignCheckpointStore
 from benchmark.engine.datasets import UnifiedDatasetRegistry
 from benchmark.live_campaign import run_unified_campaign
-from benchmark.live_gateway import LiveAuthorizationContext, LiveAuthorizationError
+from benchmark.live_gateway import LiveAuthorizationContext, LiveAuthorizationError, key_only_gateway_env
+from benchmark.runtime_adapter.current_product_adapter import _ensure_backend_on_path
 from benchmark.version import BENCHMARK_VERSION, PRODUCT_TARGET_COMMIT
 
 DEFAULT_CONFIG_PATH = BENCHMARK_V3_DIR / "configs" / "live_benchmark.local.json"
@@ -88,6 +89,7 @@ def _build_live_auth(
     confirm_free_tier: bool,
     preflight: dict[str, Any],
     gemini_env_path: Path | None = None,
+    key_only: bool = False,
 ) -> LiveAuthorizationContext:
     quota = cfg.get("quota") or {}
     budget = cfg.get("budget") or {}
@@ -97,12 +99,36 @@ def _build_live_auth(
         (gemini_env_path is not None and gemini_env_path.is_file())
         or os.getenv("GEMINI_API_KEYS", "").strip()
     )
+    model_id = cfg.get("model") or os.getenv("FINRESOLVE_LIVE_MODEL")
+    project_scope = str(cfg.get("project_scope") or "operator_declared_free_project")
+    if key_only:
+        _ensure_backend_on_path()
+        from app.ai_core.gemini_env_pool import environment_keys
+        from app.core.config import Settings
+
+        gateway_env = key_only_gateway_env(gemini_env_path)
+        if not environment_keys(gateway_env):
+            raise LiveAuthorizationError("GEMINI_API_KEY_MISSING")
+        quota_defaults = {
+            "requests_per_minute": "gemini_gateway_env_rpm",
+            "tokens_per_minute": "gemini_gateway_env_tpm",
+            "requests_per_day": "gemini_gateway_env_rpd",
+        }
+        quota = {
+            "daily_safety_margin": quota.get("daily_safety_margin", 0.1),
+            **{name: int(gateway_env.get(field.upper()) or Settings.model_fields[field].default)
+               for name, field in quota_defaults.items()},
+        }
+        budget = {**budget, "max_total_tokens": budget.get("max_total_tokens") or 1_500_000}
+        native_pool = True
+        model_id = "dynamic-native-router"
+        project_scope = "env-shared"
     return LiveAuthorizationContext(
         live_mode_selected=True,
         operator_confirmed=bool(authorize_live),
         api_key=os.getenv("GEMINI_API_KEY", "").strip(),
-        model_id=cfg.get("model") or os.getenv("FINRESOLVE_LIVE_MODEL") or ("dynamic-native-router" if native_pool else None),
-        project_scope=str(cfg.get("project_scope") or "operator_declared_free_project"),
+        model_id=model_id or ("dynamic-native-router" if native_pool else None),
+        project_scope=project_scope,
         provider_mode=str(cfg.get("provider_mode") or "LIVE_FREE_ONLY"),
         quota_rpm=quota.get("requests_per_minute"),
         quota_tpm=quota.get("tokens_per_minute"),
@@ -120,6 +146,7 @@ def _build_live_auth(
         max_retry_attempts=int(retry.get("max_attempts", 2)),
         respect_retry_after=bool(retry.get("respect_retry_after", True)),
         native_env_pool_mode=native_pool,
+        native_key_only_mode=key_only,
     )
 
 
@@ -170,12 +197,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--experiment", choices=["paired-baseline", "targeted-ablation"], default=None, help="Inspect verified EXP-02 paired baseline or EXP-03 targeted ablation evidence")
     parser.add_argument("--config", type=Path, default=None, help="Path to local live benchmark config JSON")
     parser.add_argument("--gemini-env", type=Path, default=None, help="Path to Native Gemini Gateway .env file (e.g. .env.gemini.local)")
+    parser.add_argument("--key-only", action="store_true", help="Use one shared Gemini API key pool for synthetic cases")
     parser.add_argument("--authorize-live", action="store_true", help="Explicit operator authorization for live Gemini calls")
     parser.add_argument("--confirm-free-tier", action="store_true", help="Confirm operator-declared Free Tier policy")
     args = parser.parse_args(argv)
 
-    cfg = _load_config(args.config)
-    gemini_env_path = _resolve_gemini_env_path(args.gemini_env, cfg)
+    cfg = _load_config(args.config or (EXAMPLE_CONFIG_PATH if args.key_only else None))
+    if args.key_only:
+        repo_env = BENCHMARK_V3_DIR.parents[1] / "FinResolve" / "infra" / ".env"
+        gemini_env_path = args.gemini_env or (repo_env if repo_env.is_file() else None)
+    else:
+        gemini_env_path = _resolve_gemini_env_path(args.gemini_env, cfg)
     pf = _build_preflight_status(cfg)
     pf["gemini_env_configured"] = bool(gemini_env_path is not None and gemini_env_path.is_file())
 
@@ -270,13 +302,22 @@ def main(argv: list[str] | None = None) -> int:
 
         mode = args.mode or "offline"
         if mode == "live":
-            auth = _build_live_auth(
-                cfg,
-                authorize_live=args.authorize_live,
-                confirm_free_tier=args.confirm_free_tier,
-                preflight=pf,
-                gemini_env_path=gemini_env_path,
-            )
+            try:
+                auth = _build_live_auth(
+                    cfg,
+                    authorize_live=args.authorize_live,
+                    confirm_free_tier=args.confirm_free_tier,
+                    preflight=pf,
+                    gemini_env_path=gemini_env_path,
+                    key_only=args.key_only,
+                )
+            except LiveAuthorizationError as exc:
+                print(json.dumps({"error": str(exc), "external_provider_requests": 0}))
+                return 2
+            except ValueError:
+                print(json.dumps({"error": "INVALID_GEMINI_KEY_ONLY_CONFIGURATION",
+                                  "external_provider_requests": 0}))
+                return 2
             errs = auth.validate()
             if errs:
                 print(
@@ -307,6 +348,7 @@ def main(argv: list[str] | None = None) -> int:
                     auth_context=auth,
                     resume=bool(args.resume),
                     gemini_env_path=gemini_env_path,
+                    allow_key_only=args.key_only,
                 )
                 print(json.dumps(res, indent=2))
                 return 0

@@ -482,7 +482,10 @@ class _AuthorizedGatewayHttpTransport(httpx.BaseTransport):
             trial_id=self._trial_id,
             architecture_id=TARGET_SYSTEM_ID,
             agent_id="managed_gemini_adapter",
-            request_timeout_seconds=(request.extensions.get("timeout") or {}).get("read"),
+            request_timeout_seconds=(
+                (request.extensions.get("timeout") or {}).get("read")
+                if method != "GET" else None
+            ),
         )
 
 
@@ -626,10 +629,27 @@ class CurrentProductRuntimeAdapter:
         if self.provider_mode == "LIVE_FREE_ONLY":
             # Live mode MUST NEVER inject synthetic project 300001 or gemini-test-fast (Prompt 18.7.2 Section 3)
             os.environ.pop("GEMINI_GATEWAY_PROJECT_POLICIES", None)
-            if not self.allow_key_only:
+            if self.allow_key_only:
+                from ..live_gateway import key_only_gateway_env
+
+                key_only_env = key_only_gateway_env(self.gemini_env_path)
+                if self.gemini_env_path is not None:
+                    for name in tuple(os.environ):
+                        if name == "GEMINI_API_KEYS" or name.startswith("GEMINI_API_KEY_"):
+                            os.environ.pop(name)
+                for name in (
+                    "GEMINI_GATEWAY_PROJECTS", "GEMINI_GATEWAY_PROJECT_IDS",
+                    "GEMINI_GATEWAY_FREE_PROFILE", "GEMINI_GATEWAY_FREE_OVERRIDES",
+                ):
+                    os.environ.pop(name, None)
+                os.environ.update(key_only_env)
+                os.environ["GEMINI_GATEWAY_KEY_ONLY"] = "true"
+                os.environ["GEMINI_GATEWAY_DISCOVER_UNMAPPED"] = "false"
+                os.environ["GEMINI_DYNAMIC_ROUTING_ENABLED"] = "true"
+            else:
                 # Prompt 18.8 Section 4: Verified Project Mode is the strict default for LIVE_FREE_ONLY
                 os.environ["GEMINI_GATEWAY_KEY_ONLY"] = "false"
-            if self.gemini_env_path is not None:
+            if self.gemini_env_path is not None and not self.allow_key_only:
                 from ..live_gateway import load_gemini_only_env
 
                 load_gemini_only_env(

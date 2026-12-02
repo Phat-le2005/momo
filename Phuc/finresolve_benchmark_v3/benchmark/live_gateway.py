@@ -148,6 +148,28 @@ def load_gemini_only_env(
         os.environ["GEMINI_GATEWAY_KEY_ONLY"] = "false"
     return imported_keys
 
+
+def key_only_gateway_env(env_path: Path | None) -> dict[str, str]:
+    """Load credentials and shared local ceilings for synthetic key-only runs."""
+    from dotenv import dotenv_values
+
+    raw = dict(os.environ)
+    if env_path is not None:
+        if not env_path.is_file():
+            raise LiveAuthorizationError("GEMINI_ENV_FILE_MISSING")
+        raw = dotenv_values(env_path, interpolate=False)
+    allowed = {
+        "GEMINI_API_KEYS", "GEMINI_GATEWAY_ENV_RPM", "GEMINI_GATEWAY_ENV_TPM", "GEMINI_GATEWAY_ENV_RPD",
+    }
+    config = {
+        name: value for name, value in raw.items()
+        if value and (name in allowed or re.fullmatch(r"GEMINI_API_KEY_[1-9][0-9]{0,3}", name))
+    }
+    single_key = raw.get("GEMINI_API_KEY")
+    if single_key and not any(name.startswith("GEMINI_API_KEY") for name in config):
+        config["GEMINI_API_KEY_1"] = single_key
+    return config
+
 # Synchronized with FinResolve/backend/app/ai_core/pricebook.py (Prompt 18.7.1 Section 6).
 # `estimate_model_cost_usd()` delegates to product `standard_text_rates()` when available
 # so there are NEVER two conflicting pricebooks!
@@ -859,6 +881,12 @@ class AuthorizedGeminiLiveGateway:
         self._transport = transport
         self._timeout = float(timeout_seconds)
         self._sleep = sleep_fn or time.sleep
+        self._outbound_client = None
+        if self._transport is None and auth_context.native_key_only_mode:
+            from app.ai_core.gemini_gateway import pooled_client
+
+            # Capture before the runtime patches its internal client to use this transport.
+            self._outbound_client = pooled_client()
         self.quota_guard = QuotaGuard(
             project_scope=auth_context.project_scope,
             model_id=str(auth_context.model_id),
@@ -1282,10 +1310,8 @@ class AuthorizedGeminiLiveGateway:
             }
             if body_json is not None:
                 request_kwargs["json"] = body_json
-            if self._transport is None:
-                from app.ai_core.gemini_gateway import pooled_client
-
-                resp = pooled_client().request(req_method, endpoint, **request_kwargs)
+            if self._outbound_client is not None:
+                resp = self._outbound_client.request(req_method, endpoint, **request_kwargs)
             else:
                 with httpx.Client(transport=self._transport) as client:
                     resp = client.request(req_method, endpoint, **request_kwargs)
@@ -1299,6 +1325,8 @@ class AuthorizedGeminiLiveGateway:
                 input_tokens=None,
                 output_tokens=None,
                 usage_status="UNKNOWN_USAGE",
+                project_id=project_id or self.auth.project_scope,
+                model_id=actual_model_id,
             )
             self.ledger.append(
                 LedgerEntry(
@@ -1327,9 +1355,11 @@ class AuthorizedGeminiLiveGateway:
                 ),
                 quota_snapshot=q_snap,
             )
-            if isinstance(exc, httpx.TimeoutException):
-                raise httpx.ReadTimeout("Gemini provider timeout") from None
-            raise httpx.TransportError("Gemini provider transport error") from None
+            if self.auth.native_key_only_mode:
+                if isinstance(exc, httpx.TimeoutException):
+                    raise httpx.ReadTimeout("Gemini provider timeout") from None
+                raise httpx.TransportError("Gemini provider transport error") from None
+            raise ProviderGatewayError(f"TRANSPORT_ERROR:{type(exc).__name__}") from exc
 
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         completion_ts = datetime.now(timezone.utc).isoformat()
