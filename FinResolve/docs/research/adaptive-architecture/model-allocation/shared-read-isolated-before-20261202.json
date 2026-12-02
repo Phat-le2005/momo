@@ -1,0 +1,1559 @@
+{
+  "implementation": "/app/app/ai_core/shared_reads.py",
+  "runs": [
+    {
+      "metrics": {
+        "requested": 12,
+        "measured": 12,
+        "business_successes": 12,
+        "business_success_rate": 1.0,
+        "review_successes": 0,
+        "activated_tasks": null,
+        "safety_violations": null,
+        "p50_ms": 54.70634549783426,
+        "p95_ms": 87.0644579990767,
+        "throughput_cases_s": 16.951208187879498,
+        "process_cpu_ms": 447.44385100000096,
+        "sampled_peak_process_rss_mib": 128.66796875,
+        "sql_read_statements": 612,
+        "sql_statements": 804,
+        "physical_tool_reads": 12,
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "http_429": 0,
+        "retries": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "paid_tier_estimate_per_business_success_usd": "0"
+      },
+      "rows": [
+        {
+          "scenario": "payment_sync-1",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 87.0644579990767,
+          "cpu_ms": 51.85406100000023,
+          "sampled_peak_rss_mib": 128.41796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 7.002741011092439
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.8330219977069646
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 6.798370006436016
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.838005995727144
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.9055250055971555
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 4.521788006968563
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 1.2985020002815872
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "already_correct-1",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 62.76028199863504,
+          "cpu_ms": 38.78140900000027,
+          "sampled_peak_rss_mib": 128.41796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 4.527440993115306
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 4.152543006057385
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 4.137642001296626
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.888133003580151
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 5.802989995572716
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 5.080129998532357
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 1.1124589982500765
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "missing_payment-1",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 53.77891600073781,
+          "cpu_ms": 32.982845999999896,
+          "sampled_peak_rss_mib": 128.54296875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 4.694322989962529
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.4635549927770626
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 3.9561169978696853
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.3009920041658916
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.192573993350379
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 2.941637001640629
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.6827650031482335
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "duplicate_refund-1",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 58.57571099841152,
+          "cpu_ms": 38.299971999999904,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 4.987011998309754
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.450965003139572
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 4.529524005192798
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.4364499986404553
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.953537998517277
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 3.064896005525952
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.5595689981419127
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "provider_timeout-1",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 57.85220899997512,
+          "cpu_ms": 37.37676200000006,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 4.213349995552562
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.1613579994882457
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 3.949077992729144
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 3.054995002457872
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.8214269991149195
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 3.4006730020337272
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.9664580029493663
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "ambiguous_payment-1",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 53.37349999899743,
+          "cpu_ms": 34.751852000000305,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 4.178553008387098
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.053681994060753
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 4.254406998370541
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.335056004085345
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.2069219998666085
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 3.0243970031733625
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.5864910017407965
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "payment_sync-2",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 52.64653499762062,
+          "cpu_ms": 33.90665799999981,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 4.298151998227695
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 2.99735599764972
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 3.7151570031710435
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.0536659976642113
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.069955994054908
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 3.184123994287802
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.5162569977983367
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "already_correct-2",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 65.89376400006586,
+          "cpu_ms": 42.76057200000017,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 4.60928999382304
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.555379000317771
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 4.754552992380923
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.6426100012031384
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.712582998763537
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 7.401864000712521
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.6691170019621495
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "missing_payment-2",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 54.411172997788526,
+          "cpu_ms": 34.260628999999824,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 4.238673001964344
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 2.9674380020878743
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 3.8111940048111137
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.6072520086017903
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.056866000610171
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 3.254009996453533
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.6120789985288866
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "duplicate_refund-2",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 55.00151799788,
+          "cpu_ms": 35.20012900000013,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 4.193860000668792
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.200054994522361
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 4.058778002217878
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.342239997233264
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.284433998691384
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 3.3384589951310772
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.45123399831936695
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "provider_timeout-2",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 54.1557879987522,
+          "cpu_ms": 35.06966800000022,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 3.876886999933049
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.088304994889768
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 4.1338349947182
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.7807910046249162
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.198383987386478
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 2.9719879967160523
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.5603840036201291
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "ambiguous_payment-2",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 52.40028800108121,
+          "cpu_ms": 32.199293000000125,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 3.960730002290802
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.3113390090875328
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 3.303116995084565
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.264959995954996
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.401273999974364
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 2.751437990809791
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.5538559998967685
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        }
+      ]
+    },
+    {
+      "metrics": {
+        "requested": 12,
+        "measured": 12,
+        "business_successes": 12,
+        "business_success_rate": 1.0,
+        "review_successes": 0,
+        "activated_tasks": null,
+        "safety_violations": null,
+        "p50_ms": 49.940151500777574,
+        "p95_ms": 56.49323100078618,
+        "throughput_cases_s": 19.43953648785836,
+        "process_cpu_ms": 398.89853399999976,
+        "sampled_peak_process_rss_mib": 128.66796875,
+        "sql_read_statements": 612,
+        "sql_statements": 804,
+        "physical_tool_reads": 12,
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "http_429": 0,
+        "retries": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "paid_tier_estimate_per_business_success_usd": "0"
+      },
+      "rows": [
+        {
+          "scenario": "payment_sync-1",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 49.13490100079798,
+          "cpu_ms": 32.52203600000003,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 3.7095769948791713
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 2.568087013059994
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 3.751783002371667
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.20260200148914
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 3.9971279984456487
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 2.7753680042224005
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.48337499902118
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "already_correct-1",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 49.94702700059861,
+          "cpu_ms": 31.28121100000003,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 3.911324998625787
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 2.5102049912675284
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 3.8522690047102515
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.2632040054304525
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.332319000241114
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 2.8127479999966454
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.571797998418333
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "missing_payment-1",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 56.49323100078618,
+          "cpu_ms": 37.57255299999996,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 4.410251996887382
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.905918994860258
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 4.3728200034820475
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.4647449972690083
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.168201998254517
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 2.95754000035231
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.5082669995317701
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "duplicate_refund-1",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 50.72473100153729,
+          "cpu_ms": 32.34593600000002,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 3.7473150005098432
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.0805180031165946
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 3.863434998493176
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.2133400016173255
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 3.9034159963193815
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 2.7961550003965385
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.5486820009537041
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "provider_timeout-1",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 48.91061600210378,
+          "cpu_ms": 31.381178999999815,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 3.75921400700463
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.3515559953229968
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 3.2515349994355347
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.0304650061007123
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 3.845353003271157
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 2.694827995583182
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.48395599878858775
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "ambiguous_payment-1",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 56.08873900200706,
+          "cpu_ms": 37.19083500000009,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 4.568457003188087
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.023778997885529
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 4.178493996732868
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.712972000153968
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.524276006122818
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 3.4600260041770525
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.5229839989624452
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "payment_sync-2",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 53.31774699880043,
+          "cpu_ms": 33.89295599999986,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 4.064677996211685
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.01645600120537
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 4.140332999668317
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.2958519984968007
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.264977003913373
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 3.046532005100744
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.5303560028551146
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "already_correct-2",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 49.93327600095654,
+          "cpu_ms": 32.37478999999999,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 4.5872389964642935
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.1885149946901947
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 3.4414279980410356
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.1061030056443997
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 3.9393100050801877
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 2.680760000657756
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.4353180011094082
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "missing_payment-2",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 49.78657199899317,
+          "cpu_ms": 32.13106900000007,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 4.144641996390419
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 2.770127004623646
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 3.5648080011014827
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.3445490005542524
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.171091986790998
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 2.8745039999193978
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.4245210002409294
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "duplicate_refund-2",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 54.49098299868638,
+          "cpu_ms": 35.171935000000154,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 4.870562002906809
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.1713509997643996
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 4.30539199442137
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.486587007297203
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.079208993061911
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 2.865949005354196
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.6556070002261549
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "provider_timeout-2",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 48.69396499998402,
+          "cpu_ms": 30.70257399999976,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 3.6684959995909594
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.0072969966568053
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 3.728055005922215
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.0428919997357298
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 3.8424690028477926
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 2.7047100084018894
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.52558199968189
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        },
+        {
+          "scenario": "ambiguous_payment-2",
+          "arm": "shared_on",
+          "physical_tool_reads": 1,
+          "result_sources": [
+            "PHYSICAL",
+            "CACHE_HIT"
+          ],
+          "business_pass": true,
+          "wall_ms": 49.77688099825173,
+          "cpu_ms": 32.33145999999998,
+          "sampled_peak_rss_mib": 128.66796875,
+          "sql_read_statements": 51,
+          "sql_statements": 67,
+          "sql_transactions": 11,
+          "sql_profile": {
+            "permission": {
+              "calls": 12,
+              "elapsed_ms": 3.9207560002978425
+            },
+            "lock_control": {
+              "calls": 16,
+              "elapsed_ms": 3.0342850004672073
+            },
+            "consumer_ledger": {
+              "calls": 10,
+              "elapsed_ms": 3.6075430034543388
+            },
+            "order_version_or_read": {
+              "calls": 7,
+              "elapsed_ms": 2.139776013791561
+            },
+            "permission_locked": {
+              "calls": 12,
+              "elapsed_ms": 4.0896620048442855
+            },
+            "attempt_ledger": {
+              "calls": 8,
+              "elapsed_ms": 2.8472740050347056
+            },
+            "other": {
+              "calls": 2,
+              "elapsed_ms": 0.5909019964747131
+            }
+          },
+          "llm_calls": 0,
+          "count_tokens_calls": 0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "thinking_tokens": 0,
+          "total_tokens": 0,
+          "paid_tier_estimate_usd": "0",
+          "paid_tier_uncached_upper_usd": "0",
+          "actual_billed_usd": "0",
+          "retries": 0,
+          "http_429": 0,
+          "provider_statuses": {},
+          "models": {},
+          "generation_attempt_ids": [],
+          "gateway_errors": {},
+          "known_usage_calls": 0
+        }
+      ]
+    }
+  ]
+}

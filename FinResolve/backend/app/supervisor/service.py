@@ -1529,6 +1529,7 @@ def _build_execution_context(
         release_llm_reservation=_release_llm_reservation,
         durable_scope=True,
         budget_subject=subject,
+        budget_case_id=case_id,
     )
 
 
@@ -1697,6 +1698,13 @@ def session_budget_context(
             scope_db.commit()
         active_epoch = scope_state.world_epoch
         canonical_subject = model_budget_subject(scope_db, session_id, subject)
+        budget_case_id = (
+            scope_db.scalar(
+                select(Case.id).where(Case.id == subject, Case.session_id == session_id)
+            )
+            if subject is not None
+            else None
+        )
     if expected_epoch is not None and active_epoch != expected_epoch:
         raise JobSupersededError("Background investigation belongs to an earlier world")
 
@@ -1712,6 +1720,7 @@ def session_budget_context(
         release_llm_reservation=_release_llm_reservation,
         durable_scope=True,
         budget_subject=canonical_subject,
+        budget_case_id=budget_case_id,
     )
     tok = set_execution_context(ctx)
     try:

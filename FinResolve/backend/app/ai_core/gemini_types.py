@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Literal
+
+PROJECT_ID_PATTERN = r"^(?:[0-9]{1,24}|[a-z][a-z0-9-]{4,28}[a-z0-9])$"
+
+
+def is_managed_project(project: str) -> bool:
+    return project not in {"env-shared", "legacy-env"} and bool(
+        re.fullmatch(PROJECT_ID_PATTERN, project)
+    )
 
 
 class GeminiTask(StrEnum):
@@ -24,15 +33,16 @@ class TaskProfile:
     max_seconds: float
     max_attempts: int
     thinking_level: str
+    thinking_budget: int = 256
 
 
 def task_profile(task: GeminiTask, difficulty: int) -> TaskProfile:
     if difficulty == 3:
-        return TaskProfile("DEEP", 20_000, 3072, 40.0, 2, "MEDIUM")
+        return TaskProfile("DEEP", 20_000, 3072, 40.0, 2, "MEDIUM", 512)
     if difficulty == 2 or (difficulty == 1 and task == GeminiTask.PLANNER):
         return TaskProfile("BALANCED", 16_000, 1536, 25.0, 2, "LOW")
     if difficulty == 1:
-        return TaskProfile("ECONOMY", 12_000, 1024, 15.0, 2, "LOW")
+        return TaskProfile("ECONOMY", 12_000, 1024, 15.0, 2, "LOW", 128)
     raise GatewayError("UNSUPPORTED_PROFILE")
 
 

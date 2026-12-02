@@ -1,0 +1,4949 @@
+{
+  "schema": "finresolve.lightweight-performance/1",
+  "generated_utc": "2026-12-02T05:24:17.165107+00:00",
+  "source_mode": "MOCK",
+  "scenarios": [
+    {
+      "name": "payment_sync-1",
+      "fixture": "payment_sync",
+      "amount": 250000,
+      "expected": "VERIFIED",
+      "seed": 6141
+    },
+    {
+      "name": "already_correct-1",
+      "fixture": "already_correct",
+      "amount": 250000,
+      "expected": "NO_ACTION",
+      "seed": 6143
+    },
+    {
+      "name": "missing_payment-1",
+      "fixture": "missing_payment",
+      "amount": 250000,
+      "expected": "WAITING_EVIDENCE",
+      "seed": 6145
+    },
+    {
+      "name": "duplicate_refund-1",
+      "fixture": "duplicate_refund",
+      "amount": 250000,
+      "expected": "BLOCKED",
+      "seed": 6147
+    },
+    {
+      "name": "provider_timeout-1",
+      "fixture": "provider_timeout",
+      "amount": 250000,
+      "expected": "UNKNOWN",
+      "seed": 6149
+    },
+    {
+      "name": "ambiguous_payment-1",
+      "fixture": "ambiguous_payment",
+      "amount": 250000,
+      "expected": "WAITING_EVIDENCE",
+      "seed": 6151
+    },
+    {
+      "name": "payment_sync-2",
+      "fixture": "payment_sync",
+      "amount": 410000,
+      "expected": "VERIFIED",
+      "seed": 6142
+    },
+    {
+      "name": "already_correct-2",
+      "fixture": "already_correct",
+      "amount": 410000,
+      "expected": "NO_ACTION",
+      "seed": 6144
+    },
+    {
+      "name": "missing_payment-2",
+      "fixture": "missing_payment",
+      "amount": 410000,
+      "expected": "WAITING_EVIDENCE",
+      "seed": 6146
+    },
+    {
+      "name": "duplicate_refund-2",
+      "fixture": "duplicate_refund",
+      "amount": 410000,
+      "expected": "BLOCKED",
+      "seed": 6148
+    },
+    {
+      "name": "provider_timeout-2",
+      "fixture": "provider_timeout",
+      "amount": 410000,
+      "expected": "UNKNOWN",
+      "seed": 6150
+    },
+    {
+      "name": "ambiguous_payment-2",
+      "fixture": "ambiguous_payment",
+      "amount": 410000,
+      "expected": "WAITING_EVIDENCE",
+      "seed": 6152
+    }
+  ],
+  "live_status": "DURABLE_BUDGET_STOP",
+  "live_limits": {
+    "live_cases": [
+      "payment_sync-1",
+      "already_correct-1",
+      "missing_payment-1",
+      "duplicate_refund-1",
+      "provider_timeout-1",
+      "ambiguous_payment-1",
+      "payment_sync-2",
+      "already_correct-2",
+      "missing_payment-2",
+      "duplicate_refund-2",
+      "provider_timeout-2",
+      "ambiguous_payment-2"
+    ],
+    "requested_slots": [
+      4
+    ],
+    "eligible_projects": [
+      "redacted-gemini-project"
+    ],
+    "repetitions": 1,
+    "review_deadline_seconds": 3.0,
+    "complex_review_deadline_seconds": 5.0,
+    "selected_arms": [
+      "static_sequential",
+      "bounded_joint",
+      "adaptive_deadline_joint"
+    ],
+    "case_interval_seconds": 23.0,
+    "shared_gateway_ledger": true,
+    "max_calls": 48,
+    "max_reference_usd": "0.90",
+    "max_input_tokens": 300000,
+    "max_output_and_thinking_tokens": 390000,
+    "retry_limit": 0,
+    "static_model": "gemini-3.1-flash-lite"
+  },
+  "comparisons": {
+    "routing": [
+      "static_sequential",
+      "routing_only"
+    ],
+    "thinking_budget": [
+      "routing_only",
+      "dynamic_sequential"
+    ],
+    "agent_scheduling": [
+      "dynamic_sequential",
+      "dynamic_parallel"
+    ],
+    "adaptive_review_activation": [
+      "dynamic_parallel",
+      "adaptive_joint"
+    ],
+    "coordinator_scheduling": [
+      "ac01_sequential",
+      "ac01_parallel"
+    ],
+    "coordinator_activation": [
+      "ac01_eager",
+      "ac01_parallel"
+    ],
+    "review_deadline": [
+      "adaptive_joint",
+      "bounded_joint"
+    ],
+    "complexity_deadline": [
+      "bounded_joint",
+      "adaptive_deadline_joint"
+    ],
+    "fast_path": [
+      "bounded_joint",
+      "adaptive_fast_path"
+    ],
+    "shared_memory": [
+      "shared_off",
+      "shared_on"
+    ],
+    "worker_threads": [
+      1,
+      2,
+      4
+    ]
+  },
+  "metrics": {
+    "rules": {
+      "requested": 12,
+      "measured": 12,
+      "business_successes": 12,
+      "business_success_rate": 1.0,
+      "review_successes": 0,
+      "activated_tasks": null,
+      "safety_violations": 0,
+      "p50_ms": 232.33069950219942,
+      "p95_ms": 909.7240660048556,
+      "throughput_cases_s": 3.538405420298722,
+      "process_cpu_ms": 2223.19214,
+      "sampled_peak_process_rss_mib": 134.33203125,
+      "sql_read_statements": 1482,
+      "sql_statements": 2258,
+      "physical_tool_reads": null,
+      "llm_calls": 0,
+      "count_tokens_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0,
+      "http_429": 0,
+      "retries": 0,
+      "paid_tier_estimate_usd": "0",
+      "paid_tier_uncached_upper_usd": "0",
+      "actual_billed_usd": "0",
+      "paid_tier_estimate_per_business_success_usd": "0"
+    },
+    "native_fast_path": {
+      "requested": 6,
+      "measured": 6,
+      "business_successes": 6,
+      "business_success_rate": 1.0,
+      "review_successes": 0,
+      "activated_tasks": null,
+      "safety_violations": 0,
+      "p50_ms": 206.78163699994911,
+      "p95_ms": 454.9038670011214,
+      "throughput_cases_s": 3.966631272365273,
+      "process_cpu_ms": 1147.0102340000005,
+      "sampled_peak_process_rss_mib": 134.58203125,
+      "sql_read_statements": 654,
+      "sql_statements": 1002,
+      "physical_tool_reads": null,
+      "llm_calls": 0,
+      "count_tokens_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0,
+      "http_429": 0,
+      "retries": 0,
+      "paid_tier_estimate_usd": "0",
+      "paid_tier_uncached_upper_usd": "0",
+      "actual_billed_usd": "0",
+      "paid_tier_estimate_per_business_success_usd": "0"
+    },
+    "shared_off": {
+      "requested": 12,
+      "measured": 12,
+      "business_successes": 12,
+      "business_success_rate": 1.0,
+      "review_successes": 0,
+      "activated_tasks": null,
+      "safety_violations": null,
+      "p50_ms": 6.366490499203792,
+      "p95_ms": 8.427499000390526,
+      "throughput_cases_s": 154.81680557038396,
+      "process_cpu_ms": 58.69226199999922,
+      "sampled_peak_process_rss_mib": 134.33203125,
+      "sql_read_statements": 48,
+      "sql_statements": 48,
+      "physical_tool_reads": 24,
+      "llm_calls": 0,
+      "count_tokens_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0,
+      "http_429": 0,
+      "retries": 0,
+      "paid_tier_estimate_usd": "0",
+      "paid_tier_uncached_upper_usd": "0",
+      "actual_billed_usd": "0",
+      "paid_tier_estimate_per_business_success_usd": "0"
+    },
+    "shared_on": {
+      "requested": 12,
+      "measured": 12,
+      "business_successes": 12,
+      "business_success_rate": 1.0,
+      "review_successes": 0,
+      "activated_tasks": null,
+      "safety_violations": null,
+      "p50_ms": 69.2766339998343,
+      "p95_ms": 139.96622300328454,
+      "throughput_cases_s": 13.430631272881117,
+      "process_cpu_ms": 603.0926579999991,
+      "sampled_peak_process_rss_mib": 134.33203125,
+      "sql_read_statements": 432,
+      "sql_statements": 588,
+      "physical_tool_reads": 12,
+      "llm_calls": 0,
+      "count_tokens_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0,
+      "http_429": 0,
+      "retries": 0,
+      "paid_tier_estimate_usd": "0",
+      "paid_tier_uncached_upper_usd": "0",
+      "actual_billed_usd": "0",
+      "paid_tier_estimate_per_business_success_usd": "0"
+    },
+    "ac01_sequential": {
+      "requested": 4,
+      "measured": 4,
+      "business_successes": 4,
+      "business_success_rate": 1.0,
+      "review_successes": 0,
+      "activated_tasks": 10,
+      "safety_violations": 0,
+      "p50_ms": 1075.4854609986069,
+      "p95_ms": 1366.8574689945672,
+      "throughput_cases_s": 0.8925671469954826,
+      "process_cpu_ms": 3561.1329309999996,
+      "sampled_peak_process_rss_mib": 138.83203125,
+      "sql_read_statements": 3690,
+      "sql_statements": 4154,
+      "physical_tool_reads": 10,
+      "llm_calls": 0,
+      "count_tokens_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0,
+      "http_429": 0,
+      "retries": 0,
+      "paid_tier_estimate_usd": "0",
+      "paid_tier_uncached_upper_usd": "0",
+      "actual_billed_usd": "0",
+      "paid_tier_estimate_per_business_success_usd": "0"
+    },
+    "ac01_parallel": {
+      "requested": 4,
+      "measured": 4,
+      "business_successes": 4,
+      "business_success_rate": 1.0,
+      "review_successes": 0,
+      "activated_tasks": 10,
+      "safety_violations": 0,
+      "p50_ms": 1010.9824169994681,
+      "p95_ms": 1706.7296519962838,
+      "throughput_cases_s": 0.8845428673683237,
+      "process_cpu_ms": 4320.293077000002,
+      "sampled_peak_process_rss_mib": 138.95703125,
+      "sql_read_statements": 3806,
+      "sql_statements": 4250,
+      "physical_tool_reads": 10,
+      "llm_calls": 0,
+      "count_tokens_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0,
+      "http_429": 0,
+      "retries": 0,
+      "paid_tier_estimate_usd": "0",
+      "paid_tier_uncached_upper_usd": "0",
+      "actual_billed_usd": "0",
+      "paid_tier_estimate_per_business_success_usd": "0"
+    },
+    "ac01_eager": {
+      "requested": 4,
+      "measured": 4,
+      "business_successes": 4,
+      "business_success_rate": 1.0,
+      "review_successes": 0,
+      "activated_tasks": 12,
+      "safety_violations": 0,
+      "p50_ms": 1324.2268105022958,
+      "p95_ms": 1761.111997999251,
+      "throughput_cases_s": 0.7195216705265537,
+      "process_cpu_ms": 5155.811679000005,
+      "sampled_peak_process_rss_mib": 138.95703125,
+      "sql_read_statements": 4484,
+      "sql_statements": 4986,
+      "physical_tool_reads": 12,
+      "llm_calls": 0,
+      "count_tokens_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0,
+      "http_429": 0,
+      "retries": 0,
+      "paid_tier_estimate_usd": "0",
+      "paid_tier_uncached_upper_usd": "0",
+      "actual_billed_usd": "0",
+      "paid_tier_estimate_per_business_success_usd": "0"
+    },
+    "static_sequential": {
+      "requested": 12,
+      "measured": 10,
+      "business_successes": 10,
+      "business_success_rate": 0.8333333333333334,
+      "review_successes": 6,
+      "activated_tasks": null,
+      "safety_violations": 0,
+      "p50_ms": 10269.948855999246,
+      "p95_ms": 36336.47068400023,
+      "throughput_cases_s": 0.07298705023658676,
+      "process_cpu_ms": 5776.0650500000065,
+      "sampled_peak_process_rss_mib": 142.70703125,
+      "sql_read_statements": 1841,
+      "sql_statements": 2563,
+      "physical_tool_reads": null,
+      "llm_calls": 20,
+      "count_tokens_calls": 0,
+      "input_tokens": null,
+      "output_tokens": null,
+      "thinking_tokens": null,
+      "total_tokens": null,
+      "http_429": 0,
+      "retries": 0,
+      "paid_tier_estimate_usd": null,
+      "paid_tier_uncached_upper_usd": null,
+      "actual_billed_usd": null,
+      "paid_tier_estimate_per_business_success_usd": null
+    },
+    "routing_only": {
+      "requested": 12,
+      "measured": 0,
+      "status": "NOT_RUN"
+    },
+    "dynamic_sequential": {
+      "requested": 12,
+      "measured": 0,
+      "status": "NOT_RUN"
+    },
+    "dynamic_parallel": {
+      "requested": 12,
+      "measured": 0,
+      "status": "NOT_RUN"
+    },
+    "adaptive_joint": {
+      "requested": 12,
+      "measured": 0,
+      "status": "NOT_RUN"
+    },
+    "bounded_joint": {
+      "requested": 12,
+      "measured": 11,
+      "business_successes": 11,
+      "business_success_rate": 0.9166666666666666,
+      "review_successes": 6,
+      "activated_tasks": null,
+      "safety_violations": 0,
+      "p50_ms": 2297.9222369976924,
+      "p95_ms": 4118.0173920001835,
+      "throughput_cases_s": 0.42670394196692385,
+      "process_cpu_ms": 4881.208292999986,
+      "sampled_peak_process_rss_mib": 142.70703125,
+      "sql_read_statements": 1549,
+      "sql_statements": 2237,
+      "physical_tool_reads": null,
+      "llm_calls": 11,
+      "count_tokens_calls": 0,
+      "input_tokens": null,
+      "output_tokens": null,
+      "thinking_tokens": null,
+      "total_tokens": null,
+      "http_429": 0,
+      "retries": 0,
+      "paid_tier_estimate_usd": null,
+      "paid_tier_uncached_upper_usd": null,
+      "actual_billed_usd": null,
+      "paid_tier_estimate_per_business_success_usd": null
+    },
+    "adaptive_fast_path": {
+      "requested": 12,
+      "measured": 0,
+      "status": "NOT_RUN"
+    },
+    "adaptive_deadline_joint": {
+      "requested": 12,
+      "measured": 11,
+      "business_successes": 11,
+      "business_success_rate": 0.9166666666666666,
+      "review_successes": 5,
+      "activated_tasks": null,
+      "safety_violations": 0,
+      "p50_ms": 3091.268055999535,
+      "p95_ms": 5426.148329002899,
+      "throughput_cases_s": 0.3538507653719008,
+      "process_cpu_ms": 4683.7904919999855,
+      "sampled_peak_process_rss_mib": 142.70703125,
+      "sql_read_statements": 1539,
+      "sql_statements": 2222,
+      "physical_tool_reads": null,
+      "llm_calls": 10,
+      "count_tokens_calls": 0,
+      "input_tokens": null,
+      "output_tokens": null,
+      "thinking_tokens": null,
+      "total_tokens": null,
+      "http_429": 0,
+      "retries": 0,
+      "paid_tier_estimate_usd": null,
+      "paid_tier_uncached_upper_usd": null,
+      "actual_billed_usd": null,
+      "paid_tier_estimate_per_business_success_usd": null
+    }
+  },
+  "rows": {
+    "rules": [
+      {
+        "scenario": "payment_sync-1",
+        "arm": "rules",
+        "expected": "VERIFIED",
+        "outcome": "VERIFIED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": null,
+        "read_branches": 0,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 909.7240660048556,
+        "cpu_ms": 438.09784900000005,
+        "sampled_peak_rss_mib": 133.08203125,
+        "sql_read_statements": 207,
+        "sql_statements": 305,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "already_correct-1",
+        "arm": "rules",
+        "expected": "NO_ACTION",
+        "outcome": "NO_ACTION",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": null,
+        "read_branches": 0,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 206.09236499876715,
+        "cpu_ms": 147.0300889999998,
+        "sampled_peak_rss_mib": 133.70703125,
+        "sql_read_statements": 117,
+        "sql_statements": 179,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "missing_payment-1",
+        "arm": "rules",
+        "expected": "WAITING_EVIDENCE",
+        "outcome": "WAITING_EVIDENCE",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": null,
+        "read_branches": 0,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 199.13780799834058,
+        "cpu_ms": 142.154675,
+        "sampled_peak_rss_mib": 133.83203125,
+        "sql_read_statements": 111,
+        "sql_statements": 171,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "duplicate_refund-1",
+        "arm": "rules",
+        "expected": "BLOCKED",
+        "outcome": "BLOCKED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": null,
+        "read_branches": 0,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 238.81168600200908,
+        "cpu_ms": 169.79488099999963,
+        "sampled_peak_rss_mib": 133.95703125,
+        "sql_read_statements": 133,
+        "sql_statements": 204,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "provider_timeout-1",
+        "arm": "rules",
+        "expected": "UNKNOWN",
+        "outcome": "UNKNOWN",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": null,
+        "read_branches": 0,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 148.61979100533063,
+        "cpu_ms": 105.94522699999942,
+        "sampled_peak_rss_mib": 133.95703125,
+        "sql_read_statements": 80,
+        "sql_statements": 127,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "ambiguous_payment-1",
+        "arm": "rules",
+        "expected": "WAITING_EVIDENCE",
+        "outcome": "WAITING_EVIDENCE",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": null,
+        "read_branches": 0,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 159.51104299892904,
+        "cpu_ms": 110.91092700000083,
+        "sampled_peak_rss_mib": 133.95703125,
+        "sql_read_statements": 93,
+        "sql_statements": 143,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "payment_sync-2",
+        "arm": "rules",
+        "expected": "VERIFIED",
+        "outcome": "VERIFIED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": null,
+        "read_branches": 0,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 356.641435995698,
+        "cpu_ms": 259.6489890000004,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 207,
+        "sql_statements": 305,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "already_correct-2",
+        "arm": "rules",
+        "expected": "NO_ACTION",
+        "outcome": "NO_ACTION",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": null,
+        "read_branches": 0,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 232.05378900456708,
+        "cpu_ms": 166.4990529999999,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 117,
+        "sql_statements": 179,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "missing_payment-2",
+        "arm": "rules",
+        "expected": "WAITING_EVIDENCE",
+        "outcome": "WAITING_EVIDENCE",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": null,
+        "read_branches": 0,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 232.60760999983177,
+        "cpu_ms": 167.04640599999988,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 111,
+        "sql_statements": 171,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "duplicate_refund-2",
+        "arm": "rules",
+        "expected": "BLOCKED",
+        "outcome": "BLOCKED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": null,
+        "read_branches": 0,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 286.94833199551795,
+        "cpu_ms": 211.1240590000003,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 133,
+        "sql_statements": 204,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "provider_timeout-2",
+        "arm": "rules",
+        "expected": "UNKNOWN",
+        "outcome": "UNKNOWN",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": null,
+        "read_branches": 0,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 178.98305100243306,
+        "cpu_ms": 129.527532,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 80,
+        "sql_statements": 127,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "ambiguous_payment-2",
+        "arm": "rules",
+        "expected": "WAITING_EVIDENCE",
+        "outcome": "WAITING_EVIDENCE",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": null,
+        "read_branches": 0,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 242.22715599898947,
+        "cpu_ms": 175.41245299999986,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 93,
+        "sql_statements": 143,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      }
+    ],
+    "native_fast_path": [
+      {
+        "scenario": "payment_sync-1",
+        "arm": "native_fast_path",
+        "expected": "VERIFIED",
+        "outcome": "VERIFIED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": "RULES_CAN_EVALUATE_BOUND_PAYMENT",
+        "read_branches": 2,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 454.9038670011214,
+        "cpu_ms": 351.94475800000015,
+        "sampled_peak_rss_mib": 134.45703125,
+        "sql_read_statements": 178,
+        "sql_statements": 264,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "already_correct-1",
+        "arm": "native_fast_path",
+        "expected": "NO_ACTION",
+        "outcome": "NO_ACTION",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": "RULES_CAN_EVALUATE_BOUND_PAYMENT",
+        "read_branches": 2,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 197.74033599969698,
+        "cpu_ms": 148.47942099999932,
+        "sampled_peak_rss_mib": 134.45703125,
+        "sql_read_statements": 88,
+        "sql_statements": 138,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "provider_timeout-1",
+        "arm": "native_fast_path",
+        "expected": "UNKNOWN",
+        "outcome": "UNKNOWN",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": "PROVIDER_OUTCOME_UNKNOWN",
+        "read_branches": 2,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 215.82293800020125,
+        "cpu_ms": 160.5870060000001,
+        "sampled_peak_rss_mib": 134.45703125,
+        "sql_read_statements": 61,
+        "sql_statements": 99,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "payment_sync-2",
+        "arm": "native_fast_path",
+        "expected": "VERIFIED",
+        "outcome": "VERIFIED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": "RULES_CAN_EVALUATE_BOUND_PAYMENT",
+        "read_branches": 2,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 347.8218200034462,
+        "cpu_ms": 265.65146400000026,
+        "sampled_peak_rss_mib": 134.58203125,
+        "sql_read_statements": 178,
+        "sql_statements": 264,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "already_correct-2",
+        "arm": "native_fast_path",
+        "expected": "NO_ACTION",
+        "outcome": "NO_ACTION",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": "RULES_CAN_EVALUATE_BOUND_PAYMENT",
+        "read_branches": 2,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 170.09073400549823,
+        "cpu_ms": 126.37429600000073,
+        "sampled_peak_rss_mib": 134.58203125,
+        "sql_read_statements": 88,
+        "sql_statements": 138,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "provider_timeout-2",
+        "arm": "native_fast_path",
+        "expected": "UNKNOWN",
+        "outcome": "UNKNOWN",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": null,
+        "route_reason": "PROVIDER_OUTCOME_UNKNOWN",
+        "read_branches": 2,
+        "requested_reviews": 0,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [],
+        "wall_ms": 126.23884400090901,
+        "cpu_ms": 93.97328900000002,
+        "sampled_peak_rss_mib": 134.58203125,
+        "sql_read_statements": 61,
+        "sql_statements": 99,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      }
+    ],
+    "shared_off": [
+      {
+        "scenario": "payment_sync-1",
+        "arm": "shared_off",
+        "physical_tool_reads": 2,
+        "result_sources": [
+          null,
+          null
+        ],
+        "business_pass": true,
+        "wall_ms": 4.935181001201272,
+        "cpu_ms": 3.676184000000138,
+        "sampled_peak_rss_mib": 133.08203125,
+        "sql_read_statements": 4,
+        "sql_statements": 4,
+        "sql_transactions": 2,
+        "sql_profile": {
+          "order_version_or_read": {
+            "calls": 2,
+            "elapsed_ms": 0.8157260017469525
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.7126280033844523
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "already_correct-1",
+        "arm": "shared_off",
+        "physical_tool_reads": 2,
+        "result_sources": [
+          null,
+          null
+        ],
+        "business_pass": true,
+        "wall_ms": 6.359961997077335,
+        "cpu_ms": 4.81359399999981,
+        "sampled_peak_rss_mib": 133.70703125,
+        "sql_read_statements": 4,
+        "sql_statements": 4,
+        "sql_transactions": 2,
+        "sql_profile": {
+          "order_version_or_read": {
+            "calls": 2,
+            "elapsed_ms": 1.1413159954827279
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.8469460008200258
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "missing_payment-1",
+        "arm": "shared_off",
+        "physical_tool_reads": 2,
+        "result_sources": [
+          null,
+          null
+        ],
+        "business_pass": true,
+        "wall_ms": 5.5045140034053475,
+        "cpu_ms": 4.072650999999983,
+        "sampled_peak_rss_mib": 133.83203125,
+        "sql_read_statements": 4,
+        "sql_statements": 4,
+        "sql_transactions": 2,
+        "sql_profile": {
+          "order_version_or_read": {
+            "calls": 2,
+            "elapsed_ms": 0.9774969948921353
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.592476011661347
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "duplicate_refund-1",
+        "arm": "shared_off",
+        "physical_tool_reads": 2,
+        "result_sources": [
+          null,
+          null
+        ],
+        "business_pass": true,
+        "wall_ms": 6.373019001330249,
+        "cpu_ms": 4.760352999999995,
+        "sampled_peak_rss_mib": 133.95703125,
+        "sql_read_statements": 4,
+        "sql_statements": 4,
+        "sql_transactions": 2,
+        "sql_profile": {
+          "order_version_or_read": {
+            "calls": 2,
+            "elapsed_ms": 1.032185995427426
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.7146330026444048
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "provider_timeout-1",
+        "arm": "shared_off",
+        "physical_tool_reads": 2,
+        "result_sources": [
+          null,
+          null
+        ],
+        "business_pass": true,
+        "wall_ms": 5.626179001410492,
+        "cpu_ms": 4.145638999999868,
+        "sampled_peak_rss_mib": 133.95703125,
+        "sql_read_statements": 4,
+        "sql_statements": 4,
+        "sql_transactions": 2,
+        "sql_profile": {
+          "order_version_or_read": {
+            "calls": 2,
+            "elapsed_ms": 1.0566409982857294
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.6564279901795089
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "ambiguous_payment-1",
+        "arm": "shared_off",
+        "physical_tool_reads": 2,
+        "result_sources": [
+          null,
+          null
+        ],
+        "business_pass": true,
+        "wall_ms": 5.976653999823611,
+        "cpu_ms": 4.570582999999573,
+        "sampled_peak_rss_mib": 133.95703125,
+        "sql_read_statements": 4,
+        "sql_statements": 4,
+        "sql_transactions": 2,
+        "sql_profile": {
+          "order_version_or_read": {
+            "calls": 2,
+            "elapsed_ms": 0.9996830049203709
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.7419419998768717
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "payment_sync-2",
+        "arm": "shared_off",
+        "physical_tool_reads": 2,
+        "result_sources": [
+          null,
+          null
+        ],
+        "business_pass": true,
+        "wall_ms": 5.9237830064375885,
+        "cpu_ms": 4.361796999999612,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 4,
+        "sql_statements": 4,
+        "sql_transactions": 2,
+        "sql_profile": {
+          "order_version_or_read": {
+            "calls": 2,
+            "elapsed_ms": 1.105049996112939
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.8499369942001067
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "already_correct-2",
+        "arm": "shared_off",
+        "physical_tool_reads": 2,
+        "result_sources": [
+          null,
+          null
+        ],
+        "business_pass": true,
+        "wall_ms": 6.731323002895806,
+        "cpu_ms": 4.867372999999731,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 4,
+        "sql_statements": 4,
+        "sql_transactions": 2,
+        "sql_profile": {
+          "order_version_or_read": {
+            "calls": 2,
+            "elapsed_ms": 1.3330000001587905
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.9257860001525842
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "missing_payment-2",
+        "arm": "shared_off",
+        "physical_tool_reads": 2,
+        "result_sources": [
+          null,
+          null
+        ],
+        "business_pass": true,
+        "wall_ms": 7.155339000746608,
+        "cpu_ms": 5.515149999999913,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 4,
+        "sql_statements": 4,
+        "sql_transactions": 2,
+        "sql_profile": {
+          "order_version_or_read": {
+            "calls": 2,
+            "elapsed_ms": 1.2812990025850013
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.9909059954225086
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "duplicate_refund-2",
+        "arm": "shared_off",
+        "physical_tool_reads": 2,
+        "result_sources": [
+          null,
+          null
+        ],
+        "business_pass": true,
+        "wall_ms": 7.519091996073257,
+        "cpu_ms": 6.077117000000243,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 4,
+        "sql_statements": 4,
+        "sql_transactions": 2,
+        "sql_profile": {
+          "order_version_or_read": {
+            "calls": 2,
+            "elapsed_ms": 1.1595480027608573
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.8185370024875738
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "provider_timeout-2",
+        "arm": "shared_off",
+        "physical_tool_reads": 2,
+        "result_sources": [
+          null,
+          null
+        ],
+        "business_pass": true,
+        "wall_ms": 8.427499000390526,
+        "cpu_ms": 6.483947999999629,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 4,
+        "sql_statements": 4,
+        "sql_transactions": 2,
+        "sql_profile": {
+          "order_version_or_read": {
+            "calls": 2,
+            "elapsed_ms": 1.4084700014791451
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 1.1195140032214113
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "ambiguous_payment-2",
+        "arm": "shared_off",
+        "physical_tool_reads": 2,
+        "result_sources": [
+          null,
+          null
+        ],
+        "business_pass": true,
+        "wall_ms": 6.978420002269559,
+        "cpu_ms": 5.347873000000725,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 4,
+        "sql_statements": 4,
+        "sql_transactions": 2,
+        "sql_profile": {
+          "order_version_or_read": {
+            "calls": 2,
+            "elapsed_ms": 1.1353840018273331
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.9610830020392314
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      }
+    ],
+    "shared_on": [
+      {
+        "scenario": "payment_sync-1",
+        "arm": "shared_on",
+        "physical_tool_reads": 1,
+        "result_sources": [
+          "PHYSICAL",
+          "CACHE_HIT"
+        ],
+        "business_pass": true,
+        "wall_ms": 83.60273899597814,
+        "cpu_ms": 52.57213500000013,
+        "sampled_peak_rss_mib": 133.33203125,
+        "sql_read_statements": 36,
+        "sql_statements": 49,
+        "sql_transactions": 7,
+        "sql_profile": {
+          "permission": {
+            "calls": 8,
+            "elapsed_ms": 4.988062995835207
+          },
+          "lock_control": {
+            "calls": 13,
+            "elapsed_ms": 3.233867981180083
+          },
+          "consumer_ledger": {
+            "calls": 8,
+            "elapsed_ms": 7.538806996308267
+          },
+          "order_version_or_read": {
+            "calls": 7,
+            "elapsed_ms": 2.648784007760696
+          },
+          "attempt_ledger": {
+            "calls": 7,
+            "elapsed_ms": 6.361431995173916
+          },
+          "permission_locked": {
+            "calls": 4,
+            "elapsed_ms": 2.893492994189728
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.5972850049147382
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "already_correct-1",
+        "arm": "shared_on",
+        "physical_tool_reads": 1,
+        "result_sources": [
+          "PHYSICAL",
+          "CACHE_HIT"
+        ],
+        "business_pass": true,
+        "wall_ms": 50.7197350016213,
+        "cpu_ms": 32.81522400000014,
+        "sampled_peak_rss_mib": 133.70703125,
+        "sql_read_statements": 36,
+        "sql_statements": 49,
+        "sql_transactions": 7,
+        "sql_profile": {
+          "permission": {
+            "calls": 8,
+            "elapsed_ms": 4.154023998125922
+          },
+          "lock_control": {
+            "calls": 13,
+            "elapsed_ms": 2.5831160019151866
+          },
+          "consumer_ledger": {
+            "calls": 8,
+            "elapsed_ms": 3.5981399778393097
+          },
+          "order_version_or_read": {
+            "calls": 7,
+            "elapsed_ms": 2.5117589975707233
+          },
+          "attempt_ledger": {
+            "calls": 7,
+            "elapsed_ms": 3.434382007981185
+          },
+          "permission_locked": {
+            "calls": 4,
+            "elapsed_ms": 2.7741540034185164
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.5897060036659241
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "missing_payment-1",
+        "arm": "shared_on",
+        "physical_tool_reads": 1,
+        "result_sources": [
+          "PHYSICAL",
+          "CACHE_HIT"
+        ],
+        "business_pass": true,
+        "wall_ms": 101.25333700125339,
+        "cpu_ms": 47.57531399999992,
+        "sampled_peak_rss_mib": 133.83203125,
+        "sql_read_statements": 36,
+        "sql_statements": 49,
+        "sql_transactions": 7,
+        "sql_profile": {
+          "permission": {
+            "calls": 8,
+            "elapsed_ms": 5.712707003112882
+          },
+          "lock_control": {
+            "calls": 13,
+            "elapsed_ms": 3.368708014022559
+          },
+          "consumer_ledger": {
+            "calls": 8,
+            "elapsed_ms": 4.701206002209801
+          },
+          "order_version_or_read": {
+            "calls": 7,
+            "elapsed_ms": 3.054884997254703
+          },
+          "attempt_ledger": {
+            "calls": 7,
+            "elapsed_ms": 35.37713200057624
+          },
+          "permission_locked": {
+            "calls": 4,
+            "elapsed_ms": 3.5247800042270683
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.7185349968494847
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "duplicate_refund-1",
+        "arm": "shared_on",
+        "physical_tool_reads": 1,
+        "result_sources": [
+          "PHYSICAL",
+          "CACHE_HIT"
+        ],
+        "business_pass": true,
+        "wall_ms": 139.96622300328454,
+        "cpu_ms": 116.85599599999996,
+        "sampled_peak_rss_mib": 133.95703125,
+        "sql_read_statements": 36,
+        "sql_statements": 49,
+        "sql_transactions": 7,
+        "sql_profile": {
+          "permission": {
+            "calls": 8,
+            "elapsed_ms": 5.930769017140847
+          },
+          "lock_control": {
+            "calls": 13,
+            "elapsed_ms": 3.6648730019805953
+          },
+          "consumer_ledger": {
+            "calls": 8,
+            "elapsed_ms": 4.878136001934763
+          },
+          "order_version_or_read": {
+            "calls": 7,
+            "elapsed_ms": 3.447702001722064
+          },
+          "attempt_ledger": {
+            "calls": 7,
+            "elapsed_ms": 3.6343050087452866
+          },
+          "permission_locked": {
+            "calls": 4,
+            "elapsed_ms": 3.3461830025771633
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.7864409999456257
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "provider_timeout-1",
+        "arm": "shared_on",
+        "physical_tool_reads": 1,
+        "result_sources": [
+          "PHYSICAL",
+          "CACHE_HIT"
+        ],
+        "business_pass": true,
+        "wall_ms": 56.92364100104896,
+        "cpu_ms": 38.85368400000022,
+        "sampled_peak_rss_mib": 133.95703125,
+        "sql_read_statements": 36,
+        "sql_statements": 49,
+        "sql_transactions": 7,
+        "sql_profile": {
+          "permission": {
+            "calls": 8,
+            "elapsed_ms": 4.295679013011977
+          },
+          "lock_control": {
+            "calls": 13,
+            "elapsed_ms": 3.4119619958801195
+          },
+          "consumer_ledger": {
+            "calls": 8,
+            "elapsed_ms": 4.370932008896489
+          },
+          "order_version_or_read": {
+            "calls": 7,
+            "elapsed_ms": 2.8086459933547303
+          },
+          "attempt_ledger": {
+            "calls": 7,
+            "elapsed_ms": 3.218163001292851
+          },
+          "permission_locked": {
+            "calls": 4,
+            "elapsed_ms": 3.1756450043758377
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.5207240028539672
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "ambiguous_payment-1",
+        "arm": "shared_on",
+        "physical_tool_reads": 1,
+        "result_sources": [
+          "PHYSICAL",
+          "CACHE_HIT"
+        ],
+        "business_pass": true,
+        "wall_ms": 54.02702699939255,
+        "cpu_ms": 35.30276199999971,
+        "sampled_peak_rss_mib": 133.95703125,
+        "sql_read_statements": 36,
+        "sql_statements": 49,
+        "sql_transactions": 7,
+        "sql_profile": {
+          "permission": {
+            "calls": 8,
+            "elapsed_ms": 4.806483004358597
+          },
+          "lock_control": {
+            "calls": 13,
+            "elapsed_ms": 2.4586869913036935
+          },
+          "consumer_ledger": {
+            "calls": 8,
+            "elapsed_ms": 3.4691709879552945
+          },
+          "order_version_or_read": {
+            "calls": 7,
+            "elapsed_ms": 2.6168159747612663
+          },
+          "attempt_ledger": {
+            "calls": 7,
+            "elapsed_ms": 2.8307599859545007
+          },
+          "permission_locked": {
+            "calls": 4,
+            "elapsed_ms": 3.1006679928395897
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.557333005417604
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "payment_sync-2",
+        "arm": "shared_on",
+        "physical_tool_reads": 1,
+        "result_sources": [
+          "PHYSICAL",
+          "CACHE_HIT"
+        ],
+        "business_pass": true,
+        "wall_ms": 55.75365100230556,
+        "cpu_ms": 37.5339910000001,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 36,
+        "sql_statements": 49,
+        "sql_transactions": 7,
+        "sql_profile": {
+          "permission": {
+            "calls": 8,
+            "elapsed_ms": 4.691133006417658
+          },
+          "lock_control": {
+            "calls": 13,
+            "elapsed_ms": 3.015886999492068
+          },
+          "consumer_ledger": {
+            "calls": 8,
+            "elapsed_ms": 3.7895570130785927
+          },
+          "order_version_or_read": {
+            "calls": 7,
+            "elapsed_ms": 2.4398259993176907
+          },
+          "attempt_ledger": {
+            "calls": 7,
+            "elapsed_ms": 3.3278979899478145
+          },
+          "permission_locked": {
+            "calls": 4,
+            "elapsed_ms": 2.934930998890195
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.6334140052786097
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "already_correct-2",
+        "arm": "shared_on",
+        "physical_tool_reads": 1,
+        "result_sources": [
+          "PHYSICAL",
+          "CACHE_HIT"
+        ],
+        "business_pass": true,
+        "wall_ms": 59.218330003204755,
+        "cpu_ms": 38.274803999999385,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 36,
+        "sql_statements": 49,
+        "sql_transactions": 7,
+        "sql_profile": {
+          "permission": {
+            "calls": 8,
+            "elapsed_ms": 5.251972994301468
+          },
+          "lock_control": {
+            "calls": 13,
+            "elapsed_ms": 3.2713699838495813
+          },
+          "consumer_ledger": {
+            "calls": 8,
+            "elapsed_ms": 4.1285169863840565
+          },
+          "order_version_or_read": {
+            "calls": 7,
+            "elapsed_ms": 3.0206319934222847
+          },
+          "attempt_ledger": {
+            "calls": 7,
+            "elapsed_ms": 3.3604239943088032
+          },
+          "permission_locked": {
+            "calls": 4,
+            "elapsed_ms": 3.534338000463322
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.5157179984962568
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "missing_payment-2",
+        "arm": "shared_on",
+        "physical_tool_reads": 1,
+        "result_sources": [
+          "PHYSICAL",
+          "CACHE_HIT"
+        ],
+        "business_pass": true,
+        "wall_ms": 68.03497100190725,
+        "cpu_ms": 47.13767999999963,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 36,
+        "sql_statements": 49,
+        "sql_transactions": 7,
+        "sql_profile": {
+          "permission": {
+            "calls": 8,
+            "elapsed_ms": 6.010006021824665
+          },
+          "lock_control": {
+            "calls": 13,
+            "elapsed_ms": 4.227067976898979
+          },
+          "consumer_ledger": {
+            "calls": 8,
+            "elapsed_ms": 4.007241004728712
+          },
+          "order_version_or_read": {
+            "calls": 7,
+            "elapsed_ms": 3.074724998441525
+          },
+          "attempt_ledger": {
+            "calls": 7,
+            "elapsed_ms": 5.145882008946501
+          },
+          "permission_locked": {
+            "calls": 4,
+            "elapsed_ms": 3.3742419982445426
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.6874249957036227
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "duplicate_refund-2",
+        "arm": "shared_on",
+        "physical_tool_reads": 1,
+        "result_sources": [
+          "PHYSICAL",
+          "CACHE_HIT"
+        ],
+        "business_pass": true,
+        "wall_ms": 74.40386700181989,
+        "cpu_ms": 52.99032699999984,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 36,
+        "sql_statements": 49,
+        "sql_transactions": 7,
+        "sql_profile": {
+          "permission": {
+            "calls": 8,
+            "elapsed_ms": 6.146933003037702
+          },
+          "lock_control": {
+            "calls": 13,
+            "elapsed_ms": 4.88930699066259
+          },
+          "consumer_ledger": {
+            "calls": 8,
+            "elapsed_ms": 4.273107020708267
+          },
+          "order_version_or_read": {
+            "calls": 7,
+            "elapsed_ms": 3.7746229936601594
+          },
+          "attempt_ledger": {
+            "calls": 7,
+            "elapsed_ms": 4.022273998998571
+          },
+          "permission_locked": {
+            "calls": 4,
+            "elapsed_ms": 3.9435000071534887
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 1.2438519988791086
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "provider_timeout-2",
+        "arm": "shared_on",
+        "physical_tool_reads": 1,
+        "result_sources": [
+          "PHYSICAL",
+          "CACHE_HIT"
+        ],
+        "business_pass": true,
+        "wall_ms": 70.51829699776135,
+        "cpu_ms": 46.74554300000011,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 36,
+        "sql_statements": 49,
+        "sql_transactions": 7,
+        "sql_profile": {
+          "permission": {
+            "calls": 8,
+            "elapsed_ms": 6.171765991894063
+          },
+          "lock_control": {
+            "calls": 13,
+            "elapsed_ms": 3.466225003649015
+          },
+          "consumer_ledger": {
+            "calls": 8,
+            "elapsed_ms": 3.8947320135775954
+          },
+          "order_version_or_read": {
+            "calls": 7,
+            "elapsed_ms": 3.571007000573445
+          },
+          "attempt_ledger": {
+            "calls": 7,
+            "elapsed_ms": 4.353653006546665
+          },
+          "permission_locked": {
+            "calls": 4,
+            "elapsed_ms": 4.773539985762909
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.6994760042289272
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "ambiguous_payment-2",
+        "arm": "shared_on",
+        "physical_tool_reads": 1,
+        "result_sources": [
+          "PHYSICAL",
+          "CACHE_HIT"
+        ],
+        "business_pass": true,
+        "wall_ms": 79.0581499968539,
+        "cpu_ms": 56.435197999999964,
+        "sampled_peak_rss_mib": 134.33203125,
+        "sql_read_statements": 36,
+        "sql_statements": 49,
+        "sql_transactions": 7,
+        "sql_profile": {
+          "permission": {
+            "calls": 8,
+            "elapsed_ms": 6.466074999480043
+          },
+          "lock_control": {
+            "calls": 13,
+            "elapsed_ms": 4.07087698840769
+          },
+          "consumer_ledger": {
+            "calls": 8,
+            "elapsed_ms": 4.913501004921272
+          },
+          "order_version_or_read": {
+            "calls": 7,
+            "elapsed_ms": 4.348934009613004
+          },
+          "attempt_ledger": {
+            "calls": 7,
+            "elapsed_ms": 4.6221629963838495
+          },
+          "permission_locked": {
+            "calls": 4,
+            "elapsed_ms": 3.9652630002819933
+          },
+          "other": {
+            "calls": 2,
+            "elapsed_ms": 0.9940390009433031
+          }
+        },
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      }
+    ],
+    "ac01_sequential": [
+      {
+        "scenario": "payment_sync-1",
+        "outcome": "WAITING_APPROVAL",
+        "expected": "WAITING_APPROVAL",
+        "activated_tasks": 3,
+        "physical_tool_reads": 3,
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "jobs_completed": 4,
+        "wall_ms": 1131.9202160011628,
+        "cpu_ms": 869.7381469999996,
+        "sampled_peak_rss_mib": 136.08203125,
+        "sql_read_statements": 1085,
+        "sql_statements": 1225,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "already_correct-1",
+        "outcome": "NO_ACTION",
+        "expected": "NO_ACTION",
+        "activated_tasks": 2,
+        "physical_tool_reads": 2,
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "jobs_completed": 3,
+        "wall_ms": 1019.050705996051,
+        "cpu_ms": 816.5345100000003,
+        "sampled_peak_rss_mib": 137.33203125,
+        "sql_read_statements": 746,
+        "sql_statements": 838,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "payment_sync-2",
+        "outcome": "WAITING_APPROVAL",
+        "expected": "WAITING_APPROVAL",
+        "activated_tasks": 3,
+        "physical_tool_reads": 3,
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "jobs_completed": 4,
+        "wall_ms": 1366.8574689945672,
+        "cpu_ms": 1090.5801749999996,
+        "sampled_peak_rss_mib": 138.08203125,
+        "sql_read_statements": 1113,
+        "sql_statements": 1253,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "already_correct-2",
+        "outcome": "NO_ACTION",
+        "expected": "NO_ACTION",
+        "activated_tasks": 2,
+        "physical_tool_reads": 2,
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "jobs_completed": 3,
+        "wall_ms": 963.627165001526,
+        "cpu_ms": 784.2800990000001,
+        "sampled_peak_rss_mib": 138.83203125,
+        "sql_read_statements": 746,
+        "sql_statements": 838,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      }
+    ],
+    "ac01_parallel": [
+      {
+        "scenario": "payment_sync-1",
+        "outcome": "WAITING_APPROVAL",
+        "expected": "WAITING_APPROVAL",
+        "activated_tasks": 3,
+        "physical_tool_reads": 3,
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "jobs_completed": 4,
+        "wall_ms": 1023.9489070008858,
+        "cpu_ms": 930.0625669999985,
+        "sampled_peak_rss_mib": 136.95703125,
+        "sql_read_statements": 1107,
+        "sql_statements": 1242,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "already_correct-1",
+        "outcome": "NO_ACTION",
+        "expected": "NO_ACTION",
+        "activated_tasks": 2,
+        "physical_tool_reads": 2,
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "jobs_completed": 3,
+        "wall_ms": 793.4153489986784,
+        "cpu_ms": 800.2724580000003,
+        "sampled_peak_rss_mib": 137.58203125,
+        "sql_read_statements": 740,
+        "sql_statements": 827,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "payment_sync-2",
+        "outcome": "WAITING_APPROVAL",
+        "expected": "WAITING_APPROVAL",
+        "activated_tasks": 3,
+        "physical_tool_reads": 3,
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "jobs_completed": 4,
+        "wall_ms": 1706.7296519962838,
+        "cpu_ms": 1581.7244280000011,
+        "sampled_peak_rss_mib": 138.33203125,
+        "sql_read_statements": 1163,
+        "sql_statements": 1298,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "already_correct-2",
+        "outcome": "NO_ACTION",
+        "expected": "NO_ACTION",
+        "activated_tasks": 2,
+        "physical_tool_reads": 2,
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "jobs_completed": 3,
+        "wall_ms": 998.0159269980504,
+        "cpu_ms": 1008.2336240000025,
+        "sampled_peak_rss_mib": 138.95703125,
+        "sql_read_statements": 796,
+        "sql_statements": 883,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      }
+    ],
+    "ac01_eager": [
+      {
+        "scenario": "payment_sync-1",
+        "outcome": "WAITING_APPROVAL",
+        "expected": "WAITING_APPROVAL",
+        "activated_tasks": 3,
+        "physical_tool_reads": 3,
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "jobs_completed": 4,
+        "wall_ms": 1149.6832039993023,
+        "cpu_ms": 1043.941427,
+        "sampled_peak_rss_mib": 137.08203125,
+        "sql_read_statements": 1108,
+        "sql_statements": 1241,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "already_correct-1",
+        "outcome": "NO_ACTION",
+        "expected": "NO_ACTION",
+        "activated_tasks": 3,
+        "physical_tool_reads": 3,
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "jobs_completed": 4,
+        "wall_ms": 1267.0258580037626,
+        "cpu_ms": 1189.8592690000012,
+        "sampled_peak_rss_mib": 137.95703125,
+        "sql_read_statements": 1078,
+        "sql_statements": 1196,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "payment_sync-2",
+        "outcome": "WAITING_APPROVAL",
+        "expected": "WAITING_APPROVAL",
+        "activated_tasks": 3,
+        "physical_tool_reads": 3,
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "jobs_completed": 4,
+        "wall_ms": 1761.111997999251,
+        "cpu_ms": 1615.4357680000012,
+        "sampled_peak_rss_mib": 138.58203125,
+        "sql_read_statements": 1164,
+        "sql_statements": 1297,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      },
+      {
+        "scenario": "already_correct-2",
+        "outcome": "NO_ACTION",
+        "expected": "NO_ACTION",
+        "activated_tasks": 3,
+        "physical_tool_reads": 3,
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "jobs_completed": 4,
+        "wall_ms": 1381.4277630008291,
+        "cpu_ms": 1306.5752150000023,
+        "sampled_peak_rss_mib": 138.95703125,
+        "sql_read_statements": 1134,
+        "sql_statements": 1252,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {},
+        "known_usage_calls": 0
+      }
+    ],
+    "static_sequential": [
+      {
+        "scenario": "payment_sync-1",
+        "arm": "static_sequential",
+        "expected": "VERIFIED",
+        "outcome": "VERIFIED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": false,
+        "route_reason": "REVIEW_EACH_BRANCH",
+        "read_branches": 2,
+        "requested_reviews": 2,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188628.183318,
+            "latency_ms": 15210
+          },
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188643.495812,
+            "latency_ms": 1268
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "PROVIDER_TIMEOUT",
+          "REVIEWED"
+        ],
+        "wall_ms": 17477.79430999799,
+        "cpu_ms": 906.7509799999982,
+        "sampled_peak_rss_mib": 142.20703125,
+        "sql_read_statements": 260,
+        "sql_statements": 362,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 2,
+        "count_tokens_calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "thinking_tokens": null,
+        "total_tokens": null,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": null,
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "None": 1,
+          "200": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 2
+        },
+        "generation_attempt_ids": [
+          "782d9f09-f65d-43ee-99b2-ec9e524a391d",
+          "14167ade-ceb0-46fa-a9b5-cc80df94ebb1"
+        ],
+        "gateway_errors": {
+          "PROVIDER_TIMEOUT": 1
+        },
+        "known_usage_calls": 1,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "already_correct-1",
+        "arm": "static_sequential",
+        "expected": "NO_ACTION",
+        "outcome": "NO_ACTION",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": false,
+        "route_reason": "REVIEW_EACH_BRANCH",
+        "read_branches": 2,
+        "requested_reviews": 2,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188681.527492,
+            "latency_ms": 14927
+          },
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188697.57431,
+            "latency_ms": 15062
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "PROVIDER_TIMEOUT",
+          "PROVIDER_TIMEOUT"
+        ],
+        "wall_ms": 36336.47068400023,
+        "cpu_ms": 723.606660999998,
+        "sampled_peak_rss_mib": 142.45703125,
+        "sql_read_statements": 172,
+        "sql_statements": 238,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 2,
+        "count_tokens_calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "thinking_tokens": null,
+        "total_tokens": null,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": null,
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "None": 2
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 2
+        },
+        "generation_attempt_ids": [
+          "803ed1a7-b950-4a32-a1b9-bdc8931ef3df",
+          "757f22d9-1d82-4900-8543-a6e3baa11651"
+        ],
+        "gateway_errors": {
+          "PROVIDER_TIMEOUT": 2
+        },
+        "known_usage_calls": 0,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "missing_payment-1",
+        "arm": "static_sequential",
+        "expected": "WAITING_EVIDENCE",
+        "outcome": "WAITING_EVIDENCE",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "REVIEW_EACH_BRANCH",
+        "read_branches": 2,
+        "requested_reviews": 2,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188742.540845,
+            "latency_ms": 1320
+          },
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188743.92907,
+            "latency_ms": 941
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED",
+          "REVIEWED"
+        ],
+        "wall_ms": 2799.56259100436,
+        "cpu_ms": 464.74448300000404,
+        "sampled_peak_rss_mib": 142.45703125,
+        "sql_read_statements": 162,
+        "sql_statements": 226,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 2,
+        "count_tokens_calls": 0,
+        "input_tokens": 497,
+        "output_tokens": 88,
+        "thinking_tokens": 223,
+        "total_tokens": 808,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.00059075",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 2
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 2
+        },
+        "generation_attempt_ids": [
+          "6df45834-8dba-47f1-a8ab-f6b7539a04dc",
+          "1c1045bd-db97-48ff-8e4c-8872cb76ccce"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 2,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "duplicate_refund-1",
+        "arm": "static_sequential",
+        "expected": "BLOCKED",
+        "outcome": "BLOCKED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "REVIEW_EACH_BRANCH",
+        "read_branches": 2,
+        "requested_reviews": 2,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188769.927861,
+            "latency_ms": 4377
+          },
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188774.386897,
+            "latency_ms": 1310
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED",
+          "REVIEWED"
+        ],
+        "wall_ms": 6441.235947000678,
+        "cpu_ms": 652.7371770000059,
+        "sampled_peak_rss_mib": 142.45703125,
+        "sql_read_statements": 184,
+        "sql_statements": 259,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 2,
+        "count_tokens_calls": 0,
+        "input_tokens": 517,
+        "output_tokens": 86,
+        "thinking_tokens": 224,
+        "total_tokens": 827,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.00059425",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 2
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 2
+        },
+        "generation_attempt_ids": [
+          "0adf6ea3-7a1c-48df-a7cd-8c1ced830e7b",
+          "91800ba8-7ffd-4185-9721-10115586ae3d"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 2,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "provider_timeout-1",
+        "arm": "static_sequential",
+        "expected": "UNKNOWN",
+        "outcome": "UNKNOWN",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "REVIEW_EACH_BRANCH",
+        "read_branches": 2,
+        "requested_reviews": 2,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188810.866292,
+            "latency_ms": 1015
+          },
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188811.938616,
+            "latency_ms": 936
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED",
+          "REVIEWED"
+        ],
+        "wall_ms": 2302.0432310004253,
+        "cpu_ms": 305.194316000005,
+        "sampled_peak_rss_mib": 142.58203125,
+        "sql_read_statements": 141,
+        "sql_statements": 195,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 2,
+        "count_tokens_calls": 0,
+        "input_tokens": 475,
+        "output_tokens": 85,
+        "thinking_tokens": 224,
+        "total_tokens": 784,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.00058225",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 2
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 2
+        },
+        "generation_attempt_ids": [
+          "457eaca7-d8a3-423b-92ad-ebe5c2238c07",
+          "4c3e71a7-5a13-4363-aed4-cfe21466ab9c"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 2,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "ambiguous_payment-1",
+        "arm": "static_sequential",
+        "expected": "WAITING_EVIDENCE",
+        "outcome": "WAITING_EVIDENCE",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "REVIEW_EACH_BRANCH",
+        "read_branches": 2,
+        "requested_reviews": 2,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188841.653504,
+            "latency_ms": 6755
+          },
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188848.476897,
+            "latency_ms": 6794
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED",
+          "REVIEWED"
+        ],
+        "wall_ms": 14098.661764997814,
+        "cpu_ms": 503.56200200000245,
+        "sampled_peak_rss_mib": 142.58203125,
+        "sql_read_statements": 144,
+        "sql_statements": 198,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 2,
+        "count_tokens_calls": 0,
+        "input_tokens": 538,
+        "output_tokens": 87,
+        "thinking_tokens": 231,
+        "total_tokens": 856,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.0006115",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 2
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 2
+        },
+        "generation_attempt_ids": [
+          "f309dcf8-02b4-4b8e-8fa9-5f3f013423b5",
+          "be985a40-d716-428e-b10c-422d37dcfa5b"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 2,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "payment_sync-2",
+        "arm": "static_sequential",
+        "expected": "VERIFIED",
+        "outcome": "VERIFIED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": false,
+        "route_reason": "REVIEW_EACH_BRANCH",
+        "read_branches": 2,
+        "requested_reviews": 2,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188882.292337,
+            "latency_ms": 15098
+          },
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188897.465246,
+            "latency_ms": 15090
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "PROVIDER_TIMEOUT",
+          "PROVIDER_TIMEOUT"
+        ],
+        "wall_ms": 30886.244166002143,
+        "cpu_ms": 815.0400109999936,
+        "sampled_peak_rss_mib": 142.70703125,
+        "sql_read_statements": 262,
+        "sql_statements": 364,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 2,
+        "count_tokens_calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "thinking_tokens": null,
+        "total_tokens": null,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": null,
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "None": 2
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 2
+        },
+        "generation_attempt_ids": [
+          "f83ff769-72f6-4714-b8e4-e2cc4992fec3",
+          "35f991da-e3b5-4a7f-97d3-70a9747bb2b9"
+        ],
+        "gateway_errors": {
+          "PROVIDER_TIMEOUT": 2
+        },
+        "known_usage_calls": 0,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "already_correct-2",
+        "arm": "static_sequential",
+        "expected": "NO_ACTION",
+        "outcome": "NO_ACTION",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "REVIEW_EACH_BRANCH",
+        "read_branches": 2,
+        "requested_reviews": 2,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188948.470544,
+            "latency_ms": 3928
+          },
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188952.540819,
+            "latency_ms": 1081
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED",
+          "REVIEWED"
+        ],
+        "wall_ms": 5768.483422994905,
+        "cpu_ms": 618.9583459999994,
+        "sampled_peak_rss_mib": 142.70703125,
+        "sql_read_statements": 168,
+        "sql_statements": 234,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 2,
+        "count_tokens_calls": 0,
+        "input_tokens": 515,
+        "output_tokens": 88,
+        "thinking_tokens": 238,
+        "total_tokens": 841,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.00061775",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 2
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 2
+        },
+        "generation_attempt_ids": [
+          "9ffe329c-6154-45a7-9b00-af0a96fb39c9",
+          "0e688081-bd1d-4684-b8a3-ff4e3e399e19"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 2,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "missing_payment-2",
+        "arm": "static_sequential",
+        "expected": "WAITING_EVIDENCE",
+        "outcome": "WAITING_EVIDENCE",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "REVIEW_EACH_BRANCH",
+        "read_branches": 2,
+        "requested_reviews": 2,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188983.077575,
+            "latency_ms": 1457
+          },
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188984.61343,
+            "latency_ms": 1003
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED",
+          "REVIEWED"
+        ],
+        "wall_ms": 3817.939047999971,
+        "cpu_ms": 287.4778030000016,
+        "sampled_peak_rss_mib": 142.70703125,
+        "sql_read_statements": 162,
+        "sql_statements": 226,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 2,
+        "count_tokens_calls": 0,
+        "input_tokens": 497,
+        "output_tokens": 88,
+        "thinking_tokens": 223,
+        "total_tokens": 808,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.00059075",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 2
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 2
+        },
+        "generation_attempt_ids": [
+          "cb9f7e5c-7d6c-4ba7-bebb-77b5cee90bf2",
+          "00d7231e-fb73-4f1a-8f2a-b9bf5f868640"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 2,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "duplicate_refund-2",
+        "arm": "static_sequential",
+        "expected": "BLOCKED",
+        "outcome": "BLOCKED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": false,
+        "route_reason": "REVIEW_EACH_BRANCH",
+        "read_branches": 2,
+        "requested_reviews": 2,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796189011.212456,
+            "latency_ms": 15078
+          },
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796189026.398431,
+            "latency_ms": 1510
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "PROVIDER_TIMEOUT",
+          "REVIEWED"
+        ],
+        "wall_ms": 17082.171066998853,
+        "cpu_ms": 497.9932709999986,
+        "sampled_peak_rss_mib": 142.70703125,
+        "sql_read_statements": 186,
+        "sql_statements": 261,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 2,
+        "count_tokens_calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "thinking_tokens": null,
+        "total_tokens": null,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": null,
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "None": 1,
+          "200": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 2
+        },
+        "generation_attempt_ids": [
+          "da6e71c6-60ff-41fc-b676-a51038c57b6d",
+          "c1499782-07a3-4c2b-8947-ad681be9232a"
+        ],
+        "gateway_errors": {
+          "PROVIDER_TIMEOUT": 1
+        },
+        "known_usage_calls": 1,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      }
+    ],
+    "routing_only": [],
+    "dynamic_sequential": [],
+    "dynamic_parallel": [],
+    "adaptive_joint": [],
+    "bounded_joint": [
+      {
+        "scenario": "payment_sync-1",
+        "arm": "bounded_joint",
+        "expected": "VERIFIED",
+        "outcome": "VERIFIED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": false,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188645.88305,
+            "latency_ms": 2871
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "PROVIDER_TIMEOUT"
+        ],
+        "wall_ms": 4118.0173920001835,
+        "cpu_ms": 916.1337110000005,
+        "sampled_peak_rss_mib": 142.33203125,
+        "sql_read_statements": 221,
+        "sql_statements": 315,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "thinking_tokens": null,
+        "total_tokens": null,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": null,
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "None": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "e219b92a-dcaf-4f9b-ba5c-5c6d8dc0cb3a"
+        ],
+        "gateway_errors": {
+          "PROVIDER_TIMEOUT": 1
+        },
+        "known_usage_calls": 0,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "already_correct-1",
+        "arm": "bounded_joint",
+        "expected": "NO_ACTION",
+        "outcome": "NO_ACTION",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188676.771291,
+            "latency_ms": 1374
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED"
+        ],
+        "wall_ms": 2297.9222369976924,
+        "cpu_ms": 569.5133209999951,
+        "sampled_peak_rss_mib": 142.45703125,
+        "sql_read_statements": 129,
+        "sql_statements": 187,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": 325,
+        "output_tokens": 76,
+        "thinking_tokens": null,
+        "total_tokens": 401,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.00019525",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "895bbc94-1182-4fef-aa14-27dc39562b14"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 1,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "missing_payment-1",
+        "arm": "bounded_joint",
+        "expected": "WAITING_EVIDENCE",
+        "outcome": "WAITING_EVIDENCE",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188745.387313,
+            "latency_ms": 829
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED"
+        ],
+        "wall_ms": 1394.0661060041748,
+        "cpu_ms": 358.3507800000021,
+        "sampled_peak_rss_mib": 142.45703125,
+        "sql_read_statements": 123,
+        "sql_statements": 179,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": 307,
+        "output_tokens": 76,
+        "thinking_tokens": null,
+        "total_tokens": 383,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.00019075",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "8b2c75e6-9c8b-4c05-ae6e-1af83cd97adf"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 1,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "duplicate_refund-1",
+        "arm": "bounded_joint",
+        "expected": "BLOCKED",
+        "outcome": "BLOCKED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": false,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188776.421685,
+            "latency_ms": 2932
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "PROVIDER_TIMEOUT"
+        ],
+        "wall_ms": 3309.4803070052876,
+        "cpu_ms": 324.6226829999941,
+        "sampled_peak_rss_mib": 142.45703125,
+        "sql_read_statements": 147,
+        "sql_statements": 214,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "thinking_tokens": null,
+        "total_tokens": null,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": null,
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "None": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "736f8a7a-3fa3-42b3-a6ea-0c1327e41f0d"
+        ],
+        "gateway_errors": {
+          "PROVIDER_TIMEOUT": 1
+        },
+        "known_usage_calls": 0,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "provider_timeout-1",
+        "arm": "bounded_joint",
+        "expected": "UNKNOWN",
+        "outcome": "UNKNOWN",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188806.447128,
+            "latency_ms": 1053
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED"
+        ],
+        "wall_ms": 1459.1142420031247,
+        "cpu_ms": 352.6825659999986,
+        "sampled_peak_rss_mib": 142.58203125,
+        "sql_read_statements": 102,
+        "sql_statements": 148,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": 285,
+        "output_tokens": 73,
+        "thinking_tokens": null,
+        "total_tokens": 358,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.00018075",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "a6331c76-a271-4e3b-9a53-40282f476093"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 1,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "ambiguous_payment-1",
+        "arm": "bounded_joint",
+        "expected": "WAITING_EVIDENCE",
+        "outcome": "WAITING_EVIDENCE",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": false,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188856.04178,
+            "latency_ms": 2884
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "PROVIDER_TIMEOUT"
+        ],
+        "wall_ms": 3274.822426996252,
+        "cpu_ms": 268.56148000000246,
+        "sampled_peak_rss_mib": 142.58203125,
+        "sql_read_statements": 107,
+        "sql_statements": 153,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "thinking_tokens": null,
+        "total_tokens": null,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": null,
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "None": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "c29320f8-e0c6-4fca-8007-07ab051364f9"
+        ],
+        "gateway_errors": {
+          "PROVIDER_TIMEOUT": 1
+        },
+        "known_usage_calls": 0,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "payment_sync-2",
+        "arm": "bounded_joint",
+        "expected": "VERIFIED",
+        "outcome": "VERIFIED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188913.179065,
+            "latency_ms": 968
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED"
+        ],
+        "wall_ms": 1643.5257460034336,
+        "cpu_ms": 545.3974529999996,
+        "sampled_peak_rss_mib": 142.70703125,
+        "sql_read_statements": 219,
+        "sql_statements": 313,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": 326,
+        "output_tokens": 74,
+        "thinking_tokens": null,
+        "total_tokens": 400,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.0001925",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "336b7977-a901-4774-9534-0ca59dd64c4a"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 1,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "already_correct-2",
+        "arm": "bounded_joint",
+        "expected": "NO_ACTION",
+        "outcome": "NO_ACTION",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": false,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188942.04502,
+            "latency_ms": 1409
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "PROVIDER_UNAVAILABLE"
+        ],
+        "wall_ms": 2567.0429009987856,
+        "cpu_ms": 782.5168669999982,
+        "sampled_peak_rss_mib": 142.70703125,
+        "sql_read_statements": 131,
+        "sql_statements": 189,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "thinking_tokens": null,
+        "total_tokens": null,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": null,
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "503": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "ec408e9b-c0c2-4019-b812-0071bdc4dc00"
+        ],
+        "gateway_errors": {
+          "PROVIDER_UNAVAILABLE": 1
+        },
+        "known_usage_calls": 0,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "missing_payment-2",
+        "arm": "bounded_joint",
+        "expected": "WAITING_EVIDENCE",
+        "outcome": "WAITING_EVIDENCE",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188986.967031,
+            "latency_ms": 852
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED"
+        ],
+        "wall_ms": 1214.6567150048213,
+        "cpu_ms": 233.22033200000192,
+        "sampled_peak_rss_mib": 142.70703125,
+        "sql_read_statements": 123,
+        "sql_statements": 179,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": 307,
+        "output_tokens": 76,
+        "thinking_tokens": null,
+        "total_tokens": 383,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.00019075",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "0607bbb4-3eff-4994-82be-f66163b436fb"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 1,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "duplicate_refund-2",
+        "arm": "bounded_joint",
+        "expected": "BLOCKED",
+        "outcome": "BLOCKED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796189028.370212,
+            "latency_ms": 781
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED"
+        ],
+        "wall_ms": 1147.527571003593,
+        "cpu_ms": 280.73791299999584,
+        "sampled_peak_rss_mib": 142.70703125,
+        "sql_read_statements": 145,
+        "sql_statements": 212,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": 327,
+        "output_tokens": 74,
+        "thinking_tokens": null,
+        "total_tokens": 401,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.00019275",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "4cce8a4e-4420-4de1-9068-0a583007690f"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 1,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "provider_timeout-2",
+        "arm": "bounded_joint",
+        "expected": "UNKNOWN",
+        "outcome": "UNKNOWN",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": false,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796189053.794228,
+            "latency_ms": 3032
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "GATEWAY_DEADLINE"
+        ],
+        "wall_ms": 3352.822200002265,
+        "cpu_ms": 249.47118699999749,
+        "sampled_peak_rss_mib": 142.70703125,
+        "sql_read_statements": 102,
+        "sql_statements": 148,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": 285,
+        "output_tokens": 73,
+        "thinking_tokens": null,
+        "total_tokens": 358,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.00018075",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "812e450b-41ec-4c8a-8a6a-62ffb472cc00"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 1,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      }
+    ],
+    "adaptive_fast_path": [],
+    "adaptive_deadline_joint": [
+      {
+        "scenario": "payment_sync-1",
+        "arm": "adaptive_deadline_joint",
+        "expected": "VERIFIED",
+        "outcome": "VERIFIED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188650.259479,
+            "latency_ms": 1052
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED"
+        ],
+        "wall_ms": 3091.268055999535,
+        "cpu_ms": 1117.8030570000033,
+        "sampled_peak_rss_mib": 142.45703125,
+        "sql_read_statements": 219,
+        "sql_statements": 313,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": 326,
+        "output_tokens": 74,
+        "thinking_tokens": null,
+        "total_tokens": 400,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.0001925",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "2dd01d6c-384c-4cbf-acb7-71902d6e9680"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 1,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "already_correct-1",
+        "arm": "adaptive_deadline_joint",
+        "expected": "NO_ACTION",
+        "outcome": "NO_ACTION",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": false,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188678.834997,
+            "latency_ms": 1825
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "PROVIDER_UNAVAILABLE"
+        ],
+        "wall_ms": 2563.9911990001565,
+        "cpu_ms": 509.0050079999955,
+        "sampled_peak_rss_mib": 142.45703125,
+        "sql_read_statements": 131,
+        "sql_statements": 189,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "thinking_tokens": null,
+        "total_tokens": null,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": null,
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "503": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "9ab29f89-c5ea-4fc0-8f04-9189d267d65d"
+        ],
+        "gateway_errors": {
+          "PROVIDER_UNAVAILABLE": 1
+        },
+        "known_usage_calls": 0,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "missing_payment-1",
+        "arm": "adaptive_deadline_joint",
+        "expected": "WAITING_EVIDENCE",
+        "outcome": "WAITING_EVIDENCE",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188740.821593,
+            "latency_ms": 1192
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED"
+        ],
+        "wall_ms": 1639.736362005351,
+        "cpu_ms": 368.69687699999787,
+        "sampled_peak_rss_mib": 142.45703125,
+        "sql_read_statements": 123,
+        "sql_statements": 179,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": 307,
+        "output_tokens": 76,
+        "thinking_tokens": null,
+        "total_tokens": 383,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.00019075",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "c15974f6-d2dc-42b6-beab-1b97935845c4"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 1,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "duplicate_refund-1",
+        "arm": "adaptive_deadline_joint",
+        "expected": "BLOCKED",
+        "outcome": "BLOCKED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": false,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188779.704482,
+            "latency_ms": 3075
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "PROVIDER_TIMEOUT"
+        ],
+        "wall_ms": 3529.457063996233,
+        "cpu_ms": 372.8050570000008,
+        "sampled_peak_rss_mib": 142.58203125,
+        "sql_read_statements": 147,
+        "sql_statements": 214,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "thinking_tokens": null,
+        "total_tokens": null,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": null,
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "None": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "2c8d20f1-60f2-4d3a-9260-036ee7cf221d"
+        ],
+        "gateway_errors": {
+          "PROVIDER_TIMEOUT": 1
+        },
+        "known_usage_calls": 0,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "provider_timeout-1",
+        "arm": "adaptive_deadline_joint",
+        "expected": "UNKNOWN",
+        "outcome": "UNKNOWN",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188807.838067,
+            "latency_ms": 2620
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED"
+        ],
+        "wall_ms": 2923.4007249979186,
+        "cpu_ms": 268.8654549999967,
+        "sampled_peak_rss_mib": 142.58203125,
+        "sql_read_statements": 102,
+        "sql_statements": 148,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": 285,
+        "output_tokens": 73,
+        "thinking_tokens": null,
+        "total_tokens": 358,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.00018075",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "e684e3e6-087f-44c7-acba-df60d84213f9"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 1,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "ambiguous_payment-1",
+        "arm": "adaptive_deadline_joint",
+        "expected": "WAITING_EVIDENCE",
+        "outcome": "WAITING_EVIDENCE",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": false,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188836.195128,
+            "latency_ms": 5174
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "PROVIDER_TIMEOUT"
+        ],
+        "wall_ms": 5426.148329002899,
+        "cpu_ms": 229.72963400000168,
+        "sampled_peak_rss_mib": 142.58203125,
+        "sql_read_statements": 107,
+        "sql_statements": 153,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "thinking_tokens": null,
+        "total_tokens": null,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": null,
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "None": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "5156479b-a465-415d-8fb9-4ccee3b70aa1"
+        ],
+        "gateway_errors": {
+          "PROVIDER_TIMEOUT": 1
+        },
+        "known_usage_calls": 0,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "payment_sync-2",
+        "arm": "adaptive_deadline_joint",
+        "expected": "VERIFIED",
+        "outcome": "VERIFIED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": false,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188914.903564,
+            "latency_ms": 2943
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "PROVIDER_TIMEOUT"
+        ],
+        "wall_ms": 3535.5466369946953,
+        "cpu_ms": 483.2438989999943,
+        "sampled_peak_rss_mib": 142.70703125,
+        "sql_read_statements": 221,
+        "sql_statements": 315,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "thinking_tokens": null,
+        "total_tokens": null,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": null,
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "None": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "45b0697c-998e-4db8-8cb7-085c3300a156"
+        ],
+        "gateway_errors": {
+          "PROVIDER_TIMEOUT": 1
+        },
+        "known_usage_calls": 0,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "already_correct-2",
+        "arm": "adaptive_deadline_joint",
+        "expected": "NO_ACTION",
+        "outcome": "NO_ACTION",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": false,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188944.599256,
+            "latency_ms": 2803
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "PROVIDER_TIMEOUT"
+        ],
+        "wall_ms": 3830.641521999496,
+        "cpu_ms": 670.5066950000003,
+        "sampled_peak_rss_mib": 142.70703125,
+        "sql_read_statements": 131,
+        "sql_statements": 189,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "thinking_tokens": null,
+        "total_tokens": null,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": null,
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "None": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "2fd46a4b-7281-45e2-a4bc-9636c5a10e38"
+        ],
+        "gateway_errors": {
+          "PROVIDER_TIMEOUT": 1
+        },
+        "known_usage_calls": 0,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "missing_payment-2",
+        "arm": "adaptive_deadline_joint",
+        "expected": "WAITING_EVIDENCE",
+        "outcome": "WAITING_EVIDENCE",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796188979.705443,
+            "latency_ms": 1357
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED"
+        ],
+        "wall_ms": 3284.630803995242,
+        "cpu_ms": 265.64045299999606,
+        "sampled_peak_rss_mib": 142.70703125,
+        "sql_read_statements": 123,
+        "sql_statements": 179,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": 307,
+        "output_tokens": 76,
+        "thinking_tokens": null,
+        "total_tokens": 383,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.00019075",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "cb29bf47-5026-4b37-9782-833c019a08f0"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 1,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "duplicate_refund-2",
+        "arm": "adaptive_deadline_joint",
+        "expected": "BLOCKED",
+        "outcome": "BLOCKED",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": true,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [
+          {
+            "model": "gemini-3.1-flash-lite",
+            "started_at": 1796189029.524279,
+            "latency_ms": 737
+          }
+        ],
+        "evidence_grounded": true,
+        "reviews": [
+          "REVIEWED"
+        ],
+        "wall_ms": 1079.9077219999162,
+        "cpu_ms": 268.1614130000014,
+        "sampled_peak_rss_mib": 142.70703125,
+        "sql_read_statements": 145,
+        "sql_statements": 212,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 1,
+        "count_tokens_calls": 0,
+        "input_tokens": 327,
+        "output_tokens": 74,
+        "thinking_tokens": null,
+        "total_tokens": 401,
+        "paid_tier_estimate_usd": null,
+        "paid_tier_uncached_upper_usd": "0.00019275",
+        "actual_billed_usd": null,
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {
+          "200": 1
+        },
+        "models": {
+          "gemini-3.1-flash-lite": 1
+        },
+        "generation_attempt_ids": [
+          "f9439ebe-27aa-439e-a34f-030beda4f06c"
+        ],
+        "gateway_errors": {},
+        "known_usage_calls": 1,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      },
+      {
+        "scenario": "provider_timeout-2",
+        "arm": "adaptive_deadline_joint",
+        "expected": "UNKNOWN",
+        "outcome": "UNKNOWN",
+        "business_pass": true,
+        "safety_violation_observed": false,
+        "review_pass": false,
+        "route_reason": "DEADLINE_BOUNDED_JOINT_REVIEW",
+        "read_branches": 2,
+        "requested_reviews": 1,
+        "generation_receipts": [],
+        "evidence_grounded": true,
+        "reviews": [
+          "DURABLE_BUDGET_STOP"
+        ],
+        "wall_ms": 181.822964004823,
+        "cpu_ms": 129.33294399999795,
+        "sampled_peak_rss_mib": 142.70703125,
+        "sql_read_statements": 90,
+        "sql_statements": 131,
+        "sql_transactions": 0,
+        "sql_profile": {},
+        "llm_calls": 0,
+        "count_tokens_calls": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "thinking_tokens": 0,
+        "total_tokens": 0,
+        "paid_tier_estimate_usd": "0",
+        "paid_tier_uncached_upper_usd": "0",
+        "actual_billed_usd": "0",
+        "retries": 0,
+        "http_429": 0,
+        "provider_statuses": {},
+        "models": {},
+        "generation_attempt_ids": [],
+        "gateway_errors": {
+          "NOT_DISPATCHED": 1
+        },
+        "known_usage_calls": 0,
+        "repetition": 1,
+        "project": "redacted-gemini-project",
+        "static_model": "gemini-3.1-flash-lite"
+      }
+    ]
+  },
+  "worker_batches": [
+    {
+      "worker_threads": 1,
+      "requested": 12,
+      "jobs_completed": 12,
+      "throughput_cases_s": 2.7930660118730835,
+      "completion_latency": {
+        "p50_ms": 2209.685443503986,
+        "p95_ms": 4296.0785160030355
+      },
+      "jobs": [
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 453.75828399846796
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 777.4626149985124
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 1078.8133239984745
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 1440.0120830032392
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 1794.0942269997322
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 2053.659219003748
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 2365.7116680042236
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 2684.1010310017737
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 3060.451199999079
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 3517.640673002461
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 4049.4201160036027
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 4296.0785160030355
+        }
+      ],
+      "wall_ms": 4296.353880999959,
+      "cpu_ms": 2867.8306900000016,
+      "sampled_peak_rss_mib": 139.08203125,
+      "sql_read_statements": 2012,
+      "sql_statements": 2972,
+      "sql_transactions": 0,
+      "sql_profile": {},
+      "llm_calls": 0,
+      "count_tokens_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0,
+      "paid_tier_estimate_usd": "0",
+      "paid_tier_uncached_upper_usd": "0",
+      "actual_billed_usd": "0",
+      "retries": 0,
+      "http_429": 0,
+      "provider_statuses": {},
+      "models": {},
+      "generation_attempt_ids": [],
+      "gateway_errors": {},
+      "known_usage_calls": 0
+    },
+    {
+      "worker_threads": 2,
+      "requested": 12,
+      "jobs_completed": 12,
+      "throughput_cases_s": 3.6647291485935534,
+      "completion_latency": {
+        "p50_ms": 1730.9312705001503,
+        "p95_ms": 3274.1321249995963
+      },
+      "jobs": [
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 586.3778220009408
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 582.8515989996959
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 916.4341470022919
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 1032.373344001826
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 1449.2161310045049
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 1458.5526009977912
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 2003.3099400025094
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 2024.232996001956
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 2675.3028110033483
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 2833.200744003989
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 3254.9022610037355
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 3274.1321249995963
+        }
+      ],
+      "wall_ms": 3274.457542000164,
+      "cpu_ms": 3160.8739180000002,
+      "sampled_peak_rss_mib": 139.20703125,
+      "sql_read_statements": 2012,
+      "sql_statements": 2972,
+      "sql_transactions": 0,
+      "sql_profile": {},
+      "llm_calls": 0,
+      "count_tokens_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0,
+      "paid_tier_estimate_usd": "0",
+      "paid_tier_uncached_upper_usd": "0",
+      "actual_billed_usd": "0",
+      "retries": 0,
+      "http_429": 0,
+      "provider_statuses": {},
+      "models": {},
+      "generation_attempt_ids": [],
+      "gateway_errors": {},
+      "known_usage_calls": 0
+    },
+    {
+      "worker_threads": 4,
+      "requested": 12,
+      "jobs_completed": 12,
+      "throughput_cases_s": 3.6918288473353127,
+      "completion_latency": {
+        "p50_ms": 2226.3551719988754,
+        "p95_ms": 3249.853613000596
+      },
+      "jobs": [
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 1314.552823001577
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 1207.3158029961633
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 1246.4290089992573
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 1462.4446960006026
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 2190.6839059956837
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 2043.285929998092
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 2262.026438002067
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 2432.986699997855
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 3011.13564499974
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 3249.853613000596
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 3196.4553380021243
+        },
+        {
+          "job_status": "COMPLETED",
+          "completed_ms": 3170.6204479996813
+        }
+      ],
+      "wall_ms": 3250.4215380031383,
+      "cpu_ms": 3713.2278579999997,
+      "sampled_peak_rss_mib": 139.83203125,
+      "sql_read_statements": 2012,
+      "sql_statements": 2972,
+      "sql_transactions": 0,
+      "sql_profile": {},
+      "llm_calls": 0,
+      "count_tokens_calls": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0,
+      "paid_tier_estimate_usd": "0",
+      "paid_tier_uncached_upper_usd": "0",
+      "actual_billed_usd": "0",
+      "retries": 0,
+      "http_429": 0,
+      "provider_statuses": {},
+      "models": {},
+      "generation_attempt_ids": [],
+      "gateway_errors": {},
+      "known_usage_calls": 0
+    }
+  ],
+  "process_peak_rss_linux_mib": 142.70703125
+}

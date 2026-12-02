@@ -16,9 +16,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
+from typing import Any
 
 from sqlalchemy import Connection, Engine, create_engine, func, select, text, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
+from sqlalchemy.sql import Select
 
 from app.ai_core.observation import (
     ObservationKind,
@@ -112,19 +114,38 @@ class SharedReadScope:
     def validate(self, db: Session, *, lock: bool = False) -> str:
         from app.supervisor.service import model_budget_subject
 
-        mode = {"read": True} if lock else None
-        session = db.get(DemoSession, self.session_id, with_for_update=mode)
-        supervisor = db.get(SupervisorState, self.session_id, with_for_update=mode)
-        case = db.get(Case, self.case_id, with_for_update=mode)
-        epoch = supervisor.world_epoch if supervisor is not None else 1
+        session_query = select(DemoSession).where(DemoSession.id == self.session_id)
+        supervisor_query = select(SupervisorState.session_id, SupervisorState.world_epoch).where(
+            SupervisorState.session_id == self.session_id
+        )
+        case_query = select(Case.session_id, Case.source_system, Case.source_binding_id).where(
+            Case.id == self.case_id, Case.session_id == self.session_id
+        )
+        # Apply row locks inside the CTEs. The supervisor row is optional before
+        # the first job, so the outer join itself cannot be locked.
+        session = (session_query.with_for_update(read=True) if lock else session_query).cte()
+        session_row = aliased(DemoSession, session)
+        supervisor = (
+            supervisor_query.with_for_update(read=True) if lock else supervisor_query
+        ).cte()
+        case = (case_query.with_for_update(read=True) if lock else case_query).cte()
+        scope = db.execute(
+            select(
+                session_row,
+                func.coalesce(supervisor.c.world_epoch, 1),
+                case.c.source_system,
+                case.c.source_binding_id,
+            )
+            .join_from(session, case, case.c.session_id == session.c.id)
+            .outerjoin(supervisor, supervisor.c.session_id == session.c.id)
+        ).one_or_none()
+        if scope is None:
+            raise PermissionError("SHARED_READ_SCOPE_UNAVAILABLE")
+        session_status, epoch, source_system, source_binding_id = scope
         if (
-            case is None
-            or case.session_id != self.session_id
-            or case.source_system != self.source_system
-            or case.source_binding_id != self.source_binding_id
-            or session is None
-            or not session.is_active
+            not session_status.is_active
             or epoch != self.world_epoch
+            or (source_system, source_binding_id) != (self.source_system, self.source_binding_id)
         ):
             raise PermissionError("SHARED_READ_SCOPE_UNAVAILABLE")
         if self.incident_id is not None:
@@ -141,7 +162,11 @@ class SharedReadScope:
         if self.source_system == "SIMULATOR" and self.source_binding_id is None:
             source = ("SIMULATOR",)
         elif self.source_system == "COMMERCE_HTTP" and self.source_binding_id is not None:
-            binding = db.get(CommerceSourceBinding, self.source_binding_id, with_for_update=mode)
+            binding = db.get(
+                CommerceSourceBinding,
+                self.source_binding_id,
+                with_for_update={"read": True} if lock else None,
+            )
             if (
                 binding is None
                 or binding.session_id != self.session_id
@@ -171,7 +196,7 @@ class SharedReadScope:
             "g2-read-v1",
             self.session_id,
             epoch,
-            model_budget_subject(db, self.session_id, case.id),
+            model_budget_subject(db, self.session_id, self.case_id),
         )
         # Preserve existing simulator accounting when the cache contract
         # changes. Commerce adds a binding partition to its read identity.
@@ -386,21 +411,41 @@ class SharedReadAdmission:
         request_id = uuid.uuid4().hex
         with Session(self._engine) as db, db.begin():
             subject, version = self._admit(db, tool, args, request_id)
-        key = digest(
-            (
-                "g2-contract-v2",
-                subject,
-                self._scope.order_projection
-                if version is not None and self._scope.order_projection
-                else sorted(self._scope.grants),
-                tool,
-                args,
-                version,
-                request_id
-                if self._fresh_only or version is None or refresh_ticket is not None
-                else None,
+            reusable = not self._fresh_only and version is not None and refresh_ticket is None
+            key = digest(
+                (
+                    "g2-contract-v2",
+                    subject,
+                    self._scope.order_projection
+                    if version is not None and self._scope.order_projection
+                    else sorted(self._scope.grants),
+                    tool,
+                    args,
+                    version,
+                    None if reusable else request_id,
+                )
             )
-        )
+            if reusable:
+                # A committed observation does not need a physical flight slot.
+                # Concurrent and uncertain owners still use the flight path.
+                running = (
+                    select(SharedReadAttempt.id)
+                    .where(SharedReadAttempt.read_key == key, SharedReadAttempt.state == "RUNNING")
+                    .correlate(None)
+                    .exists()
+                )
+                cached = db.scalar(self._cache_query(key).where(~running))
+                if cached is not None and cached.result_json is not None:
+                    if (
+                        self._scope.validate(db, lock=True) != subject
+                        or self._order_version(db, tool, args, lock=True) != version
+                    ):
+                        raise PermissionError("SHARED_READ_CAUSAL_CHANGE")
+                    if cached.expires_at is not None and cached.expires_at > datetime.now(UTC):
+                        self._check(deadline, guard)
+                        result = self._reuse(cached, tool, args, version, "CACHE_HIT")
+                        self._link(db, request_id, cached.id, "CACHE_HIT")
+                        return result
         lock_key = _lock_key(("g2-flight", key))
         followed = False
         try:
@@ -439,7 +484,9 @@ class SharedReadAdmission:
                 # leader may need another pooled connection to publish.
                 followed = True
                 time.sleep(min(0.025, max(0, deadline - time.monotonic())))
-        finally:
+        except BaseException:
+            # A normal return has already linked the request to a durable
+            # attempt. Only a failed admission/flight can leave REQUESTED.
             with Session(self._engine) as db, db.begin():
                 db.execute(
                     update(SharedReadConsumer)
@@ -449,6 +496,7 @@ class SharedReadAdmission:
                     )
                     .values(use_kind="REFUNDED_NOT_STARTED")
                 )
+            raise
 
     @staticmethod
     def _check(deadline: float | None, guard: Callable[[str], None] | None) -> None:
@@ -456,6 +504,45 @@ class SharedReadAdmission:
             raise TimeoutError("SHARED_READ_DEADLINE")
         if guard is not None:
             guard("shared_read")
+
+    @staticmethod
+    def _cache_query(key: str) -> Select[Any]:
+        return (
+            select(SharedReadAttempt)
+            .where(
+                SharedReadAttempt.read_key == key,
+                SharedReadAttempt.state == "COMPLETE",
+                SharedReadAttempt.expires_at > datetime.now(UTC),
+            )
+            .order_by(SharedReadAttempt.started_at.desc())
+            .limit(1)
+        )
+
+    def _reuse(
+        self,
+        cached: SharedReadAttempt,
+        tool: str,
+        args: dict[str, object],
+        version: int | None,
+        use: str,
+    ) -> ToolResult:
+        payload = cached.result_json
+        if payload is None:
+            raise PermissionError("SHARED_CACHE_SCOPE_UNAVAILABLE")
+        result = ToolResult.model_validate(payload)
+        attestation = ReadScopeAttestation.model_validate(payload.get("read_scope"))
+        if (
+            attestation.session_id != self._scope.session_id
+            or attestation.source_system != "SIMULATOR"
+            or result.tool_name != tool
+            or result.data.get("order_id") != args.get("order_id")
+            or result.data.get("version") != version
+        ):
+            raise PermissionError("SHARED_CACHE_SCOPE_UNAVAILABLE")
+        result._scope = attestation
+        result._shared_attempt_id = cached.id
+        result._shared_use = use
+        return result
 
     def _reconcile_abandoned(self, db: Session, subject: str, current_key: str) -> None:
         """Quarantine old starts only when their PostgreSQL owner lock is gone."""
@@ -523,34 +610,12 @@ class SharedReadAdmission:
                 orphan.state = "UNKNOWN"
                 orphan.completed_at = now
             self._reconcile_abandoned(db, subject, key)
-            cached = db.scalar(
-                select(SharedReadAttempt)
-                .where(
-                    SharedReadAttempt.read_key == key,
-                    SharedReadAttempt.state == "COMPLETE",
-                    SharedReadAttempt.expires_at > now,
-                )
-                .order_by(SharedReadAttempt.started_at.desc())
-                .limit(1)
-            )
+            cached = db.scalar(self._cache_query(key))
             if cached is not None and cached.result_json is not None:
-                result = ToolResult.model_validate(cached.result_json)
-                attestation = ReadScopeAttestation.model_validate(
-                    cached.result_json.get("read_scope")
-                )
-                if (
-                    attestation.session_id != self._scope.session_id
-                    or attestation.source_system != "SIMULATOR"
-                    or result.tool_name != tool
-                    or result.data.get("order_id") != args.get("order_id")
-                    or result.data.get("version") != version
-                ):
-                    raise PermissionError("SHARED_CACHE_SCOPE_UNAVAILABLE")
                 self._check(deadline, guard)
-                result._scope = attestation
-                result._shared_attempt_id = cached.id
-                result._shared_use = "FLIGHT_FOLLOWER" if followed else "CACHE_HIT"
-                self._link(db, request_id, cached.id, result._shared_use)
+                use = "FLIGHT_FOLLOWER" if followed else "CACHE_HIT"
+                result = self._reuse(cached, tool, args, version, use)
+                self._link(db, request_id, cached.id, use)
                 return result
         if followed:
             raise PermissionError("SHARED_FLIGHT_NO_REUSABLE_RESULT")
