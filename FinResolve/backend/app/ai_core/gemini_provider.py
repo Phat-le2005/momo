@@ -147,7 +147,50 @@ def check_models(client: httpx.Client, key: str, models: list[str]) -> None:
             raise GatewayError("MODEL_UNAVAILABLE")
 
 
-def thinking_configuration(model: str, level: str = "LOW") -> dict[str, Any] | None:
+def catalog_page(
+    client: httpx.Client, key: str, page_token: str | None
+) -> tuple[dict[str, Any], str | None]:
+    params = {"pageSize": "100"}
+    if page_token:
+        params["pageToken"] = page_token
+    body = _request(client, "GET", f"{API}?{urlencode(params)}", key)
+    models = body.get("models", [])
+    if not isinstance(models, list):
+        raise GatewayError("INVALID_RESPONSE")
+    catalog: dict[str, Any] = {}
+    for item in models:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+            continue
+        model = item["name"].removeprefix("models/")
+        if not re.fullmatch(MODEL_PATTERN, model) or model.endswith("-latest"):
+            continue
+        methods = item.get("supportedGenerationMethods")
+        if not isinstance(methods, list):
+            continue
+        facts: dict[str, Any] = {
+            "methods": [
+                method for method in ("generateContent", "countTokens") if method in methods
+            ]
+        }
+        for provider_field, field in (
+            ("inputTokenLimit", "input_limit"),
+            ("outputTokenLimit", "output_limit"),
+        ):
+            value = item.get(provider_field)
+            if type(value) is int and value > 0:
+                facts[field] = value
+        if type(item.get("thinking")) is bool:
+            facts["thinking"] = item["thinking"]
+        catalog[model] = facts
+    next_token = body.get("nextPageToken")
+    if next_token is not None and (not isinstance(next_token, str) or len(next_token) > 1024):
+        raise GatewayError("INVALID_RESPONSE")
+    return catalog, next_token or None
+
+
+def thinking_configuration(
+    model: str, level: str = "LOW", budget: int = 256
+) -> dict[str, Any] | None:
     if model in {
         "gemini-3.6-flash",
         "gemini-3.8-flash",
@@ -156,19 +199,36 @@ def thinking_configuration(model: str, level: str = "LOW") -> dict[str, Any] | N
     }:
         return {"thinkingLevel": level}
     if model in {"gemini-2.5-flash", "gemini-2.5-pro"}:
-        return {"thinkingBudget": 256}
+        return {"thinkingBudget": budget}
     return None
 
 
 def generation_payload(
-    model: str, system: str, message: str, profile: TaskProfile | None = None
+    model: str,
+    system: str,
+    message: str,
+    profile: TaskProfile | None = None,
+    *,
+    adaptive_thinking: bool = False,
 ) -> dict[str, Any]:
     config: dict[str, Any] = {
         "temperature": 0.1,
         "maxOutputTokens": profile.max_output if profile else OUTPUT_LIMIT,
         "responseMimeType": "application/json",
     }
-    thinking = thinking_configuration(model, profile.thinking_level if profile else "LOW")
+    level = profile.thinking_level if profile else "LOW"
+    if (
+        adaptive_thinking
+        and profile is not None
+        and profile.name == "ECONOMY"
+        and model in {"gemini-3.1-flash-lite", "gemini-3.5-flash-lite"}
+    ):
+        level = "MINIMAL"
+    thinking = thinking_configuration(
+        model,
+        level,
+        profile.thinking_budget if profile and adaptive_thinking else 256,
+    )
     if thinking is not None:
         config["thinkingConfig"] = thinking
     return {

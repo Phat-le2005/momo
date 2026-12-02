@@ -4910,7 +4910,7 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[0-9]{1,24}$",
+              "pattern": "^(?:[0-9]{1,24}|[a-z][a-z0-9-]{4,28}[a-z0-9])$",
               "title": "Project"
             }
           },
@@ -4985,7 +4985,7 @@
             "required": true,
             "schema": {
               "type": "string",
-              "pattern": "^[0-9]{1,24}$",
+              "pattern": "^(?:[0-9]{1,24}|[a-z][a-z0-9-]{4,28}[a-z0-9])$",
               "title": "Project"
             }
           },
@@ -5459,17 +5459,46 @@
             "title": "Label"
           },
           "api_key": {
-            "type": "string",
-            "maxLength": 256,
-            "minLength": 16,
-            "format": "password",
-            "title": "Api Key",
-            "writeOnly": true
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 16,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "env_key_slot": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 9999.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Env Key Slot"
           },
           "project": {
             "type": "string",
-            "pattern": "^[0-9]{1,24}$",
+            "pattern": "^(?:[0-9]{1,24}|[a-z][a-z0-9-]{4,28}[a-z0-9])$",
             "title": "Project"
+          },
+          "project_binding": {
+            "type": "string",
+            "enum": [
+              "MANUAL",
+              "GOOGLE_IAM"
+            ],
+            "title": "Project Binding",
+            "default": "MANUAL"
           },
           "models": {
             "items": {
@@ -5497,7 +5526,6 @@
         "type": "object",
         "required": [
           "label",
-          "api_key",
           "project",
           "models"
         ],
@@ -8035,6 +8063,11 @@
               }
             ],
             "title": "Models"
+          },
+          "discover": {
+            "type": "boolean",
+            "title": "Discover",
+            "default": false
           }
         },
         "type": "object",
@@ -9716,15 +9749,29 @@
       "QuotaEvidence": {
         "properties": {
           "provider_rpm": {
-            "type": "integer",
-            "maximum": 1000000.0,
-            "minimum": 1.0,
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Provider Rpm"
           },
           "provider_tpm": {
-            "type": "integer",
-            "maximum": 10000000000.0,
-            "minimum": 1.0,
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Provider Tpm"
           },
           "provider_rpd": {
@@ -9779,7 +9826,7 @@
           },
           "max_difficulty": {
             "type": "integer",
-            "maximum": 2.0,
+            "maximum": 3.0,
             "minimum": 1.0,
             "title": "Max Difficulty",
             "default": 2
@@ -9832,9 +9879,6 @@
         },
         "type": "object",
         "required": [
-          "provider_rpm",
-          "provider_tpm",
-          "provider_rpd",
           "rpm",
           "tpm",
           "rpd",

@@ -2,13 +2,27 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    SecretStr,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.ai_core.gemini_types import PROJECT_ID_PATTERN, is_managed_project
 
 INSECURE_DEFAULT_SECRETS: frozenset[str] = frozenset(
     {
@@ -68,12 +82,129 @@ class GeminiProjectPolicy(BaseModel):
     max_output_exposure_tokens: int | None = Field(default=None, gt=0, le=100_000)
 
 
+class GeminiRoutingEvidence(BaseModel):
+    """Versioned, externally scored model observations for an exact task and difficulty."""
+
+    model: str = Field(pattern=r"^gemini-[a-z0-9][a-z0-9.-]{0,91}$")
+    task: Literal["PLANNER", "CORRELATION", "ROLE_SELECTION", "ROLE_SYNTHESIS", "STRUCTURED"]
+    difficulty: int = Field(ge=1, le=3)
+    samples: int = Field(ge=1)
+    correct: int = Field(ge=0)
+    unsafe: int = Field(ge=0)
+    median_latency_ms: int | None = Field(default=None, ge=0)
+    median_output_tokens: int | None = Field(default=None, ge=0)
+    median_thinking_tokens: int | None = Field(default=None, ge=0)
+    evidence_ref: str = Field(min_length=1, max_length=120)
+
+    @model_validator(mode="after")
+    def validate_counts(self) -> GeminiRoutingEvidence:
+        if self.correct > self.samples or self.unsafe > self.samples:
+            raise ValueError("Outcome counts cannot exceed scored samples")
+        return self
+
+
+def _validate_project(value: str) -> str:
+    if not is_managed_project(value):
+        raise ValueError("Use a Google Project ID or Project Number")
+    return value
+
+
+GeminiProjectName = Annotated[
+    str, StringConstraints(pattern=PROJECT_ID_PATTERN), AfterValidator(_validate_project)
+]
+GeminiProjectId = Annotated[
+    str,
+    StringConstraints(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$"),
+    AfterValidator(_validate_project),
+]
+GeminiModelName = Annotated[str, StringConstraints(pattern=r"^gemini-[a-z0-9][a-z0-9.-]{0,91}$")]
+GeminiSlot = Annotated[int, Field(ge=1, le=9999)]
+GeminiQuotaReference = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9._:/-]{1,120}$")]
+GeminiRPM = Annotated[int, Field(gt=0, le=1_000_000)]
+GeminiTPM = Annotated[int, Field(gt=0, le=10_000_000_000)]
+GeminiRPD = Annotated[int, Field(gt=0, le=1_000_000_000)]
+GeminiDifficulty = Annotated[int, Field(ge=1, le=3)]
+
+
+class GeminiEnvQuota(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rpm: GeminiRPM
+    tpm: GeminiTPM
+    rpd: GeminiRPD
+    max_difficulty: GeminiDifficulty = 1
+
+
+class GeminiEnvQuotaOverride(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rpm: GeminiRPM | None = None
+    tpm: GeminiTPM | None = None
+    rpd: GeminiRPD | None = None
+    max_difficulty: GeminiDifficulty | None = None
+
+    @model_validator(mode="after")
+    def require_change(self) -> GeminiEnvQuotaOverride:
+        if all(value is None for value in (self.rpm, self.tpm, self.rpd, self.max_difficulty)):
+            raise ValueError("A quota override must specify a value")
+        return self
+
+
+class GeminiQuotaEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    observed_at: AwareDatetime
+    evidence_ref: GeminiQuotaReference
+
+
+class GeminiFreeProfile(GeminiQuotaEvidence):
+    projects: frozenset[GeminiProjectId] = Field(min_length=1)
+    models: dict[GeminiModelName, GeminiEnvQuota] = Field(min_length=1, max_length=20)
+
+
+class GeminiFreeOverride(GeminiQuotaEvidence):
+    models: dict[GeminiModelName, GeminiEnvQuotaOverride | None] = Field(
+        min_length=1, max_length=20
+    )
+
+
+class GeminiEnvProject(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    slots: tuple[GeminiSlot, ...] = Field(min_length=1)
+    billing: Literal["FREE_ONLY", "PAID_APPROVED"]
+    observed_at: AwareDatetime | None = None
+    evidence_ref: GeminiQuotaReference | None = None
+    models: dict[GeminiModelName, GeminiEnvQuota] = Field(default_factory=dict, max_length=20)
+    max_output_exposure_tokens: int | None = Field(default=None, gt=0, le=100_000)
+    _model_evidence: dict[str, GeminiQuotaEvidence] = PrivateAttr(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_exposure(self) -> GeminiEnvProject:
+        if self.billing == "PAID_APPROVED" and self.max_output_exposure_tokens is None:
+            raise ValueError("Paid projects require max_output_exposure_tokens")
+        if self.models and (self.observed_at is None or self.evidence_ref is None):
+            raise ValueError("Model quotas require observed_at and evidence_ref")
+        return self
+
+    def quota_evidence(self, model: str) -> tuple[datetime, str] | None:
+        if model not in self.models:
+            return None
+        evidence = self._model_evidence.get(model)
+        if evidence is not None:
+            return evidence.observed_at, evidence.evidence_ref
+        if self.observed_at is not None and self.evidence_ref is not None:
+            return self.observed_at, self.evidence_ref
+        return None
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
+        hide_input_in_errors=True,
     )
 
     app_env: str = "local"
@@ -101,7 +232,12 @@ class Settings(BaseSettings):
     model_budget_tokens: int = Field(default=20000, ge=0)
     gemini_gateway_research_enabled: bool = False
     gemini_gateway_enabled: bool = False
+    gemini_dynamic_routing_enabled: bool = False
+    gemini_routing_evidence: list[GeminiRoutingEvidence] = Field(
+        default_factory=list, max_length=300
+    )
     gemini_gateway_env_pool: bool = False
+    gemini_gateway_discover_unmapped: bool = False
     gemini_gateway_env_rpm: int = Field(default=5, ge=1, le=100)
     gemini_gateway_env_tpm: int = Field(default=20000, ge=1, le=1_000_000)
     gemini_gateway_env_rpd: int = Field(default=30, ge=1, le=10_000)
@@ -113,10 +249,19 @@ class Settings(BaseSettings):
     gemini_budget_global_count_requests: int = Field(default=1000, ge=0)
     gemini_budget_global_catalog_requests: int = Field(default=120, ge=0)
     gemini_budget_subject_generations: int = Field(default=30, ge=0)
+    gemini_budget_case_tokens: int = Field(default=24_000, ge=0)
+    gemini_budget_case_usd: Decimal | None = Field(default=None, ge=0)
     gemini_budget_global_input_tokens: int = Field(default=1_000_000, ge=0)
     gemini_budget_global_output_tokens: int = Field(default=1_000_000, ge=0)
     gemini_budget_global_usd: Decimal = Field(default=Decimal("10"), ge=0)
     gemini_gateway_project_policies: dict[str, GeminiProjectPolicy] = Field(default_factory=dict)
+    gemini_gateway_projects: dict[GeminiProjectName, GeminiEnvProject] = Field(default_factory=dict)
+    gemini_gateway_project_ids: dict[GeminiSlot, GeminiProjectId] = Field(default_factory=dict)
+    gemini_gateway_free_profile: GeminiFreeProfile | None = None
+    gemini_gateway_free_overrides: dict[GeminiProjectId, GeminiFreeOverride] = Field(
+        default_factory=dict
+    )
+    _env_gemini_projects: dict[str, GeminiEnvProject] = PrivateAttr(default_factory=dict)
     gemini_gateway_data_class: Literal["UNCLASSIFIED", "SYNTHETIC", "REDACTED_TEXT"] = (
         "UNCLASSIFIED"
     )
@@ -132,6 +277,8 @@ class Settings(BaseSettings):
     adaptive_coordinator_enabled: bool = False
     agent_egcr_enabled: bool = False
     agent_reasoning_admission_enabled: bool = False
+    adaptive_parallel_read_slots: int = Field(default=2, ge=1, le=4)
+
     agent_semantic_context_enabled: bool = False
     agent_max_parallel_reads: int = Field(default=3, ge=1, le=8)
     agent_max_batch_tasks: int = Field(default=6, ge=1, le=12)
@@ -193,6 +340,73 @@ class Settings(BaseSettings):
     commerce_chaos_admin_key: SecretStr = SecretStr("")
     monitor_max_pages_per_tick: int = Field(default=10, ge=1, le=100)
     monitor_max_scan_seconds: float = Field(default=25.0, ge=1.0, le=300.0)
+
+    @field_validator("gemini_budget_case_usd", mode="before")
+    @classmethod
+    def parse_case_cost_cap(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @model_validator(mode="after")
+    def merge_env_project_policies(self) -> Settings:
+        grouped: dict[str, list[int]] = {}
+        for slot, project_id in sorted(self.gemini_gateway_project_ids.items()):
+            grouped.setdefault(project_id, []).append(slot)
+        if self.gemini_gateway_free_overrides.keys() - grouped.keys():
+            raise ValueError("Free quota overrides require a mapped Project ID")
+        projects = dict(self.gemini_gateway_projects)
+        for name, key_slots in grouped.items():
+            if name in projects:
+                raise ValueError("Declare a Gemini project only once")
+            profile = self.gemini_gateway_free_profile
+            if profile is not None and name not in profile.projects:
+                profile = None
+            override = self.gemini_gateway_free_overrides.get(name)
+            models = dict(profile.models) if profile else {}
+            evidence: dict[str, GeminiQuotaEvidence] = {
+                model: profile for model in models if profile is not None
+            }
+            if override is not None:
+                for model, quota in override.models.items():
+                    if quota is None:
+                        models.pop(model, None)
+                        evidence.pop(model, None)
+                    else:
+                        inherited = models[model].model_dump() if model in models else {}
+                        models[model] = GeminiEnvQuota.model_validate(
+                            {**inherited, **quota.model_dump(exclude_none=True)}
+                        )
+                        evidence[model] = override
+            source = override or profile
+            resolved = GeminiEnvProject(
+                slots=tuple(key_slots),
+                billing="FREE_ONLY",
+                observed_at=source.observed_at if source else None,
+                evidence_ref=source.evidence_ref if source else None,
+                models=models,
+            )
+            resolved._model_evidence = evidence
+            projects[name] = resolved
+
+        slots: set[int] = set()
+        policies = dict(self.gemini_gateway_project_policies)
+        for name, project in projects.items():
+            for slot in project.slots:
+                if slot in slots:
+                    raise ValueError("A Gemini key slot can belong to only one project")
+                slots.add(slot)
+            policies[name] = GeminiProjectPolicy(
+                billing=project.billing,
+                models=frozenset(project.models),
+                evidence_ref=project.evidence_ref or "catalog-only",
+                max_output_exposure_tokens=project.max_output_exposure_tokens,
+            )
+        self._env_gemini_projects = projects
+        self.gemini_gateway_project_policies = policies
+        return self
+
+    @property
+    def env_gemini_projects(self) -> dict[str, GeminiEnvProject]:
+        return self._env_gemini_projects
 
     @field_validator("web_origin")
     @classmethod

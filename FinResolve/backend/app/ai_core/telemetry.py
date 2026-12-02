@@ -95,6 +95,8 @@ class RuntimeExecutionContext:
     durable_scope: bool = False
     budget_subject: str | None = None
     task_budget: ModelTaskBudget | None = None
+    budget_case_id: str | None = None
+    model_agent_id: str | None = None
 
 
 _CURRENT_EXECUTION_CONTEXT: ContextVar[RuntimeExecutionContext | None] = ContextVar(

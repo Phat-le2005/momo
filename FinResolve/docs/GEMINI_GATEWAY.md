@@ -2,6 +2,8 @@
 
 Gateway dùng PostgreSQL hiện có và tích hợp tại ModelAdapter của Planner, Incident Correlator và Taskforce. Case, bằng chứng, Shared Memory, Policy và Verifier giữ hợp đồng nghiệp vụ.
 
+Với API key có sẵn, ưu tiên khai báo slot, Project và quota theo model trong `.env`. API tự đồng bộ cấu hình lúc khởi động, và quy trình này dùng Gemini API key trực tiếp. [Cấu hình .env và kết quả đo](research/adaptive-architecture/model-allocation/GEMINI_GATEWAY_ENV.md)
+
 ```mermaid
 flowchart LR
     A["Planner · Correlator · Taskforce"] --> M["ModelAdapter"]
@@ -12,7 +14,7 @@ flowchart LR
     L --> U["Trang quản trị"]
 ```
 
-## Thiết lập lần đầu
+## Thiết lập qua API quản trị và IAM
 
 1. Tạo hai bí mật riêng cho `GEMINI_GATEWAY_ADMIN_TOKEN` và `GEMINI_GATEWAY_ENCRYPTION_KEY`. Token quản trị cần ít nhất 32 ký tự. Khóa mã hóa là khóa Fernet 32 byte ở dạng base64 URL-safe. Lưu các giá trị trong kho secrets hoặc `FinResolve/infra/.env` được Git bỏ qua. Giữ bản sao bảo mật khóa mã hóa vì API và Worker cần dùng cùng khóa. Có thể tạo giá trị bằng `secrets.token_urlsafe(40)` và `base64.urlsafe_b64encode(secrets.token_bytes(32))` trong Python.
 2. Cấp Application Default Credentials (ADC) cho API. Tài khoản xác thực cần quyền `apikeys.keys.lookup` trên từng Project được phép dùng. Trong Docker local, đặt biến `GEMINI_GATEWAY_ADC_FILE` trỏ đến tệp ADC đã có và đọc được bởi container. Môi trường cloud có thể dùng Workload Identity. Chỉ API cần ADC để xác minh key. [Google Cloud LookupKey](https://docs.cloud.google.com/api-keys/docs/reference/rest/v2/keys/lookupKey)

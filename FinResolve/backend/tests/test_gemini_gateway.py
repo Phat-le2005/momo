@@ -6,11 +6,13 @@ import json
 import multiprocessing
 import os
 import threading
+import time
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -21,12 +23,15 @@ from sqlalchemy import func, select, text
 from app.ai_core import gemini_provider as provider
 from app.ai_core.gemini_env_pool import enroll as enroll_env_pool
 from app.ai_core.gemini_gateway import GeminiGateway, ManagedGeminiAdapter
+from app.ai_core.gemini_routing import RoutingWorkload
 from app.ai_core.gemini_store import ENV_SHARED_PROJECT, GeminiStore, pacific_window
 from app.ai_core.gemini_types import GatewayError, GeminiTask, Route, Usage
 from app.ai_core.model_adapter import DeterministicDemoAdapter, get_model_adapter
-from app.core.config import Settings, get_settings
+from app.ai_core.telemetry import BudgetExhaustedError
+from app.core.config import GeminiRoutingEvidence, Settings, get_settings
 from app.db.session import get_sessionmaker
 from app.models.gemini import GeminiAccount, GeminiAttempt
+from app.supervisor.service import session_budget_context
 
 API = "/api/v1/admin/gemini-gateway"
 PROJECT = "300001"
@@ -116,6 +121,7 @@ def add(
             "label": "Test credential",
             "api_key": key,
             "project": project,
+            "project_binding": "GOOGLE_IAM",
             "models": models,
             "failover": failover,
         },
@@ -144,6 +150,300 @@ def success() -> httpx.Response:
             },
         },
     )
+
+
+def test_manual_env_key_slots_share_named_project_without_iam(
+    client: TestClient, gateway_env: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = "finresolve-manual-project-test"
+    gateway_env.gemini_gateway_project_policies[project] = (
+        gateway_env.gemini_gateway_project_policies[PROJECT]
+    )
+    monkeypatch.setattr(gateway_env, "gemini_gateway_env_pool", True)
+    monkeypatch.setattr(gateway_env, "gemini_gateway_count_strategy", "LOCAL_BOUND")
+    monkeypatch.setenv("GEMINI_API_KEY_12", KEY_A)
+    monkeypatch.setenv("GEMINI_API_KEY_11", KEY_B)
+
+    def unexpected_lookup(_key: str) -> tuple[str, str]:
+        pytest.fail("Manual enrollment and health must not look up the project")
+
+    monkeypatch.setattr(provider, "project_for_key", unexpected_lookup)
+    accounts = []
+    for slot in (11, 12):
+        payload = {
+            "label": f"Manual slot {slot}",
+            "env_key_slot": slot,
+            "project": project,
+            "models": [FAST],
+        }
+        created = client.post(f"{API}/accounts", headers=AUTH, json=payload)
+        assert created.status_code == 201, created.text
+        assert KEY_A not in created.text and KEY_B not in created.text
+        account = created.json()
+        assert account["project_binding"] == "MANUAL" and account["project_verified"] is False
+        accounts.append(account["id"])
+        assert enable(client, account["id"]).status_code == 409
+        checked = client.post(f"{API}/accounts/{account['id']}/health", headers=AUTH, json={})
+        assert checked.is_success
+    declared = quota(
+        client, project, FAST, provider_rpm=None, provider_tpm=None, provider_rpd=None, rpd=2
+    )
+    assert declared.is_success and declared.json()["quota_source"] == "OPERATOR_DECLARED"
+    for account in accounts:
+        assert enable(client, account).is_success
+
+    concurrent = threading.Barrier(2, timeout=8)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith(":generateContent")
+        concurrent.wait()
+        return success()
+
+    def invoke(account: str) -> str:
+        with httpx.Client(transport=httpx.MockTransport(respond)) as remote:
+            return (
+                GeminiGateway(gateway_env, remote)
+                .run(GeminiTask.STRUCTURED, 1, "S", "U", account_id=account, dynamic_routing=True)
+                .route.project
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert set(pool.map(invoke, accounts)) == {project}
+
+    dashboard = client.get(f"{API}/status", headers=AUTH).json()
+    assert {11, 12} <= set(dashboard["configured_key_slots"])
+    limits = next(row for row in dashboard["models"] if row["project"] == project)
+    assert (limits["rpd"], limits["rpd_limit"], limits["quota_state"]) == (
+        2,
+        2,
+        "OPERATOR_DECLARED",
+    )
+    aggregate = next(
+        row
+        for row in dashboard["project_usage"]
+        if row["project"] == project and row["model"] == FAST and row["kind"] == "GENERATE"
+    )
+    assert (
+        aggregate["requests"],
+        aggregate["input_tokens"],
+        aggregate["output_tokens"],
+        aggregate["thinking_tokens"],
+        aggregate["priced_requests"],
+    ) == (2, 40, 10, 14, 2)
+    assert KEY_A not in json.dumps(dashboard) and KEY_B not in json.dumps(dashboard)
+
+
+def test_manual_duplicate_key_keeps_its_project_even_after_remove(
+    client: TestClient, gateway_env: Settings
+) -> None:
+    body = {
+        "label": "Manual key",
+        "api_key": KEY_A,
+        "project": "manual-project-a",
+        "models": [FAST],
+    }
+    first = client.post(f"{API}/accounts", headers=AUTH, json=body)
+    assert first.status_code == 201
+    account_id = first.json()["id"]
+    assert client.delete(f"{API}/accounts/{account_id}", headers=AUTH).status_code == 204
+    duplicate = client.post(
+        f"{API}/accounts", headers=AUTH, json={**body, "project": "manual-project-b"}
+    )
+    assert duplicate.status_code == 409 and KEY_A not in duplicate.text
+    renewed = client.post(f"{API}/accounts", headers=AUTH, json=body)
+    assert renewed.status_code == 201 and renewed.json()["id"] == account_id
+
+
+def test_dynamic_routes_use_scored_task_evidence_and_catalog(
+    client: TestClient, gateway_env: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = add(client, PROJECT, KEY_A, [FAST, STRONG])
+    assert quota(client, PROJECT, FAST).is_success
+    assert quota(client, PROJECT, STRONG, input_rate="1.2").is_success
+    assert enable(client, account).is_success
+
+    def page(_client: httpx.Client, _key: str, token: str | None) -> tuple[dict, str | None]:
+        if token is None:
+            return {FAST: {"methods": ["generateContent", "countTokens"]}}, "page-two"
+        return {
+            STRONG: {"methods": ["generateContent", "countTokens"], "output_limit": 4096},
+            "gemini-extra": {"methods": ["generateContent", "countTokens"]},
+        }, None
+
+    monkeypatch.setattr(provider, "catalog_page", page)
+    discovered = client.post(
+        f"{API}/accounts/{account}/health", headers=AUTH, json={"discover": True}
+    )
+    assert discovered.is_success, discovered.text
+    assert set(discovered.json()["model_catalog"]) == {FAST, STRONG, "gemini-extra"}
+    assert set(discovered.json()["models"]) == {FAST, STRONG}
+    checked = client.post(f"{API}/accounts/{account}/health", headers=AUTH, json={})
+    assert checked.json()["model_catalog"] == discovered.json()["model_catalog"]
+    evidence = [
+        GeminiRoutingEvidence(
+            model=model,
+            task="ROLE_SYNTHESIS",
+            difficulty=1,
+            samples=10,
+            correct=correct,
+            unsafe=0,
+            median_latency_ms=latency,
+            evidence_ref="test/scoring",
+        )
+        for model, correct, latency in ((FAST, 4, 900), (STRONG, 10, 100))
+    ]
+    settings = gateway_env.model_copy(
+        update={
+            "gemini_dynamic_routing_enabled": True,
+            "gemini_routing_evidence": evidence,
+        }
+    )
+
+    def respond(req: httpx.Request) -> httpx.Response:
+        return (
+            httpx.Response(200, json={"totalTokens": 20})
+            if req.url.path.endswith(":countTokens")
+            else success()
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as remote:
+        gateway = GeminiGateway(settings, remote)
+        assert gateway.run(GeminiTask.ROLE_SYNTHESIS, 1, "S", "U").route.model == STRONG
+        assert (
+            gateway.run(GeminiTask.ROLE_SYNTHESIS, 1, "S", "U", dynamic_routing=False).route.model
+            == FAST
+        )
+        assert gateway.run(GeminiTask.PLANNER, 1, "S", "U").route.model == FAST
+        with get_sessionmaker().begin() as db:
+            db.get(GeminiAccount, account).model_catalog = {
+                FAST: {"methods": ["generateContent", "countTokens"]},
+                STRONG: {"methods": ["generateContent", "countTokens"], "output_limit": 16},
+            }
+        assert gateway.run(GeminiTask.ROLE_SYNTHESIS, 1, "S", "U").route.model == FAST
+    dashboard = client.get(f"{API}/status", headers=AUTH).json()
+    assert sum(row["requests"] for row in dashboard["task_usage"]) == 4
+    assert sum(row["thinking_tokens"] for row in dashboard["task_usage"]) == 28
+
+
+def test_runtime_latency_by_task_affects_dynamic_order(
+    client: TestClient, gateway_env: Settings
+) -> None:
+    account = add(client, PROJECT, KEY_A, [FAST, STRONG])
+    assert quota(client, PROJECT, FAST).is_success
+    assert quota(client, PROJECT, STRONG, input_rate="1.2").is_success
+    assert enable(client, account).is_success
+    now = time.time()
+    with get_sessionmaker().begin() as db:
+        for model, latency in ((FAST, 6000), (STRONG, 600)):
+            db.add_all(
+                GeminiAttempt(
+                    id=str(uuid4()),
+                    account_id=account,
+                    project=PROJECT,
+                    model=model,
+                    task=GeminiTask.STRUCTURED.value,
+                    kind="GENERATE",
+                    status="SUCCESS",
+                    started_at=now,
+                    queued_at=now,
+                    deadline=now,
+                    reserved_input=20,
+                    latency_ms=latency,
+                    outcome_metadata={"difficulty": 1},
+                )
+                for _ in range(5)
+            )
+    store = GeminiStore(gateway_env)
+    workload = RoutingWorkload(1, 100, 128, False)
+    assert store.routes(GeminiTask.STRUCTURED, 1, workload=workload)[0].model == STRONG
+    assert store.routes(GeminiTask.ROLE_SYNTHESIS, 1, workload=workload)[0].model == FAST
+
+
+def test_dynamic_quota_429_does_not_change_key_or_project(
+    client: TestClient, gateway_env: Settings
+) -> None:
+    for project, key, failover in (
+        (PROJECT, KEY_A, False),
+        (PROJECT, KEY_B, True),
+        (BACKUP, KEY_C, True),
+    ):
+        account = add(client, project, key, [FAST], failover=failover)
+        assert quota(client, project, FAST).is_success
+        assert enable(client, account).is_success
+    seen = []
+
+    def reject(req: httpx.Request) -> httpx.Response:
+        seen.append(req.headers["x-goog-api-key"])
+        return httpx.Response(429)
+
+    settings = gateway_env.model_copy(
+        update={
+            "gemini_dynamic_routing_enabled": True,
+            "gemini_gateway_count_strategy": "LOCAL_BOUND",
+        }
+    )
+    with httpx.Client(transport=httpx.MockTransport(reject)) as remote:
+        with pytest.raises(GatewayError, match="QUOTA_PROJECT"):
+            GeminiGateway(settings, remote).run(GeminiTask.STRUCTURED, 1, "S", "U")
+    assert seen == [KEY_A]
+
+
+@pytest.mark.parametrize("limit", ["token", "cost"])
+def test_case_budget_is_shared_across_contexts(
+    client: TestClient,
+    gateway_env: Settings,
+    active_session: dict,
+    limit: str,
+) -> None:
+    account = add(client, PROJECT, KEY_A, [FAST])
+    assert quota(client, PROJECT, FAST).is_success
+    assert enable(client, account).is_success
+    case = client.post(
+        "/api/v1/cases",
+        headers={"X-Demo-Session": active_session["token"]},
+        json={"type": "PAYMENT_DISPUTE", "text": "Synthetic case budget integration."},
+    )
+    assert case.status_code == 201
+    case_id = case.json()["id"]
+    case_limit = (
+        {"gemini_budget_case_tokens": 6000} if limit == "token"
+        else {"gemini_budget_case_usd": Decimal("0.015")}
+    )
+    settings = gateway_env.model_copy(update={
+        "gemini_dynamic_routing_enabled": limit == "token",
+        "gemini_gateway_count_strategy": "LOCAL_BOUND",
+        **case_limit,
+    })
+    sent = threading.Event()
+    release = threading.Event()
+
+    def hold(_request: httpx.Request) -> httpx.Response:
+        sent.set()
+        assert release.wait(12)
+        return success()
+
+    def invoke(remote: httpx.Client) -> None:
+        with session_budget_context(active_session["id"], subject=case_id):
+            GeminiGateway(settings, remote).run(GeminiTask.STRUCTURED, 1, "S", "U")
+
+    with httpx.Client(transport=httpx.MockTransport(hold)) as remote:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first = executor.submit(invoke, remote)
+            try:
+                assert sent.wait(8)
+                second = executor.submit(invoke, remote)
+                with pytest.raises(BudgetExhaustedError, match=f"Case {limit} budget"):
+                    second.result(timeout=8)
+            finally:
+                release.set()
+            first.result(timeout=8)
+    with get_sessionmaker()() as db:
+        attempts = db.scalars(
+            select(GeminiAttempt).where(
+                GeminiAttempt.status == "SUCCESS", GeminiAttempt.kind == "GENERATE"
+            )
+        ).all()
+    assert [row.budget_case_id for row in attempts] == [case_id]
 
 
 def test_adapter_flag_and_dst() -> None:
@@ -207,6 +507,7 @@ def test_enrollment_deletion_and_secret_redaction(
             "label": "Wrong project",
             "api_key": KEY_A,
             "project": BACKUP,
+            "project_binding": "GOOGLE_IAM",
             "models": [FAST],
         },
     )

@@ -13,11 +13,14 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from cryptography.fernet import Fernet, InvalidToken
-from sqlalchemy import case, func, or_, select, text, update
+from sqlalchemy import and_, case, func, or_, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.ai_core import gemini_budget as budget
+from app.ai_core.gemini_provider import thinking_configuration
+from app.ai_core.gemini_routing import MIN_EVIDENCE_SAMPLES, RoutingWorkload, score_candidate
 from app.ai_core.gemini_types import GatewayError, GeminiTask, Route, Usage
 from app.ai_core.telemetry import get_execution_context
 from app.core.config import Settings
@@ -28,6 +31,9 @@ from app.models.supervisor import SupervisorState
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
 ENV_SHARED_PROJECT = "env-shared"
+ENV_CONFIG_BINDING = "ENV_CONFIG"
+ENV_DISCOVERY_BINDING = "ENV_DISCOVERY"
+ENV_SLOT_PREFIX = "env-config/slot/"
 LEGACY_PROJECT = "legacy-env"
 FAILOVER_ERRORS = frozenset(
     {"KEY_REJECTED", "MODEL_UNAVAILABLE", "PROVIDER_UNAVAILABLE", "PROVIDER_TIMEOUT"}
@@ -82,27 +88,36 @@ class GeminiStore:
         *,
         account_id: str | None = None,
         model: str | None = None,
+        workload: RoutingWorkload | None = None,
     ) -> list[Route]:
+        managed_accounts = and_(
+            GeminiAccount.project != ENV_SHARED_PROJECT,
+            GeminiAccount.health == expected_health(""),
+        )
+        account_pool = managed_accounts
+        if self.settings.env_gemini_projects:
+            account_pool = managed_accounts & (GeminiAccount.project_binding == ENV_CONFIG_BINDING)
+        elif self.settings.gemini_gateway_env_pool:
+            account_pool = or_(
+                managed_accounts & (GeminiAccount.project_binding == "MANUAL"),
+                and_(
+                    GeminiAccount.project == ENV_SHARED_PROJECT,
+                    GeminiAccount.health == expected_health(ENV_SHARED_PROJECT),
+                ),
+            )
         with self.maker() as db:
             rows = db.execute(
                 select(GeminiAccount, GeminiLimit)
                 .join(GeminiLimit, GeminiAccount.project == GeminiLimit.project)
                 .where(
                     GeminiAccount.enabled.is_(True),
-                    GeminiAccount.health
-                    == expected_health(
-                        ENV_SHARED_PROJECT if self.settings.gemini_gateway_env_pool else ""
-                    ),
-                    (
-                        GeminiAccount.project == ENV_SHARED_PROJECT
-                        if self.settings.gemini_gateway_env_pool
-                        else GeminiAccount.project != ENV_SHARED_PROJECT
-                    ),
+                    account_pool,
                     GeminiLimit.max_difficulty >= difficulty,
                 )
                 .order_by(GeminiAccount.failover, GeminiAccount.priority, GeminiAccount.id)
             ).all()
             now = self.clock() if self.clock else time.time()
+            policies = self.settings.gemini_gateway_project_policies
             eligible = [
                 (account, limit)
                 for account, limit in rows
@@ -122,7 +137,29 @@ class GeminiStore:
                 )
                 and limit.model in account.models
                 and task.value in limit.tasks
+                and self._declared_binding(account, limit)
+                and (
+                    account.project_binding != "MANUAL"
+                    or (
+                        account.project in policies
+                        and limit.model in policies[account.project].models
+                    )
+                )
             ]
+            if any(account.project != ENV_SHARED_PROJECT for account, _ in eligible):
+                eligible = [
+                    (account, limit)
+                    for account, limit in eligible
+                    if account.project != ENV_SHARED_PROJECT
+                ]
+            if workload is not None:
+                eligible = [
+                    (account, limit)
+                    for account, limit in eligible
+                    if account.project != ENV_SHARED_PROJECT
+                    and account.project in policies
+                    and limit.model in policies[account.project].models
+                ]
             # Primary account priority selects the project. Within it prefer the least
             # expensive eligible model. Explicit backups may serve after an eligible failure.
             preferred_project = eligible[0][0].project if eligible else None
@@ -135,15 +172,30 @@ class GeminiStore:
                 return []
             day_start, _ = pacific_window(now)
             minute = quota_footprint(now - 60)
-            quota_usage = {
-                (proj, name): (rpm, tpm, rpd)
-                for proj, name, rpm, tpm, rpd in db.execute(
+            runtime_metrics: tuple[ColumnElement[Any], ...] = ()
+            if workload is not None:
+                matching = (
+                    GeminiAttempt.status == "SUCCESS",
+                    GeminiAttempt.task == task.value,
+                    GeminiAttempt.outcome_metadata["difficulty"].as_integer() == difficulty,
+                )
+                runtime_metrics = (
+                    func.count(GeminiAttempt.latency_ms).filter(*matching).label("latency_samples"),
+                    func.percentile_cont(0.5)
+                    .within_group(GeminiAttempt.latency_ms)
+                    .filter(*matching)
+                    .label("latency_p50"),
+                )
+            has_route_choice = len({(limit.project, limit.model) for _, limit in eligible}) > 1
+            usage_rows = (
+                db.execute(
                     select(
                         GeminiAttempt.project,
                         GeminiAttempt.model,
                         func.count().filter(minute),
                         func.coalesce(func.sum(GeminiAttempt.reserved_input).filter(minute), 0),
                         func.count().filter(quota_footprint(day_start)),
+                        *runtime_metrics,
                     )
                     .where(
                         GeminiAttempt.kind == "GENERATE",
@@ -151,7 +203,17 @@ class GeminiStore:
                         quota_footprint(min(day_start, now - 60)),
                     )
                     .group_by(GeminiAttempt.project, GeminiAttempt.model)
-                )
+                ).all()
+                if has_route_choice
+                else ()
+            )
+            quota_usage = {
+                (proj, name): (rpm, tpm, rpd) for proj, name, rpm, tpm, rpd, *_ in usage_rows
+            }
+            recent_latency = {
+                (row.project, row.model): row.latency_p50
+                for row in usage_rows
+                if workload is not None and row.latency_samples >= MIN_EVIDENCE_SAMPLES
             }
 
             def saturated(limit: GeminiLimit) -> bool:
@@ -159,9 +221,72 @@ class GeminiStore:
                 return (
                     limit.cooldown_until > now
                     or recent >= limit.rpm
-                    or tokens >= limit.tpm
+                    or (
+                        tokens + workload.input_tokens > limit.tpm
+                        if workload is not None
+                        else tokens >= limit.tpm
+                    )
                     or daily >= limit.rpd
                 )
+
+            if workload is not None:
+                observations = {
+                    entry.model: entry
+                    for entry in self.settings.gemini_routing_evidence
+                    if entry.task == task.value and entry.difficulty == difficulty
+                }
+                ranked = []
+                for account, limit in eligible:
+                    if (
+                        account.model_catalog is not None
+                        and limit.model not in account.model_catalog
+                    ):
+                        continue
+                    if not workload.fits((account.model_catalog or {}).get(limit.model), limit):
+                        continue
+                    route = self._route(account, limit)
+                    rates = budget.reference_rates(route, now)
+                    thinking = thinking_configuration(limit.model, budget=workload.thinking_budget)
+                    configured_exposure = policies[limit.project].max_output_exposure_tokens
+                    if thinking and "thinkingLevel" in thinking:
+                        thinking_bound = (
+                            workload.output_tokens
+                            if configured_exposure is None
+                            else max(0, configured_exposure - workload.output_tokens)
+                        )
+                    else:
+                        thinking_bound = int((thinking or {}).get("thinkingBudget", 0))
+                    if (
+                        configured_exposure is not None
+                        and workload.output_tokens + thinking_bound > configured_exposure
+                    ):
+                        continue
+                    score = score_candidate(
+                        workload,
+                        limit,
+                        quota_usage.get((limit.project, limit.model), (0, 0, 0)),
+                        observations.get(limit.model),
+                        input_rate=rates.input if rates else None,
+                        output_rate=rates.output if rates else None,
+                        thinking_bound=thinking_bound,
+                        recent_latency_ms=recent_latency.get((limit.project, limit.model)),
+                        free_tier=policies[limit.project].billing == "FREE_ONLY",
+                    )
+                    if score is None:
+                        continue
+                    rank = (
+                        account.project != preferred_project,
+                        saturated(limit),
+                        account.failover,
+                        score,
+                        account.priority,
+                        limit.model,
+                        account.id,
+                    )
+                    ranked.append((rank, route))
+                if not any(route.project == preferred_project for _, route in ranked):
+                    return []
+                return [route for _, route in sorted(ranked, key=lambda item: item[0])]
 
             eligible.sort(
                 key=lambda pair: (
@@ -176,30 +301,78 @@ class GeminiStore:
                     pair[0].id,
                 )
             )
-            return [
-                Route(
-                    account.id,
-                    account.project,
-                    limit.model,
-                    account.failover,
-                    limit.input_rate,
-                    limit.cached_rate,
-                    limit.output_rate,
-                )
-                for account, limit in eligible
-            ]
+            return [self._route(account, limit) for account, limit in eligible]
+
+    @staticmethod
+    def _route(account: GeminiAccount, limit: GeminiLimit) -> Route:
+        return Route(
+            account.id,
+            account.project,
+            limit.model,
+            account.failover,
+            limit.input_rate,
+            limit.cached_rate,
+            limit.output_rate,
+        )
+
+    def _declared_binding(self, account: GeminiAccount, limit: GeminiLimit) -> bool:
+        declarations = self.settings.env_gemini_projects
+        if not declarations:
+            return account.project_binding not in {ENV_CONFIG_BINDING, ENV_DISCOVERY_BINDING}
+        project = declarations.get(account.project)
+        if account.project_binding != ENV_CONFIG_BINDING or project is None:
+            return False
+        prefix, resource = ENV_SLOT_PREFIX, account.key_resource
+        slot, _, _ = resource.removeprefix(prefix).partition("/")
+        if (
+            not resource.startswith(prefix)
+            or not slot.isdecimal()
+            or int(slot) not in project.slots
+        ):
+            return False
+        quota = project.models.get(limit.model)
+        evidence = project.quota_evidence(limit.model)
+        if quota is None or evidence is None:
+            return False
+        observed_at, reference = evidence
+        return bool(
+            limit.observed_at == observed_at.timestamp()
+            and limit.evidence_ref == reference
+            and limit.rpm <= quota.rpm
+            and limit.tpm <= quota.tpm
+            and limit.rpd <= quota.rpd
+            and limit.max_difficulty <= quota.max_difficulty
+            and limit.provider_rpm
+            and limit.provider_tpm
+            and limit.provider_rpd
+        )
 
     def _eligible(
         self, db: Session, route: Route, now: float, task: GeminiTask, difficulty: int
     ) -> tuple[GeminiAccount, GeminiLimit]:
-        account = db.get(GeminiAccount, route.account_id)
-        limit = db.get(GeminiLimit, (route.project, route.model))
+        candidate = db.execute(
+            select(GeminiAccount, GeminiLimit)
+            .outerjoin(
+                GeminiLimit,
+                and_(
+                    GeminiLimit.project == GeminiAccount.project, GeminiLimit.model == route.model
+                ),
+            )
+            .where(GeminiAccount.id == route.account_id)
+        ).one_or_none()
+        account, limit = candidate if candidate is not None else (None, None)
         if (
             account is None
             or account.project != route.project
             or not account.enabled
             or account.health != expected_health(route.project)
-            or (route.project == ENV_SHARED_PROJECT) != self.settings.gemini_gateway_env_pool
+            or (route.project == ENV_SHARED_PROJECT and not self.settings.gemini_gateway_env_pool)
+            or (
+                self.settings.gemini_gateway_env_pool
+                and not self.settings.env_gemini_projects
+                and route.project != ENV_SHARED_PROJECT
+                and account.project_binding != "MANUAL"
+            )
             or (
                 route.project == ENV_SHARED_PROJECT
                 and route.model != self.settings.model_name.strip()
@@ -213,6 +386,7 @@ class GeminiStore:
             raise GatewayError("KEY_REJECTED")
         if (
             limit is None
+            or not self._declared_binding(account, limit)
             or (route.project != ENV_SHARED_PROJECT and limit.expires_at <= now)
             or task.value not in limit.tasks
             or difficulty > limit.max_difficulty
@@ -292,8 +466,36 @@ class GeminiStore:
             raise GatewayError("ATTEMPT_ROUTE_MISMATCH")
 
     @staticmethod
-    def _credential_fingerprint(key: str) -> str:
+    def credential_fingerprint(key: str) -> str:
         return hashlib.sha256(b"finresolve:gemini:alias:v1\0" + key.encode()).hexdigest()
+
+    def account_for_credential(self, db: Session, key: str, resource: str) -> GeminiAccount | None:
+        """Find an existing binding, including pre-migration encrypted accounts."""
+        matched = db.scalar(
+            select(GeminiAccount).where(
+                or_(
+                    GeminiAccount.key_resource == resource,
+                    GeminiAccount.credential_fingerprint == self.credential_fingerprint(key),
+                )
+            )
+        )
+        if matched is not None:
+            return matched
+        legacy = db.scalars(
+            select(GeminiAccount).where(
+                GeminiAccount.project != ENV_SHARED_PROJECT,
+                GeminiAccount.credential_fingerprint.is_(None),
+                GeminiAccount.ciphertext.is_not(None),
+            )
+        )
+        return next(
+            (
+                account
+                for account in legacy
+                if hmac.compare_digest(self._read_key(account).encode(), key.encode())
+            ),
+            None,
+        )
 
     def _check_legacy_window(self, db: Session, key: str, now: float) -> None:
         day_start, next_day = pacific_window(now)
@@ -304,7 +506,7 @@ class GeminiStore:
                 GeminiAttempt.project == LEGACY_PROJECT,
                 GeminiAttempt.started_at >= cutoff,
                 GeminiAttempt.outcome_metadata["credential_fingerprint"].as_string()
-                == self._credential_fingerprint(key),
+                == self.credential_fingerprint(key),
             )
             .limit(1)
         )
@@ -399,7 +601,7 @@ class GeminiStore:
             if route.project == LEGACY_PROJECT and legacy_key is not None:
                 row.outcome_metadata = {
                     **(row.outcome_metadata or {}),
-                    "credential_fingerprint": self._credential_fingerprint(legacy_key),
+                    "credential_fingerprint": self.credential_fingerprint(legacy_key),
                 }
             return key
 
@@ -460,6 +662,7 @@ class GeminiStore:
         reserved_input: int,
         *,
         logical_turn_id: str | None = None,
+        allocation: str | None = None,
     ) -> str:
         with self.maker.begin() as db:
             now = project_lock(db, route.project)
@@ -489,6 +692,8 @@ class GeminiStore:
             if pending >= queue_size:
                 raise GatewayError("QUEUE_FULL")
             row = self._new_attempt(route, task, now, "GENERATE", reserved_input, logical_turn_id)
+            if allocation is not None:
+                row.outcome_metadata = {"allocation": allocation, "difficulty": difficulty}
             db.add(row)
             return row.id
 
@@ -681,6 +886,12 @@ class GeminiStore:
                     account.health = "KEY_REJECTED"
                 elif error.code == "MODEL_UNAVAILABLE":
                     account.models = [value for value in account.models if value != route.model]
+                    if account.model_catalog is not None:
+                        account.model_catalog = {
+                            model: entry
+                            for model, entry in account.model_catalog.items()
+                            if model != route.model
+                        }
             if error.code.startswith("QUOTA"):
                 cooldown = now + max(60, error.retry_after or 0)
                 if error.code.endswith("DAILY"):

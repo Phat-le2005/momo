@@ -15,6 +15,7 @@ RUN pip install .
 
 COPY alembic.ini ./
 COPY alembic ./alembic
+COPY scripts/gemini_inference_smoke.py ./scripts/gemini_inference_smoke.py
 
 USER appuser
 EXPOSE 8000
