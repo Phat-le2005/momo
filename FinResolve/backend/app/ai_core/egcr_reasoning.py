@@ -349,7 +349,7 @@ def reason(access: ShadowAccess, packet: RolePacket) -> AgentStepDecision:
     if not (
         settings.agent_egcr_enabled
         and settings.gemini_gateway_enabled
-        and settings.agent_specialist_b1_enabled
+        and (settings.agent_specialist_b1_enabled or settings.agent_generalized_reasoning_enabled)
         and settings.model_mode == ModelMode.LLM_API
     ):
         raise PermissionError("EGCR_MANAGED_REASONING_UNAVAILABLE")
@@ -433,6 +433,15 @@ def validate_delta(
 ) -> dict[str, Any]:
     output = decision.egcr_delta
     handoff = decision.action_kind == AgentStepActionKind.REQUEST_HANDOFF
+    is_generalized = bool(
+        getattr(packet, "obligation", "").startswith("generalized_reason_r")
+        or (output is not None and getattr(output, "generalized_hypotheses", None))
+    )
+    allowed_meta_fields = (
+        {"action_kind", "egcr_delta", "reasoning_summary", "confidence", "notes", "next_focus"}
+        if is_generalized
+        else {"action_kind", "egcr_delta"}
+    )
     if (
         output is None
         or handoff != bool(output.requests)
@@ -442,16 +451,16 @@ def validate_delta(
             AgentStepActionKind.COMPLETE,
             AgentStepActionKind.STOP,
         }
-        or decision.model_fields_set - {"action_kind", "egcr_delta"}
+        or decision.model_fields_set - allowed_meta_fields
         or bool(output.requests) != (output.stop_reason == "NEEDS_EVIDENCE")
     ):
         raise ValueError("EGCR_INVALID_ACTION")
 
     def resolve(refs: list[str], tools: set[ShadowRead]) -> list[str]:
         cited = [packet.facts.get(ref) for ref in refs]
-        if {fact.tool for fact in cited if fact is not None} != tools or any(
-            fact is None for fact in cited
-        ):
+        if any(fact is None for fact in cited) or not cited:
+            raise ValueError("EGCR_NON_ENTAILING_OR_FOREIGN_REF")
+        if not is_generalized and {fact.tool for fact in cited if fact is not None} != tools:
             raise ValueError("EGCR_NON_ENTAILING_OR_FOREIGN_REF")
         return sorted({fact.ref for fact in cited if fact is not None})
 
@@ -484,6 +493,34 @@ def validate_delta(
             raise ValueError("EGCR_FINDING_NOT_ENTAILED")
         findings[finding.code] = refs
 
+    _FORBIDDEN_INJECTION_TOKENS = ("ORDER_SYNC", "REFUND_EXECUTE", "APPROVE_ACTION", "BYPASS_POLICY")
+    generalized_hypotheses: list[dict[str, Any]] = []
+    for gh in getattr(output, "generalized_hypotheses", ()) or ():
+        if packet.role != ShadowRole.LEAD:
+            raise ValueError("EGCR_HYPOTHESIS_NOT_GRANTED")
+        desc_upper = gh.description.upper()
+        if any(tok in desc_upper for tok in _FORBIDDEN_INJECTION_TOKENS):
+            raise ValueError("EGCR_PROMPT_INJECTION_BLOCKED")
+        sup_refs = [packet.facts.get(ref) for ref in gh.supporting_evidence_refs]
+        if not sup_refs or any(fact is None for fact in sup_refs):
+            raise ValueError("EGCR_NON_ENTAILING_OR_FOREIGN_REF")
+        con_refs = [packet.facts.get(ref) for ref in gh.contradicting_evidence_refs]
+        if any(fact is None for fact in con_refs):
+            raise ValueError("EGCR_NON_ENTAILING_OR_FOREIGN_REF")
+        for ct in gh.candidate_tests:
+            if ct not in packet.allowed:
+                raise ValueError("EGCR_CAPABILITY_NOT_GRANTED")
+        generalized_hypotheses.append(
+            {
+                "description": gh.description,
+                "supporting_evidence_refs": sorted({f.ref for f in sup_refs if f is not None}),
+                "contradicting_evidence_refs": sorted({f.ref for f in con_refs if f is not None}),
+                "missing_facts": list(gh.missing_facts),
+                "candidate_tests": list(gh.candidate_tests),
+                "verified": False,
+            }
+        )
+
     requests = {}
     for request in output.requests:
         if request.capability not in packet.allowed or request.target != diagnostic_target(
@@ -499,8 +536,12 @@ def validate_delta(
     return {
         "outcome": output.stop_reason,
         "hypotheses": hypotheses,
+        "generalized_hypotheses": generalized_hypotheses,
         "findings": findings,
         "requests": requests,
+        "investigation_objective": getattr(output, "investigation_objective", None),
+        "reason_to_continue": getattr(output, "reason_to_continue", None),
+        "stop_condition": getattr(output, "stop_condition", None),
         "prompt_version": _VERSION,
         "snapshot": packet.snapshot,
         "reused_refs": len(packet.facts),
