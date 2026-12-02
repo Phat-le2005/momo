@@ -91,3 +91,20 @@
 | Oracle-Graded PostgreSQL Load Smoke (`load_test_results.csv`) | **`LOAD_ORACLE_INTEGRITY_PASS`** (Arm E `verified_tps=0.993/0.774` vs Arm F `1.430/1.596`) |
 | Artifact Consistency Validator (`artifact_validation.json`) | **`valid = true`** (8/8 checks, 36 physical attempts, 0 errors, 14/14 Section 25 artifacts) |
 | Mandatory Merge Gates (`merge_acceptance.json`) | **11/12 PASS, 1 PENDING (`M11` awaiting GitHub CI)** |
+
+
+---
+
+## V3.7.0 — Prompt 18.6 Unified 728-Task Live Benchmark (`FINRESOLVE_CURRENT_LIVE`)
+
+- **Product Target Commit:** `4c4abbeb53b308aa594e925a18de1c66316a344e`
+- **Handoff Status:** **`UNIFIED_BENCHMARK_DEV_READY`** | **`LIVE_PILOT_READY_PENDING_OPERATOR_AUTHORIZATION`** | **`FULL_CAMPAIGN_BLOCKED`** (missing 44 locked contracts)
+
+| Suite / Verification | Command | Result |
+|---|---|---|
+| Benchmark V3 Full Suite (incl. `test_v3_7_unified_live_benchmark.py`) | `python -m pytest tests/ -q` | **66 passed (100%)** (27.45s) |
+| Benchmark V2 Regression Suite (Unmodified) | `python -m pytest tests/ -q` | **36 passed, 20 subtests passed (100%)** (0.93s) |
+| V2 Financial Core Corpus Validation | `python bench.py validate --dataset datasets/core_v4` | **PASS** (15,116 assertions, 0 failures, `data_id = 9a51edde...358`) |
+| Cross-Platform Setup & Offline Smoke | `python setup_benchmark.py --no-generate-v2` | **PASS** (`UNIFIED_BENCHMARK_DEV_READY`, `offline_smoke_passed = true`, `actual_gemini_requests_made = 0`) |
+| 728-Task Unified Preflight | `python run_benchmark.py --preflight` | **PASS** (`728 total | 411 supported | 267 unsupported | 50 blocked | 684 contracts`) |
+| Unauthorized Live CLI Fail-Closed Probe | `python run_benchmark.py --mode live --split development --limit 5` | **PASS** (`exit = 2`, `external_provider_requests = 0`, `LIVE_PILOT_READY_PENDING_OPERATOR_AUTHORIZATION`) |

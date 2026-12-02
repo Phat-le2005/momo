@@ -45,3 +45,13 @@
 1. **GitHub CI Gate (`M11_EXACT_CANDIDATE_REGRESSION`):** Local `merge_acceptance.json` intentionally records `M11 = PENDING` (`MERGE_DECISION = "PENDING"`) until remote GitHub Actions (`FinResolve Benchmark CI`) completes green on the pushed candidate SHA.
 2. **Live Execution Fail-Closed Across All Paths:** All benchmark live execution entrypoints (`live_pilot.py`, `ablation/framework.py`, `ProductRuntimeAdapter`, CLI) fail closed with `LIVE_EXECUTION_NOT_IMPLEMENTED` and `0` external HTTP requests until live provider execution is formally implemented and authorized.
 3. **Authoritative Release Evidence:** Use `artifacts/v362_final_hotfix/` (clean committed source SHA `7a811b7`, 100% receipt-only `TrustedEvidenceRegistry`) for final pre-merge review.
+
+
+---
+
+## V3.7.0 Unified 728-Task Live Benchmark Limitations (Prompt 18.6)
+
+1. **Live Pilot Pending Operator Authorization (`LIVE_PILOT_READY_PENDING_OPERATOR_AUTHORIZATION`):** `actual_live_requests = 0` until the operator configures `GEMINI_API_KEY`, `model`, Free-Tier quota in `configs/live_benchmark.local.json`, and invokes `--authorize-live --confirm-free-tier`.
+2. **Missing 44 V3 Locked/Open-World Contracts (`FULL_CAMPAIGN_BLOCKED`):** `datasets/evaluator_private_locked.jsonl` is git-ignored and not bundled in the repository; those 44 tasks remain `BLOCKED_MISSING_PRIVATE_EVALUATOR_CONTRACT` until supplied locally.
+3. **Current Product Capability Coverage (`411 / 728`):** `265` tasks require objectives outside `DEFAULT_OBJECTIVES` (`PAYMENT_SYNC`, `PAYMENT_DELIVERY`, `REFUND_REVIEW`), `2` require event-scheduled execution, and `6` require unimplemented runtime adapter capabilities.
+4. **GitHub CI Verification (`M11`):** Remote GitHub Actions check-run verification on the final pushed V3.7.0 SHA remains `PENDING_CI` until the workflow completes green.
