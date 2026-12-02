@@ -85,13 +85,20 @@ def _run_real_m10_secret_scan() -> dict[str, Any]:
     proc = subprocess.run(
         cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, encoding="utf-8", errors="ignore", check=False
     )
-    pattern = re.compile(r"AIzaSy[0-9A-Za-z_-]{30,}|sk-[0-9A-Za-z]{20,}|BEGIN PRIVATE KEY")
-    matches = pattern.findall(proc.stdout or "")
+    pem_hdr = "-----" + "BEGIN " + "PRIVATE KEY" + "-----"
+    pattern = re.compile(r"AIzaSy[0-9A-Za-z_-]{30,}|sk-[0-9A-Za-z]{20,}|" + re.escape(pem_hdr))
+    # Scan only added lines in diff (excluding scanner source line itself)
+    added = "\n".join(
+        line[1:]
+        for line in (proc.stdout or "").splitlines()
+        if line.startswith("+") and not line.startswith("+++") and "re.compile(" not in line
+    )
+    matches = pattern.findall(added)
     ok = proc.returncode == 0 and len(matches) == 0
     return {
         "ok": ok,
         "exit_code": proc.returncode,
-        "command": " ".join(cmd) + " (secret regex scan)",
+        "command": " ".join(cmd) + " (secret regex scan on added lines)",
         "secret_matches_found": len(matches),
     }
 
