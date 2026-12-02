@@ -16,8 +16,30 @@ from benchmark.v3_catalog import V3_ROOT
 from benchmark.world_builder import build_executable_world
 
 
-def test_architecture_dispatch_no_silent_fallback_and_identity_gates(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Section 7: Verify ZERO silent fallback to Deterministic & strict commit/dirty/provider gates."""
+def _init_temp_git_repo(repo_dir: Path, *, dirty: bool = False) -> str:
+    import subprocess
+
+    repo_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q"], cwd=str(repo_dir), check=True)
+    subprocess.run(["git", "config", "user.email", "ci@finresolve.local"], cwd=str(repo_dir), check=True)
+    subprocess.run(["git", "config", "user.name", "FinResolve CI"], cwd=str(repo_dir), check=True)
+    (repo_dir / "README.md").write_text("temp worktree fixture\n", encoding="utf-8")
+    backend_dir = repo_dir / "FinResolve" / "backend"
+    backend_dir.mkdir(parents=True, exist_ok=True)
+    (backend_dir / ".keep").write_text("fixture\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md", "FinResolve/backend/.keep"], cwd=str(repo_dir), check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=str(repo_dir), check=True)
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(repo_dir), text=True).strip()
+    if dirty:
+        (repo_dir / "dirty.txt").write_text("uncommitted change\n", encoding="utf-8")
+    return sha
+
+
+def test_architecture_dispatch_no_silent_fallback_and_identity_gates(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Section 7 / Prompt 18.6.2 Section 2: Reproducible temp git fixture (clean-checkout safe)."""
     factory = AdapterFactory()
 
     # 1. A0 without GEMINI_API_KEY -> BLOCKED_PROVIDER_CONFIGURATION (never Deterministic!)
@@ -36,20 +58,39 @@ def test_architecture_dispatch_no_silent_fallback_and_identity_gates(monkeypatch
         factory.resolve("D")
     assert exc_d.value.status_code == "NOT_IMPLEMENTED"
 
-    # 4. Wrong commit prefix on B -> BLOCKED_SOURCE_VERSION
+    # Prepare reproducible temporary clean & dirty worktrees (zero dependence on developer .worktrees!)
+    clean_b_dir = tmp_path / "wt_clean_b"
+    clean_b_sha = _init_temp_git_repo(clean_b_dir, dirty=False)
+    dirty_a1_dir = tmp_path / "wt_dirty_a1"
+    dirty_a1_sha = _init_temp_git_repo(dirty_a1_dir, dirty=True)
+    missing_dir = tmp_path / "wt_does_not_exist"
+
+    # 4. Missing worktree -> BLOCKED_SOURCE_VERSION
+    monkeypatch.setenv("FINRESOLVE_B_WORKTREE", str(missing_dir))
+    with pytest.raises(AdapterBlockedError) as exc_missing:
+        factory.resolve("B_FINANCE_ONLY", expected_commit_override=clean_b_sha[:7])
+    assert exc_missing.value.status_code == "BLOCKED_SOURCE_VERSION"
+
+    # 5. Wrong commit prefix on valid B worktree -> BLOCKED_SOURCE_VERSION
+    monkeypatch.setenv("FINRESOLVE_B_WORKTREE", str(clean_b_dir))
     with pytest.raises(AdapterBlockedError) as exc_sha:
         factory.resolve("B_FINANCE_ONLY", expected_commit_override="0000000")
     assert exc_sha.value.status_code == "BLOCKED_SOURCE_VERSION"
 
-    # 5. Dirty worktree on A1 (D:\momo) rejected by default (allow_dirty=False)!
+    # 6. Dirty worktree on A1 rejected by default (allow_dirty=False)!
+    monkeypatch.setenv("FINRESOLVE_A1_WORKTREE", str(dirty_a1_dir))
     with pytest.raises(AdapterBlockedError) as exc_dirty:
-        factory.resolve("A1", allow_dirty=False)
-    assert exc_dirty.value.status_code in ("BLOCKED_DIRTY_WORKTREE", "BLOCKED_SOURCE_VERSION")
+        factory.resolve("A1", allow_dirty=False, expected_commit_override=dirty_a1_sha[:7])
+    assert exc_dirty.value.status_code == "BLOCKED_DIRTY_WORKTREE"
 
-    # 6. Clean B_FINANCE_ONLY resolves to real WorktreeSubprocessAdapter with verified live commit!
-    adapter_b, _, proof_b = factory.resolve("B_FINANCE_ONLY", allow_dirty=False)
+    # 7. Clean B_FINANCE_ONLY resolves to real WorktreeSubprocessAdapter with verified live commit!
+    adapter_b, _, proof_b = factory.resolve(
+        "B_FINANCE_ONLY",
+        allow_dirty=False,
+        expected_commit_override=clean_b_sha[:7],
+    )
     assert proof_b["resolved_architecture_id"] == "B_FINANCE_ONLY"
-    assert proof_b["actual_commit_sha"].startswith("e4dcf31")
+    assert proof_b["actual_commit_sha"] == clean_b_sha
     assert proof_b["dirty_worktree"] is False
     assert "WorktreeSubprocessAdapter" in proof_b["adapter_class"]
     assert adapter_b.describe_architecture()["architecture_id"] == "B_FINANCE_ONLY"

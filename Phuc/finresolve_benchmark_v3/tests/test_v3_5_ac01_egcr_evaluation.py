@@ -24,7 +24,7 @@ from benchmark.version import BENCHMARK_VERSION, PRODUCT_TARGET_COMMIT
 
 def test_v350_version_and_official_arms() -> None:
     """Phase 0 & Phase 1: Official A/D/E/F arms separated from technical ablation arms."""
-    assert BENCHMARK_VERSION in {"v3.5.0", "v3.6.0", "v3.6.1", "v3.6.2", "v3.7.0", "v3.7.1"}
+    assert BENCHMARK_VERSION in {"v3.5.0", "v3.6.0", "v3.6.1", "v3.6.2", "v3.7.0", "v3.7.1", "v3.7.2"}
     assert len(PRODUCT_TARGET_COMMIT) == 40
     official = list_architecture_arms(official_only=True)
     assert [a["arm_letter"] for a in official] == ["A", "D", "E", "F"]

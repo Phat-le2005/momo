@@ -69,7 +69,7 @@ def _valid_auth() -> LiveAuthorizationContext:
 
 
 def test_v370_version_and_product_runtime_audit() -> None:
-    assert BENCHMARK_VERSION in {"v3.7.0", "v3.7.1"}
+    assert BENCHMARK_VERSION in {"v3.7.0", "v3.7.1", "v3.7.2"}
     audit = audit_current_finresolve_runtime()
     assert audit["target_system_id"] == "FINRESOLVE_CURRENT_LIVE"
     assert "PAYMENT_SYNC" in audit["registered_objectives"]
