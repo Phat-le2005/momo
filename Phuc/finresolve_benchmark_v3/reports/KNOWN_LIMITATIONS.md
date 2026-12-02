@@ -15,3 +15,14 @@
 2. **Arm D (`finance_only`) Partial Scope:** Arm D remains `PARTIAL_ARCHITECTURE_FINANCE_ONLY` (600 V2 financial tasks supported; non-financial operations/safety/EGCR suites unsupported).
 3. **Non-Isolatable Internal EGCR/G2 Ablations (`AB-13`..`AB-17`):** Selective critic, canonical projection reuse, closed-wire grounding validation, hypothesis discrimination frontier, and G2 shared read admission are mandatory invariants in `FinResolve` without independent toggle flags; they remain honestly recorded as `BLOCKED_ABLATION`.
 4. **EGCR Eligibility Scope:** Per `egcr/ACCEPTANCE.json`, EGCR applies only to isolated `LOCAL_MOCK` exact-payment `PAYMENT_SYNC`, `PAYMENT_DELIVERY`, and review-only `REFUND_REVIEW` workflows (348/728 tasks in `capability_matrix.csv`).
+
+
+---
+
+## V3.6.0 Additions & Residual Limitations (Prompt 18.4)
+
+1. **Offline Mock Wire vs Live Paid LLM:** All V3.6.0 A/D/E/F0/F runs executed on real disposable PostgreSQL 17.11 with `FREE_ONLY_MOCK_WIRE` (`actual_billed_cost_usd = 0.0`, `provider_calls_made = 0`). Real Gemini model variance, latency, and invoice billing remain gated behind operator approval (`G-05_OPERATOR_APPROVED_BUDGET` + `--authorize-live`).
+2. **Residual Managed Reasoning Scope (`DEV-VARA-RESIDUAL-CTRL`):** Per `vara/ADMISSION_CONTRACT.md`, the current production objective catalog has no residual LLM objective under VARA; the managed admission positive control exercises `Objective(..., residual_question=ResidualQuestion("prioritize_followup"))` and is explicitly labeled `TEST_ONLY_MANAGED_ADMISSION_CONTROL`.
+3. **Arm D (`finance_only`) Offline Mode:** Arm D executed real `IndependentAgentRuntime(finance_agent)` in `FINANCE_ONLY_OFFLINE` mode; live LLM finance planner evaluation remains gated behind live provider authorization.
+4. **PostgreSQL Load Evaluation Scale:** `load_test_results.csv` covers concurrency 1 and 4 (`4` requests/level) on local disposable PostgreSQL (`POSTGRES_SMOKE_LOAD_EVAL`), not a 16/32-concurrency production cluster benchmark.
+5. **Historical V3.5.0 Arm A Invalidated:** `artifacts/v350_real_architecture_eval/HISTORICAL_DEPRECATION_NOTE.md` documents the hardcoded Arm A placeholder defect in V3.5.0 without altering historical files; use V3.6.0 artifacts for quantitative comparisons.
