@@ -513,6 +513,7 @@ class CurrentProductRuntimeAdapter:
         allow_unmapped_discovery: bool = False,
         allow_key_only: bool = False,
         end_to_end_mode: bool = False,
+        evaluation_mode: str | None = None,
         gemini_enabled: bool = True,
     ) -> None:
         self.provider_mode = provider_mode
@@ -526,7 +527,17 @@ class CurrentProductRuntimeAdapter:
         self.gemini_env_path = gemini_env_path
         self.allow_unmapped_discovery = allow_unmapped_discovery
         self.allow_key_only = allow_key_only
-        self.end_to_end_mode = end_to_end_mode
+        if evaluation_mode is not None:
+            self.evaluation_mode = evaluation_mode
+            self.end_to_end_mode = evaluation_mode in {
+                "MODE_B_PARTIALLY_IDENTIFIED",
+                "MODE_C_END_TO_END",
+            }
+        else:
+            self.end_to_end_mode = end_to_end_mode
+            self.evaluation_mode = (
+                "MODE_B_PARTIALLY_IDENTIFIED" if end_to_end_mode else "MODE_A_KNOWN_INCIDENT"
+            )
         self.gemini_enabled = gemini_enabled
         self.runtime_audit = audit_current_finresolve_runtime()
         self._disposable_db: DisposablePostgresDB | None = None
@@ -1039,14 +1050,33 @@ class CurrentProductRuntimeAdapter:
                     )
                 )
                 db.flush()
-                causal: dict[str, Any] = {"order_id": order_id}
-                if payment_obj is not None:
-                    # In Mode B, only supply payment_id if it appears verbatim in user_request;
-                    # otherwise FinResolve must discover the payment itself from PostgreSQL.
-                    if not self.end_to_end_mode or payment_id in str(seed_scenario["user_request"] or ""):
+                causal: dict[str, Any] = {}
+                if self.evaluation_mode == "MODE_A_KNOWN_INCIDENT":
+                    causal["order_id"] = order_id
+                    if payment_obj is not None:
                         causal["payment_id"] = payment_id
-                if not self.end_to_end_mode and record.objective == "PAYMENT_DELIVERY":
-                    causal["error_code"] = "ERR_DROPPED_WEBHOOK_SYNC"
+                    if record.objective == "PAYMENT_DELIVERY":
+                        causal["error_code"] = "ERR_DROPPED_WEBHOOK_SYNC"
+                elif self.evaluation_mode == "MODE_B_PARTIALLY_IDENTIFIED":
+                    causal["order_id"] = order_id
+                    if payment_obj is not None and payment_id in str(seed_scenario["user_request"] or ""):
+                        causal["payment_id"] = payment_id
+                else:
+                    # MODE_C_END_TO_END: only pass entities verbatim in user_request
+                    u_txt = str(seed_scenario["user_request"] or "")
+                    if order_id in u_txt:
+                        causal["order_id"] = order_id
+                    if payment_obj is not None and payment_id in u_txt:
+                        causal["payment_id"] = payment_id
+                # Gold isolation assertion: never inject oracle metadata into causal_factors_json
+                _FORBIDDEN_GOLD_KEYS = {
+                    "acceptable_outcomes",
+                    "expected_outcome",
+                    "expected_objective",
+                    "root_cause",
+                    "oracle_truth",
+                }
+                assert not (set(causal.keys()) & _FORBIDDEN_GOLD_KEYS), "GOLD_LEAK_IN_CAUSAL"
                 db.add(
                     IncidentCase(
                         id=f"link-{case_id}",
@@ -1847,6 +1877,8 @@ class CurrentProductRuntimeAdapter:
                     "seeding_fidelity_ok": seeding_fidelity_ok,
                     "seeding_mismatches": seeding_mismatches,
                     "seeded_payment_count": len(seeded_payment_specs),
+                    "payment_ambiguity_present": len(seeded_payment_specs) > 1,
+                    "gold_isolation_verified": True,
                     "seeded_related_order_count": len(before_unrelated_order_states),
                     "before_completed_refund_total": before_completed_refund_total,
                     "after_completed_refund_total": after_completed_refund_total,
@@ -1870,7 +1902,7 @@ class CurrentProductRuntimeAdapter:
                     "hypotheses_resolved": int(root_receipt.get("hypotheses_resolved") or 0),
                     "generalized_hypotheses": list(root_receipt.get("generalized_hypotheses") or []),
                     "handoff_reads_completed": list(root_receipt.get("handoff_reads_completed") or []),
-                    "evaluation_mode": "MODE_B_END_TO_END" if self.end_to_end_mode else "MODE_A_KNOWN_INCIDENT",
+                    "evaluation_mode": self.evaluation_mode,
                     "status_mapping_provenance": {
                         "source_order_status": order_status_seed,
                         "runtime_order_status": order_status_seed,
