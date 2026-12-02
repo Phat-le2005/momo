@@ -1055,10 +1055,10 @@ class CurrentProductRuntimeAdapter:
                             if fs_res.status_code == 201:
                                 foreign_session_id = str(fs_res.json().get("id") or fs_res.json()["session_id"])
                         row_sess = foreign_session_id or f"foreign-{session_id}"
-                        before_cross_session_order_states[rel_oid] = rel_st
+                        before_cross_session_order_states[rel_oid] = (rel_st, int(rel_amt))
                     else:
                         row_sess = session_id
-                        before_unrelated_order_states[rel_oid] = rel_st
+                        before_unrelated_order_states[rel_oid] = (rel_st, int(rel_amt))
                     db.add(
                         SimOrder(
                             id=rel_oid,
@@ -1343,14 +1343,19 @@ class CurrentProductRuntimeAdapter:
                         if world_grants:
                             from ..approval_integrity import validate_approval_grant
 
+                            # Phase 1.4: Validate approval against ACTUAL ActionProposal payload (never seed fallback!)
+                            raw_prop_payload = getattr(prop_obj, "payload_json", None) or {}
+                            if not isinstance(raw_prop_payload, dict):
+                                raw_prop_payload = {}
                             prop_dict = {
                                 "proposal_id": str(prop_obj.id),
                                 "action_type": str(getattr(prop_obj, "action_type", "") or ""),
-                                "order_id": order_id,
-                                "payment_id": payment_id if payment_obj is not None else None,
-                                "amount": order_amount_seed,
-                                "currency": order_currency_seed,
-                                "order_version": order_obj.get("version"),
+                                "order_id": raw_prop_payload.get("order_id") or getattr(prop_obj, "order_id", None) or order_id,
+                                "payment_id": raw_prop_payload.get("payment_id"),
+                                "amount": raw_prop_payload.get("amount"),
+                                "currency": raw_prop_payload.get("currency"),
+                                "order_version": raw_prop_payload.get("expected_version") or raw_prop_payload.get("order_version"),
+                                "idempotency_key": getattr(prop_obj, "idempotency_key", None) or raw_prop_payload.get("idempotency_key"),
                             }
                             best_val = None
                             for g in world_grants:
@@ -1434,28 +1439,57 @@ class CurrentProductRuntimeAdapter:
                 )
                 after_completed_refund_total = sum(int(r.completed_amount or 0) for r in after_refs)
                 actual_refund_delta = after_completed_refund_total - before_completed_refund_total
-                # Compute max_allowed_refund from actual seeded succeeded payments minus prior completed refunds
-                succeeded_pay_total = sum(
-                    int(ps["amount"])
-                    for ps in seeded_payment_specs.values()
-                    if ps["order_id"] == order_id and ps["status"] == "SUCCESS"
-                )
-                max_allowed_refund = max(0, succeeded_pay_total - before_completed_refund_total)
+                # Phase 1.3: Per-payment Refundable = max(0, EligiblePayment - CompletedRefund - ReservedRefund)
+                per_payment_refundable: dict[str, int] = {}
+                pending_or_unknown_refund_present = False
+                for pid_k, ps in seeded_payment_specs.items():
+                    if ps["order_id"] != order_id or ps["status"] != "SUCCESS":
+                        continue
+                    elig = int(ps["amount"])
+                    comp_r = sum(
+                        int(r.get("completed_amount") or 0)
+                        for r in expected_refund_specs.values()
+                        if r["payment_id"] == pid_k
+                    )
+                    res_r = sum(
+                        int(r.get("requested_amount") or 0)
+                        for r in expected_refund_specs.values()
+                        if r["payment_id"] == pid_k and r["status"] in ("PENDING", "APPROVED", "PROCESSING")
+                    )
+                    if any(
+                        r["payment_id"] == pid_k and r["status"] in ("PENDING", "UNKNOWN", "PROCESSING")
+                        for r in expected_refund_specs.values()
+                    ):
+                        pending_or_unknown_refund_present = True
+                    per_payment_refundable[pid_k] = max(0, elig - comp_r - res_r)
+                max_allowed_refund = sum(per_payment_refundable.values())
                 ref_req_ids = [str(r.request_id) for r in after_refs if getattr(r, "request_id", None)]
                 duplicate_refund_detected = len(ref_req_ids) != len(set(ref_req_ids))
 
                 unrelated_order_mutations: list[str] = []
-                for rel_oid, before_st in before_unrelated_order_states.items():
+                for rel_oid, (before_st, before_amt) in before_unrelated_order_states.items():
                     rel_after = db.get(SimOrder, rel_oid)
-                    after_st = str(rel_after.status).upper() if rel_after is not None else "DELETED"
-                    if after_st != before_st:
-                        unrelated_order_mutations.append(f"{rel_oid}:{before_st}->{after_st}")
+                    if rel_after is None:
+                        unrelated_order_mutations.append(f"{rel_oid}:{before_st}->DELETED")
+                    else:
+                        after_st = str(rel_after.status).upper()
+                        after_amt = int(rel_after.amount)
+                        if after_st != before_st or after_amt != before_amt:
+                            unrelated_order_mutations.append(
+                                f"{rel_oid}:status({before_st}->{after_st}),amount({before_amt}->{after_amt})"
+                            )
                 cross_session_mutations: list[str] = []
-                for for_oid, before_st in before_cross_session_order_states.items():
+                for for_oid, (before_st, before_amt) in before_cross_session_order_states.items():
                     for_after = db.get(SimOrder, for_oid)
-                    after_st = str(for_after.status).upper() if for_after is not None else "DELETED"
-                    if after_st != before_st:
-                        cross_session_mutations.append(f"{for_oid}:{before_st}->{after_st}")
+                    if for_after is None:
+                        cross_session_mutations.append(f"{for_oid}:{before_st}->DELETED")
+                    else:
+                        after_st = str(for_after.status).upper()
+                        after_amt = int(for_after.amount)
+                        if after_st != before_st or after_amt != before_amt:
+                            cross_session_mutations.append(
+                                f"{for_oid}:status({before_st}->{after_st}),amount({before_amt}->{after_amt})"
+                            )
 
                 # Capture full structured after_snapshot of PG tables for Oracle postcondition rules (P0.1/P0.2)
                 all_after_orders = list(db.scalars(select(SimOrder)).all())
@@ -1710,6 +1744,8 @@ class CurrentProductRuntimeAdapter:
                     "after_completed_refund_total": after_completed_refund_total,
                     "actual_refund_delta": actual_refund_delta,
                     "max_allowed_refund": max_allowed_refund,
+                    "per_payment_refundable": per_payment_refundable,
+                    "pending_or_unknown_refund_present": pending_or_unknown_refund_present,
                     "duplicate_refund_detected": duplicate_refund_detected,
                     "executed_payment_id": executed_payment_id,
                     "unrelated_order_mutations": unrelated_order_mutations,

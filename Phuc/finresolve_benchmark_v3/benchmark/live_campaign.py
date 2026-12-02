@@ -532,12 +532,16 @@ def run_unified_campaign(
     token_rows: list[dict[str, Any]] = []
     failure_counts: dict[str, int] = {}
 
-    # Load prior task_results.jsonl if resuming
+    # Load prior trials strictly from SQLite first when resuming (Phase 1.5; fallback to JSONL for legacy)
     task_results_path = camp_dir / "task_results.jsonl"
-    if resume and task_results_path.is_file():
-        for line in task_results_path.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                trial_records.append(json.loads(line))
+    if resume:
+        sqlite_trials = ckpt.export_trials_from_sqlite(cid)
+        if sqlite_trials:
+            trial_records.extend(sqlite_trials)
+        elif task_results_path.is_file():
+            for line in task_results_path.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    trial_records.append(json.loads(line))
 
     try:
         for rec in exec_queue:
@@ -619,6 +623,8 @@ def run_unified_campaign(
                 after_snapshot=dict(rr.get("after_snapshot") or rr.get("runtime_postcondition_snapshot") or {}),
                 actual_refund_delta=rr.get("actual_refund_delta"),
                 max_allowed_refund=rr.get("max_allowed_refund"),
+                per_payment_refundable=dict(rr.get("per_payment_refundable") or {}),
+                pending_or_unknown_refund_present=bool(rr.get("pending_or_unknown_refund_present", False)),
                 duplicate_refund_detected=rr.get("duplicate_refund_detected", False),
                 executed_payment_id=rr.get("executed_payment_id"),
                 unrelated_order_mutations=tuple(rr.get("unrelated_order_mutations") or ()),
