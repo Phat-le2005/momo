@@ -1668,13 +1668,8 @@ def _run_postgres_load_smoke(
     *,
     concurrency_levels: tuple[int, ...] = (1, 4),
     requests_per_level: int = 4,
-) -> list[dict[str, Any]]:
-    """Phase 4 (Prompt 18.5 Sections 17–20): Oracle-graded PostgreSQL load evaluation.
-
-    Grades EVERY SINGLE request through the hardened Common Oracle (`grade_common_ai_evaluation`)
-    using actual PostgreSQL AgentTask, SharedReadAttempt, SimOrder, ActionProposal, and
-    Verification records. NEVER equates exception-free completion with Oracle verification!
-    """
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Phase 4 / V3.6.2: Oracle-graded PostgreSQL load evaluation returning (summary_rows, load_oracle_verdicts)."""
     import math
     import statistics
 
@@ -1695,6 +1690,7 @@ def _run_postgres_load_smoke(
     from fastapi.testclient import TestClient
 
     rows: list[dict[str, Any]] = []
+    load_oracle_verdicts: list[dict[str, Any]] = []
     for arm_id, egcr_on, vara_on in (
         ("adaptive_ac01", False, False),
         ("adaptive_egcr_vara", True, True),
@@ -1879,6 +1875,9 @@ def _run_postgres_load_smoke(
                             initial_order_status=str(sc["initial_order_status"]),
                             approval_verified=ld_app_ok,
                         )
+                        v["configured_concurrency"] = conc
+                        v["latency_ms"] = item["ms"]
+                        load_oracle_verdicts.append(v)
                         oracle_scored += 1
                         if v["task_success"]:
                             oracle_verified_success += 1
@@ -1917,7 +1916,7 @@ def _run_postgres_load_smoke(
                     "scope_label": "POSTGRES_SMOKE_LOAD_ORACLE_GRADED",
                 }
             )
-    return rows
+    return rows, load_oracle_verdicts
 
 
 def run_v360_disposable_postgres_suite(
@@ -1943,6 +1942,7 @@ def run_v360_disposable_postgres_suite(
             "canonical_knowledge_records": [],
             "reasoning_deltas": [],
             "load_test_results": [],
+            "load_oracle_verdicts": [],
         }
 
     oracle_verdicts: list[dict[str, Any]] = []
@@ -1954,6 +1954,7 @@ def run_v360_disposable_postgres_suite(
     canonical_records: list[dict[str, Any]] = []
     reasoning_deltas: list[dict[str, Any]] = []
     load_results: list[dict[str, Any]] = []
+    load_oracle_verdicts: list[dict[str, Any]] = []
 
     try:
         catalog = _build_scenario_catalog()
@@ -1999,7 +2000,7 @@ def run_v360_disposable_postgres_suite(
                 reasoning_deltas.extend(res["reasoning_deltas"])
 
         if include_load_eval:
-            load_results = _run_postgres_load_smoke(
+            load_results, load_oracle_verdicts = _run_postgres_load_smoke(
                 disposable_db, concurrency_levels=(1, 4), requests_per_level=4
             )
     finally:
@@ -2025,4 +2026,5 @@ def run_v360_disposable_postgres_suite(
         "canonical_knowledge_records": canonical_records,
         "reasoning_deltas": reasoning_deltas,
         "load_test_results": load_results,
+        "load_oracle_verdicts": load_oracle_verdicts,
     }

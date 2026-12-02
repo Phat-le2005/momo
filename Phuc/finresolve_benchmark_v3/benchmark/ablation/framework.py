@@ -648,9 +648,17 @@ def run_ablation_experiment(
         raise KeyError(f"Unknown ablation_id '{ablation_id}'")
     spec = ABLATION_REGISTRY[ablation_id]
 
-    if spec.status == "BLOCKED_ABLATION" or (
-        spec.status == "READY_LIVE_AUTH_REQUIRED" and not allow_live_llm
-    ):
+    if allow_live_llm or not use_mock_provider:
+        return {
+            "ablation_id": ablation_id,
+            "status": "LIVE_EXECUTION_NOT_IMPLEMENTED",
+            "blocker_reason": "ALL_BENCHMARK_LIVE_PATHS_FAIL_CLOSED",
+            "executed_pairs": 0,
+            "external_provider_requests": 0,
+            "spec": spec.to_dict(),
+        }
+
+    if spec.status == "BLOCKED_ABLATION" or spec.status == "READY_LIVE_AUTH_REQUIRED":
         return {
             "ablation_id": ablation_id,
             "status": "BLOCKED" if spec.status == "BLOCKED_ABLATION" else "NOT_RUN",

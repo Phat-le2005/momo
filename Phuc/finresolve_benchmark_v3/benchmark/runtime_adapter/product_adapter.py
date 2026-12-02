@@ -878,35 +878,22 @@ class ProductRuntimeAdapter:
                     client = httpx.Client(transport=transport, timeout=10.0)
                     provider_mode = "MOCK_PROVIDER"
                 else:
-                    if not self.budget_guard.approved_by_operator:
-                        return ProductRuntimeResult(
-                            task_id=task_id,
-                            trial_id=trial_id,
-                            architecture_id=architecture_id,
-                            execution_status="BLOCKED_ARCHITECTURE",
-                            terminal_outcome="BLOCKED",
-                            before_snapshot=before_snap,
-                            after_snapshot=before_snap,
-                            notes="Live LLM blocked: LiveBudgetGuard requires operator-approved budget config.",
-                        )
-                    api_key = cfg.model_api_key.get_secret_value().strip()
-                    if not api_key:
-                        return ProductRuntimeResult(
-                            task_id=task_id,
-                            trial_id=trial_id,
-                            architecture_id=architecture_id,
-                            execution_status="BLOCKED_ARCHITECTURE",
-                            terminal_outcome="BLOCKED",
-                            before_snapshot=before_snap,
-                            after_snapshot=before_snap,
-                            notes="Live LLM mode enabled but MODEL_API_KEY is not configured.",
-                        )
-                    eff_cfg = cfg.model_copy(
-                        update={"model_mode": ModelMode.LLM_API, "agent_parallel_tools_enabled": parallel_tools}
+                    # Prompt 18.5.1 Phase 4 (P0.4): Hard fail-closed on ALL live provider paths!
+                    # Even if allow_live_llm=True, approved_by_operator=True, or API key is set,
+                    # NEVER construct or dispatch an external httpx.Client!
+                    return ProductRuntimeResult(
+                        task_id=task_id,
+                        trial_id=trial_id,
+                        architecture_id=architecture_id,
+                        execution_status="LIVE_EXECUTION_NOT_IMPLEMENTED",
+                        terminal_outcome="LIVE_EXECUTION_NOT_IMPLEMENTED",
+                        before_snapshot=before_snap,
+                        after_snapshot=before_snap,
+                        notes=(
+                            "LIVE_EXECUTION_NOT_IMPLEMENTED: All benchmark live provider paths "
+                            "are disabled fail-closed in offline pre-merge release (0 external requests)."
+                        ),
                     )
-                    client = httpx.Client(timeout=self.budget_guard.timeout_s)
-                    mock_stats = None
-                    provider_mode = "LIVE_PROVIDER"
 
                 job_id = f"JOB-{task_id}-{trial_id}"
                 claim_token = f"CLAIM-{task_id}-{trial_id}"
