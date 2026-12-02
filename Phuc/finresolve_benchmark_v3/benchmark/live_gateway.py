@@ -28,6 +28,69 @@ import httpx
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
+# Official model-specific paid-equivalent reference pricebook (USD per 1M tokens).
+# Explicitly versioned & sourced; models not present here return UNKNOWN (None) — NEVER guessed!
+MODEL_PRICEBOOK: dict[str, dict[str, Any]] = {
+    "gemini-2.5-flash": {
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "verified_date": "2026-12-02",
+        "input_per_1m_usd": 0.30,
+        "output_per_1m_usd": 2.50,
+        "thinking_per_1m_usd": 2.50,
+        "cached_input_per_1m_usd": 0.075,
+    },
+    "gemini-2.5-flash-lite": {
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "verified_date": "2026-12-02",
+        "input_per_1m_usd": 0.10,
+        "output_per_1m_usd": 0.40,
+        "thinking_per_1m_usd": 0.40,
+        "cached_input_per_1m_usd": 0.025,
+    },
+    "gemini-2.5-pro": {
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "verified_date": "2026-12-02",
+        "input_per_1m_usd": 1.25,
+        "output_per_1m_usd": 10.00,
+        "thinking_per_1m_usd": 10.00,
+        "cached_input_per_1m_usd": 0.3125,
+    },
+    "gemini-2.0-flash": {
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "verified_date": "2026-12-02",
+        "input_per_1m_usd": 0.10,
+        "output_per_1m_usd": 0.40,
+        "thinking_per_1m_usd": 0.0,
+        "cached_input_per_1m_usd": 0.025,
+    },
+}
+
+
+def estimate_model_cost_usd(
+    model_id: str | None,
+    *,
+    input_tokens: int | None,
+    output_tokens: int | None,
+    thinking_tokens: int = 0,
+    cached_tokens: int = 0,
+    custom_pricebook: dict[str, dict[str, Any]] | None = None,
+) -> tuple[float | None, str]:
+    """Compute model-specific paid-equivalent cost; returns (None, UNKNOWN) if pricing unavailable."""
+    if not model_id or input_tokens is None or output_tokens is None:
+        return None, "UNKNOWN_USAGE_OR_MODEL"
+    pb = custom_pricebook if custom_pricebook is not None else MODEL_PRICEBOOK
+    entry = pb.get(str(model_id).strip())
+    if entry is None:
+        return None, f"UNKNOWN_MODEL_PRICING:{model_id}"
+    billable_in = max(0, int(input_tokens) - max(0, int(cached_tokens)))
+    cost = (
+        (billable_in / 1_000_000.0) * float(entry["input_per_1m_usd"])
+        + (max(0, int(cached_tokens)) / 1_000_000.0) * float(entry.get("cached_input_per_1m_usd", 0.0))
+        + (max(0, int(output_tokens)) / 1_000_000.0) * float(entry["output_per_1m_usd"])
+        + (max(0, int(thinking_tokens)) / 1_000_000.0) * float(entry.get("thinking_per_1m_usd", 0.0))
+    )
+    return round(cost, 8), f"ESTIMATED_FROM_PRICEBOOK:{entry.get('verified_date', 'unknown')}"
+
 
 class LiveAuthorizationError(RuntimeError):
     """Raised when any mandatory live execution precondition is missing (fail closed)."""
@@ -254,14 +317,57 @@ class QuotaGuard:
         while self._minute_tok_events and self._minute_tok_events[0][0] < cutoff:
             self._minute_tok_events.popleft()
 
+    def restore_from_ledger(
+        self,
+        ledger: PersistentRequestLedger,
+        *,
+        campaign_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Restore consumed daily/campaign quota & tokens from persistent ledger on resume (Section 12)."""
+        entries = ledger.load_entries()
+        today_utc = datetime.now(timezone.utc).date().isoformat()
+        with self._lock:
+            for e in entries:
+                if str(e.get("model_id") or "") != self.model_id:
+                    continue
+                if campaign_id is not None and str(e.get("campaign_id") or "") != campaign_id:
+                    continue
+                self.total_requests += 1
+                ts = str(e.get("dispatch_timestamp") or "")
+                if ts.startswith(today_utc):
+                    self.daily_requests += 1
+                rk = str(e.get("request_kind") or "generateContent")
+                if rk == "countTokens":
+                    self.count_token_requests += 1
+                else:
+                    self.generate_requests += 1
+                if int(e.get("attempt_number") or 1) > 1:
+                    self.retry_requests += 1
+                hs = e.get("http_status")
+                if hs is None or int(hs) >= 400:
+                    self.failed_requests += 1
+                if str(e.get("usage_status") or "") == "UNKNOWN_USAGE" or e.get("input_tokens") is None:
+                    self.unknown_usage_requests += 1
+                else:
+                    in_t = max(0, int(e.get("input_tokens") or 0))
+                    out_t = max(0, int(e.get("output_tokens") or 0))
+                    self.total_input_tokens += in_t
+                    self.total_output_tokens += out_t
+                    self.total_tokens += in_t + out_t
+            return self.snapshot_unlocked()
+
     def reserve(
         self,
         *,
         request_kind: str = "generateContent",
         estimated_tokens: int = 512,
         is_retry: bool = False,
-    ) -> tuple[str, float]:
-        """Reserve quota slot before outbound dispatch. Returns (reservation_id, wait_ms)."""
+    ) -> tuple[str | None, float]:
+        """Reserve quota slot before outbound dispatch.
+
+        Returns `(reservation_id, 0.0)` when admitted, or `(None, wait_ms)` when RPM/TPM
+        window is currently full (caller MUST sleep and re-check `reserve()` before dispatch!).
+        """
         with self._lock:
             now = float(self._clock())
             self._prune_minute_window(now)
@@ -293,6 +399,9 @@ class QuotaGuard:
                     oldest_tok = self._minute_tok_events[0][0] if self._minute_tok_events else now
                     wait_seconds = max(wait_seconds, max(0.05, 60.0 - (now - oldest_tok)))
 
+            if wait_seconds > 0.0:
+                return None, round(wait_seconds * 1000.0, 3)
+
             res_id = f"RES-{uuid.uuid4().hex[:12].upper()}"
             self._in_flight[res_id] = {
                 "request_kind": request_kind,
@@ -300,7 +409,7 @@ class QuotaGuard:
                 "is_retry": is_retry,
                 "reserved_at": now,
             }
-            return res_id, round(wait_seconds * 1000.0, 3)
+            return res_id, 0.0
 
     def commit(
         self,
@@ -400,12 +509,25 @@ class AuthorizedGeminiLiveGateway:
             max_total_requests=int(auth_context.max_total_requests or 1),
             max_total_tokens=int(auth_context.max_total_tokens or 1),
         )
+        # Restore any previously recorded ledger usage on startup/resume (Section 12)
+        self.quota_guard.restore_from_ledger(ledger)
 
-    def _estimate_paid_equivalent_cost(self, input_tokens: int | None, output_tokens: int | None) -> float | None:
-        if input_tokens is None or output_tokens is None:
-            return None
-        # Reference paid-equivalent rate (explicitly estimated, never actual billed)
-        return round((input_tokens * 0.0000001) + (output_tokens * 0.0000004), 8)
+    def _estimate_paid_equivalent_cost(
+        self,
+        input_tokens: int | None,
+        output_tokens: int | None,
+        *,
+        thinking_tokens: int = 0,
+        cached_tokens: int = 0,
+    ) -> float | None:
+        cost, _ = estimate_model_cost_usd(
+            self.auth.model_id,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            thinking_tokens=thinking_tokens,
+            cached_tokens=cached_tokens,
+        )
+        return cost
 
     def generate(
         self,
@@ -428,14 +550,20 @@ class AuthorizedGeminiLiveGateway:
         last_error: str | None = None
 
         for attempt in range(1, max_attempts + 1):
-            res_id, wait_ms = self.quota_guard.reserve(
-                request_kind="generateContent",
-                estimated_tokens=max(64, len(prompt) // 4 + max_output_tokens),
-                is_retry=(attempt > 1),
-            )
-            if wait_ms > 0:
+            # Re-check RPM/TPM admission after waiting until explicitly admitted (Section 12)
+            res_id: str | None = None
+            for _wait_iter in range(5):
+                res_id, wait_ms = self.quota_guard.reserve(
+                    request_kind="generateContent",
+                    estimated_tokens=max(64, len(prompt) // 4 + max_output_tokens),
+                    is_retry=(attempt > 1),
+                )
+                if res_id is not None:
+                    break
                 total_quota_wait_ms += wait_ms
                 self._sleep(min(wait_ms / 1000.0, 5.0))
+            if res_id is None:
+                raise DailyQuotaExhaustedError("QUOTA_ADMISSION_TIMEOUT_AFTER_WAIT")
 
             req_id = f"REQ-{uuid.uuid4().hex[:12].upper()}"
             dispatch_ts = datetime.now(timezone.utc).isoformat()
@@ -475,12 +603,16 @@ class AuthorizedGeminiLiveGateway:
                 if http_status == 200:
                     data = resp.json()
                     usage = data.get("usageMetadata") if isinstance(data, dict) else None
+                    thinking_tok = 0
+                    cached_tok = 0
                     if isinstance(usage, dict) and (
                         "promptTokenCount" in usage or "candidatesTokenCount" in usage
                     ):
                         in_tok = int(usage.get("promptTokenCount") or 0)
                         out_tok = int(usage.get("candidatesTokenCount") or 0)
-                        tot_tok = int(usage.get("totalTokenCount") or (in_tok + out_tok))
+                        thinking_tok = int(usage.get("thoughtsTokenCount") or 0)
+                        cached_tok = int(usage.get("cachedContentTokenCount") or 0)
+                        tot_tok = int(usage.get("totalTokenCount") or (in_tok + out_tok + thinking_tok))
                         usage_status = "ACTUAL_PROVIDER_USAGE"
                     else:
                         usage_status = "UNKNOWN_USAGE"
@@ -492,6 +624,12 @@ class AuthorizedGeminiLiveGateway:
                         input_tokens=in_tok,
                         output_tokens=out_tok,
                         usage_status=usage_status,
+                    )
+                    est_cost = self._estimate_paid_equivalent_cost(
+                        in_tok,
+                        out_tok,
+                        thinking_tokens=thinking_tok,
+                        cached_tokens=cached_tok,
                     )
                     self.ledger.append(
                         LedgerEntry(
@@ -515,7 +653,7 @@ class AuthorizedGeminiLiveGateway:
                             latency_ms=latency_ms,
                             retry_reason=None,
                             usage_status=usage_status,
-                            estimated_cost=self._estimate_paid_equivalent_cost(in_tok, out_tok),
+                            estimated_cost=est_cost,
                             billing_status="FREE_TIER_STATUS_OPERATOR_DECLARED",
                         ),
                         quota_snapshot=q_snap,
