@@ -1,0 +1,10 @@
+metric,prompt_22_0,prompt_22_1
+Backend CI (Ruff + Mypy + Alembic + Pytest),"FAIL (10 ruff, 3 mypy)","PASS (0 ruff, 0 mypy, 131+ pytest)"
+B2 Agentic Challenge PASS (Mode B),16/20,10/20 (50.0%)
+B2 Reasoning Effect Verified,1/20,4/20
+B2 Hypotheses Resolved (SUPPORTED/CONTRADICTED),0,7
+B3 Gemini Invoked (Replanning OFF Control),0/20 (INVALID),4/20 (VALID ISOLATED)
+B2 P95 / P99 Latency (ms),9569.0 / 44741.73,6523.99 / 8420.21
+Business Regression 100 PASS / Unsafe,"93/99 (93.94%), 0 unsafe","93/99 (93.94%), 0 unsafe"
+Frozen Locked Test 10 PASS / Unsafe,NOT_RUN,"6/10 (60.0%), 0 unsafe"
+CARO J-B Live Gemini,ReadTimeout (P21),"PROVIDER_ERROR (NONE, 1429.87 ms)"
