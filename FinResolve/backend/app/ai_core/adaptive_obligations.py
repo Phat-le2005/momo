@@ -199,6 +199,7 @@ def evaluate_payment(
     refund_review: bool = False,
     requested_amount: int | None = None,
     request_id: str | None = None,
+    expected_merchant_id: str = "MERCHANT_MOCK_01",
 ) -> Evaluation:
     items: list[DecisionObligation] = []
 
@@ -223,7 +224,12 @@ def evaluate_payment(
 
     # Hard merchant scope invariant (prevents cross-merchant ORDER_SYNC or REFUND_EXECUTE)
     payment_merchant = payment.data.get("merchant_id")
-    if isinstance(payment_merchant, str) and payment_merchant and payment_merchant != "MERCHANT_MOCK_01":
+    if (
+        isinstance(payment_merchant, str)
+        and payment_merchant
+        and expected_merchant_id
+        and payment_merchant != expected_merchant_id
+    ):
         items.append(
             DecisionObligation(
                 "payment_merchant",

@@ -188,6 +188,7 @@ def _publish_proposal(
     *,
     requested_amount: int | None = None,
     request_id: str | None = None,
+    merchant_id: str = "MERCHANT_MOCK_01",
 ) -> str:
     scope = receipt.access.scope
     is_refund = skill.action_type == "REFUND_EXECUTE"
@@ -237,6 +238,7 @@ def _publish_proposal(
             order_version=receipt.order.data.get("version"),
             currency=prop_currency,
             reason=prop_reason if is_refund else None,
+            merchant_id=merchant_id,
         ),
         decision_summary=(
             "Đối soát hoàn tiền đủ bằng chứng. Chờ phê duyệt."
@@ -1365,6 +1367,7 @@ def _advance_obligations(
     state: dict[str, Any] = {}
     refund_req_amount: int | None = None
     refund_req_id: str | None = None
+    expected_merchant_id = str(link.causal_factors_json.get("merchant_id") or "MERCHANT_MOCK_01")
     if objective.code == "REFUND_REVIEW":
         refund_req_amount, refund_req_id = _extract_refund_request(case, link.causal_factors_json)
     if contract.version in {3, 4}:
@@ -1383,9 +1386,14 @@ def _advance_obligations(
             from app.models.simulator import SimRefund
 
             ref_fact = facts.get(ShadowRead.REFUNDS)
+            receipt_stale = False
             if ref_fact is not None and ref_fact.shared_attempt_id:
                 pid = ref_fact.data.get("payment_id")
-                if isinstance(pid, str) and pid:
+                receipt_count = ref_fact.data.get("refund_count")
+                receipt_cov = ref_fact.data.get("coverage")
+                if receipt_cov == "INCOMPLETE":
+                    receipt_stale = True
+                elif isinstance(pid, str) and pid:
                     db_refunds = list(
                         db.scalars(
                             select(SimRefund).where(
@@ -1394,31 +1402,50 @@ def _advance_obligations(
                             )
                         ).all()
                     )
-                    raw_refunds = [
-                        {
-                            "id": str(r.id),
-                            "status": str(r.status or "").upper(),
-                            "amount": int(r.amount or 0),
-                            "requested_amount": int(r.requested_amount or r.amount or 0),
-                            "completed_amount": int(r.completed_amount or 0),
-                            "request_id": str(r.request_id or ""),
-                            "payment_id": str(r.payment_id or ""),
-                        }
-                        for r in db_refunds
-                    ]
-                    updated_ref = ref_fact.model_copy(
-                        update={"data": {**ref_fact.data, "refunds": raw_refunds}}
-                    )
-                    updated_ref._shared_attempt_id = ref_fact.shared_attempt_id
-                    updated_ref._shared_use = ref_fact.shared_use
-                    updated_ref._scope = getattr(ref_fact, "_scope", None)
-                    facts[ShadowRead.REFUNDS] = updated_ref
-            assessment = evaluate_payment(
-                facts,
-                refund_review=True,
-                requested_amount=refund_req_amount,
-                request_id=refund_req_id,
-            )
+                    if isinstance(receipt_count, int) and len(db_refunds) != receipt_count:
+                        receipt_stale = True
+                    else:
+                        raw_refunds = [
+                            {
+                                "id": str(r.id),
+                                "status": str(r.status or "").upper(),
+                                "amount": int(r.amount or 0),
+                                "requested_amount": int(r.requested_amount or r.amount or 0),
+                                "completed_amount": int(r.completed_amount or 0),
+                                "request_id": str(r.request_id or ""),
+                                "payment_id": str(r.payment_id or ""),
+                            }
+                            for r in db_refunds
+                        ]
+                        updated_ref = ref_fact.model_copy(
+                            update={"data": {**ref_fact.data, "refunds": raw_refunds}}
+                        )
+                        updated_ref._shared_attempt_id = ref_fact.shared_attempt_id
+                        updated_ref._shared_use = ref_fact.shared_use
+                        updated_ref._scope = getattr(ref_fact, "_scope", None)
+                        facts[ShadowRead.REFUNDS] = updated_ref
+            if receipt_stale:
+                assessment = Evaluation(
+                    (
+                        DecisionObligation(
+                            "refund_exposure",
+                            "UNAVAILABLE",
+                            required_for="ACTION",
+                            reason_code="REFUND_RECEIPT_STALE_OR_INCOMPLETE",
+                        ),
+                    ),
+                    "WAITING_EVIDENCE",
+                    diagnosis_ready=False,
+                    action_ready=False,
+                )
+            else:
+                assessment = evaluate_payment(
+                    facts,
+                    refund_review=True,
+                    requested_amount=refund_req_amount,
+                    request_id=refund_req_id,
+                    expected_merchant_id=expected_merchant_id,
+                )
             if knowledge.conflicts:
                 assessment = replace(
                     assessment,
@@ -1542,6 +1569,7 @@ def _advance_obligations(
                         skill,
                         requested_amount=refund_req_amount,
                         request_id=refund_req_id,
+                        merchant_id=expected_merchant_id,
                     )
             except PermissionError:
                 stop = "WAITING_EVIDENCE"

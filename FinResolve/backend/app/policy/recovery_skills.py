@@ -25,11 +25,13 @@ class RecoverySkill:
         order_version: object,
         currency: str = "VND",
         reason: str | None = None,
+        merchant_id: str = "MERCHANT_MOCK_01",
     ) -> dict[str, object]:
         if (
             self.source_mode != "MOCK"
             or not order_id
             or not payment_id
+            or not merchant_id
             or type(amount) is not int
             or amount <= 0
         ):
@@ -43,7 +45,7 @@ class RecoverySkill:
                 "amount": amount,
                 "currency": currency,
                 "expected_order_version": order_version,
-                "merchant_id": "MERCHANT_MOCK_01",
+                "merchant_id": merchant_id,
             }
         if self.action_type == "REFUND_EXECUTE":
             return {
@@ -52,7 +54,7 @@ class RecoverySkill:
                 "amount": amount,
                 "currency": currency,
                 "reason": reason or "Adaptive refund recovery verified against payment ledger",
-                "merchant_id": "MERCHANT_MOCK_01",
+                "merchant_id": merchant_id,
             }
         raise PermissionError("RECOVERY_SKILL_INPUT_UNSUPPORTED")
 

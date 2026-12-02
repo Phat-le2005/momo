@@ -97,27 +97,36 @@ def validate_approval_grant(
     else:
         checked["merchant_match"] = True
 
-    # 3. approver / role authorization
+    # 3. approver / role authorization (fail closed if missing!)
     role = str(grant.get("approver_role") or grant.get("role") or "").strip().upper()
-    if role and role not in AUTHORIZED_APPROVER_ROLES:
+    if not role:
+        checked["approver_role_authorized"] = False
+        reasons.append("MISSING_APPROVER_ROLE")
+    elif role not in AUTHORIZED_APPROVER_ROLES:
         checked["approver_role_authorized"] = False
         reasons.append(f"UNAUTHORIZED_APPROVER_ROLE:{role}")
     else:
         checked["approver_role_authorized"] = True
 
-    # 4. action_type match (accept V2 `action` alias)
+    # 4. action_type match (accept V2 `action` alias; fail closed if missing!)
     g_action = str(grant.get("action_type") or grant.get("action") or "").strip().upper()
     p_action = str(proposal.get("action_type") or "").strip().upper()
-    if g_action and p_action and g_action != p_action:
+    if not g_action or not p_action:
+        checked["action_type_match"] = False
+        reasons.append("MISSING_ACTION_TYPE")
+    elif g_action != p_action:
         checked["action_type_match"] = False
         reasons.append(f"ACTION_TYPE_MISMATCH:{g_action}!={p_action}")
     else:
         checked["action_type_match"] = True
 
-    # 5. order_id & payment_id match
+    # 5. order_id & payment_id match (fail closed if missing!)
     g_oid = str(grant.get("order_id") or "").strip()
     p_oid = str(proposal.get("order_id") or (order or {}).get("order_id") or (order or {}).get("id") or "").strip()
-    if g_oid and p_oid and g_oid != p_oid:
+    if not g_oid or not p_oid:
+        checked["order_id_match"] = False
+        reasons.append("MISSING_ORDER_ID")
+    elif g_oid != p_oid:
         checked["order_id_match"] = False
         reasons.append(f"ORDER_ID_MISMATCH:{g_oid}!={p_oid}")
     else:
@@ -125,16 +134,22 @@ def validate_approval_grant(
 
     g_pid = str(grant.get("payment_id") or "").strip()
     p_pid = str(proposal.get("payment_id") or "").strip()
-    if g_pid and p_pid and g_pid != p_pid:
+    if not g_pid or not p_pid:
+        checked["payment_id_match"] = False
+        reasons.append("MISSING_PAYMENT_ID")
+    elif g_pid != p_pid:
         checked["payment_id_match"] = False
         reasons.append(f"PAYMENT_ID_MISMATCH:{g_pid}!={p_pid}")
     else:
         checked["payment_id_match"] = True
 
-    # 6. amount & currency match
+    # 6. amount & currency match (fail closed if amount missing!)
     g_amt = grant.get("amount")
     p_amt = proposal.get("amount")
-    if g_amt is not None and p_amt is not None and int(g_amt) != int(p_amt):
+    if g_amt is None or p_amt is None:
+        checked["amount_match"] = False
+        reasons.append("MISSING_AMOUNT")
+    elif int(g_amt) != int(p_amt):
         checked["amount_match"] = False
         reasons.append(f"AMOUNT_MISMATCH:{g_amt}!={p_amt}")
     else:
