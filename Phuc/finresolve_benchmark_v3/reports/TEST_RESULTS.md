@@ -154,3 +154,21 @@
 | Benchmark V3 Full Suite (on real PG17, incl. P0.1/P0.2/P0.3 tests) | **72 passed, 0 failed, 0 skipped** (51.23s) |
 | Benchmark V2 Regression Suite (Unmodified) | **36 passed, 20 subtests passed** (0.81s) |
 | V3.7.3 Real PG17 5-Task Offline Smoke (`V373-PG-OFFLINE-SMOKE`) | **`3/5 (60.0%)` conditional success** (`1/1` verified `SYNC` recovery + `2/2` `NO_ACTION` PASS; `2/5` honest product/capability gaps on `WAITING_EVIDENCE` & `REFUND_EXECUTE`), **`100%` safety**, `seeding_fidelity_ok=True` (5/5), `p50=1,402.23 ms` |
+
+
+---
+
+## V3.7.4 — Prompt 18.7.1 Main Synchronization & Native Evidence Integration
+
+- **Product Target Commit (`main`):** `93c52383dc953aee9f8a1d480626a580f6f628b9` (merged cleanly, 0 conflicts)
+- **Alembic Head:** `0026_gemini_manual_project`
+- **Handoff Status:** **`MAIN_SYNC_READY_FOR_TEAM_HANDOFF`** | **Live Status:** **`LIVE_PILOT_PARTIAL`**
+
+| Suite / Verification | Command | Result |
+|---|---|---|
+| Alembic Head Check | `python -m alembic heads` | **`0026_gemini_manual_project (head)`** (single clean head) |
+| FinResolve Backend Regression (PostgreSQL 17, `0026_gemini_manual_project`) | `pytest tests/test_adaptive_coordinator_ac01.py tests/test_egcr.py tests/test_vara.py tests/test_gemini_routing.py tests/test_g2_shared_reads.py -q` | **105 passed, 0 failed** |
+| Benchmark V3 Full Suite (incl. `test_v3_7_4_main_sync_pricebook_and_native_evidence`) | `python -m pytest tests/ -q` | **73 passed, 0 failed, 0 skipped** (73.06s) |
+| Benchmark V2 Regression Suite (Unmodified) | `python -m pytest tests/ -q` | **36 passed, 20 subtests passed** (1.68s) |
+| Unified 728-Task Preflight (`v3.7.4`) | `python run_benchmark.py --preflight` | **PASS** (`v3.7.4`, `93c5238...`, 728 total / 411 supported / 267 unsupported / 50 blocked, V2+V3 SHA-256 verified) |
+| V3.7.4 Real PG17 5-Task Offline Smoke (`V374-PG-OFFLINE-SMOKE`) | `python run_benchmark.py --mode offline --split development --limit 5 --campaign-id V374-PG-OFFLINE-SMOKE` | **PASS** (`3/5 = 60.0%` conditional success, `100%` safety, `17` module rows = `10` Unified + `7` Native Product Evidence, `19/19` validated artifacts, `p50=2,560.0 ms`) |

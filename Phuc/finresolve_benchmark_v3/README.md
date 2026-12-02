@@ -1,8 +1,9 @@
-# FinResolve Benchmark V3 (`v3.7.3` — Unified 728-Task Live Benchmark)
+# FinResolve Benchmark V3 (`v3.7.4` — Unified 728-Task Live Benchmark)
 
-Unified evaluation harness for **`FINRESOLVE_CURRENT_LIVE`** across the **728-task** corpus (`600` V2 Financial Core + `128` V3 Agentic AI Expansion), executing on **disposable PostgreSQL 17** with the real FinResolve Supervisor runtime, lossless world seeding & fidelity verification, full pass-through Free-Tier Gemini Live Gateway (`QuotaGuard` + 22-field `PersistentRequestLedger`), SQLite checkpoint/resume, and hardened Independent Oracle (`oracle_v3.7.2`).
+Unified evaluation harness for **`FINRESOLVE_CURRENT_LIVE`** synchronized with latest `main` (`93c52383dc953aee9f8a1d480626a580f6f628b9`, Alembic head `0026_gemini_manual_project`) across the **728-task** corpus (`600` V2 Financial Core + `128` V3 Agentic AI Expansion), executing on **disposable PostgreSQL 17** with the real FinResolve Supervisor runtime, lossless world seeding & fidelity verification, unified product pricebook (`app.ai_core.pricebook`), native Gemini Gateway/Routing telemetry, verified native experiment evidence (`benchmark/native_evidence.py`), SQLite checkpoint/resume, and hardened Independent Oracle (`oracle_v3.7.4`).
 
 - **Vietnamese Quickstart:** [QUICKSTART_VI.md](QUICKSTART_VI.md)
+- **Teammate / Agent Handoff:** [README_AGENT_HANDOFF.md](README_AGENT_HANDOFF.md)
 - **Judge-Ready Evaluation Report:** [reports/FINRESOLVE_FINAL_EVALUATION.md](reports/FINRESOLVE_FINAL_EVALUATION.md)
 
 ---
