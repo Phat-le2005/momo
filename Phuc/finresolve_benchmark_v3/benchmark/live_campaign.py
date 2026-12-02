@@ -857,6 +857,15 @@ def run_unified_campaign(
     supported_tasks = catalog_meta["supported_tasks"]
     unsupported_tasks = catalog_meta["unsupported_tasks"]
     blocked_tasks = catalog_meta["blocked_tasks"]
+    if task_ids:
+        supported_tasks = sum(
+            r.runtime_compatibility in {"SUPPORTED_PREFLIGHT", "SUPPORTED_VERIFIED"} for r in records
+        )
+        unsupported_tasks = sum(
+            r.runtime_compatibility in {"UNSUPPORTED_OBJECTIVE", "UNSUPPORTED_EXECUTION_MODE"}
+            for r in records
+        )
+        blocked_tasks = st_counts.get("BLOCKED", 0)
     scored_trials = [r for r in trial_records if r.get("oracle_scored")]
     successful_trials = [r for r in scored_trials if r.get("task_success")]
     failed_trials = [r for r in scored_trials if not r.get("task_success")]

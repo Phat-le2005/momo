@@ -1471,12 +1471,15 @@ class CurrentProductRuntimeAdapter:
                             break
                 else:
                     with ThreadPoolExecutor(max_workers=self.supervisor_workers) as workers:
-                        for _ in range(14):
+                        remaining = 14
+                        while remaining:
                             wave = [workers.submit(process_next_supervisor_job, session_id=session_id,
                                                    worker_id=f"eval-worker-{index + 1}")
-                                    for index in range(self.supervisor_workers)]
-                            if not any([job.result() for job in wave]):
+                                    for index in range(min(remaining, self.supervisor_workers))]
+                            processed = sum(bool(job.result()) for job in wave)
+                            if not processed:
                                 break
+                            remaining -= processed
                 if sandbox_approval_ok:
                     with get_sessionmaker()() as db:
                         props = list(
