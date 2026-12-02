@@ -48,6 +48,11 @@ _DELIVERY_FINDINGS = {
     "ABSENT_IN_COVERED_HISTORY": "CALLBACK_ABSENT_IN_COVERED_HISTORY",
 }
 _CATALOG = {
+    "INSPECT_REFUND_EXPOSURE": Capability(
+        "exposure_check",
+        "refund_exposure",
+        CooperativeRead(name="exposure_check", role=ShadowRole.RISK, tool=ShadowRead.REFUNDS),
+    ),
     "INSPECT_DELIVERY_HISTORY": Capability(
         "history_check",
         "callback_history",
@@ -76,6 +81,25 @@ _CATALOG = {
         ),
     ),
 }
+
+
+def diagnostic_capability(code: str) -> Capability:
+    return _CATALOG[code]
+
+
+def diagnostic_target(code: str) -> str:
+    return "payment" if code in {"CHECK_FINANCIAL_CONFLICT", "INSPECT_REFUND_EXPOSURE"} else "order"
+
+
+def hypothesis_state(code: str, observed: str) -> str:
+    expected = _PREDICTIONS.get(code)
+    if observed == "UNKNOWN" or not expected:
+        return "OPEN"
+    return "SUPPORTED" if observed in expected else "REFUTED"
+
+
+def delivery_finding(observed: str) -> str | None:
+    return _DELIVERY_FINDINGS.get(observed)
 
 
 def uses_egcr(objective: str, payment_id: object) -> bool:
@@ -196,6 +220,8 @@ def compile_packet(
     obligations: list[dict[str, Any]],
     material: str,
     grants: frozenset[str],
+    *,
+    residual_choices: frozenset[str] | None = None,
 ) -> RolePacket:
     visible = [
         item
@@ -210,7 +236,11 @@ def compile_packet(
     mismatch = bool(
         finance and (finance.amount_consistent is False or finance.currency_consistent is False)
     )
-    allowed = _offers(role, objective, knowledge, mismatch)
+    allowed = (
+        _offers(role, objective, knowledge, mismatch)
+        if residual_choices is None
+        else residual_choices
+    )
     facts = []
     for alias, observation in aliases.items():
         values = observation.value.model_dump(mode="json", exclude={"order_id", "payment_id"})
@@ -251,7 +281,7 @@ def compile_packet(
         "offers": [
             {
                 "capability": item,
-                "target": "payment" if item == "CHECK_FINANCIAL_CONFLICT" else "order",
+                "target": diagnostic_target(item),
             }
             for item in sorted(allowed)
         ],
@@ -266,6 +296,7 @@ def compile_packet(
         if finance and role in {ShadowRole.FINANCE, ShadowRole.CRITIC, ShadowRole.LEAD}
         else None,
         "authority": "ONE_READ_ONLY_QUANTUM",
+        **({"contribution": "SELECT_ONE_DIAGNOSTIC_TEST"} if residual_choices else {}),
     }
     wire = json.dumps(projection, sort_keys=True, separators=(",", ":"))
     if len(wire.encode("utf-8")) > 4600:
@@ -416,8 +447,8 @@ def validate_delta(
 
     requests = {}
     for request in output.requests:
-        if request.capability not in packet.allowed or request.target != (
-            "payment" if request.capability == "CHECK_FINANCIAL_CONFLICT" else "order"
+        if request.capability not in packet.allowed or request.target != diagnostic_target(
+            request.capability
         ):
             raise ValueError("EGCR_CAPABILITY_NOT_GRANTED")
         tools = (
@@ -448,14 +479,7 @@ def update_state(
         for code, support in delta.get("hypotheses", {}).items():
             if not set(support) <= refs:
                 continue
-            expected = _PREDICTIONS.get(code)
-            state = (
-                "OPEN"
-                if observed == "UNKNOWN" or not expected
-                else "SUPPORTED"
-                if observed in expected
-                else "REFUTED"
-            )
+            state = hypothesis_state(code, observed)
             hypotheses[code] = {
                 "state": state,
                 "refs": support,

@@ -21,6 +21,7 @@ from app.ai_core.agents.finance.reconciliation import reconcile_financial_state
 from app.ai_core.agents.finance.schemas import FinancialDiagnosisType
 from app.ai_core.agents.state import AgentEvidenceKind, AuthoritativeObservation
 from app.ai_core.context_packet import DecisionObligation
+from app.ai_core.egcr_contracts import ResidualQuestion
 from app.ai_core.shadow_safety import ShadowAccess, ShadowRead, ShadowRole
 from app.ai_core.task_graph import ValidatedTaskGraph
 from app.connectors.read_tools import ToolResult
@@ -60,6 +61,7 @@ class Objective:
     reasoning_tasks: tuple[CooperativeRead, ...] = ()
     evaluator: Callable[[dict[ShadowRead, ToolResult]], Evaluation] | None = None
     capabilities: tuple[Capability, ...] = ()
+    residual_question: ResidualQuestion | None = None
 
     def signal(self, order_id: str, payment_id: str | None) -> DetectedAnomaly:
         return DetectedAnomaly(
@@ -91,6 +93,10 @@ class ObjectiveRegistry:
             raise ValueError("INCOMPLETE_COOPERATIVE_OBJECTIVE")
         for rule in self._rules:
             caps = rule.objective.capabilities
+            if rule.objective.residual_question and (
+                rule.objective.evaluator is None or rule.objective.recovery_skill is not None
+            ):
+                raise ValueError("RESIDUAL_OBJECTIVE_REQUIRES_READ_ONLY_EVALUATOR")
             if caps and rule.objective.evaluator is None:
                 raise ValueError("CAPABILITIES_REQUIRE_EVALUATOR")
             if len({cap.id for cap in caps}) != len(caps):

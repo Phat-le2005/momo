@@ -190,12 +190,16 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
 
     await page.getByRole("link", { name: "Phòng thử nghiệm", exact: true }).click();
     await page.waitForURL("**/experience/sandbox", { timeout: 15000 });
-    await expect(page.getByText(/Nguyên tắc bảo mật Sandbox/i)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Nguyên tắc bảo mật Sandbox", exact: true }),
+    ).toBeVisible();
 
     // 6. Reload preserves current route and session
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(/\/experience\/sandbox$/);
-    await expect(page.getByText(/Nguyên tắc bảo mật Sandbox/i)).toBeVisible({ timeout: 15000 });
+    await expect(
+      page.getByRole("heading", { name: "Nguyên tắc bảo mật Sandbox", exact: true }),
+    ).toBeVisible({ timeout: 15000 });
 
     // 7. Browser Back returns to /experience/reports cleanly
     await page.goBack();

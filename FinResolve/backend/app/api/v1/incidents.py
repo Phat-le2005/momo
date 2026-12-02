@@ -124,6 +124,16 @@ def _to_task_response(task: AgentTask) -> AgentTaskItemResponse:
             "delivery_outcome": knowledge.get("delivery_outcome"),
             "processing": knowledge.get("processing"),
             "stop_reason": receipt.get("stop_reason"),
+            **(
+                {
+                    "strategy": receipt["strategy"],
+                    "action_readiness": receipt.get("resolution", {}).get("action_readiness"),
+                    "resolution_mode": receipt.get("resolution", {}).get("mode"),
+                    "resolution_reason": receipt.get("resolution", {}).get("reason"),
+                }
+                if receipt.get("strategy")
+                else {}
+            ),
         }
     return AgentTaskItemResponse(
         id=task.id,
