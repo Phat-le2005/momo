@@ -1456,12 +1456,14 @@ class CurrentProductRuntimeAdapter:
             )
             if self.allow_key_only and self.model_id not in (None, "dynamic-native-router"):
                 prod_adapter.gateway.run = partial(prod_adapter.gateway.run, model=self.model_id)
-            orig_egcr = egcr_reasoning.get_model_adapter
-            orig_ai = adaptive_integration.get_model_adapter
-            orig_ma = model_adapter.get_model_adapter
-            egcr_reasoning.get_model_adapter = lambda: prod_adapter
-            adaptive_integration.get_model_adapter = lambda: prod_adapter
-            model_adapter.get_model_adapter = lambda: prod_adapter
+            from app.ai_core import caro_complaint_reasoning, runtime
+
+            model_consumers = (egcr_reasoning, adaptive_integration, model_adapter)
+            if self.allow_key_only or self.evaluation_arm == "CARO_NO_LLM":
+                model_consumers += (runtime, caro_complaint_reasoning)
+            original_adapters = [consumer.get_model_adapter for consumer in model_consumers]
+            for consumer in model_consumers:
+                consumer.get_model_adapter = lambda *args, **kwargs: prod_adapter
             try:
                 if self.supervisor_workers == 1:
                     for _ in range(14):
@@ -1542,9 +1544,8 @@ class CurrentProductRuntimeAdapter:
                     raise DailyQuotaExhaustedError(str(self.live_gateway.quota_exhausted_reason)) from exc
                 exec_error = f"{type(exc).__name__}:{exc}"
             finally:
-                egcr_reasoning.get_model_adapter = orig_egcr
-                adaptive_integration.get_model_adapter = orig_ai
-                model_adapter.get_model_adapter = orig_ma
+                for consumer, original in zip(model_consumers, original_adapters, strict=True):
+                    consumer.get_model_adapter = original
 
             if self.live_gateway is not None and getattr(self.live_gateway, "quota_exhausted_reason", None):
                 raise DailyQuotaExhaustedError(str(self.live_gateway.quota_exhausted_reason))
