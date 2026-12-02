@@ -482,6 +482,7 @@ class _AuthorizedGatewayHttpTransport(httpx.BaseTransport):
             trial_id=self._trial_id,
             architecture_id=TARGET_SYSTEM_ID,
             agent_id="managed_gemini_adapter",
+            request_timeout_seconds=(request.extensions.get("timeout") or {}).get("read"),
         )
 
 
@@ -670,7 +671,9 @@ class CurrentProductRuntimeAdapter:
         from fastapi.testclient import TestClient
 
         engine = get_engine()
-        disp_db.safe_truncate(engine, preserve_gateway=self.allow_key_only and self.provider_mode == "LIVE_FREE_ONLY")
+        disp_db.safe_truncate(
+            engine, preserve_gateway=self.allow_key_only and self.provider_mode == "LIVE_FREE_ONLY"
+        )
 
         settings = get_settings()
         settings.adaptive_coordinator_enabled = True

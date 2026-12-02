@@ -397,6 +397,8 @@ class LedgerEntry:
     usage_status: str
     estimated_cost: float | None
     billing_status: str
+    thinking_tokens: int | None = None
+    cached_tokens: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -1193,6 +1195,7 @@ class AuthorizedGeminiLiveGateway:
         architecture_id: str = "FINRESOLVE_CURRENT_LIVE",
         agent_id: str = "managed_gemini_adapter",
         project_id: str | None = None,
+        request_timeout_seconds: float | None = None,
     ) -> httpx.Response:
         """Pass-through quota-guarded Gemini HTTP dispatch preserving 100% of product routing & credentials.
 
@@ -1219,6 +1222,7 @@ class AuthorizedGeminiLiveGateway:
             request_kind=actual_kind,
         )
 
+        deadline = time.monotonic() + request_timeout_seconds if request_timeout_seconds is not None else None
         res_id: str | None = None
         # Catalog operations can wait for one full shared RPM window. Model calls
         # keep the shorter wait path under the investigation's own deadline.
@@ -1234,7 +1238,10 @@ class AuthorizedGeminiLiveGateway:
                 raise
             if res_id is not None:
                 break
-            self._sleep(min(wait_ms / 1000.0, 5.0))
+            delay = min(wait_ms / 1000.0, 5.0)
+            if deadline is not None and time.monotonic() + delay >= deadline:
+                raise httpx.PoolTimeout("Gemini quota wait exceeds the request deadline")
+            self._sleep(delay)
         if res_id is None:
             self.quota_exhausted_reason = "QUOTA_ADMISSION_TIMEOUT_AFTER_WAIT"
             raise DailyQuotaExhaustedError(self.quota_exhausted_reason)
@@ -1267,16 +1274,21 @@ class AuthorizedGeminiLiveGateway:
             outbound_headers["Content-Type"] = "application/json"
 
         try:
-            with httpx.Client(transport=self._transport, timeout=self._timeout) as client:
-                if req_method == "GET":
-                    resp = client.get(endpoint, headers=outbound_headers)
-                else:
-                    resp = client.request(
-                        req_method,
-                        endpoint,
-                        headers=outbound_headers,
-                        json=body_json,
-                    )
+            timeout = min(self._timeout, max(0.001, deadline - time.monotonic())) if deadline is not None else self._timeout
+            request_kwargs = {
+                "headers": outbound_headers,
+                "timeout": timeout,
+                "follow_redirects": False,
+            }
+            if body_json is not None:
+                request_kwargs["json"] = body_json
+            if self._transport is None:
+                from app.ai_core.gemini_gateway import pooled_client
+
+                resp = pooled_client().request(req_method, endpoint, **request_kwargs)
+            else:
+                with httpx.Client(transport=self._transport) as client:
+                    resp = client.request(req_method, endpoint, **request_kwargs)
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
             completion_ts = datetime.now(timezone.utc).isoformat()
@@ -1315,7 +1327,9 @@ class AuthorizedGeminiLiveGateway:
                 ),
                 quota_snapshot=q_snap,
             )
-            raise ProviderGatewayError(f"TRANSPORT_ERROR:{type(exc).__name__}") from exc
+            if isinstance(exc, httpx.TimeoutException):
+                raise httpx.ReadTimeout("Gemini provider timeout") from None
+            raise httpx.TransportError("Gemini provider transport error") from None
 
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         completion_ts = datetime.now(timezone.utc).isoformat()
@@ -1393,6 +1407,8 @@ class AuthorizedGeminiLiveGateway:
                 usage_status=usage_status,
                 estimated_cost=est_cost,
                 billing_status="FREE_TIER_STATUS_OPERATOR_DECLARED",
+                thinking_tokens=thinking_tok if usage_status == "ACTUAL_PROVIDER_USAGE" else None,
+                cached_tokens=cached_tok if usage_status == "ACTUAL_PROVIDER_USAGE" else None,
             ),
             quota_snapshot=q_snap,
         )
