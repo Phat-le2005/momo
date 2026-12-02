@@ -237,6 +237,7 @@ class Settings(BaseSettings):
         default_factory=list, max_length=300
     )
     gemini_gateway_env_pool: bool = False
+    gemini_gateway_key_only: bool = False
     gemini_gateway_discover_unmapped: bool = False
     gemini_gateway_env_rpm: int = Field(default=5, ge=1, le=100)
     gemini_gateway_env_tpm: int = Field(default=20000, ge=1, le=1_000_000)
@@ -407,6 +408,16 @@ class Settings(BaseSettings):
     @property
     def env_gemini_projects(self) -> dict[str, GeminiEnvProject]:
         return self._env_gemini_projects
+
+    @property
+    def gemini_key_only_active(self) -> bool:
+        return (
+            self.gemini_gateway_enabled
+            and self.gemini_gateway_key_only
+            and self.gemini_gateway_data_class == "SYNTHETIC"
+            and self.source_mode == SourceMode.MOCK
+            and self.app_env in {"local", "docker", "test"}
+        )
 
     @field_validator("web_origin")
     @classmethod

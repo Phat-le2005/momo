@@ -21,8 +21,9 @@ from app.ai_core.gemini_env_pool import environment_keys
 from app.ai_core.gemini_gateway import GeminiGateway
 from app.ai_core.gemini_provider import MODEL_PATTERN
 from app.ai_core.gemini_store import (
-    ENV_CONFIG_BINDING,
-    ENV_DISCOVERY_BINDING,
+    ENV_KEY_ONLY_BINDING,
+    ENV_MANAGED_BINDINGS,
+    ENV_POOL_LIMIT,
     ENV_SHARED_PROJECT,
     GeminiStore,
     cipher,
@@ -128,7 +129,7 @@ class BillingEvidence(BaseModel):
 def _account_view(account: GeminiAccount, settings: Settings) -> dict[str, Any]:
     current = time.time() < account.checked_at + settings.gemini_gateway_health_ttl_seconds
     binding = account.project_binding
-    if account.project == ENV_SHARED_PROJECT and binding != ENV_DISCOVERY_BINDING:
+    if account.project == ENV_SHARED_PROJECT and binding not in ENV_MANAGED_BINDINGS:
         binding = "ENV_POOL"
     policy = settings.gemini_gateway_project_policies.get(account.project)
     return {
@@ -145,7 +146,9 @@ def _account_view(account: GeminiAccount, settings: Settings) -> dict[str, Any]:
         "failover": account.failover,
         "priority": account.priority,
         "checked_at": account.checked_at,
-        "health": "STALE" if account.health == "VERIFIED" and not current else account.health,
+        "health": "STALE"
+        if account.health in {"VERIFIED", "MODEL_VERIFIED"} and not current
+        else account.health,
     }
 
 
@@ -243,7 +246,7 @@ def health_check(
         row = db.get(GeminiAccount, id)
         if row is None or row.health == "REMOVED":
             raise AppError(ErrorCode.NOT_FOUND, "Account not found", status_code=404)
-        if row.project_binding in {ENV_CONFIG_BINDING, ENV_DISCOVERY_BINDING}:
+        if row.project_binding in ENV_MANAGED_BINDINGS:
             raise AppError(ErrorCode.CONFLICT, "Account is managed by environment", status_code=409)
         project, ciphertext = row.project, row.ciphertext
         models = (
@@ -367,7 +370,7 @@ def update_account(
         row = db.get(GeminiAccount, id)
         if row is None or row.health == "REMOVED":
             raise AppError(ErrorCode.NOT_FOUND, "Account not found", status_code=404)
-        if row.project_binding in {ENV_CONFIG_BINDING, ENV_DISCOVERY_BINDING}:
+        if row.project_binding in ENV_MANAGED_BINDINGS:
             raise AppError(ErrorCode.CONFLICT, "Account is managed by environment", status_code=409)
         if data.enabled:
             policy = settings.gemini_gateway_project_policies.get(project)
@@ -411,7 +414,7 @@ def remove_account(id: AccountId) -> Response:
         row = db.get(GeminiAccount, id)
         if row is None:
             raise AppError(ErrorCode.NOT_FOUND, "Account not found", status_code=404)
-        if row.project_binding in {ENV_CONFIG_BINDING, ENV_DISCOVERY_BINDING}:
+        if row.project_binding in ENV_MANAGED_BINDINGS:
             raise AppError(ErrorCode.CONFLICT, "Account is managed by environment", status_code=409)
         row.ciphertext, row.enabled, row.health = None, False, "REMOVED"
     return Response(status_code=204)
@@ -603,6 +606,8 @@ def gateway_status(
         )
         models = []
         for limit in limits:
+            if limit.project == ENV_SHARED_PROJECT and limit.model == ENV_POOL_LIMIT:
+                continue
             declared = settings.env_gemini_projects.get(limit.project)
             evidence = declared.quota_evidence(limit.model) if declared is not None else None
             current_declaration = (
@@ -655,8 +660,7 @@ def gateway_status(
         env_accounts = [
             account.id
             for account in accounts
-            if account.project_binding in {ENV_CONFIG_BINDING, ENV_DISCOVERY_BINDING}
-            and account.health != "REMOVED"
+            if account.project_binding in ENV_MANAGED_BINDINGS and account.health != "REMOVED"
         ]
         received: dict[str, dict[str, str]] = {}
         smoke_results: dict[str, dict[str, Any]] = {}
@@ -715,7 +719,7 @@ def gateway_status(
         views = []
         for account in accounts:
             view = _account_view(account, settings)
-            if account.project_binding in {ENV_CONFIG_BINDING, ENV_DISCOVERY_BINDING}:
+            if account.project_binding in ENV_MANAGED_BINDINGS:
                 profile = settings.gemini_gateway_free_profile
                 catalog = account.model_catalog or {}
                 references = (
@@ -727,7 +731,10 @@ def gateway_status(
                     if profile
                     else []
                 )
-                catalog_available = bool(catalog) and view["health"] == "VERIFIED"
+                catalog_available = bool(catalog) and view["health"] in {
+                    "VERIFIED",
+                    "MODEL_VERIFIED",
+                }
                 smoke = smoke_results.get(account.id)
                 if smoke is not None and smoke["model"] not in catalog:
                     smoke = None
@@ -761,6 +768,8 @@ def gateway_status(
                         if not settings.gemini_gateway_enabled
                         else "CATALOG_UNAVAILABLE"
                         if not catalog_available
+                        else "KEY_ONLY_LOCAL_POOL"
+                        if account.project_binding == ENV_KEY_ONLY_BINDING
                         else "PROJECT_QUOTA_UNCONFIRMED"
                         if not quota_ready
                         else "INFERENCE_UNCONFIRMED"

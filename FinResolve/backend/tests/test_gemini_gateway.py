@@ -22,6 +22,7 @@ from sqlalchemy import func, select, text
 
 from app.ai_core import gemini_provider as provider
 from app.ai_core.gemini_env_pool import enroll as enroll_env_pool
+from app.ai_core.gemini_env_pool import sync_projects
 from app.ai_core.gemini_gateway import GeminiGateway, ManagedGeminiAdapter
 from app.ai_core.gemini_routing import RoutingWorkload
 from app.ai_core.gemini_store import ENV_SHARED_PROJECT, GeminiStore, pacific_window
@@ -150,6 +151,123 @@ def success() -> httpx.Response:
             },
         },
     )
+
+
+KEY_ONLY_MODEL = "gemini-3.1-flash-lite"
+KEY_ONLY_BACKUP = "gemini-3.5-flash-lite"
+
+
+@pytest.mark.parametrize("first_status", [401, 403, 429, 503])
+def test_key_only_pool_switches_only_for_invalid_credentials(
+    gateway_env: Settings, first_status: int
+) -> None:
+    settings = gateway_env.model_copy(
+        update={"gemini_gateway_key_only": True, "model_max_retries": 0}
+    )
+    sent = []
+    fetched = []
+
+    def transport(request: httpx.Request) -> httpx.Response:
+        key = request.headers["x-goog-api-key"]
+        if request.method == "GET":
+            fetched.append(key)
+            return httpx.Response(
+                200,
+                json={
+                    "models": [
+                        {
+                            "name": f"models/{model}",
+                            "supportedGenerationMethods": ["generateContent"],
+                        }
+                        for model in (KEY_ONLY_MODEL, KEY_ONLY_BACKUP)
+                    ]
+                },
+            )
+        assert request.url.path.endswith(":generateContent")
+        sent.append(key)
+        if key != KEY_A:
+            return success()
+        if first_status == 429:
+            return httpx.Response(
+                429,
+                json={
+                    "error": {
+                        "details": [
+                            {"violations": [{"quotaDimensions": {"model": KEY_ONLY_MODEL}}]}
+                        ]
+                    }
+                },
+            )
+        return httpx.Response(first_status)
+
+    with httpx.Client(transport=httpx.MockTransport(transport)) as remote:
+        assert sync_projects(settings, {1: KEY_A, 2: KEY_B, 12: KEY_A}, remote)["ready"]
+        assert sync_projects(settings, {1: KEY_A, 2: KEY_B, 12: KEY_A}, remote)["ready"]
+        assert fetched == [KEY_A, KEY_B]
+        gateway = GeminiGateway(settings, remote)
+        task = GeminiTask.STRUCTURED
+        if first_status == 401:
+            assert gateway.run(task, 1, "Synthetic test", "Return JSON").attempts == 2
+            assert sent == [KEY_A, KEY_B]
+            assert gateway.run(task, 1, "Synthetic test", "Return JSON").attempts == 1
+            assert sent == [KEY_A, KEY_B, KEY_B]
+        else:
+            with pytest.raises(GatewayError) as exc:
+                gateway.run(task, 1, "Synthetic test", "Return JSON")
+            assert exc.value.status == first_status
+            assert sent == [KEY_A]
+        if first_status == 429:
+            with pytest.raises(GatewayError, match="QUOTA"):
+                GeminiGateway(settings, remote).run(
+                    task, 1, "Synthetic test", "Return JSON", model=KEY_ONLY_BACKUP
+                )
+            assert sent == [KEY_A]
+            sync_projects(settings, {3: KEY_C}, remote)
+            assert fetched == [KEY_A, KEY_B]
+
+
+def test_key_only_rejects_unclassified_data_and_shares_caps_across_models(
+    gateway_env: Settings,
+) -> None:
+    settings = gateway_env.model_copy(
+        update={"gemini_gateway_key_only": True, "gemini_gateway_env_rpd": 1}
+    )
+    sent = []
+
+    def transport(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "models": [
+                        {
+                            "name": f"models/{model}",
+                            "supportedGenerationMethods": ["generateContent"],
+                        }
+                        for model in (KEY_ONLY_MODEL, KEY_ONLY_BACKUP)
+                    ]
+                },
+            )
+        sent.append(request.headers["x-goog-api-key"])
+        return success()
+
+    with httpx.Client(transport=httpx.MockTransport(transport)) as remote:
+        assert sync_projects(settings, {1: KEY_A, 2: KEY_B}, remote)["ready"]
+        unsafe = settings.model_copy(update={"gemini_gateway_data_class": "UNCLASSIFIED"})
+        with pytest.raises(GatewayError, match="PAYLOAD_CLASS_NOT_APPROVED"):
+            GeminiGateway(unsafe, remote).run(GeminiTask.STRUCTURED, 1, "Test", "Return JSON")
+        first = GeminiGateway(settings, remote).run(
+            GeminiTask.STRUCTURED, 1, "Synthetic test", "Return JSON"
+        )
+        assert first.route.model == KEY_ONLY_MODEL
+        with pytest.raises(GatewayError, match="QUEUE_TIMEOUT"):
+            GeminiGateway(settings, remote).run(
+                GeminiTask.STRUCTURED, 1, "Synthetic test", "Return JSON", model=KEY_ONLY_BACKUP
+            )
+        assert sent == [KEY_A]
+        sync_projects(settings, {2: KEY_B}, remote)
+        remaining = {r.account_id for r in GeminiStore(settings).routes(GeminiTask.STRUCTURED, 1)}
+        assert len(remaining) == 1 and first.route.account_id not in remaining
 
 
 def test_manual_env_key_slots_share_named_project_without_iam(

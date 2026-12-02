@@ -50,6 +50,41 @@ GEMINI_GATEWAY_FREE_OVERRIDES='{"project-thu-hai":{"observed_at":"THOI_DIEM_ISO_
 - Docker Compose truyền pool JSON cho API. Worker đọc account đã mã hóa và quota từ PostgreSQL dùng chung.
 - `GEMINI_GATEWAY_PROJECTS` vẫn dùng được cho cấu hình chi tiết hiện có. Mỗi Project khai báo bằng một cách.
 
+## Dự phòng chỉ với API key
+
+Chế độ dành cho môi trường local/Docker với nguồn `MOCK` và dữ liệu `SYNTHETIC`.
+Điền các key của máy bạn vào `GEMINI_API_KEYS` rồi bật ba biến sau trong `infra/.env`.
+
+```dotenv
+GEMINI_GATEWAY_ENABLED=true
+GEMINI_GATEWAY_KEY_ONLY=true
+GEMINI_GATEWAY_DATA_CLASS=SYNTHETIC
+```
+
+Nếu `GEMINI_GATEWAY_ENCRYPTION_KEY` còn trống, tạo khóa mã hóa cục bộ bằng lệnh sau
+rồi lưu kết quả vào biến đó trong `infra/.env`. Giữ lại khóa đã có để API và Worker
+đọc được credential đã mã hóa trong PostgreSQL.
+
+```powershell
+python -c "import base64, secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
+```
+
+Gateway dùng catalog của từng slot và chỉ chọn model text có giá tham chiếu trong
+pricebook. Mọi key và model dùng chung trần gửi nội bộ `GEMINI_GATEWAY_ENV_RPM`,
+`GEMINI_GATEWAY_ENV_TPM`, `GEMINI_GATEWAY_ENV_RPD` và một lượt đang gửi giữa các Worker.
+Trần nội bộ và chi phí tham chiếu do FinResolve ghi nhận. Quota của Google vẫn
+phụ thuộc Project của key.
+
+Khi Gemini xác nhận credential không hợp lệ, Gateway có thể thử tối đa một key
+dự phòng. HTTP 429 đưa cả pool vào cooldown dùng chung. HTTP 503 và timeout trả
+lỗi về luồng gọi. Admin Dashboard gắn giới hạn của pool là `LOCAL_CAP`.
+
+Chạy từ thư mục `FinResolve/infra`.
+
+```powershell
+docker compose --env-file .env up -d --build api worker
+```
+
 ## Kiểm tra inference độc lập
 
 Preflight của Lightweight Performance và probe theo account trên Dashboard kiểm tra Project, quota và quyền chạy trước khi gửi request. Lệnh smoke riêng dưới đây đọc key và Free Tier Profile từ môi trường, dò catalog của từng key rồi chọn một model phù hợp trong profile tham chiếu. Nó chỉ gửi bài tính SYNTHETIC cố định, xử lý tuần tự và gửi tối đa một generation cho mỗi giá trị key. Ngân sách chung bao gồm cả các trang catalog và generation. Lỗi 429 hoặc quota dừng toàn bộ lượt. Báo cáo lưu HTTP, latency, token Gemini trả và lỗi đã chuẩn hóa. Một key có thể qua smoke mà vẫn chờ mapping và quota để vào Managed Runtime. [Models API](https://ai.google.dev/api/models) · [Quota theo Project](https://ai.google.dev/gemini-api/docs/rate-limits)

@@ -121,7 +121,11 @@ def _request(
                 code = "QUOTA_MODEL" if scoped else "QUOTA_PROJECT"
             raise GatewayError(code, status, retry_after)
         if status in (401, 403) or "API_KEY_INVALID" in reasons:
-            raise GatewayError("KEY_REJECTED", status)
+            raise GatewayError(
+                "KEY_REJECTED",
+                status,
+                invalid_credential=status == 401 or "API_KEY_INVALID" in reasons,
+            )
         if status == 404:
             raise GatewayError("MODEL_UNAVAILABLE", status)
         if status >= 500:

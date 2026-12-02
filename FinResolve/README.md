@@ -110,7 +110,7 @@ docker compose --env-file infra/.env -f infra/docker-compose.yml ps
 
 Sau khi pull phiên bản mới, chạy lại các lệnh trên từ `FinResolve/`. API cũng chạy migration khi khởi động. Kiểm tra Web ở `http://localhost:3000/demo` và readiness ở `http://localhost:8000/readyz`. FinShop LIVE dùng cổng 3100 cho Web và 8100 cho API. Kịch bản local có thể chạy bằng Rules với cấu hình mặc định.
 
-Gemini là tùy chọn. Đặt key trong `infra/.env`, map từng slot đủ điều kiện tới Project ID, rồi xác nhận quota dùng chung từ một Global Free Tier Profile hoặc bổ sung override theo Project. Xem lệnh smoke, thiết lập ledger và cách đọc Dashboard trong [hướng dẫn Gateway](docs/research/adaptive-architecture/model-allocation/GEMINI_GATEWAY_ENV.md).
+Gemini là tùy chọn. Với demo local dùng dữ liệu `SYNTHETIC`, chế độ Key-only nhận các API key từ `infra/.env` và chuyển dự phòng khi key không hợp lệ. Managed Runtime dùng mapping Project ID và quota đã xác nhận. Xem cách bật từng chế độ, lệnh smoke và Dashboard trong [hướng dẫn Gateway](docs/research/adaptive-architecture/model-allocation/GEMINI_GATEWAY_ENV.md).
 
 [Báo cáo Reliability và Scalability](docs/research/adaptive-architecture/model-allocation/RELIABILITY_AND_SCALE.md) có kết quả đo, giới hạn ngân sách và hợp đồng đầu ra để nối vào benchmark của nhóm.
 
