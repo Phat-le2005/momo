@@ -119,11 +119,23 @@ class ObjectiveRegistry:
         return matched[0] if len(matched) == 1 else None
 
 
+def _is_refund_case(case: Case) -> bool:
+    if case.source_system != "SIMULATOR":
+        return False
+    if case.type == "REFUND_REQUEST":
+        return True
+    if case.type == "GENERAL_INQUIRY":
+        goal_low = str(case.goal or "").lower()
+        return any(k in goal_low for k in ("hoàn", "trả lại", "refund"))
+    return False
+
+
 def _payment_case(case: Case) -> bool:
-    return case.source_system == "SIMULATOR" and case.type in {
-        "PAYMENT_DISPUTE",
-        "PAYMENT_SYNC_MISMATCH",
-    }
+    if case.source_system != "SIMULATOR":
+        return False
+    if case.type in {"PAYMENT_DISPUTE", "PAYMENT_SYNC_MISMATCH"}:
+        return True
+    return case.type == "GENERAL_INQUIRY" and not _is_refund_case(case)
 
 
 def _delivery(targets: dict[str, Any]) -> bool:
@@ -451,7 +463,7 @@ DEFAULT_OBJECTIVES = ObjectiveRegistry(
                 evaluator=partial(evaluate_payment, refund_review=True),
                 capabilities=payment_capabilities(),
             ),
-            lambda case, _: case.source_system == "SIMULATOR" and case.type == "REFUND_REQUEST",
+            lambda case, _: _is_refund_case(case),
         ),
     )
 )

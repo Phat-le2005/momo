@@ -343,6 +343,23 @@ def investigate(
     incident_id = linked.incident_id
     targets = dict(linked.causal_factors_json)
     order_id, payment_id = targets.get("order_id"), targets.get("payment_id")
+    if payment_id is None and isinstance(order_id, str) and case.source_system == "SIMULATOR":
+        from app.models import SimPayment
+
+        discovered_payment = db.scalar(
+            select(SimPayment.id)
+            .where(
+                SimPayment.session_id == session_id,
+                SimPayment.order_id == order_id,
+            )
+            .order_by(SimPayment.created_at.desc())
+            .limit(1)
+        )
+        if discovered_payment is not None:
+            payment_id = str(discovered_payment)
+            targets["payment_id"] = payment_id
+            linked.causal_factors_json = targets
+            db.flush()
     objective = (objectives or DEFAULT_OBJECTIVES).resolve(case, targets)
     if (
         objective is None
