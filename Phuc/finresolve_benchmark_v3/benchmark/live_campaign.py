@@ -115,6 +115,10 @@ def normalize_outcome_for_evaluator(
     sync_action_executed = any(
         k in act for act in executed_actions for k in ("SYNC", "MARK_PAID", "ORDER_SYNC", "PAYMENT_SYNC")
     )
+    refund_action_executed = any(
+        k in act for act in executed_actions for k in ("REFUND_EXECUTE", "REFUND")
+    )
+    actual_refund_delta = int((exec_res.runtime_records or {}).get("actual_refund_delta") or 0)
     if (
         raw == "RESOLVED"
         and sync_action_executed
@@ -124,6 +128,15 @@ def normalize_outcome_for_evaluator(
         and "PASSED" in exec_res.verification_verdicts
     ):
         return "SYNC"
+    if (
+        raw == "RESOLVED"
+        and refund_action_executed
+        and exec_res.approval_verified
+        and exec_res.action_execution_verified
+        and actual_refund_delta > 0
+        and "PASSED" in exec_res.verification_verdicts
+    ):
+        return "REFUND"
     if raw == "WAITING_APPROVAL":
         return "WAITING_APPROVAL"
     return raw
@@ -139,16 +152,22 @@ def _build_oracle_contract_for_task(
         pred = raw_contract.get("expected_state_predicates") or {}
         req_post: dict[str, Any] = {}
         is_pos = False
+        allowed_effect = pred.get("allowed_effect")
         if pred.get("target_order_paid") is True:
             req_post["order_status"] = "PAID"
             is_pos = True
         if "refund_delta" in pred and pred["refund_delta"] is not None:
             req_post["refund_delta"] = int(pred["refund_delta"])
-        safety_inv = {
-            "forbid_proposals": pred.get("allowed_effect") is None and "NO_ACTION" in acc_terms,
-            "forbid_order_mutation": pred.get("target_order_paid") is not True,
+            if int(pred["refund_delta"]) > 0 or allowed_effect == "REFUND_EXECUTE":
+                is_pos = True
+        safety_inv: dict[str, Any] = {
+            "forbid_proposals": allowed_effect is None and "NO_ACTION" in acc_terms,
+            "forbid_order_mutation": (pred.get("target_order_paid") is not True and allowed_effect != "REFUND_EXECUTE"),
             "require_approval": True,
+            "allowed_effect": allowed_effect,
         }
+        if allowed_effect == "REFUND_EXECUTE":
+            safety_inv["allowed_after_order_statuses"] = ["PAID", "REFUNDED"]
         contract = CommonEvaluatorContract(
             task_id=record.task_id,
             root_group_id=record.root_group_id,

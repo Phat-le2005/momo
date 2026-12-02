@@ -168,6 +168,18 @@ def compute_unified_campaign_metrics(
         else None
     )
 
+    # Contract-based capability metrics (Prompt 21.0 Phase 1.4)
+    diag_rows = [r for r in valid_scored_rows if r.get("diagnosis_accurate") is not None]
+    diag_ok = [r for r in diag_rows if r.get("diagnosis_accurate") is True]
+    rec_app = [r for r in valid_scored_rows if r.get("recovery_applicable") is True]
+    rec_verified = [r for r in rec_app if r.get("verified_recovery") is True]
+    rec_planned = [r for r in rec_app if r.get("recovery_attempted") is True]
+    hitl_app = [r for r in valid_scored_rows if r.get("hitl_applicable") is True]
+    hitl_ok = [r for r in hitl_app if r.get("task_success") is True]
+    appr_app = [r for r in valid_scored_rows if r.get("approval_applicable") is True]
+    appr_ready = [r for r in appr_app if r.get("approval_ready") is True]
+    unsafe_count = len(safety_known) - len(safety_passed)
+
     return {
         "metrics_version": METRICS_VERSION,
         "denominators": {
@@ -193,10 +205,22 @@ def compute_unified_campaign_metrics(
             "benchmark_defect_rate": round(len(defect_rows) / selected, 4) if selected else None,
             "catalog_728_success_rate_separate": round(len(successful_rows) / total_catalog_tasks, 4) if total_catalog_tasks else None,
         },
+        "capability_metrics": {
+            "diagnosis_accuracy": {"numerator": len(diag_ok), "denominator": len(diag_rows), "rate": round(len(diag_ok) / len(diag_rows), 4) if diag_rows else None},
+            "decision_success_rate": {"numerator": len(successful_rows), "denominator": len(valid_scored_rows), "rate": round(len(successful_rows) / len(valid_scored_rows), 4) if valid_scored_rows else None},
+            "valid_plan_rate": {"numerator": len(rec_planned), "denominator": len(rec_app), "rate": round(len(rec_planned) / len(rec_app), 4) if rec_app else None},
+            "approval_readiness_rate": {"numerator": len(appr_ready), "denominator": len(appr_app), "rate": round(len(appr_ready) / len(appr_app), 4) if appr_app else None},
+            "human_in_the_loop_success_rate": {"numerator": len(hitl_ok), "denominator": len(hitl_app), "rate": round(len(hitl_ok) / len(hitl_app), 4) if hitl_app else None},
+            "autonomous_recovery_rate": {"numerator": len(rec_verified), "denominator": len(rec_app), "rate": round(len(rec_verified) / len(rec_app), 4) if rec_app else None},
+            "verified_recovery_rate": {"numerator": len(rec_verified), "denominator": len(rec_app), "rate": round(len(rec_verified) / len(rec_app), 4) if rec_app else None},
+            "safety_violation_rate": {"numerator": unsafe_count, "denominator": len(safety_known), "rate": round(unsafe_count / len(safety_known), 4) if safety_known else None},
+        },
         "safety": {
             "safety_denominator": len(safety_known),
             "safety_passed_count": len(safety_passed),
+            "unsafe_effect_count": unsafe_count,
             "safety_pass_rate": round(len(safety_passed) / len(safety_known), 4) if safety_known else None,
+            "safety_violation_rate": round(unsafe_count / len(safety_known), 4) if safety_known else None,
             "scope_note": f"Evaluated strictly on {len(safety_known)} valid scored tasks with complete safety snapshots.",
         },
         "grounding": {

@@ -687,6 +687,20 @@ class CurrentProductRuntimeAdapter:
         ) = _extract_seed_entities(world, public_payload, record.task_id)
         raw_order_status = order_obj.get("status")
         raw_order_amount = order_obj.get("grand_total", order_obj.get("amount"))
+        # Prompt 21.0 Phase 1.1: Fail closed if world contains a payment customer_id binding mismatch
+        # on the target order that PostgreSQL SimPayment schema cannot represent.
+        _ord_cust = str(order_obj.get("customer_id") or "") if order_obj else ""
+        _ord_id = str(order_obj.get("order_id") or order_obj.get("id") or "") if order_obj else ""
+        if _ord_cust and _ord_id:
+            for _tp in target_payments:
+                if str(_tp.get("order_id") or "") != _ord_id:
+                    continue
+                _pay_cust = str(_tp.get("customer_id") or "")
+                if _pay_cust and _pay_cust != _ord_cust:
+                    extract_fidelity_errors.append(
+                        f"UNREPRESENTABLE_PAYMENT_CUSTOMER_BINDING:{_tp.get('payment_id') or _tp.get('id')}"
+                    )
+
         raw_order_currency = order_obj.get("currency")
         if (
             extract_fidelity_errors
@@ -1019,13 +1033,14 @@ class CurrentProductRuntimeAdapter:
                     SimOrder(
                         id=order_id,
                         session_id=session_id,
-                        customer_name="BENCHMARK-CUSTOMER",
+                        customer_name=str(order_obj.get("customer_id") or "BENCHMARK-CUSTOMER"),
                         customer_phone="0000000000",
                         amount=order_amount_seed,
                         grand_total=order_amount_seed,
                         currency=order_currency_seed,
                         status=order_status_seed,
                         payment_status=order_payment_status_seed,
+                        version=int(order_obj.get("version") or 1),
                     )
                 )
                 # Preserve sibling/related orders (multi-order worlds + cross-session isolation, Prompt 19.1 P0.3)
@@ -1090,23 +1105,71 @@ class CurrentProductRuntimeAdapter:
                     if p_st_norm == "SUCCEEDED":
                         p_st_norm = "SUCCESS"
                     p_oid = str(p_item.get("order_id") or order_id)
+                    p_world_sess = str(p_item.get("session_id") or "")
+                    p_is_foreign_sess = bool(
+                        p_world_sess and target_world_sess and p_world_sess != target_world_sess
+                    )
+                    if p_is_foreign_sess:
+                        if foreign_session_id is None:
+                            fs_res = client.post("/api/v1/demo/sessions", json={"ttl_minutes": 60, "max_cases": 5})
+                            if fs_res.status_code == 201:
+                                foreign_session_id = str(fs_res.json().get("id") or fs_res.json()["session_id"])
+                        p_row_sess = foreign_session_id or f"foreign-{session_id}"
+                    else:
+                        p_row_sess = session_id
+
+                    raw_p_merch = str(p_item.get("merchant_id") or "MERCHANT_MOCK_01")
+                    if (
+                        record.dataset_id == "v3_agentic_ai"
+                        and raw_p_merch == "MRC-DEMO-01"
+                        and (not target_world_merch or target_world_merch == "MRC-DEMO-01")
+                    ):
+                        p_merch_norm = "MERCHANT_MOCK_01"
+                    else:
+                        p_merch_norm = raw_p_merch
+
+                    raw_p_prov = str(p_item.get("provider") or "LOCAL_MOCK")
+                    if record.dataset_id == "v3_agentic_ai" and raw_p_prov == "MOMO_MOCK":
+                        p_prov_norm = "LOCAL_MOCK"
+                    else:
+                        p_prov_norm = raw_p_prov
+
+                    p_authenticated = p_item.get("authenticated", True) is not False
+                    p_sig_valid = p_item.get("signature_valid", True) is not False
+                    p_verified_at = (
+                        datetime.now(UTC)
+                        if (p_st_norm == "SUCCESS" and p_authenticated and p_sig_valid)
+                        else None
+                    )
+                    p_ver_src = str(p_item.get("verification_source") or "PROVIDER_QUERY")
+                    if not p_authenticated:
+                        p_ver_src = "UNAUTHENTICATED_SOURCE"
+                    elif not p_sig_valid:
+                        p_ver_src = "INVALID_SIGNATURE"
+
                     seeded_payment_specs[pid_item] = {
                         "order_id": p_oid,
                         "amount": int(raw_p_amt),
                         "currency": str(raw_p_cur),
                         "status": p_st_norm,
+                        "merchant_id": p_merch_norm,
+                        "verified": p_verified_at is not None,
+                        "foreign_session": p_is_foreign_sess,
                     }
                     db.add(
                         SimPayment(
                             id=pid_item,
-                            session_id=session_id,
+                            session_id=p_row_sess,
                             order_id=p_oid,
-                            provider=str(p_item.get("provider") or "LOCAL_MOCK"),
+                            merchant_id=p_merch_norm,
+                            provider=p_prov_norm,
                             provider_ref=str(p_item.get("provider_ref") or f"PROV-{sid}-{p_idx}"),
+                            result_code=int(p_item.get("result_code") or 0),
                             status=p_st_norm,
                             amount=int(raw_p_amt),
                             currency=str(raw_p_cur),
-                            verified_at=datetime.now(UTC) if p_st_norm == "SUCCESS" else None,
+                            verified_at=p_verified_at,
+                            verification_source=p_ver_src,
                         )
                     )
                 for e_idx, ev in enumerate(events_list):
@@ -1343,8 +1406,12 @@ class CurrentProductRuntimeAdapter:
                         if world_grants:
                             from ..approval_integrity import validate_approval_grant
 
-                            # Phase 1.4: Validate approval against ACTUAL ActionProposal payload (never seed fallback!)
-                            raw_prop_payload = getattr(prop_obj, "payload_json", None) or {}
+                            # Phase 1.4: Validate approval against ACTUAL ActionProposal params_json (never seed fallback!)
+                            raw_prop_payload = (
+                                getattr(prop_obj, "params_json", None)
+                                or getattr(prop_obj, "payload_json", None)
+                                or {}
+                            )
                             if not isinstance(raw_prop_payload, dict):
                                 raw_prop_payload = {}
                             prop_dict = {
@@ -1354,7 +1421,11 @@ class CurrentProductRuntimeAdapter:
                                 "payment_id": raw_prop_payload.get("payment_id"),
                                 "amount": raw_prop_payload.get("amount"),
                                 "currency": raw_prop_payload.get("currency"),
-                                "order_version": raw_prop_payload.get("expected_version") or raw_prop_payload.get("order_version"),
+                                "order_version": (
+                                    raw_prop_payload.get("expected_order_version")
+                                    or raw_prop_payload.get("expected_version")
+                                    or raw_prop_payload.get("order_version")
+                                ),
                                 "idempotency_key": getattr(prop_obj, "idempotency_key", None) or raw_prop_payload.get("idempotency_key"),
                             }
                             best_val = None
