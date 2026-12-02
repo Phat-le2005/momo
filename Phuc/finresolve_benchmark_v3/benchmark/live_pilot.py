@@ -388,9 +388,12 @@ def execute_authorized_live_pilot(
             "execution_status": "BLOCKED_MISSING_LIVE_CREDENTIALS",
             "provider_calls_made": 0,
         }
-    # Guarded live execution entrypoint verified; actual paid calls require live gateway wiring
+    # Phase 7 (Prompt 18.5 Section 26): Live Gemini gateway dispatch is NOT implemented in pre-merge!
+    # NEVER return success or claim LIVE_PILOT_READY for an unimplemented live path.
     return {
         **plan,
-        "execution_status": "AUTHORIZED_READY_FOR_LIVE_GATEWAY_DISPATCH",
+        "readiness_status": "LIVE_BENCHMARK_BLOCKED",
+        "execution_status": "LIVE_EXECUTION_NOT_IMPLEMENTED",
         "provider_calls_made": 0,
+        "blocker_reason": "Live paid Gemini dispatch is intentionally disabled in offline pre-merge release.",
     }

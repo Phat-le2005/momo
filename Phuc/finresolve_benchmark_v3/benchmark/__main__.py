@@ -123,7 +123,7 @@ def _cmd_live_pilot(args: argparse.Namespace) -> int:
         authorize_live=bool(getattr(args, "authorize_live", False)),
     )
     print(json.dumps(res, indent=2))
-    return 0 if res.get("execution_status") in {"DRY_RUN_COMPLETE", "AUTHORIZED_READY_FOR_LIVE_GATEWAY_DISPATCH"} else 2
+    return 0 if res.get("execution_status") == "DRY_RUN_COMPLETE" else 2
 
 
 def _cmd_report(args: argparse.Namespace) -> int:

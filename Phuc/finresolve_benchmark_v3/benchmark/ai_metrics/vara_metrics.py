@@ -68,7 +68,8 @@ def reconcile_v360_physical_attempts(
     actual_cost = round(sum(float(a.get("actual_billed_cost_usd") or 0.0) for a in physical_attempts), 6)
 
     return {
-        "reconciliation_method": "V360_PER_ATTEMPT_DB_VS_INDEPENDENT_TRANSPORT",
+        "reconciliation_method": "AGGREGATE_RECONCILIATION_VERIFIED",
+        "reconciliation_scope_note": "Reconciled by (scenario_id, architecture_id, request_kind) counts and exact input/output token totals against independent httpx.MockTransport receipts.",
         "independent_receipt_reconciled": len(discrepancies) == 0,
         "discrepancy_count": len(discrepancies),
         "discrepancies": discrepancies,
