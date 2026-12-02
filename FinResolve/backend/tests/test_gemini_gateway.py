@@ -166,6 +166,7 @@ def test_key_only_pool_switches_only_for_invalid_credentials(
     )
     sent = []
     fetched = []
+    models_sent = []
 
     def transport(request: httpx.Request) -> httpx.Response:
         key = request.headers["x-goog-api-key"]
@@ -185,6 +186,7 @@ def test_key_only_pool_switches_only_for_invalid_credentials(
             )
         assert request.url.path.endswith(":generateContent")
         sent.append(key)
+        models_sent.append(request.url.path)
         if key != KEY_A:
             return success()
         if first_status == 429:
@@ -215,7 +217,11 @@ def test_key_only_pool_switches_only_for_invalid_credentials(
             with pytest.raises(GatewayError) as exc:
                 gateway.run(task, 1, "Synthetic test", "Return JSON")
             assert exc.value.status == first_status
-            assert sent == [KEY_A]
+            if first_status == 503:
+                assert sent == [KEY_A, KEY_A]
+                assert len(set(models_sent)) == 1
+            else:
+                assert sent == [KEY_A]
         if first_status == 429:
             with pytest.raises(GatewayError, match="QUOTA"):
                 GeminiGateway(settings, remote).run(

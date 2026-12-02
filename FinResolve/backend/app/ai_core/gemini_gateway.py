@@ -8,6 +8,7 @@ import re
 import threading
 import time
 import uuid
+from collections import deque
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar, copy_context
@@ -315,7 +316,7 @@ class GeminiGateway:
             deadline_monotonic or float("inf"),
             get_investigation_deadline() or float("inf"),
         )
-        # Key-only failover has its own single backup attempt for a rejected credential.
+        # Key-only allows one retry on the same route or one replacement for a rejected credential.
         retries = 1 if key_only else self.settings.model_max_retries
         if max_retries_override is not None:
             retries = min(retries, max_retries_override)
@@ -326,9 +327,12 @@ class GeminiGateway:
         sends = 0
         probes = 0
         client = self.client or pooled_client()
-        for route in routes:
+        max_probes = min(profile.max_attempts, retries + 1) if allow_fallback else 1
+        pending = deque(routes)
+        while pending:
+            route = pending.popleft()
             if (
-                probes >= (min(profile.max_attempts, retries + 1) if allow_fallback else 1)
+                probes >= max_probes
                 or time.monotonic() >= deadline
             ):
                 break
@@ -373,6 +377,12 @@ class GeminiGateway:
             except GatewayError as exc:
                 last_error = exc
                 if key_only:
+                    if exc.status == 503 and probes < max_probes:
+                        delay = max(0.25, exc.retry_after or 0)
+                        if time.monotonic() + delay < deadline:
+                            time.sleep(delay)
+                            pending.appendleft(route)
+                            continue
                     if not exc.invalid_credential:
                         raise
                     rejected_accounts.add(route.account_id)

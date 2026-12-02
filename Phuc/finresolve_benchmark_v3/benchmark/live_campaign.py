@@ -494,6 +494,7 @@ def run_unified_campaign(
                 **({"evaluation_arm": evaluation_arm} if evaluation_arm != "V6" else {}),
                 "provider_mode": provider_mode,
                 "model_id": model_id,
+                **({"native_key_only": True} if allow_key_only else {}),
                 "concurrency": concurrency,
                 "repetitions": repetitions,
             },

@@ -325,6 +325,7 @@ class LiveAuthorizationContext:
     max_retry_attempts: int = 2
     respect_retry_after: bool = True
     native_env_pool_mode: bool = False
+    native_key_only_mode: bool = False
 
     def validate(self) -> list[str]:
         """Return list of missing/invalid preconditions; empty list means authorized."""
@@ -350,7 +351,12 @@ class LiveAuthorizationContext:
             errors.append("QUOTA_RPM_NOT_CONFIGURED")
         if self.quota_rpd is None or self.quota_rpd <= 0:
             errors.append("QUOTA_RPD_NOT_CONFIGURED")
-        if self.max_total_requests is None or self.max_total_requests <= 0:
+        if self.native_key_only_mode and not self.native_env_pool_mode:
+            errors.append("KEY_ONLY_REQUIRES_NATIVE_ENV_POOL")
+        if self.max_total_requests is None:
+            if not self.native_key_only_mode:
+                errors.append("MAX_TOTAL_REQUESTS_NOT_CONFIGURED")
+        elif self.max_total_requests <= 0:
             errors.append("MAX_TOTAL_REQUESTS_NOT_CONFIGURED")
         if self.max_total_tokens is None or self.max_total_tokens <= 0:
             errors.append("MAX_TOTAL_TOKENS_NOT_CONFIGURED")
@@ -517,7 +523,7 @@ class QuotaGuard:
         tpm: int | None,
         rpd: int,
         daily_safety_margin: float = 0.1,
-        max_total_requests: int = 1000,
+        max_total_requests: int | None = 1000,
         max_total_tokens: int = 1_000_000,
         clock: Any | None = None,
     ) -> None:
@@ -527,7 +533,7 @@ class QuotaGuard:
         self.tpm = int(tpm) if tpm is not None and tpm > 0 else None
         self.rpd = int(rpd)
         self.effective_rpd = max(1, int(self.rpd * (1.0 - max(0.0, min(0.5, daily_safety_margin)))))
-        self.max_total_requests = int(max_total_requests)
+        self.max_total_requests = int(max_total_requests) if max_total_requests is not None else None
         self.max_total_tokens = int(max_total_tokens)
         self._clock = clock or time.monotonic
         self._lock = threading.Lock()
@@ -701,7 +707,8 @@ class QuotaGuard:
                     f"DAILY_QUOTA_EXHAUSTED: effective_rpd={self.effective_rpd} reached "
                     f"(used={self.daily_requests}, in_flight={len(self._in_flight)})"
                 )
-            if self.total_requests + len(self._in_flight) >= self.max_total_requests:
+            if (self.max_total_requests is not None
+                    and self.total_requests + len(self._in_flight) >= self.max_total_requests):
                 raise DailyQuotaExhaustedError(
                     f"CAMPAIGN_MAX_REQUESTS_REACHED:{self.max_total_requests}"
                 )
@@ -857,7 +864,7 @@ class AuthorizedGeminiLiveGateway:
             tpm=auth_context.quota_tpm,
             rpd=int(auth_context.quota_rpd or 1),
             daily_safety_margin=auth_context.daily_safety_margin,
-            max_total_requests=int(auth_context.max_total_requests or 1),
+            max_total_requests=auth_context.max_total_requests,
             max_total_tokens=int(auth_context.max_total_tokens or 1),
         )
         # Restore any previously recorded ledger usage on startup/resume (Section 12)
@@ -1213,7 +1220,9 @@ class AuthorizedGeminiLiveGateway:
         )
 
         res_id: str | None = None
-        for _ in range(5):
+        # Catalog operations can wait for one full shared RPM window. Model calls
+        # keep the shorter wait path under the investigation's own deadline.
+        for _ in range(14 if self.auth.native_key_only_mode and actual_kind == "listModels" else 5):
             try:
                 res_id, wait_ms = self.quota_guard.reserve(
                     request_kind=actual_kind,

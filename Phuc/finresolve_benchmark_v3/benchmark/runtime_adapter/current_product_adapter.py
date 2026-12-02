@@ -518,6 +518,7 @@ class CurrentProductRuntimeAdapter:
         self.gemini_env_path = gemini_env_path
         self.allow_unmapped_discovery = allow_unmapped_discovery
         self.allow_key_only = allow_key_only
+        self._key_only_catalog: dict[str, Any] | None = None
         self.runtime_audit = audit_current_finresolve_runtime()
         self._disposable_db: DisposablePostgresDB | None = None
 
@@ -669,7 +670,7 @@ class CurrentProductRuntimeAdapter:
         from fastapi.testclient import TestClient
 
         engine = get_engine()
-        disp_db.safe_truncate(engine)
+        disp_db.safe_truncate(engine, preserve_gateway=self.allow_key_only and self.provider_mode == "LIVE_FREE_ONLY")
 
         settings = get_settings()
         settings.adaptive_coordinator_enabled = True
@@ -1385,15 +1386,27 @@ class CurrentProductRuntimeAdapter:
                 from app.ai_core.gemini_env_pool import environment_keys, sync_projects
 
                 env_keys = environment_keys(os.environ)
-                if env_keys and (settings.env_gemini_projects or settings.gemini_gateway_discover_unmapped):
-                    native_sync_report = sync_projects(settings, env_keys, client=transport_client)
+                if env_keys and (
+                    settings.gemini_key_only_active
+                    or settings.env_gemini_projects
+                    or settings.gemini_gateway_discover_unmapped
+                ):
+                    native_sync_report = (
+                        self._key_only_catalog
+                        if settings.gemini_key_only_active and self._key_only_catalog is not None
+                        else sync_projects(settings, env_keys, client=transport_client)
+                    )
+                    if settings.gemini_key_only_active and native_sync_report.get("ready"):
+                        self._key_only_catalog = native_sync_report
                     native_route_status = (
                         "VERIFIED_NATIVE_ROUTE"
                         if native_sync_report.get("ready")
                         else f"NO_VERIFIED_ROUTE:{native_sync_report.get('reason', 'UNREADY')}"
                     )
                 else:
-                    native_route_status = "NO_VERIFIED_ROUTE:MISSING_ENV_PROJECT_MAPPING"
+                    native_route_status = ("NO_VERIFIED_ROUTE:KEY_ONLY_KEYS_MISSING"
+                                           if settings.gemini_key_only_active
+                                           else "NO_VERIFIED_ROUTE:MISSING_ENV_PROJECT_MAPPING")
             prod_adapter = (
                 model_adapter.DeterministicDemoAdapter()
                 if self.evaluation_arm == "V0"
