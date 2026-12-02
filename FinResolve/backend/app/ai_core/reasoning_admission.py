@@ -13,11 +13,11 @@ from sqlalchemy.orm import Session
 from app.ai_core.adaptive_objectives import Objective
 from app.ai_core.adaptive_obligations import Evaluation, select_frontier
 from app.ai_core.adaptive_tasks import CooperativeRead, InvestigationContract
-from app.ai_core.egcr_contracts import DiagnosticRead
 from app.ai_core.egcr_knowledge import Knowledge
 from app.ai_core.egcr_reasoning import (
     delivery_finding,
     diagnostic_capability,
+    discover_authorized_capabilities,
     discrimination,
     hypothesis_state,
     update_state,
@@ -341,23 +341,12 @@ def assess_resolution(
             )
         return decision(ResolutionMode.REVIEW, "RESIDUAL_CAPABILITY_UNAVAILABLE")
 
-    # Prompt 22.0 Phase 2 & 5: Generalized Evidence-Driven Reasoning Admission & Replanning.
-    # Triggered strictly by unresolved knowledge state + unexplored capabilities + budget,
-    # never on clear deterministic cases (NO_ACTION / action_ready) or task_id hints.
+    # Prompt 22.1 Phase 2: Dynamic Authorized Capability Discovery & Generalized Admission.
+    # Triggered strictly by unresolved knowledge state + dynamically discovered authorized
+    # capabilities + budget, never on deterministic fast-paths or benchmark hints.
     settings = get_settings()
     if settings.agent_generalized_reasoning_enabled and state["finance"] is not None:
-        diag_codes: tuple[DiagnosticRead, ...] = (
-            "INSPECT_DELIVERY_HISTORY",
-            "INSPECT_REFUND_EXPOSURE",
-        )
-        registered = {code: _read_node(code) for code in diag_codes}
-        unexplored = {
-            code: node
-            for code, node in registered.items()
-            if node.name not in seen
-            and node.tool not in knowledge.facts
-            and permits_shadow_read(ShadowRole(node.role), ShadowRead(node.tool))
-        }
+        unexplored = discover_authorized_capabilities(knowledge, seen)
         # Dispatch validated Gemini reasoning proposal if it requests an unexplored read.
         if state["requests"]:
             requested = tuple(
@@ -393,7 +382,9 @@ def assess_resolution(
             gen_tasks = [
                 (name, t) for name, t in children.items() if name.startswith("generalized_reason_r")
             ]
-            gen_rounds = len(gen_tasks)
+            # Exclude the currently dispatching task so B3 (max_rounds=1, replanning OFF)
+            # can execute its initial reasoning round without self-denying on revalidation.
+            completed_gen_rounds = sum(1 for name, _ in gen_tasks if name != dispatching)
             max_rounds = (
                 settings.agent_max_reasoning_rounds
                 if settings.agent_dynamic_replanning_enabled
@@ -409,9 +400,13 @@ def assess_resolution(
                 if name != dispatching
             }
             already_reasoned_this_state = state["digest"] in prior_digests
-            authorized = frozenset(unexplored.keys())
-            if model_available and gen_rounds < max_rounds and not already_reasoned_this_state:
-                round_idx = gen_rounds + 1 if not dispatching else gen_rounds
+            gen_authorized: frozenset[str] = frozenset(unexplored.keys())
+            if (
+                model_available
+                and completed_gen_rounds < max_rounds
+                and not already_reasoned_this_state
+            ):
+                round_idx = completed_gen_rounds + 1
                 node_name = dispatching or f"generalized_reason_r{round_idx}"
                 admission = digest(
                     (
@@ -421,7 +416,7 @@ def assess_resolution(
                         node_name,
                         contract.source_revision,
                         state["digest"],
-                        sorted(authorized),
+                        sorted(gen_authorized),
                     )
                 )
                 return decision(
@@ -439,8 +434,8 @@ def assess_resolution(
                             capability_version=1,
                         ),
                     ),
-                    choices=authorized,
-                    score=len(authorized),
+                    choices=gen_authorized,
+                    score=len(gen_authorized),
                 )
             if not model_available:
                 return decision(

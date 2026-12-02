@@ -92,6 +92,43 @@ def diagnostic_capability(code: str) -> Capability:
     return _CATALOG[code]
 
 
+def discover_authorized_capabilities(
+    knowledge: Knowledge,
+    seen_nodes: frozenset[str] | set[str],
+) -> dict[str, CooperativeRead]:
+    """Dynamically discover unexplored, authorized, relevant read capabilities.
+
+    Uses the existing EGCR `_CATALOG`, `build_default_agent_registry()`, and
+    `permits_shadow_read()` without hardcoding a fixed 2-tool list or leaking
+    benchmark metadata.
+    """
+    registry = build_default_agent_registry()
+    active_roles = {
+        defn.role.value
+        for defn in registry.list_definitions()
+        if defn.activation_state != AgentActivationState.DISABLED
+    }
+    discovered: dict[str, CooperativeRead] = {}
+    for code, cap in _CATALOG.items():
+        node = cap.task
+        if node.kind != "READ":
+            continue
+        if node.name in seen_nodes or node.tool in knowledge.facts:
+            continue
+        role_val = node.role.value if isinstance(node.role, ShadowRole) else str(node.role)
+        if active_roles and role_val not in active_roles and role_val != ShadowRole.LEAD.value:
+            continue
+        try:
+            shadow_role = ShadowRole(role_val)
+            shadow_tool = ShadowRead(node.tool)
+        except ValueError:
+            continue
+        if not permits_shadow_read(shadow_role, shadow_tool):
+            continue
+        discovered[code] = node
+    return discovered
+
+
 def diagnostic_target(code: str) -> str:
     return "payment" if code in {"CHECK_FINANCIAL_CONFLICT", "INSPECT_REFUND_EXPOSURE"} else "order"
 
