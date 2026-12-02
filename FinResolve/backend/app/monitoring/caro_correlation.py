@@ -124,6 +124,13 @@ BATCH_TOOL = "get_delivery_batch_receipt"
 EXACT_DETECTORS = frozenset({"D01", "D02", "D07"})
 
 
+class DeliveryBatchRead(ReadTaskSpec):
+    """Server-created task admitted only through an exact batch grant."""
+
+    allowed_tools = frozenset({BATCH_TOOL})
+    server_only = True
+
+
 def _batch_members(payload: dict[str, Any]) -> tuple[tuple[str, str, str | None], ...]:
     members = payload.get("members")
     code = payload.get("http_status")
@@ -327,7 +334,7 @@ def _consumer_receipt(
         return previous
     args = {"batch_id": scope.batch_id, "revision": scope.revision}
     graph = validate_read_task_graph(
-        [ReadTaskSpec(task_id="delivery-receipt", tool_name=BATCH_TOOL, args=args)],
+        [DeliveryBatchRead(task_id="delivery-receipt", tool_name=BATCH_TOOL, args=args)],
         source_system="COMMERCE_HTTP",
     )
 

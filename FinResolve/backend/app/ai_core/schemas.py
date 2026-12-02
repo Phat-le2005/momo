@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Any, Literal, TypeGuard
+from typing import Annotated, Any, ClassVar, Literal, TypeGuard
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -31,7 +31,6 @@ ALLOWED_READ_TOOLS: frozenset[str] = frozenset(
         "get_policy",
         "get_order_events",
         "get_operational_telemetry",
-        "get_delivery_batch_receipt",
         "get_incident_experience",
     }
 )
@@ -252,6 +251,8 @@ class TaskOutputRef(BaseModel):
 class ReadTaskSpec(BaseModel):
     """Single read-only task node inside a READ_TOOL_BATCH DAG."""
 
+    allowed_tools: ClassVar[frozenset[str]] = ALLOWED_READ_TOOLS
+    server_only: ClassVar[bool] = False
     model_config = ConfigDict(extra="forbid")
 
     task_id: str = Field(..., min_length=1, max_length=32)
@@ -269,10 +270,10 @@ class ReadTaskSpec(BaseModel):
             )
         if _URL_PATTERN.search(self.tool_name):
             raise ValueError("tool_name must not contain a URL")
-        if self.tool_name not in ALLOWED_READ_TOOLS:
+        if self.tool_name not in self.allowed_tools:
             raise ValueError(
                 f"Unauthorized or unknown read tool '{self.tool_name}' in READ_TOOL_BATCH. "
-                f"Allowed read tools: {sorted(ALLOWED_READ_TOOLS)}"
+                f"Allowed read tools: {sorted(self.allowed_tools)}"
             )
         _scan_dict_for_violations(self.args, path=f"task[{self.task_id}].args")
         _validate_arg_types(self.args)

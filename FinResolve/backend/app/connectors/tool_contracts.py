@@ -77,7 +77,6 @@ for _tool in ("get_payment_record", "find_payment_candidates"):
 
 
 COMMERCE_HTTP_READ_TOOL_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
-    "get_delivery_batch_receipt": _schema(("batch_id", "revision"), ("batch_id",)),
     "get_order": _schema(
         ("order_id", "customer_phone"),
         ("order_id", "customer_phone", "amount"),
@@ -109,10 +108,18 @@ def read_tool_input_schemas() -> dict[str, Any]:
     return deepcopy(READ_TOOL_INPUT_SCHEMAS)
 
 
-def read_tool_contracts_for_source(source_system: str = "SIMULATOR") -> dict[str, Any]:
+def read_tool_contracts_for_source(
+    source_system: str = "SIMULATOR", *, include_server_tools: bool = False
+) -> dict[str, Any]:
     norm = (source_system or "SIMULATOR").strip().upper()
     if norm == "COMMERCE_HTTP":
-        return deepcopy(COMMERCE_HTTP_READ_TOOL_INPUT_SCHEMAS)
+        contracts = deepcopy(COMMERCE_HTTP_READ_TOOL_INPUT_SCHEMAS)
+        if include_server_tools:
+            contracts["get_delivery_batch_receipt"] = {
+                **_schema(("batch_id", "revision")),
+                "anyOf": [{"required": ["batch_id", "revision"]}],
+            }
+        return contracts
     return deepcopy(READ_TOOL_INPUT_SCHEMAS)
 
 
@@ -121,6 +128,7 @@ def argument_errors(
     args: dict[str, Any],
     *,
     source_system: str = "SIMULATOR",
+    include_server_tools: bool = False,
 ) -> list[str]:
     if tool_name == "get_policy":
         try:
@@ -131,7 +139,9 @@ def argument_errors(
                 for issue in exc.errors(include_input=False, include_url=False)
             ]
         return []
-    contracts = read_tool_contracts_for_source(source_system)
+    contracts = read_tool_contracts_for_source(
+        source_system, include_server_tools=include_server_tools
+    )
     schema = contracts.get(tool_name)
     if schema is None:
         return [f"Unknown read tool: {tool_name}"]

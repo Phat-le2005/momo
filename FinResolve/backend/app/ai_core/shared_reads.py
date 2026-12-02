@@ -385,13 +385,18 @@ class SharedReadAdmission:
         guard: Callable[[str], None] | None,
         refresh_ticket: str | None = None,
     ) -> ToolResult:
-        if tool not in self._scope.grants or argument_errors(
-            tool, args, source_system=self._scope.source_system
+        if tool not in self._scope.grants:
+            raise PermissionError("SHARED_READ_NOT_GRANTED")
+        partition = self._scope.receipt_partition(tool, args)
+        if argument_errors(
+            tool,
+            args,
+            source_system=self._scope.source_system,
+            include_server_tools=partition is not None,
         ):
             raise PermissionError("SHARED_READ_NOT_GRANTED")
         deadline = min(deadline if deadline is not None else float("inf"), time.monotonic() + 30)
         self._check(deadline, guard)
-        partition = self._scope.receipt_partition(tool, args)
         request_id = uuid.uuid4().hex
         with Session(self._engine) as db, db.begin():
             subject, version = self._admit(db, tool, args, request_id)
