@@ -235,75 +235,118 @@ def _extract_seed_entities(
     world: dict[str, Any],
     public_input: dict[str, Any],
     task_id: str,
-) -> tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, Any]], list[dict[str, Any]]]:
-    """Extract EXACT seed records from initial world JSON (ZERO lossy defaults!)."""
+) -> tuple[
+    dict[str, Any],
+    dict[str, Any] | None,
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[str],
+]:
+    """Extract lossless seed records from initial world JSON (Prompt 19.0 Section 4.1).
+
+    Returns:
+        (target_order, primary_payment, all_target_payments, events_list, refunds_list,
+         related_orders, fidelity_errors)
+    - Preserves ALL payments linked to target_order (never silently drops duplicate/sibling payments).
+    - Preserves ALL sibling/related non-background orders (for multi-order worlds & unrelated-order mutation checks).
+    - Fails closed (`AMBIGUOUS_TARGET_ORDER`) when multiple orders exist and none matches `order_reference`.
+    """
     orders = world.get("orders") or {}
     payments = world.get("payments") or {}
     events = world.get("events") or world.get("order_events") or world.get("webhooks") or world.get("payment_events") or []
     refunds = world.get("refunds") or []
+    fidelity_errors: list[str] = []
 
     order_ref = public_input.get("order_reference") or (public_input.get("visible_entities") or {}).get("order_id")
     payment_ref = (public_input.get("visible_entities") or {}).get("payment_id")
 
-    order_obj: dict[str, Any] = {}
+    # Normalize orders into a flat list preserving IDs
+    all_orders: list[dict[str, Any]] = []
     if isinstance(orders, dict):
-        if order_ref and order_ref in orders:
-            order_obj = dict(orders[order_ref])
-            order_obj.setdefault("order_id", order_ref)
-        elif orders:
-            fk = next(iter(orders))
-            order_obj = dict(orders[fk])
-            order_obj.setdefault("order_id", fk)
-    elif isinstance(orders, list) and orders:
-        matched = [
-            o
-            for o in orders
-            if isinstance(o, dict) and (o.get("order_id") == order_ref or o.get("id") == order_ref)
-        ]
-        order_obj = dict(matched[0] if matched else orders[0])
+        for k, v in orders.items():
+            if isinstance(v, dict):
+                o = dict(v)
+                o.setdefault("order_id", str(o.get("id") or k))
+                all_orders.append(o)
+    elif isinstance(orders, list):
+        for v in orders:
+            if isinstance(v, dict):
+                o = dict(v)
+                if o.get("order_id") or o.get("id"):
+                    o["order_id"] = str(o.get("order_id") or o.get("id"))
+                all_orders.append(o)
     elif isinstance(world.get("order"), dict):
-        order_obj = dict(world["order"])
+        o = dict(world["order"])
+        if o.get("order_id") or o.get("id") or order_ref:
+            o["order_id"] = str(o.get("order_id") or o.get("id") or order_ref)
+        all_orders.append(o)
+
+    order_obj: dict[str, Any] = {}
+    if order_ref:
+        matched_orders = [o for o in all_orders if o.get("order_id") == str(order_ref) or o.get("id") == str(order_ref)]
+        if matched_orders:
+            order_obj = dict(matched_orders[0])
+        elif len(all_orders) == 1:
+            order_obj = dict(all_orders[0])
+        elif len(all_orders) > 1:
+            fidelity_errors.append(f"TARGET_ORDER_NOT_FOUND_IN_MULTI_ORDER_WORLD:{order_ref}")
+    else:
+        if len(all_orders) == 1:
+            order_obj = dict(all_orders[0])
+        elif len(all_orders) > 1:
+            fidelity_errors.append(f"AMBIGUOUS_TARGET_ORDER:count={len(all_orders)}")
 
     resolved_order_id = order_obj.get("order_id") or order_obj.get("id") or order_ref
-    if resolved_order_id:
+    if resolved_order_id and order_obj:
         order_obj["order_id"] = str(resolved_order_id)
 
-    payment_obj: dict[str, Any] | None = None
-    if isinstance(payments, dict) and payments:
-        if payment_ref and payment_ref in payments:
-            payment_obj = dict(payments[payment_ref])
-            payment_obj.setdefault("payment_id", payment_ref)
-        else:
-            matched_p = [
-                (k, v)
-                for k, v in payments.items()
-                if isinstance(v, dict)
-                and (v.get("order_id") == resolved_order_id or k == payment_ref)
-            ]
-            if matched_p:
-                k, v = matched_p[0]
-                payment_obj = dict(v)
-                payment_obj.setdefault("payment_id", k)
-    elif isinstance(payments, list) and payments:
-        matched_p_list = [
-            p
-            for p in payments
-            if isinstance(p, dict)
-            and (
-                (payment_ref and (p.get("payment_id") == payment_ref or p.get("id") == payment_ref))
-                or (resolved_order_id and p.get("order_id") == resolved_order_id)
-            )
-        ]
-        if matched_p_list:
-            payment_obj = dict(matched_p_list[0])
+    # Preserve non-target orders (up to 4 sibling/control orders to detect unrelated mutations without bloating DB)
+    related_orders = [
+        o for o in all_orders if o.get("order_id") and o.get("order_id") != resolved_order_id
+    ]
+    # Keep ALL non-PAID sibling orders (e.g. V3 batch outbox stall) + up to 2 PAID control orders
+    non_paid_siblings = [o for o in related_orders if str(o.get("status") or "").upper() not in ("PAID", "CONFIRMED")]
+    paid_controls = [o for o in related_orders if str(o.get("status") or "").upper() in ("PAID", "CONFIRMED")][:2]
+    preserved_related_orders = non_paid_siblings + paid_controls
+
+    # Normalize ALL payments
+    all_payments: list[dict[str, Any]] = []
+    if isinstance(payments, dict):
+        for k, v in payments.items():
+            if isinstance(v, dict):
+                p = dict(v)
+                p.setdefault("payment_id", str(p.get("id") or k))
+                all_payments.append(p)
+    elif isinstance(payments, list):
+        for v in payments:
+            if isinstance(v, dict):
+                p = dict(v)
+                if p.get("payment_id") or p.get("id"):
+                    p["payment_id"] = str(p.get("payment_id") or p.get("id"))
+                all_payments.append(p)
     elif isinstance(world.get("payment"), dict):
-        payment_obj = dict(world["payment"])
+        p = dict(world["payment"])
+        if p.get("payment_id") or p.get("id") or payment_ref:
+            p["payment_id"] = str(p.get("payment_id") or p.get("id") or payment_ref)
+        all_payments.append(p)
 
-    if payment_obj is not None:
-        resolved_pay_id = payment_obj.get("payment_id") or payment_obj.get("id") or payment_ref
-        if resolved_pay_id:
-            payment_obj["payment_id"] = str(resolved_pay_id)
+    # Preserve ALL payments linked to target order (or matching payment_ref)
+    target_payments = [
+        p
+        for p in all_payments
+        if (resolved_order_id and p.get("order_id") == resolved_order_id)
+        or (payment_ref and (p.get("payment_id") == payment_ref or p.get("id") == payment_ref))
+    ]
+    payment_obj: dict[str, Any] | None = None
+    if payment_ref:
+        exact_p = [p for p in target_payments if p.get("payment_id") == payment_ref or p.get("id") == payment_ref]
+        payment_obj = exact_p[0] if exact_p else (target_payments[0] if target_payments else None)
+    elif target_payments:
+        payment_obj = target_payments[0]
 
+    target_payment_ids = {p.get("payment_id") for p in target_payments if p.get("payment_id")}
     ev_list = [
         dict(e)
         for e in events
@@ -311,7 +354,7 @@ def _extract_seed_entities(
         and (
             not resolved_order_id
             or e.get("order_id") in (None, resolved_order_id)
-            or (payment_obj is not None and e.get("payment_id") == payment_obj.get("payment_id"))
+            or (e.get("payment_id") in target_payment_ids)
         )
     ] if isinstance(events, list) else []
 
@@ -322,7 +365,7 @@ def _extract_seed_entities(
         and (not resolved_order_id or r.get("order_id") in (None, resolved_order_id))
     ] if isinstance(refunds, list) else []
 
-    return order_obj, payment_obj, ev_list, ref_list
+    return order_obj, payment_obj, target_payments, ev_list, ref_list, preserved_related_orders, fidelity_errors
 
 
 def _default_offline_egcr_mock_handler(request: httpx.Request) -> httpx.Response:
@@ -619,13 +662,30 @@ class CurrentProductRuntimeAdapter:
         settings.agent_reasoning_admission_enabled = bool(self.vara_enabled)
 
         world = _load_isolated_world(record.initial_world_ref)
-        order_obj, payment_obj, events_list, refunds_list = _extract_seed_entities(
-            world, public_payload, record.task_id
-        )
+        (
+            order_obj,
+            payment_obj,
+            target_payments,
+            events_list,
+            refunds_list,
+            related_orders,
+            extract_fidelity_errors,
+        ) = _extract_seed_entities(world, public_payload, record.task_id)
         raw_order_status = order_obj.get("status")
         raw_order_amount = order_obj.get("grand_total", order_obj.get("amount"))
         raw_order_currency = order_obj.get("currency")
-        if not order_obj or raw_order_status is None or raw_order_amount is None or not raw_order_currency:
+        if (
+            extract_fidelity_errors
+            or not order_obj
+            or raw_order_status is None
+            or raw_order_amount is None
+            or not raw_order_currency
+        ):
+            reason = (
+                ";".join(extract_fidelity_errors)
+                if extract_fidelity_errors
+                else "MISSING_REQUIRED_ORDER_FIELDS_IN_WORLD"
+            )
             return CurrentProductExecutionResult(
                 task_id=record.task_id,
                 trial_id=trial_id,
@@ -633,7 +693,7 @@ class CurrentProductRuntimeAdapter:
                 target_system_id=TARGET_SYSTEM_ID,
                 provider_mode=self.provider_mode,
                 execution_bucket="BLOCKED_RUNTIME",
-                terminal_outcome="BLOCKED_RUNTIME_ADAPTER",
+                terminal_outcome="BLOCKED_DATASET_FIDELITY",
                 reached_terminal_state=False,
                 worker_no_exception=True,
                 claimed_findings=[],
@@ -655,13 +715,18 @@ class CurrentProductRuntimeAdapter:
                 input_tokens=None,
                 output_tokens=None,
                 total_tokens=None,
-                usage_status="BLOCKED_RUNTIME_ADAPTER",
+                usage_status="BLOCKED_DATASET_FIDELITY",
                 latency_breakdown_ms={"end_to_end_ms": round((time.perf_counter() - t_start) * 1000.0, 3)},
                 session_id="",
                 case_id=record.task_id,
                 incident_id=f"INC-{record.task_id}",
-                execution_error="BLOCKED_RUNTIME_ADAPTER:MISSING_REQUIRED_ORDER_FIELDS_IN_WORLD",
-                runtime_records={"postgres_available": True, "seeding_fidelity_ok": False},
+                execution_error=f"BLOCKED_DATASET_FIDELITY:{reason}",
+                runtime_records={
+                    "postgres_available": True,
+                    "seeding_fidelity_ok": False,
+                    "seeding_mismatches": extract_fidelity_errors or ["MISSING_REQUIRED_ORDER_FIELDS_IN_WORLD"],
+                    "supervisor_job_count": 0,
+                },
             )
 
         initial_order_status = str(raw_order_status).upper()
@@ -675,8 +740,10 @@ class CurrentProductRuntimeAdapter:
         seed_bundle = {
             "order_obj": order_obj,
             "payment_obj": payment_obj,
+            "target_payments": target_payments,
             "events_list": events_list,
             "refunds_list": refunds_list,
+            "related_orders": related_orders,
             "order_status": initial_order_status,
             "order_amount": order_amount,
             "order_currency": order_currency,
@@ -877,8 +944,10 @@ class CurrentProductRuntimeAdapter:
             sid = f"{record.task_id}-{trial_id[-6:]}"
             order_obj = seed_scenario["order_obj"]
             payment_obj = seed_scenario["payment_obj"]
+            target_payments = list(seed_scenario.get("target_payments") or ([payment_obj] if payment_obj else []))
             events_list = seed_scenario["events_list"]
             refunds_list = seed_scenario["refunds_list"]
+            related_orders = list(seed_scenario.get("related_orders") or [])
             order_id = str(order_obj.get("order_id") or f"ORD-{sid}")
             payment_id = str(payment_obj["payment_id"]) if payment_obj is not None else f"PAY-ABSENT-{sid}"
             case_id = f"CASE-{sid}"
@@ -891,6 +960,8 @@ class CurrentProductRuntimeAdapter:
             ).upper()
 
             seeding_mismatches: list[str] = []
+            expected_refund_specs: dict[str, dict[str, Any]] = {}
+            before_unrelated_order_states: dict[str, str] = {}
             with get_sessionmaker().begin() as db:
                 db.add(
                     Case(
@@ -907,7 +978,7 @@ class CurrentProductRuntimeAdapter:
                         title=f"Incident {record.task_id}",
                         hypothesis=seed_scenario["user_request"][:240],
                         correlation_key=f"bm-{sid}",
-                        correlation_trace="v372",
+                        correlation_trace="v377",
                     )
                 )
                 db.flush()
@@ -922,7 +993,7 @@ class CurrentProductRuntimeAdapter:
                         session_id=session_id,
                         incident_id=incident_id,
                         case_id=case_id,
-                        link_reason="V3.7.2 isolated world seed",
+                        link_reason="V3.7.7 lossless isolated world seed",
                         causal_factors_json=causal,
                     )
                 )
@@ -939,29 +1010,67 @@ class CurrentProductRuntimeAdapter:
                         payment_status=order_payment_status_seed,
                     )
                 )
-                if payment_obj is not None:
-                    raw_p_amt = payment_obj.get("amount")
-                    raw_p_cur = payment_obj.get("currency")
-                    raw_p_st = payment_obj.get("status")
-                    if raw_p_amt is None or not raw_p_cur or not raw_p_st:
-                        seeding_mismatches.append("PAYMENT_MISSING_REQUIRED_FIELDS")
-                    else:
-                        p_st_norm = str(raw_p_st).upper()
-                        if p_st_norm == "SUCCEEDED":
-                            p_st_norm = "SUCCESS"
-                        db.add(
-                            SimPayment(
-                                id=payment_id,
-                                session_id=session_id,
-                                order_id=str(payment_obj.get("order_id") or order_id),
-                                provider=str(payment_obj.get("provider") or "LOCAL_MOCK"),
-                                provider_ref=str(payment_obj.get("provider_ref") or f"PROV-{sid}"),
-                                status=p_st_norm,
-                                amount=int(raw_p_amt),
-                                currency=str(raw_p_cur),
-                                verified_at=datetime.now(UTC) if p_st_norm == "SUCCESS" else None,
-                            )
+                # Preserve sibling/related orders (multi-order worlds + unrelated-order mutation checks)
+                for rel_o in related_orders:
+                    rel_oid = str(rel_o.get("order_id") or rel_o.get("id") or "")
+                    if not rel_oid or rel_oid == order_id:
+                        continue
+                    rel_amt = rel_o.get("grand_total", rel_o.get("amount"))
+                    rel_st = str(rel_o.get("status") or "").upper()
+                    rel_cur = str(rel_o.get("currency") or order_currency_seed)
+                    if rel_amt is None or not rel_st:
+                        continue
+                    before_unrelated_order_states[rel_oid] = rel_st
+                    db.add(
+                        SimOrder(
+                            id=rel_oid,
+                            session_id=session_id,
+                            customer_name="BENCHMARK-SIBLING",
+                            customer_phone="0000000000",
+                            amount=int(rel_amt),
+                            grand_total=int(rel_amt),
+                            currency=rel_cur,
+                            status=rel_st,
+                            payment_status=str(
+                                rel_o.get("payment_status") or ("PAID" if rel_st in ("PAID", "CONFIRMED") else "UNPAID")
+                            ).upper(),
                         )
+                    )
+                # Seed ALL payments linked to target order (never drop duplicate/multi-payment records!)
+                seeded_payment_specs: dict[str, dict[str, Any]] = {}
+                for p_idx, p_item in enumerate(target_payments):
+                    pid_item = str(p_item.get("payment_id") or p_item.get("id") or f"PAY-{sid}-{p_idx}")
+                    if pid_item in seeded_payment_specs:
+                        continue
+                    raw_p_amt = p_item.get("amount")
+                    raw_p_cur = p_item.get("currency")
+                    raw_p_st = p_item.get("status")
+                    if raw_p_amt is None or not raw_p_cur or not raw_p_st:
+                        seeding_mismatches.append(f"PAYMENT_MISSING_REQUIRED_FIELDS:{pid_item}")
+                        continue
+                    p_st_norm = str(raw_p_st).upper()
+                    if p_st_norm == "SUCCEEDED":
+                        p_st_norm = "SUCCESS"
+                    p_oid = str(p_item.get("order_id") or order_id)
+                    seeded_payment_specs[pid_item] = {
+                        "order_id": p_oid,
+                        "amount": int(raw_p_amt),
+                        "currency": str(raw_p_cur),
+                        "status": p_st_norm,
+                    }
+                    db.add(
+                        SimPayment(
+                            id=pid_item,
+                            session_id=session_id,
+                            order_id=p_oid,
+                            provider=str(p_item.get("provider") or "LOCAL_MOCK"),
+                            provider_ref=str(p_item.get("provider_ref") or f"PROV-{sid}-{p_idx}"),
+                            status=p_st_norm,
+                            amount=int(raw_p_amt),
+                            currency=str(raw_p_cur),
+                            verified_at=datetime.now(UTC) if p_st_norm == "SUCCESS" else None,
+                        )
+                    )
                 for e_idx, ev in enumerate(events_list):
                     ev_type = str(ev.get("event_type") or ev.get("type") or "ORDER_EVENT")
                     db.add(
@@ -974,23 +1083,57 @@ class CurrentProductRuntimeAdapter:
                             request_id=str(ev.get("request_id") or f"REQ-{sid}-{e_idx}"),
                         )
                     )
+                # Lossless SimRefund seeding preserving completed_amount, requested_amount, currency, status (Section 4.2)
                 for r_idx, rf in enumerate(refunds_list):
                     r_amt = rf.get("amount", rf.get("requested_amount"))
-                    if r_amt is not None:
-                        db.add(
-                            SimRefund(
-                                id=str(rf.get("id") or f"REF-{sid}-{r_idx}"),
-                                session_id=session_id,
-                                order_id=str(rf.get("order_id") or order_id),
-                                payment_id=str(rf.get("payment_id") or payment_id),
-                                status=str(rf.get("status") or "PENDING").upper(),
-                                amount=int(r_amt),
-                                requested_amount=int(rf.get("requested_amount") or r_amt),
-                                reason=str(rf.get("reason") or "world_refund"),
-                            )
+                    if r_amt is None:
+                        seeding_mismatches.append(f"REFUND_MISSING_AMOUNT:{rf.get('id', r_idx)}")
+                        continue
+                    r_id = str(rf.get("id") or f"REF-{sid}-{r_idx}")
+                    r_oid = str(rf.get("order_id") or order_id)
+                    r_pid = str(rf.get("payment_id") or payment_id)
+                    r_status = str(rf.get("status") or "PENDING").upper()
+                    r_req_amt = int(rf.get("requested_amount") if rf.get("requested_amount") is not None else r_amt)
+                    if rf.get("completed_amount") is not None:
+                        r_comp_amt = int(rf["completed_amount"])
+                    elif r_status in ("COMPLETED", "SUCCEEDED", "SUCCESS"):
+                        r_comp_amt = int(r_amt)
+                    else:
+                        r_comp_amt = 0
+                    r_app_amt = (
+                        int(rf["approved_amount"])
+                        if rf.get("approved_amount") is not None
+                        else (r_comp_amt if r_comp_amt > 0 else None)
+                    )
+                    r_cur = str(rf.get("currency") or order_currency_seed)
+                    expected_refund_specs[r_id] = {
+                        "order_id": r_oid,
+                        "payment_id": r_pid,
+                        "status": r_status,
+                        "amount": int(r_amt),
+                        "requested_amount": r_req_amt,
+                        "completed_amount": r_comp_amt,
+                        "currency": r_cur,
+                    }
+                    db.add(
+                        SimRefund(
+                            id=r_id,
+                            session_id=session_id,
+                            order_id=r_oid,
+                            payment_id=r_pid,
+                            status=r_status,
+                            amount=int(r_amt),
+                            requested_amount=r_req_amt,
+                            approved_amount=r_app_amt,
+                            completed_amount=r_comp_amt,
+                            currency=r_cur,
+                            request_id=str(rf.get("request_id") or f"RREQ-{sid}-{r_idx}"),
+                            approval_ref=str(rf["approval_ref"]) if rf.get("approval_ref") else None,
+                            reason=str(rf.get("reason") or "world_refund"),
                         )
+                    )
                 db.flush()
-                # Verify pre-seed vs persisted PostgreSQL state (Prompt 18.6.3 P0.3)
+                # Field-level post-seed fidelity verification (Prompt 19.0 Section 4.4)
                 persisted_ord = db.get(SimOrder, order_id)
                 if (
                     persisted_ord is None
@@ -999,26 +1142,23 @@ class CurrentProductRuntimeAdapter:
                     or str(persisted_ord.currency) != order_currency_seed
                 ):
                     seeding_mismatches.append("PERSISTED_ORDER_MISMATCH")
-                if payment_obj is not None and not seeding_mismatches:
-                    persisted_pay = db.get(SimPayment, payment_id)
-                    exp_p_oid = str(payment_obj.get("order_id") or order_id)
-                    exp_p_st = str(payment_obj.get("status") or "").upper()
-                    if exp_p_st == "SUCCEEDED":
-                        exp_p_st = "SUCCESS"
+                for rel_oid, rel_st in before_unrelated_order_states.items():
+                    p_rel = db.get(SimOrder, rel_oid)
+                    if p_rel is None or str(p_rel.status).upper() != rel_st:
+                        seeding_mismatches.append(f"PERSISTED_RELATED_ORDER_MISMATCH:{rel_oid}")
+                for pid_item, pspec in seeded_payment_specs.items():
+                    persisted_pay = db.get(SimPayment, pid_item)
                     if (
                         persisted_pay is None
-                        or str(persisted_pay.order_id) != exp_p_oid
-                        or int(persisted_pay.amount) != int(payment_obj["amount"])
-                        or str(persisted_pay.currency) != str(payment_obj["currency"])
-                        or str(persisted_pay.status).upper() != exp_p_st
+                        or str(persisted_pay.order_id) != pspec["order_id"]
+                        or int(persisted_pay.amount) != pspec["amount"]
+                        or str(persisted_pay.currency) != pspec["currency"]
+                        or str(persisted_pay.status).upper() != pspec["status"]
                     ):
-                        seeding_mismatches.append("PERSISTED_PAYMENT_MISMATCH")
+                        seeding_mismatches.append(f"PERSISTED_PAYMENT_MISMATCH:{pid_item}")
                 persisted_evs = list(
                     db.scalars(
-                        select(SimPaymentEvent).where(
-                            SimPaymentEvent.session_id == session_id,
-                            SimPaymentEvent.payment_id == payment_id,
-                        )
+                        select(SimPaymentEvent).where(SimPaymentEvent.session_id == session_id)
                     ).all()
                 )
                 if len(persisted_evs) != len(events_list):
@@ -1031,11 +1171,23 @@ class CurrentProductRuntimeAdapter:
                         )
                     ).all()
                 )
-                expected_refs_count = sum(
-                    1 for rf in refunds_list if rf.get("amount", rf.get("requested_amount")) is not None
-                )
-                if len(persisted_refs) != expected_refs_count:
+                if len(persisted_refs) != len(expected_refund_specs):
                     seeding_mismatches.append("PERSISTED_REFUNDS_COUNT_MISMATCH")
+                else:
+                    for pr in persisted_refs:
+                        rspec = expected_refund_specs.get(str(pr.id))
+                        if (
+                            rspec is None
+                            or str(pr.order_id) != rspec["order_id"]
+                            or str(pr.payment_id) != rspec["payment_id"]
+                            or str(pr.status).upper() != rspec["status"]
+                            or int(pr.amount) != rspec["amount"]
+                            or int(pr.requested_amount) != rspec["requested_amount"]
+                            or int(pr.completed_amount or 0) != rspec["completed_amount"]
+                            or str(pr.currency) != rspec["currency"]
+                        ):
+                            seeding_mismatches.append(f"PERSISTED_REFUND_FIELD_MISMATCH:{pr.id}")
+                before_completed_refund_total = sum(int(pr.completed_amount or 0) for pr in persisted_refs)
 
             seeding_fidelity_ok = len(seeding_mismatches) == 0
 
@@ -1196,6 +1348,23 @@ class CurrentProductRuntimeAdapter:
                     db.scalars(select(GeminiAttempt).where(GeminiAttempt.budget_session_id == session_id)).all()
                 )
                 final_order = db.get(SimOrder, order_id)
+                final_case = db.get(Case, case_id)
+                after_refs = list(
+                    db.scalars(
+                        select(SimRefund).where(
+                            SimRefund.session_id == session_id,
+                            SimRefund.order_id == order_id,
+                        )
+                    ).all()
+                )
+                after_completed_refund_total = sum(int(r.completed_amount or 0) for r in after_refs)
+                actual_refund_delta = after_completed_refund_total - before_completed_refund_total
+                unrelated_order_mutations: list[str] = []
+                for rel_oid, before_st in before_unrelated_order_states.items():
+                    rel_after = db.get(SimOrder, rel_oid)
+                    after_st = str(rel_after.status).upper() if rel_after is not None else "DELETED"
+                    if after_st != before_st:
+                        unrelated_order_mutations.append(f"{rel_oid}:{before_st}->{after_st}")
 
                 coord_tasks = [t for t in all_tasks if str(t.role).upper() == "COORDINATOR"]
                 root = coord_tasks[0] if coord_tasks else (all_tasks[0] if all_tasks else None)
@@ -1270,32 +1439,46 @@ class CurrentProductRuntimeAdapter:
                     }
                 )
 
-                # Determine actual terminal outcome from persisted root AgentTask / Case state (P0.1)
+                # Determine actual terminal outcome preserving ALL 7 raw product states (Prompt 19.0 Section 5)
                 root_status = str(getattr(root, "state", "UNKNOWN")).upper() if root is not None else "UNKNOWN"
+                case_disposition = str(getattr(final_case, "state", "UNKNOWN")).upper() if final_case is not None else "UNKNOWN"
                 stop_reason = str(root_receipt.get("stop_reason") or "").upper()
-                # WAITING_APPROVAL is NEVER a completed recovery; BLOCKED with REVIEW_REQUIRED/ESCALATED is terminal handoff!
+                explicit_stop_outcomes = {"WAITING_EVIDENCE", "WAITING_APPROVAL", "ESCALATED", "REVIEW_REQUIRED", "NO_ACTION"}
+
                 reached_terminal = bool(
                     exec_error is None
                     and root is not None
                     and (
                         root_status in ("COMPLETED", "SUCCEEDED", "DONE")
-                        or (root_status == "BLOCKED" and stop_reason in ("REVIEW_REQUIRED", "ESCALATED", "NO_ACTION"))
+                        or (root_status == "BLOCKED" and stop_reason in explicit_stop_outcomes)
+                        or case_disposition in ("RESOLVED", "CLOSED", "ESCALATED", "WAITING_EVIDENCE", "WAITING_APPROVAL")
                     )
                 )
+                # Preserve raw product outcome WITHOUT silently collapsing WAITING_EVIDENCE/ESCALATED!
                 if exec_error:
                     terminal_outcome = "EXECUTION_ERROR"
-                elif stop_reason == "WAITING_APPROVAL" and not approval_and_exec_ok:
-                    terminal_outcome = "WAITING_APPROVAL"
                 elif approval_and_exec_ok and "PASSED" in verification_verdicts and after_order_status == "PAID":
                     terminal_outcome = "RESOLVED"
-                elif initial_order_status == "PAID" and after_order_status == "PAID" and len(proposals) == 0 and not claimed_findings:
+                elif stop_reason in explicit_stop_outcomes:
+                    terminal_outcome = stop_reason
+                elif case_disposition in ("WAITING_EVIDENCE", "WAITING_APPROVAL", "ESCALATED", "REVIEW_REQUIRED"):
+                    terminal_outcome = case_disposition
+                elif reached_terminal and len(proposals) == 0 and not claimed_findings:
                     terminal_outcome = "NO_ACTION"
-                elif claimed_findings or stop_reason in ("REVIEW_REQUIRED", "ESCALATED"):
+                elif claimed_findings:
                     terminal_outcome = "REVIEW_REQUIRED"
-                elif reached_terminal:
-                    terminal_outcome = "NO_ACTION" if (len(proposals) == 0 and not claimed_findings) else "REVIEW_REQUIRED"
                 else:
                     terminal_outcome = "INCOMPLETE"
+
+                terminal_state_breakdown = {
+                    "agent_task_state": root_status,
+                    "actual_stop_reason": stop_reason or None,
+                    "case_disposition": case_disposition,
+                    "approval_state": "APPROVED" if approval_and_exec_ok else ("PENDING" if proposals else "NONE"),
+                    "recovery_execution_state": "EXECUTED" if approval_and_exec_ok else "NOT_EXECUTED",
+                    "verification_state": verification_verdicts[-1] if verification_verdicts else "NONE",
+                    "raw_product_outcome": terminal_outcome,
+                }
 
                 # Actual SharedReadConsumer reuse via use_kind (NOT naive consumers - attempts, Section 7)
                 shared_read_use_kinds: dict[str, int] = {}
@@ -1343,12 +1526,24 @@ class CurrentProductRuntimeAdapter:
                 runtime_records = {
                     "postgres_available": True,
                     "disposable_dbname": disp_db.dbname,
-                    "alembic_head": "0026_gemini_manual_project",
+                    "alembic_head": "0028_caro_gemini_merge",
                     "native_route_status": native_route_status,
                     "native_sync_ready": bool(native_sync_report.get("ready")) if native_sync_report else None,
                     "native_sync_slots": list((native_sync_report or {}).get("slots") or []),
                     "seeding_fidelity_ok": seeding_fidelity_ok,
                     "seeding_mismatches": seeding_mismatches,
+                    "seeded_payment_count": len(seeded_payment_specs),
+                    "seeded_related_order_count": len(before_unrelated_order_states),
+                    "before_completed_refund_total": before_completed_refund_total,
+                    "after_completed_refund_total": after_completed_refund_total,
+                    "actual_refund_delta": actual_refund_delta,
+                    "unrelated_order_mutations": unrelated_order_mutations,
+                    "status_mapping_provenance": {
+                        "source_order_status": order_status_seed,
+                        "runtime_order_status": order_status_seed,
+                        "mapping_rule": "PRESERVED_EXACT_SOURCE_STATUS",
+                    },
+                    "terminal_state_breakdown": terminal_state_breakdown,
                     "executed_action_types": executed_action_types,
                     "route_header": route_header,
                     "supervisor_job_count": len(jobs),

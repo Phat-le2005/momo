@@ -150,7 +150,10 @@ def reconcile_orm_and_ledger_attempts(
                     break
 
         # If no explicit ID on ledger, find an exact field-level match (model + tokens + http_status + project)
+        # Prompt 19.0 Section 11: If multiple ledger entries share identical (model, tokens) without
+        # a correlation ID, mark AMBIGUOUS_CORRELATION_NO_ID instead of claiming certain MATCHED!
         if candidate_idx is None:
+            exact_candidates: list[int] = []
             for idx, e in enumerate(led_gens):
                 if idx in used_led_idx:
                     continue
@@ -174,8 +177,14 @@ def reconcile_orm_and_ledger_attempts(
                     and e_think == a_think
                     and e_http == a_http
                 ):
-                    candidate_idx = idx
-                    break
+                    exact_candidates.append(idx)
+            if len(exact_candidates) == 1:
+                candidate_idx = exact_candidates[0]
+            elif len(exact_candidates) > 1:
+                candidate_idx = exact_candidates[0]
+                discrepancies.append(
+                    f"AMBIGUOUS_CORRELATION_NO_ID:model={a_model},tokens={a_in}/{a_out},candidates={len(exact_candidates)}"
+                )
 
         if candidate_idx is None:
             discrepancies.append(f"UNMATCHED_ORM_ATTEMPT:model={a_model},project={a_proj},tokens={a_in}/{a_out}")

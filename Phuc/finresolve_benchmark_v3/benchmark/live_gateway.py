@@ -705,7 +705,8 @@ class QuotaGuard:
                 raise DailyQuotaExhaustedError(
                     f"CAMPAIGN_MAX_REQUESTS_REACHED:{self.max_total_requests}"
                 )
-            if self.total_tokens + estimated_tokens > self.max_total_tokens:
+            in_flight_tokens = sum(int(r.get("estimated_tokens") or 0) for r in self._in_flight.values())
+            if self.total_tokens + in_flight_tokens + estimated_tokens > self.max_total_tokens:
                 raise DailyQuotaExhaustedError(
                     f"CAMPAIGN_MAX_TOKENS_REACHED:{self.max_total_tokens}"
                 )
@@ -744,6 +745,9 @@ class QuotaGuard:
         input_tokens: int | None,
         output_tokens: int | None,
         usage_status: str,
+        thinking_tokens: int = 0,
+        project_id: str | None = None,
+        model_id: str | None = None,
     ) -> dict[str, Any]:
         """Finalize a reservation after response or failure. NEVER refunds UNKNOWN_USAGE."""
         with self._lock:
@@ -757,6 +761,8 @@ class QuotaGuard:
             self.total_requests += 1
             if request_kind == "countTokens":
                 self.count_token_requests += 1
+            elif request_kind in ("listModels", "catalog_discovery"):
+                self.discovery_requests += 1
             else:
                 self.generate_requests += 1
             if is_retry:
@@ -764,21 +770,34 @@ class QuotaGuard:
             if http_status is None or http_status >= 400:
                 self.failed_requests += 1
 
-            if usage_status == "UNKNOWN_USAGE" or input_tokens is None or output_tokens is None:
+            used_tok = 0
+            if request_kind in ("countTokens", "listModels", "catalog_discovery"):
+                # Non-generation requests NEVER count as generation tokens or inference cost!
+                used_tok = 0
+            elif usage_status == "UNKNOWN_USAGE" or input_tokens is None or output_tokens is None:
                 # Section 17: NEVER assume 0 tokens or refund reservation on UNKNOWN_USAGE!
                 self.unknown_usage_requests += 1
+                self.reserved_unknown_tokens += est_tok
+                self.total_tokens += est_tok
                 self._minute_tok_events.append((now, est_tok))
-            elif request_kind == "countTokens":
-                # P0.2: countTokens MUST NOT be counted as generation tokens or inference cost!
-                pass
+                used_tok = est_tok
             else:
                 in_t = max(0, int(input_tokens))
                 out_t = max(0, int(output_tokens))
+                think_t = max(0, int(thinking_tokens or 0))
+                used_tok = in_t + out_t + think_t
                 self.total_input_tokens += in_t
                 self.total_output_tokens += out_t
-                self.total_tokens += in_t + out_t
-                self._minute_tok_events.append((now, in_t + out_t))
+                self.total_thinking_tokens += think_t
+                self.total_tokens += used_tok
+                self._minute_tok_events.append((now, used_tok))
 
+            self._bump_project_model(
+                project_id or self.project_scope,
+                model_id or ("catalog_discovery" if request_kind in ("listModels", "catalog_discovery") else self.model_id),
+                requests=1,
+                tokens=used_tok,
+            )
             return self.snapshot_unlocked()
 
     def snapshot_unlocked(self) -> dict[str, Any]:
@@ -1328,6 +1347,9 @@ class AuthorizedGeminiLiveGateway:
             input_tokens=in_tok,
             output_tokens=out_tok,
             usage_status=usage_status,
+            thinking_tokens=thinking_tok,
+            project_id=project_id or self.auth.project_scope,
+            model_id=actual_model_id,
         )
         est_cost, _ = estimate_model_cost_usd(
             actual_model_id,
