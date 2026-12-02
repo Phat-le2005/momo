@@ -382,56 +382,231 @@ def _run_cohort(
 
 
 def _run_caro_jb_live(out_dir: Path) -> dict[str, Any]:
-    """EXP-06: Real live Gemini CARO J-B End-to-End Journey."""
+    """EXP-06: Real End-to-End CARO J-B Journey with Live Gemini Gateway.
+
+    Executes the full product CARO path:
+    Commerce Complaint -> CARO_CANDIDATES -> Supervisor Job -> investigate_candidates()
+    -> ManagedGeminiAdapter (Live Gemini) -> ComplaintDelta validation -> ReadTaskScheduler
+    -> Actual scoped commerce read tools -> CaseEvent evidence update -> Terminal outcome.
+    """
     if DEFAULT_GEMINI_ENV.exists():
-        load_gemini_only_env(DEFAULT_GEMINI_ENV)
+        load_gemini_only_env(
+            DEFAULT_GEMINI_ENV,
+            allow_unmapped_discovery=False,
+            allow_key_only=False,
+            overwrite=True,
+        )
     os.environ["DATABASE_URL"] = os.environ["FINRESOLVE_BENCHMARK_TEST_DATABASE_URL"]
     os.environ["TEST_DATABASE_URL"] = os.environ["FINRESOLVE_BENCHMARK_TEST_DATABASE_URL"]
     os.environ["APP_ENV"] = "test"
     os.environ["SOURCE_MODE"] = "MOCK"
     os.environ["GEMINI_GATEWAY_ENABLED"] = "true"
+    os.environ["GEMINI_GATEWAY_ENV_POOL"] = "true"
+    os.environ["GEMINI_GATEWAY_DATA_CLASS"] = "SYNTHETIC"
     os.environ["MODEL_MODE"] = "LLM_API"
+    os.environ["AGENT_COMMERCE_ADAPTIVE_ENABLED"] = "true"
+    os.environ["AGENT_EGCR_ENABLED"] = "true"
+    os.environ["AGENT_REASONING_ADMISSION_ENABLED"] = "true"
+    os.environ["AGENT_SPECIALIST_B1_ENABLED"] = "true"
+    os.environ["COMMERCE_SERVICE_KEY"] = "local-caro-live-fixture"
     from app.core.config import get_settings
 
     get_settings.cache_clear()
     t0 = time.perf_counter()
     status = "NOT_RUN"
+    error_class = "NONE"
     detail = ""
     model_used = ""
-    tokens = 0
+    tokens: int | None = None
+    executed_tools: list[str] = []
+    evidence_events: list[str] = []
+    terminal_outcome = "UNKNOWN"
     try:
+        from uuid import uuid4
+
+        import httpx
+        from sqlalchemy import select
+
         from app.ai_core.gemini_env_pool import sync_if_due
-        from app.ai_core.gemini_gateway import GeminiGateway
-        from app.ai_core.gemini_types import GeminiTask
+        from app.ai_core.gemini_types import GatewayError
+        from app.db.session import get_sessionmaker
+        from app.models import (
+            AnomalyObservation,
+            Case,
+            CaseEvent,
+            CommerceSourceBinding,
+            DemoSession,
+            GeminiAttempt,
+        )
+        from app.supervisor.service import (
+            enqueue_case_investigation_job,
+            process_next_supervisor_job,
+        )
 
         settings = get_settings()
         sync_if_due(settings)
-        gw = GeminiGateway(settings)
-        prompt = (
-            "Ambiguous customer complaint: 'I was charged 250000 VND for order ORD-CARO-JB-01 "
-            "but the store says unpaid and no delivery arrived.' "
-            "Return compact JSON with keys: facet (PAYMENT|FULFILLMENT|AMBIGUOUS), "
-            "diagnostic_tools (list of authorized read tools), hypothesis (string)."
-        )
-        res = gw.run(
-            GeminiTask.STRUCTURED,
-            1,
-            "You are FinResolve CARO complaint triage. Output strict JSON only.",
-            prompt,
-        )
-        status = "LIVE_PASS"
-        model_used = res.model
-        tokens = int(res.usage.total or 0)
-        detail = f"Live Gemini CARO J-B response received (attempts={res.attempts}, model={res.model}, tokens={tokens})"
-    except Exception as exc:
+        sid = f"SESS-CARO-JB-{uuid4().hex[:10]}"
+        complaint = f"CMP-JB-{uuid4().hex[:8].upper()}"
+        revision = datetime.now(UTC).isoformat()
+        case_id = f"CASE-CARO-JB-{uuid4().hex[:8]}"
+        binding_id = f"BIND-CARO-{uuid4().hex[:8]}"
+        candidates = [
+            {"order_id": "ORD-CARO-1", "payment_id": "PAY-CARO-1"},
+            {"order_id": "ORD-CARO-2", "payment_id": "PAY-CARO-2"},
+        ]
+
+        with get_sessionmaker().begin() as db:
+            db.add(
+                DemoSession(
+                    id=sid,
+                    token_hash=hashlib.sha256(sid.encode("utf-8")).hexdigest(),
+                    max_cases=10,
+                )
+            )
+            db.flush()
+            binding = CommerceSourceBinding(
+                id=binding_id,
+                session_id=sid,
+                merchant_id="MERCHANT_FINSHOP_01",
+                commerce_session_id="CSESS_FINSHOP_DEFAULT_01",
+                base_url="http://commerce-api:8100",
+            )
+            db.add(binding)
+            db.add(
+                Case(
+                    id=case_id,
+                    session_id=sid,
+                    source_system="COMMERCE_HTTP",
+                    source_binding_id=binding.id,
+                    goal="Ambiguous customer complaint: charged but no delivery or refund confirmed.",
+                )
+            )
+            db.flush()
+            db.add(
+                AnomalyObservation(
+                    id=f"OBS-CARO-{uuid4().hex[:8]}",
+                    session_id=sid,
+                    world_epoch=1,
+                    source_binding_id=binding.id,
+                    merchant_id=binding.merchant_id,
+                    detector_code="CARO_CANDIDATES",
+                    anomaly_type="COMMERCE_COMPLAINT_CANDIDATES",
+                    severity="MEDIUM",
+                    fingerprint=f"CARO-AMBIGUOUS:{complaint}:{revision}",
+                    linked_case_id=case_id,
+                    rationale="Ambiguous commerce complaint candidates",
+                    affected_entities_json={"complaint_candidate_scope": complaint},
+                )
+            )
+            enqueue_case_investigation_job(
+                db,
+                session_id=sid,
+                case_id=case_id,
+                payload_extra={"caro_complaint": complaint},
+            )
+
+        def commerce_handler(req: httpx.Request) -> httpx.Response:
+            path = req.url.path
+            if path.endswith("/investigation-candidates"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "complaint_id": complaint,
+                        "identity": "AMBIGUOUS",
+                        "coverage": "COMPLETE",
+                        "revision": revision,
+                        "candidates": candidates,
+                    },
+                )
+            executed_tools.append(path)
+            if "/orders/" in path:
+                oid = path.rsplit("/", 1)[-1]
+                return httpx.Response(
+                    200,
+                    json={
+                        "order_id": oid,
+                        "status": "PAID" if oid == "ORD-CARO-1" else "PENDING",
+                        "payment_status": "PAID" if oid == "ORD-CARO-1" else "UNPAID",
+                        "grand_total": 250000,
+                        "currency": "VND",
+                        "merchant_id": "MERCHANT_FINSHOP_01",
+                        "session_id": "CSESS_FINSHOP_DEFAULT_01",
+                        "world_epoch": 1,
+                    },
+                )
+            if "/refunds" in path:
+                return httpx.Response(
+                    200,
+                    json={
+                        "payment_id": path.split("/")[-2],
+                        "refunds": [],
+                        "coverage": "COMPLETE",
+                        "merchant_id": "MERCHANT_FINSHOP_01",
+                        "session_id": "CSESS_FINSHOP_DEFAULT_01",
+                        "world_epoch": 1,
+                    },
+                )
+            return httpx.Response(404, json={"error": "not_found"})
+
+        transport = httpx.MockTransport(commerce_handler)
+        process_next_supervisor_job(session_id=sid, commerce_transport=transport)
+
+        with get_sessionmaker()() as db:
+            final_case = db.get(Case, case_id)
+            terminal_outcome = str(final_case.state) if final_case else "UNKNOWN"
+            ev_rows = list(
+                db.scalars(select(CaseEvent).where(CaseEvent.case_id == case_id)).all()
+            )
+            evidence_events = [str(e.type) for e in ev_rows]
+            attempts = list(
+                db.scalars(
+                    select(GeminiAttempt).where(
+                        GeminiAttempt.budget_session_id == sid,
+                        GeminiAttempt.kind == "GENERATE",
+                    )
+                ).all()
+            )
+            if attempts:
+                model_used = "|".join(sorted({str(a.model) for a in attempts if a.model}))
+                known_t = [int(a.total_tokens) for a in attempts if a.total_tokens is not None]
+                tokens = sum(known_t) if known_t else None
+                succeeded = any(a.status == "SUCCEEDED" for a in attempts)
+            else:
+                succeeded = False
+
+        if succeeded and executed_tools:
+            status = "CARO_E2E_LIVE_PASS"
+            detail = (
+                f"Full CARO J-B E2E passed: model={model_used}, tools={executed_tools}, "
+                f"events={evidence_events}, terminal={terminal_outcome}"
+            )
+        elif succeeded and not executed_tools:
+            status = "INCOMPLETE_JOURNEY"
+            error_class = "VALIDATION_OR_NO_TOOLS"
+            detail = f"Gemini responded ({model_used}) but 0 scoped read tools executed (events={evidence_events})"
+        else:
+            status = "PROVIDER_ERROR"
+            error_class = "PROVIDER_ERROR"
+            detail = f"No succeeded GeminiAttempt recorded (attempts={len(attempts)}, events={evidence_events})"
+    except GatewayError as exc:
         status = "PROVIDER_ERROR"
+        error_class = exc.code
+        detail = f"GatewayError({exc.code}, status={exc.status})"
+    except Exception as exc:
+        status = "RUNNER_ERROR"
+        error_class = type(exc).__name__
         detail = f"{type(exc).__name__}: {exc}"
+
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
     caro_res = {
-        "journey": "CARO_J_B_AMBIGUOUS_COMPLAINT_LIVE",
+        "journey": "CARO_J_B_AMBIGUOUS_COMPLAINT_E2E_LIVE",
         "status": status,
+        "error_class": error_class,
         "model": model_used or "NONE",
-        "total_tokens": tokens,
+        "total_tokens": "" if tokens is None else tokens,
+        "executed_tools": "|".join(executed_tools),
+        "evidence_events": "|".join(evidence_events),
+        "terminal_outcome": terminal_outcome,
         "latency_ms": elapsed_ms,
         "detail": detail,
         "generated_utc": datetime.now(UTC).isoformat(),
