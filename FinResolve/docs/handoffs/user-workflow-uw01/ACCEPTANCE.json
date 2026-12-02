@@ -1,0 +1,720 @@
+{
+  "task_id": "UW01",
+  "decision": "UW01_DEV_READY",
+  "scope": "Isolated LOCAL_MOCK user workflow; controlled provider HTTP fixtures; no core/benchmark changes; no deployment",
+  "audit_base_sha": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+  "actual_base_sha": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+  "candidate_branch": "feat/user-workflow-completion-uw01",
+  "implementation_sha": "022576732aa46baee8ebfad9e2a20aeed8f4e8c2",
+  "branch_overlap_review": {
+    "initial": {
+      "fix/benchmark-v377-integrity": {
+        "head": "473db9bbc6997952f3fb5831ced28c6efaf9d842",
+        "overlapping_paths": []
+      },
+      "research/finresolve-final-benchmark-fast-track": {
+        "head": "b8d5fea2b188e44d280e63eba097b5ea25ef3bf4",
+        "overlapping_paths": []
+      },
+      "fix/finresolve-final-business-resolution": {
+        "head": "6233eba22a3322894474605fcfc8456943fa032f",
+        "overlapping_paths": []
+      },
+      "integration/prompt21-team-testing": {
+        "head": "fe2f4b4c38e540292e305faa539bfba3fec0d910",
+        "overlapping_paths": []
+      },
+      "work/finresolve-reliability-evaluation": {
+        "head": "19278960a57876bc8f98d1720d706187d88698d8",
+        "overlapping_paths": []
+      }
+    },
+    "final": {
+      "fix/benchmark-v377-integrity": {
+        "head": "473db9bbc6997952f3fb5831ced28c6efaf9d842",
+        "overlapping_paths": []
+      },
+      "research/finresolve-final-benchmark-fast-track": {
+        "head": "b8d5fea2b188e44d280e63eba097b5ea25ef3bf4",
+        "overlapping_paths": []
+      },
+      "fix/finresolve-final-business-resolution": {
+        "head": "6233eba22a3322894474605fcfc8456943fa032f",
+        "overlapping_paths": []
+      },
+      "integration/prompt21-team-testing": {
+        "head": "fe2f4b4c38e540292e305faa539bfba3fec0d910",
+        "overlapping_paths": []
+      },
+      "work/finresolve-reliability-evaluation": {
+        "head": "19278960a57876bc8f98d1720d706187d88698d8",
+        "overlapping_paths": []
+      }
+    },
+    "changed_files": [
+      "FinResolve/frontend/src/app/experience/approvals/page.tsx",
+      "FinResolve/frontend/src/app/experience/business/caro/page.tsx",
+      "FinResolve/frontend/src/app/experience/incidents/[incidentId]/page.tsx",
+      "FinResolve/frontend/src/components/CasesWorkspace.tsx",
+      "FinResolve/frontend/src/lib/api.ts",
+      "FinResolve/frontend/src/lib/demo-session.ts",
+      "FinResolve/frontend/src/lib/useDemoSession.ts",
+      "FinResolve/infra/user_workflow_acceptance.py",
+      "FinResolve/infra/user_workflow_browser.cjs",
+      "MiniStore/backend/app/api/storefront.py",
+      "MiniStore/backend/app/schemas/commerce.py",
+      "MiniStore/backend/app/services/checkout.py",
+      "MiniStore/backend/tests/test_user_workflow.py",
+      "MiniStore/frontend/src/app/cart/page.tsx",
+      "MiniStore/frontend/src/app/checkout/page.tsx",
+      "MiniStore/frontend/src/app/live/page.tsx",
+      "MiniStore/frontend/src/app/merchant/page.tsx",
+      "MiniStore/frontend/src/app/orders/page.tsx",
+      "MiniStore/frontend/src/app/page.tsx",
+      "MiniStore/frontend/src/app/payment/[provider]/return/page.tsx",
+      "MiniStore/frontend/src/app/payment/vnpay/return/page.tsx",
+      "MiniStore/frontend/src/app/products/[id]/page.tsx",
+      "MiniStore/frontend/src/app/profile/page.tsx",
+      "MiniStore/frontend/src/lib/commerce-api.ts",
+      "MiniStore/frontend/src/lib/commerce-utils.test.mts",
+      "MiniStore/frontend/src/lib/commerce-utils.ts",
+      "MiniStore/frontend/src/lib/user-workflow.test.mts",
+      "MiniStore/frontend/src/lib/user-workflow.ts"
+    ],
+    "denylist_unchanged": true
+  },
+  "gates": [
+    {
+      "id": "U01",
+      "name": "Session and identity",
+      "status": "PASS",
+      "evidence": [
+        "J01",
+        "test browser request single-flight and HTTP 503"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "U02",
+      "name": "Cart, LIVE, checkout and payment",
+      "status": "PASS",
+      "evidence": [
+        "J02",
+        "J03",
+        "J04",
+        "MiniStore checkout regression with PostgreSQL"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "U03",
+      "name": "Order details, complaint and refund request",
+      "status": "PASS",
+      "evidence": [
+        "J05",
+        "SUPPORT_UNKNOWN",
+        "owned order and refund request read-back"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "U04",
+      "name": "Merchant Center workflows",
+      "status": "PASS",
+      "evidence": [
+        "J05",
+        "J06",
+        "same fulfillment HTTP 503 scenario on baseline and candidate"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "U05",
+      "name": "FinResolve Experience handoff and scope",
+      "status": "PASS",
+      "evidence": [
+        "J07",
+        "J08",
+        "mock approval with worker and independent verification",
+        "CARO-off 404",
+        "stale browser response after world reset",
+        "existing Approvals heading and scoped refresh"
+      ],
+      "blocker": null
+    },
+    {
+      "id": "U06",
+      "name": "Integrated acceptance and handoff",
+      "status": "PASS",
+      "evidence": [
+        "J01–J08",
+        "two PostgreSQL databases per Compose lane",
+        "exact implementation SHA CI and Runtime Acceptance"
+      ],
+      "blocker": null
+    }
+  ],
+  "journeys": [
+    {
+      "id": "J01",
+      "name": "Session recovery",
+      "status": "PASS",
+      "fixture_ref": "FinResolve/infra/user_workflow_browser.cjs",
+      "browser_evidence": [
+        {
+          "transientGuestPosts": 0,
+          "newGuestPosts": 1,
+          "cart": "CART-95B613AC23",
+          "order": "ORD-60B87EB28D",
+          "sameCustomer": true,
+          "foreignOrderStatus": 404,
+          "staleCartHidden": true
+        }
+      ],
+      "http_db_evidence": [
+        "Scoped HTTP assertions in the browser harness"
+      ],
+      "observed": {
+        "transientGuestPosts": 0,
+        "newGuestPosts": 1,
+        "cart": "CART-95B613AC23",
+        "order": "ORD-60B87EB28D",
+        "sameCustomer": true,
+        "foreignOrderStatus": 404,
+        "staleCartHidden": true
+      },
+      "blocker": null
+    },
+    {
+      "id": "J02",
+      "name": "Cart checkout replay",
+      "status": "PASS",
+      "fixture_ref": "FinResolve/infra/user_workflow_browser.cjs",
+      "browser_evidence": [
+        {
+          "order": "ORD-9877FF6F67",
+          "payment": "PAY-5661A68B55",
+          "orders": 1,
+          "postDispatches": 1,
+          "amount": 950000,
+          "voucherDiscount": 30000,
+          "sameOrderOnLookup": true
+        }
+      ],
+      "http_db_evidence": [
+        {
+          "live": null,
+          "orders_in_intent": 1,
+          "outbox": {
+            "INVENTORY_RESERVED": 1,
+            "ORDER_CREATED": 1,
+            "PAYMENT_INITIATED": 1
+          },
+          "payments": 1,
+          "reservation_rows": 1,
+          "reserved_quantity": 2,
+          "voucher_redemptions": 1
+        }
+      ],
+      "observed": {
+        "order": "ORD-9877FF6F67",
+        "payment": "PAY-5661A68B55",
+        "orders": 1,
+        "postDispatches": 1,
+        "amount": 950000,
+        "voucherDiscount": 30000,
+        "sameOrderOnLookup": true
+      },
+      "blocker": null
+    },
+    {
+      "id": "J03",
+      "name": "LIVE/direct and price drift",
+      "status": "PASS",
+      "fixture_ref": "FinResolve/infra/user_workflow_browser.cjs",
+      "browser_evidence": [
+        {
+          "order": "ORD-656C71A371",
+          "payment": "PAY-8A46468F93",
+          "orders": 1,
+          "live": "LIVE_FINSHOP_01",
+          "cartUnchanged": true,
+          "staleQuoteRejected": true,
+          "oldTotal": 399000,
+          "newTotal": 394000
+        }
+      ],
+      "http_db_evidence": [
+        {
+          "live": "LIVE_FINSHOP_01",
+          "orders_in_intent": 1,
+          "outbox": {
+            "INVENTORY_RESERVED": 1,
+            "ORDER_CREATED": 1,
+            "PAYMENT_INITIATED": 1
+          },
+          "payments": 1,
+          "reservation_rows": 1,
+          "reserved_quantity": 1,
+          "voucher_redemptions": 0
+        }
+      ],
+      "observed": {
+        "order": "ORD-656C71A371",
+        "payment": "PAY-8A46468F93",
+        "orders": 1,
+        "live": "LIVE_FINSHOP_01",
+        "cartUnchanged": true,
+        "staleQuoteRejected": true,
+        "oldTotal": 399000,
+        "newTotal": 394000
+      },
+      "blocker": null
+    },
+    {
+      "id": "J04",
+      "name": "Payment state and return",
+      "status": "PASS",
+      "fixture_ref": "FinResolve/infra/user_workflow_browser.cjs",
+      "browser_evidence": [
+        {
+          "sourceUnknown": "ORD-2A60CFC9FD",
+          "sourceUnsynced": "ORD-4AFA493C2D",
+          "actualStates": 5,
+          "wrongOrderHadNoCheckout": true,
+          "hostedMockPolls": 2,
+          "hostedMockResumes": 1
+        }
+      ],
+      "http_db_evidence": [
+        "Scoped HTTP assertions in the browser harness"
+      ],
+      "observed": {
+        "sourceUnknown": "ORD-2A60CFC9FD",
+        "sourceUnsynced": "ORD-4AFA493C2D",
+        "actualStates": 5,
+        "wrongOrderHadNoCheckout": true,
+        "hostedMockPolls": 2,
+        "hostedMockResumes": 1
+      },
+      "blocker": null
+    },
+    {
+      "id": "J05",
+      "name": "Customer support and merchant response",
+      "status": "PASS",
+      "fixture_ref": "FinResolve/infra/user_workflow_browser.cjs",
+      "browser_evidence": [
+        {
+          "order": "ORD-9BD465EED7",
+          "complaint": "CMP-D1DAE8A653",
+          "refund": "RREQ-C138A9C5E6",
+          "complaintCount": 2,
+          "refundCount": 1,
+          "exactSupplement": true,
+          "customerReadback": true,
+          "actualRefundVnd": 0,
+          "response_loss": {
+            "journey": "SUPPORT_UNKNOWN",
+            "status": "PASS",
+            "complaint": "CMP-823528CF91",
+            "businessPosts": 1,
+            "automaticRetries": 0
+          }
+        }
+      ],
+      "http_db_evidence": [
+        {
+          "complaint_evidence": "CLAIM",
+          "merchant_response_saved": true,
+          "refund_status": "REJECTED",
+          "refund_transactions": 0
+        }
+      ],
+      "observed": {
+        "order": "ORD-9BD465EED7",
+        "complaint": "CMP-D1DAE8A653",
+        "refund": "RREQ-C138A9C5E6",
+        "complaintCount": 2,
+        "refundCount": 1,
+        "exactSupplement": true,
+        "customerReadback": true,
+        "actualRefundVnd": 0,
+        "response_loss": {
+          "journey": "SUPPORT_UNKNOWN",
+          "status": "PASS",
+          "complaint": "CMP-823528CF91",
+          "businessPosts": 1,
+          "automaticRetries": 0
+        }
+      },
+      "blocker": null
+    },
+    {
+      "id": "J06",
+      "name": "Merchant robustness",
+      "status": "PASS",
+      "fixture_ref": "FinResolve/infra/user_workflow_browser.cjs",
+      "browser_evidence": [
+        {
+          "order": "ORD-75B9500758",
+          "writes": 1,
+          "postWriteReads": [
+            "/api/v1/merchant/orders",
+            "/api/v1/merchant/overview"
+          ],
+          "wrongQueryOverwrote": false,
+          "payment503KeptSession": true,
+          "sourceOrderStatus": "PROCESSING"
+        }
+      ],
+      "http_db_evidence": [
+        "Scoped HTTP assertions in the browser harness"
+      ],
+      "observed": {
+        "order": "ORD-75B9500758",
+        "writes": 1,
+        "postWriteReads": [
+          "/api/v1/merchant/orders",
+          "/api/v1/merchant/overview"
+        ],
+        "wrongQueryOverwrote": false,
+        "payment503KeptSession": true,
+        "sourceOrderStatus": "PROCESSING"
+      },
+      "blocker": null
+    },
+    {
+      "id": "J07",
+      "name": "FinResolve verified workflow",
+      "status": "PASS",
+      "fixture_ref": "FinResolve/infra/user_workflow_browser.cjs",
+      "browser_evidence": [
+        {
+          "case": "CASE-MON-F9F9716A1A",
+          "anomaly": "ANOM-54AFA89B29",
+          "execution": "RCMD-A2D7776338",
+          "order": "ORD-7F691A4E5B",
+          "world": 1,
+          "openedThroughBusiness": false,
+          "sourceOrderStatus": "CONFIRMED",
+          "customerReadback": true,
+          "separateMockApproval": {
+            "proposal": "PROP-0C7BA57649",
+            "executions": 1,
+            "verification": "VERIFIED",
+            "providerCalls": 0
+          },
+          "business_history_navigation": {
+            "journey": "J07_HISTORY",
+            "status": "PASS",
+            "order": "ORD-7F691A4E5B",
+            "incident": "ANOM-54AFA89B29",
+            "case": "CASE-MON-F9F9716A1A",
+            "openedThroughBusiness": true,
+            "correctScope": true
+          }
+        }
+      ],
+      "http_db_evidence": [
+        {
+          "case": "CASE-MON-F9F9716A1A",
+          "verified_command": "RCMD-A2D7776338"
+        }
+      ],
+      "observed": {
+        "case": "CASE-MON-F9F9716A1A",
+        "anomaly": "ANOM-54AFA89B29",
+        "execution": "RCMD-A2D7776338",
+        "order": "ORD-7F691A4E5B",
+        "world": 1,
+        "openedThroughBusiness": false,
+        "sourceOrderStatus": "CONFIRMED",
+        "customerReadback": true,
+        "separateMockApproval": {
+          "proposal": "PROP-0C7BA57649",
+          "executions": 1,
+          "verification": "VERIFIED",
+          "providerCalls": 0
+        },
+        "business_history_navigation": {
+          "journey": "J07_HISTORY",
+          "status": "PASS",
+          "order": "ORD-7F691A4E5B",
+          "incident": "ANOM-54AFA89B29",
+          "case": "CASE-MON-F9F9716A1A",
+          "openedThroughBusiness": true,
+          "correctScope": true
+        }
+      },
+      "blocker": null
+    },
+    {
+      "id": "J08",
+      "name": "Negative, work and scope",
+      "status": "PASS",
+      "fixture_ref": "FinResolve/infra/user_workflow_browser.cjs",
+      "browser_evidence": [
+        {
+          "work": "335631b156190bf8dfc3ff4478431cb71713f0d8238c5fa324a5dfafc3cc719e",
+          "staleRejected": true,
+          "state": "ACKNOWLEDGED",
+          "previewForbidden": true,
+          "foreignCaseChecked": true,
+          "missingCaseDidNotFallBack": true,
+          "caro_off": {
+            "profile": "CARO_OFF",
+            "http": 404,
+            "visibleDisabled": true,
+            "writeButtons": 0
+          },
+          "world_reset": {
+            "beforeEpoch": 1,
+            "afterEpoch": 2,
+            "oldRequestCaptured": true,
+            "oldItemHidden": true
+          },
+          "incomplete_statement": {
+            "journey": "J08_REVIEW",
+            "status": "PASS",
+            "comparison": "UNKNOWN",
+            "workState": "OPEN",
+            "workKind": "FINANCE_REVIEW",
+            "work": "8ffbf80400264b0deb0703f617ca8dffff863fc6771081b9d831d70033b968f0",
+            "batch": "UW01-UNKNOWN-6fa357f0",
+            "statement": "UW01-UNKNOWN-6fa357f0-DOCUMENT",
+            "unresolvedInBrowser": true
+          }
+        }
+      ],
+      "http_db_evidence": [
+        {
+          "state": "ACKNOWLEDGED",
+          "version": 2,
+          "work": "335631b156190bf8dfc3ff4478431cb71713f0d8238c5fa324a5dfafc3cc719e"
+        },
+        {
+          "work": "8ffbf80400264b0deb0703f617ca8dffff863fc6771081b9d831d70033b968f0",
+          "batch": "UW01-UNKNOWN-6fa357f0",
+          "status": "OPEN",
+          "kind": "FINANCE_REVIEW",
+          "comparison": "UNKNOWN",
+          "declaredComplete": false
+        }
+      ],
+      "observed": {
+        "work": "335631b156190bf8dfc3ff4478431cb71713f0d8238c5fa324a5dfafc3cc719e",
+        "staleRejected": true,
+        "state": "ACKNOWLEDGED",
+        "previewForbidden": true,
+        "foreignCaseChecked": true,
+        "missingCaseDidNotFallBack": true,
+        "caro_off": {
+          "profile": "CARO_OFF",
+          "http": 404,
+          "visibleDisabled": true,
+          "writeButtons": 0
+        },
+        "world_reset": {
+          "beforeEpoch": 1,
+          "afterEpoch": 2,
+          "oldRequestCaptured": true,
+          "oldItemHidden": true
+        },
+        "incomplete_statement": {
+          "journey": "J08_REVIEW",
+          "status": "PASS",
+          "comparison": "UNKNOWN",
+          "workState": "OPEN",
+          "workKind": "FINANCE_REVIEW",
+          "work": "8ffbf80400264b0deb0703f617ca8dffff863fc6771081b9d831d70033b968f0",
+          "batch": "UW01-UNKNOWN-6fa357f0",
+          "statement": "UW01-UNKNOWN-6fa357f0-DOCUMENT",
+          "unresolvedInBrowser": true
+        }
+      },
+      "blocker": null
+    }
+  ],
+  "findings": [
+    {
+      "area": "bootstrap",
+      "verified": "503 and network failure preserve the active customer and cause zero guest writes"
+    },
+    {
+      "area": "checkout",
+      "verified": "cart fingerprint guards changed composition, and an empty-cart replay rejects a changed payment method"
+    },
+    {
+      "area": "merchant",
+      "verified": "confirmed fulfillment write remains confirmed if refreshed data reports 503"
+    }
+  ],
+  "measurements": {
+    "transient_bootstrap": {
+      "journey": "J01",
+      "status": "PASS",
+      "transientGuestPosts": 0,
+      "newGuestPosts": 1,
+      "cart": "CART-95B613AC23",
+      "order": "ORD-60B87EB28D",
+      "sameCustomer": true,
+      "foreignOrderStatus": 404,
+      "staleCartHidden": true
+    },
+    "cart_response_loss": {
+      "live": null,
+      "orders_in_intent": 1,
+      "outbox": {
+        "INVENTORY_RESERVED": 1,
+        "ORDER_CREATED": 1,
+        "PAYMENT_INITIATED": 1
+      },
+      "payments": 1,
+      "reservation_rows": 1,
+      "reserved_quantity": 2,
+      "voucher_redemptions": 1,
+      "same_order_on_replay_lookup": true
+    },
+    "live_or_direct_response_loss": {
+      "live": "LIVE_FINSHOP_01",
+      "orders_in_intent": 1,
+      "outbox": {
+        "INVENTORY_RESERVED": 1,
+        "ORDER_CREATED": 1,
+        "PAYMENT_INITIATED": 1
+      },
+      "payments": 1,
+      "reservation_rows": 1,
+      "reserved_quantity": 1,
+      "voucher_redemptions": 0,
+      "stale_quote_rejected": true,
+      "cart_unchanged": true
+    },
+    "support": {
+      "complaint_evidence": "CLAIM",
+      "merchant_response_saved": true,
+      "refund_status": "REJECTED",
+      "refund_transactions": 0,
+      "automatic_unknown_post_retries": 0,
+      "customer_readback_matches": true
+    },
+    "merchant_network": {
+      "same_scenario": "CONFIRMED to PROCESSING with subsequent read 503",
+      "before_get_requests": 9,
+      "after_get_requests": 2,
+      "before_trace": [
+        "/api/v1/merchant/overview",
+        "/api/v1/merchant/products",
+        "/api/v1/merchant/orders",
+        "/api/v1/merchant/payments",
+        "/api/v1/merchant/refunds",
+        "/api/v1/merchant/complaints",
+        "/api/v1/merchant/vouchers",
+        "/api/v1/store/live",
+        "/api/v1/merchant/events"
+      ],
+      "after_trace": [
+        "/api/v1/merchant/orders",
+        "/api/v1/merchant/overview"
+      ]
+    },
+    "finresolve": {
+      "correct_case_id": "CASE-MON-F9F9716A1A",
+      "world_epoch": 1,
+      "execution_ref": "RCMD-A2D7776338",
+      "correct_scope": true,
+      "approval_ref": "PROP-0C7BA57649",
+      "verification": "VERIFIED",
+      "verification_source": "PostgreSQL recovery command plus real MiniStore order read-back",
+      "source_readback": "CONFIRMED",
+      "customer_visible_result": true
+    }
+  },
+  "tests": {
+    "ministore_backend": [
+      {
+        "focused_pass": 63,
+        "checkout_targeted_rerun": 2,
+        "database": "PostgreSQL"
+      }
+    ],
+    "finresolve_backend": [
+      {
+        "workflow": "https://github.com/Phat-le2005/momo/actions/runs/46897949882",
+        "status": "PASS"
+      }
+    ],
+    "frontend_unit": [
+      {
+        "ministore_pass": 10,
+        "finresolve_pass": 51
+      }
+    ],
+    "lint_typecheck_build": [
+      {
+        "ministore_web": "PASS",
+        "finresolve_web": "PASS",
+        "ministore_ruff_mypy": "PASS"
+      }
+    ],
+    "browser": [
+      {
+        "passed": 8,
+        "approvals_compatibility_on_implementation_sha": {
+          "approvalsOriginalHeading": true,
+          "scopedRefreshVisible": true
+        },
+        "http_faults": "503, network failure and lost response after real checkout commit"
+      }
+    ]
+  },
+  "ci_runs": [
+    {
+      "conclusion": "success",
+      "headSha": "022576732aa46baee8ebfad9e2a20aeed8f4e8c2",
+      "status": "completed",
+      "url": "https://github.com/Phat-le2005/momo/actions/runs/46897949882",
+      "workflowName": "FinResolve CI",
+      "passed_jobs": 5,
+      "id": 46897949882
+    },
+    {
+      "conclusion": "success",
+      "headSha": "022576732aa46baee8ebfad9e2a20aeed8f4e8c2",
+      "status": "completed",
+      "url": "https://github.com/Phat-le2005/momo/actions/runs/46897949957",
+      "workflowName": "Runtime Acceptance (Docker Compose)",
+      "passed_jobs": 2,
+      "id": 46897949957
+    }
+  ],
+  "runtime": {
+    "compose_project": [
+      "finresolve-uw01-candidate-final",
+      "finresolve-uw01-candidate-workflow"
+    ],
+    "isolated_databases": true,
+    "profile": "LOCAL_MOCK and DEMO_RULES",
+    "enabled_caro_proof": true,
+    "actual_migration_head": {
+      "finresolve": "0028_caro_gemini_merge",
+      "ministore": "9b905da51e14"
+    },
+    "provider_mode": "Fixture-only for hosted provider polling; zero live calls",
+    "live_calls": false,
+    "deployed": false
+  },
+  "deviations": [
+    "Lost checkout responses are reconciled through the exact stored key and an owner-scoped GET. The browser stores no checkout form data and dispatches no automatic replacement POST.",
+    "In J07, Chromium re-entered the same source-backed order after automatic sync from its exact Business order-detail URL, expanded Order History, and clicked Incident → Case. Browser approval was exercised separately with the existing synthetic six-step workflow. Its waiting proposal was exercised from the exact Case, since the Experience Approvals list did not project that synthetic workflow proposal.",
+    "Existing MiniStore complaint reference endpoints serve public-facing support. Internal CARO requests or reasoning are not exposed to customers."
+  ],
+  "remaining_limitations": [
+    "When the lookup cannot find a committed order, the checkout stays unresolved.",
+    "Complaint and refund-request writes have no durable per-intent idempotency contract. UI guards and read-back cover double-click and uncertain responses.",
+    "Hosted provider behavior is limited to offline fixtures. Production payment, public deployment and refund execution were outside acceptance."
+  ],
+  "upstream_core_blockers": [],
+  "merged_main": false
+}
