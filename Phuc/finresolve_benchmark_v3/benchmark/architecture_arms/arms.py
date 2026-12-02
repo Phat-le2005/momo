@@ -134,6 +134,7 @@ OFFICIAL_ARCHITECTURE_ARMS: dict[str, ArchitectureArmSpec] = {
             "adaptive_coordinator_enabled": True,
             "agent_specialist_b1_enabled": True,
             "agent_egcr_enabled": False,
+            "agent_reasoning_admission_enabled": False,
         },
         supported_capabilities=[
             "exclusive_incident_routing",
@@ -148,21 +149,56 @@ OFFICIAL_ARCHITECTURE_ARMS: dict[str, ArchitectureArmSpec] = {
         blockers=["ISOLATED_LOCAL_MOCK_SIMULATOR_ONLY", "REQUIRES_POSTGRES_FOR_DURABLE_LIFECYCLE"],
         notes="AC-01 passed 8/8 criteria (A00..A07) in isolated LOCAL_MOCK PostgreSQL supervisor lifecycle.",
     ),
-    "adaptive_egcr": ArchitectureArmSpec(
+    "adaptive_egcr_vara": ArchitectureArmSpec(
         arm_letter="F",
-        architecture_id="adaptive_egcr",
-        display_name="AC-01 + EGCR Evidence-Grounded Collaborative Reasoning",
-        status="EGCR_DEV_READY",
+        architecture_id="adaptive_egcr_vara",
+        display_name="AC-01 + EGCR + VARA Value-Aware Reasoning Admission",
+        status="VARA_DEV_READY",
         execution_scope="LOCAL_MOCK_EXACT_PAYMENT_POSTGRES_SUPERVISOR",
         requires_live_llm=False,
         target_commit_sha=TARGET_MAIN_COMMIT,
-        runtime_entrypoint="app.supervisor.service.process_next_supervisor_job -> app.ai_core.egcr_knowledge + egcr_reasoning (AgentTask v3)",
+        runtime_entrypoint="app.supervisor.service.process_next_supervisor_job -> app.ai_core.reasoning_admission + egcr_knowledge + egcr_reasoning (AgentTask v3 VARA_V1)",
         official_comparison_arm=True,
         feature_flags={
             "source_mode": "MOCK",
             "adaptive_coordinator_enabled": True,
             "agent_specialist_b1_enabled": True,
             "agent_egcr_enabled": True,
+            "agent_reasoning_admission_enabled": True,
+        },
+        supported_capabilities=[
+            "canonical_shared_knowledge",
+            "deterministic_knowledge_closure",
+            "value_aware_reasoning_admission",
+            "diagnostic_capability_selection",
+            "typed_reasoning_deltas",
+            "hypothesis_validation",
+            "selective_residual_reasoning_extension",
+            "g2_shared_reads",
+            "verified_recovery",
+        ],
+        blockers=["EXACT_PAYMENT_LOCAL_MOCK_ONLY", "REQUIRES_POSTGRES_FOR_DURABLE_LIFECYCLE"],
+        notes="VARA passed 7/7 criteria (V00..V06) on isolated LOCAL_MOCK exact-payment objectives.",
+    ),
+}
+
+TECHNICAL_ABLATION_ARMS: dict[str, ArchitectureArmSpec] = {
+    "adaptive_egcr_without_vara": ArchitectureArmSpec(
+        arm_letter="F0",
+        architecture_id="adaptive_egcr_without_vara",
+        display_name="AC-01 + EGCR (Without VARA — AB-18 Ablation Baseline Only)",
+        status="EGCR_DEV_READY",
+        execution_scope="LOCAL_MOCK_EXACT_PAYMENT_POSTGRES_SUPERVISOR",
+        requires_live_llm=False,
+        target_commit_sha=TARGET_MAIN_COMMIT,
+        runtime_entrypoint="app.supervisor.service.process_next_supervisor_job -> app.ai_core.egcr_knowledge + egcr_reasoning (AgentTask v3 EGCR_V1)",
+        official_comparison_arm=False,
+        feature_flags={
+            "source_mode": "MOCK",
+            "adaptive_coordinator_enabled": True,
+            "agent_specialist_b1_enabled": True,
+            "agent_egcr_enabled": True,
+            "agent_reasoning_admission_enabled": False,
         },
         supported_capabilities=[
             "canonical_shared_knowledge",
@@ -174,12 +210,9 @@ OFFICIAL_ARCHITECTURE_ARMS: dict[str, ArchitectureArmSpec] = {
             "g2_shared_reads",
             "verified_recovery",
         ],
-        blockers=["EXACT_PAYMENT_LOCAL_MOCK_ONLY", "REQUIRES_POSTGRES_FOR_DURABLE_LIFECYCLE"],
-        notes="EGCR passed 8/8 criteria (E00..E07) on exact-payment PAYMENT_SYNC, PAYMENT_DELIVERY, and REFUND_REVIEW (review-only).",
+        blockers=["EXCLUDED_FROM_OFFICIAL_ADEF_TABLE_USE_FOR_AB18_ABLATION"],
+        notes="EGCR without VARA retained strictly for AB-18 ablation and historical comparison.",
     ),
-}
-
-TECHNICAL_ABLATION_ARMS: dict[str, ArchitectureArmSpec] = {
     "single_agent": ArchitectureArmSpec(
         arm_letter="B",
         architecture_id="single_agent",
@@ -216,6 +249,7 @@ TECHNICAL_ABLATION_ARMS: dict[str, ArchitectureArmSpec] = {
 _LEGACY_ALIASES: dict[str, str] = {
     "specialized_multi_agent": "finance_only",
     "adaptive_multi_agent_g7": "adaptive_ac01",
+    "adaptive_egcr": "adaptive_egcr_without_vara",
 }
 
 ARCHITECTURE_ARMS: dict[str, ArchitectureArmSpec] = {
