@@ -49,9 +49,9 @@ jobs:
       - name: Migrate CI PostgreSQL test database to Alembic head
         working-directory: FinResolve/backend
         run: python -m alembic upgrade head
-      - name: Run Product AC-01, EGCR & VARA PostgreSQL regression tests
+      - name: Run Product AC-01, EGCR, VARA, Gemini Routing & Shared Reads PostgreSQL regression tests
         working-directory: FinResolve/backend
-        run: python -m pytest tests/test_adaptive_coordinator_ac01.py tests/test_egcr.py tests/test_vara.py -q
+        run: python -m pytest tests/test_adaptive_coordinator_ac01.py tests/test_egcr.py tests/test_vara.py tests/test_gemini_routing.py tests/test_g2_shared_reads.py -q
       - name: Run Benchmark V2 regression suite
         working-directory: Phuc/finresolve_benchmark_v2
         run: python -m pytest tests/ -q

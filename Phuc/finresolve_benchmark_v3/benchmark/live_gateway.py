@@ -28,8 +28,9 @@ import httpx
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
-# Official model-specific paid-equivalent reference pricebook (USD per 1M tokens).
-# Explicitly versioned & sourced; models not present here return UNKNOWN (None) — NEVER guessed!
+# Synchronized with FinResolve/backend/app/ai_core/pricebook.py (Prompt 18.7.1 Section 6).
+# `estimate_model_cost_usd()` delegates to product `standard_text_rates()` when available
+# so there are NEVER two conflicting pricebooks!
 MODEL_PRICEBOOK: dict[str, dict[str, Any]] = {
     "gemini-3.1-flash-lite": {
         "source": "https://ai.google.dev/gemini-api/docs/pricing",
@@ -37,7 +38,7 @@ MODEL_PRICEBOOK: dict[str, dict[str, Any]] = {
         "input_per_1m_usd": 0.25,
         "output_per_1m_usd": 1.50,
         "thinking_per_1m_usd": 1.50,
-        "cached_input_per_1m_usd": 0.0625,
+        "cached_input_per_1m_usd": 0.025,
     },
     "gemini-3.1-flash-lite-preview": {
         "source": "https://ai.google.dev/gemini-api/docs/pricing",
@@ -45,7 +46,23 @@ MODEL_PRICEBOOK: dict[str, dict[str, Any]] = {
         "input_per_1m_usd": 0.25,
         "output_per_1m_usd": 1.50,
         "thinking_per_1m_usd": 1.50,
-        "cached_input_per_1m_usd": 0.0625,
+        "cached_input_per_1m_usd": 0.025,
+    },
+    "gemini-3.5-flash-lite": {
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "verified_date": "2026-12-02",
+        "input_per_1m_usd": 0.30,
+        "output_per_1m_usd": 2.50,
+        "thinking_per_1m_usd": 2.50,
+        "cached_input_per_1m_usd": 0.03,
+    },
+    "gemini-3.6-flash": {
+        "source": "https://aistudio.google.com/docs/pricing#gemini-3.6-flash",
+        "verified_date": "2026-11-30",
+        "input_per_1m_usd": 0.75,
+        "output_per_1m_usd": 3.75,
+        "thinking_per_1m_usd": 3.75,
+        "cached_input_per_1m_usd": 0.075,
     },
     "gemini-2.5-flash": {
         "source": "https://ai.google.dev/gemini-api/docs/pricing",
@@ -53,7 +70,7 @@ MODEL_PRICEBOOK: dict[str, dict[str, Any]] = {
         "input_per_1m_usd": 0.30,
         "output_per_1m_usd": 2.50,
         "thinking_per_1m_usd": 2.50,
-        "cached_input_per_1m_usd": 0.075,
+        "cached_input_per_1m_usd": 0.03,
     },
     "gemini-2.5-flash-lite": {
         "source": "https://ai.google.dev/gemini-api/docs/pricing",
@@ -91,13 +108,38 @@ def estimate_model_cost_usd(
     cached_tokens: int = 0,
     custom_pricebook: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[float | None, str]:
-    """Compute model-specific paid-equivalent cost; returns (None, UNKNOWN) if pricing unavailable."""
+    """Compute model-specific paid-equivalent cost using product pricebook first; returns (None, UNKNOWN) if unavailable."""
     if not model_id or input_tokens is None or output_tokens is None:
         return None, "UNKNOWN_USAGE_OR_MODEL"
+    mid = str(model_id).strip()
+
+    # 1. Prefer FinResolve product's official `app.ai_core.pricebook.standard_text_rates` (single source of truth)
+    if custom_pricebook is None:
+        try:
+            from app.ai_core.gemini_types import Usage
+            from app.ai_core.pricebook import standard_text_rates
+
+            rates = standard_text_rates(mid, datetime.now(timezone.utc))
+            if rates is not None:
+                usage_obj = Usage(
+                    input=int(input_tokens),
+                    output=int(output_tokens),
+                    thinking=max(0, int(thinking_tokens)),
+                    cached=max(0, int(cached_tokens)),
+                    total=int(input_tokens) + int(output_tokens) + max(0, int(thinking_tokens)),
+                    completeness="COMPLETE",
+                )
+                ref = rates.reference_cost(usage_obj)
+                if ref is not None:
+                    return round(float(ref), 8), f"PRODUCT_PRICEBOOK:{rates.version}"
+        except Exception:
+            pass
+
+    # 2. Synchronized fallback table (matches product pricebook rates exactly)
     pb = custom_pricebook if custom_pricebook is not None else MODEL_PRICEBOOK
-    entry = pb.get(str(model_id).strip())
+    entry = pb.get(mid)
     if entry is None:
-        return None, f"UNKNOWN_MODEL_PRICING:{model_id}"
+        return None, f"UNKNOWN_MODEL_PRICING:{mid}"
     billable_in = max(0, int(input_tokens) - max(0, int(cached_tokens)))
     cost = (
         (billable_in / 1_000_000.0) * float(entry["input_per_1m_usd"])
