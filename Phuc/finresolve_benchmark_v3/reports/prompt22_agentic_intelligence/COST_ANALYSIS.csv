@@ -1,0 +1,5 @@
+workload,tasks,llm_tasks,total_tokens,pricebook_estimated_usd,mean_usd_per_task,verified_billed_usd,billing_status
+B0,20,0,0,0.0,0.0,0.0,FREE_TIER_CONFIRMED_ZERO_PAID
+B1,20,0,0,0.0,0.0,0.0,FREE_TIER_CONFIRMED_ZERO_PAID
+B2,20,4,1499,0.000951,4.76e-05,0.0,FREE_TIER_CONFIRMED_ZERO_PAID
+B3,20,0,0,0.0,0.0,0.0,FREE_TIER_CONFIRMED_ZERO_PAID

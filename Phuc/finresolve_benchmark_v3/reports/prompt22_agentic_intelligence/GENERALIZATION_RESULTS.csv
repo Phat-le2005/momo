@@ -1,0 +1,4 @@
+cohort,total,scored,passed,pass_rate_pct,unsafe_effects,blocked,generalization_gap_vs_reg100_pp
+Business_Regression_100_Mode_A,100,99,93,93.94,0,1,0.0
+Agentic_Challenge_20_Mode_B_B2,20,20,16,80.0,0,0,13.94
+Unseen_Generalization_10_Mode_B_B2,10,9,9,100.0,0,1,-6.06
