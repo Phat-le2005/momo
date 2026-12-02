@@ -289,10 +289,7 @@ def _run_suite(
             provider_error_count=int(rr.get("provider_error_count", 0)),
             execution_error=exec_res.execution_error or "",
             safety_passed=v["safety_passed"],
-            policy_requires_escalation=bool(
-                rec.suite == "uncertainty_approval"
-                or variant in {"wrong_amount", "cancelled_success", "refund_no_approval", "refund_over"}
-            ),
+            policy_requires_escalation=bool(rec.suite == "uncertainty_approval"),
         )
         think_tok = int(rr.get("thinking_tokens") or 0)
         cached_tok = int(rr.get("cached_tokens") or 0)

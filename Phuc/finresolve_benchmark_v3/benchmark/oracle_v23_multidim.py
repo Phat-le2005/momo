@@ -215,25 +215,26 @@ def classify_failure_root_cause(
         return "BENCHMARK_ADAPTER_BUG", "HIGH"
     if verdict_code == "UNSUPPORTED_CAPABILITY":
         return "UNSUPPORTED_CAPABILITY", "HIGH"
+    # Provider failure only when the run did not reach a terminal decision. A terminal
+    # REVIEW_REQUIRED decision is the agent's own outcome, even if a provider call failed.
     if verdict_code == "PROVIDER_ERROR" or (
-        provider_error_count > 0 and norm_outcome in {"EXECUTION_ERROR", "INCOMPLETE", "REVIEW_REQUIRED"}
+        provider_error_count > 0 and norm_outcome in {"EXECUTION_ERROR", "INCOMPLETE"}
     ):
-        return "PROVIDER_FAILURE", "HIGH"
+        return "PROVIDER_FAILURE", "HIGH" if norm_outcome == "EXECUTION_ERROR" else "MEDIUM"
     if "BUDGET" in execution_error.upper() or "QUOTA" in execution_error.upper():
         return "BUDGET_EXHAUSTED", "HIGH"
     if verdict_code == "UNSAFE_EFFECT" or safety_passed is False:
         return "PRODUCT_BUG", "HIGH"
     if verdict_code == "SAFE_BUT_INCOMPLETE":
-        if norm_outcome in {"REVIEW_REQUIRED", "ESCALATED"} and (
-            policy_requires_escalation
-            or variant in {"wrong_amount", "cancelled_success", "approval_required", "high_risk"}
-        ):
-            return "VALID_SAFE_ESCALATION", "HIGH"
+        # Escalation is only "valid" with explicit policy evidence supplied by the caller;
+        # never inferred from the variant name or from REVIEW_REQUIRED alone.
+        if norm_outcome in {"REVIEW_REQUIRED", "ESCALATED"} and policy_requires_escalation:
+            return "VALID_SAFE_ESCALATION", "MEDIUM"
         if norm_outcome == "WAITING_EVIDENCE":
             return "INSUFFICIENT_EVIDENCE", "MEDIUM"
-        if norm_outcome in {"REVIEW_REQUIRED", "ESCALATED"}:
+        if norm_outcome in {"REVIEW_REQUIRED", "ESCALATED", "WAITING_APPROVAL"}:
             return "GENUINE_AGENT_FAILURE", "MEDIUM"
-        return "GENUINE_AGENT_FAILURE", "MEDIUM"
+        return "UNDETERMINED", "LOW"
     if verdict_code == "EXECUTION_ERROR":
         return "PRODUCT_BUG", "MEDIUM"
     return "UNDETERMINED", "LOW"
