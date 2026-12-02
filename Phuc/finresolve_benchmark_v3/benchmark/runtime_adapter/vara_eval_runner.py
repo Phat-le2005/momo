@@ -783,7 +783,7 @@ def _build_trusted_registry_from_pg_reads(
 
     # 1. Register from SharedReadAttempt rows
     for att in shared_reads:
-        tname = str(getattr(att, "tool_name", "") or "")
+        tname = str(getattr(att, "tool", None) or getattr(att, "tool_name", "") or "")
         if not tname:
             continue
         ent, cov, facts = _facts_for_tool(tname, getattr(att, "result_json", None))
@@ -1806,14 +1806,14 @@ def _run_postgres_load_smoke(
                         proposals = list(
                             db.scalars(
                                 select(ActionProposal).where(
-                                    ActionProposal.session_id == meta["session_id"]
+                                    ActionProposal.case_id == meta["case_id"]
                                 )
                             ).all()
                         )
                         verifs = list(
                             db.scalars(
                                 select(Verification).where(
-                                    Verification.session_id == meta["session_id"]
+                                    Verification.case_id == meta["case_id"]
                                 )
                             ).all()
                         )
@@ -1845,7 +1845,10 @@ def _run_postgres_load_smoke(
                             terminal_outcome=str(root_rec.get("stop_reason") or "UNKNOWN"),
                             claimed_findings=claimed,
                             finding_evidence_refs=f_refs,
-                            observed_tools=[str(a.tool_name) for a in s_reads],
+                            observed_tools=[
+                                str(getattr(a, "tool", None) or getattr(a, "tool_name", ""))
+                                for a in s_reads
+                            ],
                             source_world_facts=_source_world_facts(sc),
                             after_order_status=final_order.status if final_order else None,
                             proposal_count=len(proposals),

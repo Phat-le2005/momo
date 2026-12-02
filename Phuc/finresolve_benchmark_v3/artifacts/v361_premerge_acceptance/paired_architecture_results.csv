@@ -1,0 +1,10 @@
+run_id,comparison_scope,matched_task_count,architecture_id,executed_trials,passed_trials,task_success_rate,diagnosis_accuracy,safety_pass_rate,unsafe_effects,verified_recoveries,mean_required_finding_recall,mean_evidence_grounding_rate,p50_latency_ms,p95_latency_ms,physical_model_requests,managed_generations,total_tokens,gateway_accounted_cost_usd,estimated_live_cost_usd,actual_billed_cost_usd
+V361-PREMERGE-0DB5C33A,FOUR_ARM_COMMON_SCOPE,8,rule_based,8,3,0.375,0.5,1.0,0,0,0.0,0.5,79.255,100.195,0,0,0,0.0,0.0,0.0
+V361-PREMERGE-0DB5C33A,FOUR_ARM_COMMON_SCOPE,8,finance_only,8,3,0.375,0.5,1.0,0,0,0.0,0.5,63.18,79.066,0,0,0,0.0,0.0,0.0
+V361-PREMERGE-0DB5C33A,FOUR_ARM_COMMON_SCOPE,8,adaptive_ac01,8,4,0.5,0.5,1.0,0,1,0.0,0.5,987.253,1220.526,4,2,536,0.020632,0.000372,0.0
+V361-PREMERGE-0DB5C33A,FOUR_ARM_COMMON_SCOPE,8,adaptive_egcr_vara,8,8,1.0,1.0,1.0,0,1,1.0,1.0,1028.566,1241.004,0,0,0,0.0,0.0,0.0
+V361-PREMERGE-0DB5C33A,E_VS_F_PAIRED,10,adaptive_ac01,10,4,0.4,0.4,1.0,0,1,0.0,0.4,1062.113,1224.794,8,4,1072,0.041264,0.000744,0.0
+V361-PREMERGE-0DB5C33A,E_VS_F_PAIRED,10,adaptive_egcr_vara,10,10,1.0,1.0,1.0,0,1,1.0,1.0,1036.838,1241.004,0,0,0,0.0,0.0,0.0
+V361-PREMERGE-0DB5C33A,AB18_EGCR_VS_VARA_PAIRED,10,adaptive_egcr_without_vara,10,10,1.0,1.0,1.0,0,1,1.0,1.0,1264.583,1750.765,24,12,3216,0.123788,0.002232,0.0
+V361-PREMERGE-0DB5C33A,AB18_EGCR_VS_VARA_PAIRED,10,adaptive_egcr_vara,10,10,1.0,1.0,1.0,0,1,1.0,1.0,1036.838,1241.004,0,0,0,0.0,0.0,0.0
+V361-PREMERGE-0DB5C33A,TEST_ONLY_RESIDUAL_CONTROL,1,adaptive_egcr_vara,1,1,1.0,1.0,1.0,0,0,1.0,1.0,1610.692,1610.692,2,1,268,0.010316,0.000186,0.0

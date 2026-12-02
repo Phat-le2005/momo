@@ -1,0 +1,11 @@
+{
+  "verdict": "DATABASE_SAFETY_PASS",
+  "all_checks_passed": true,
+  "checks": {
+    "rejects_production_and_test_named_urls": true,
+    "legacy_unguarded_truncate_disabled": true,
+    "refuses_drop_on_existing_database": true,
+    "refuses_drop_with_wrong_ownership_token": true,
+    "verified_disposable_cleanup_succeeded": true
+  }
+}
