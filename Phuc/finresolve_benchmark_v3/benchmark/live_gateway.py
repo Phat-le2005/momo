@@ -31,6 +31,22 @@ GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 # Official model-specific paid-equivalent reference pricebook (USD per 1M tokens).
 # Explicitly versioned & sourced; models not present here return UNKNOWN (None) — NEVER guessed!
 MODEL_PRICEBOOK: dict[str, dict[str, Any]] = {
+    "gemini-3.1-flash-lite": {
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "verified_date": "2026-12-02",
+        "input_per_1m_usd": 0.25,
+        "output_per_1m_usd": 1.50,
+        "thinking_per_1m_usd": 1.50,
+        "cached_input_per_1m_usd": 0.0625,
+    },
+    "gemini-3.1-flash-lite-preview": {
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "verified_date": "2026-12-02",
+        "input_per_1m_usd": 0.25,
+        "output_per_1m_usd": 1.50,
+        "thinking_per_1m_usd": 1.50,
+        "cached_input_per_1m_usd": 0.0625,
+    },
     "gemini-2.5-flash": {
         "source": "https://ai.google.dev/gemini-api/docs/pricing",
         "verified_date": "2026-12-02",
