@@ -50,12 +50,18 @@ class GatewayError(RuntimeError):
     """Only typed, provider-independent messages may cross the gateway boundary."""
 
     def __init__(
-        self, code: str, status: int | None = None, retry_after: float | None = None
+        self,
+        code: str,
+        status: int | None = None,
+        retry_after: float | None = None,
+        *,
+        invalid_credential: bool = False,
     ) -> None:
         super().__init__(code)
         self.code = code
         self.status = status
         self.retry_after = retry_after
+        self.invalid_credential = invalid_credential
 
 
 @dataclass(frozen=True)

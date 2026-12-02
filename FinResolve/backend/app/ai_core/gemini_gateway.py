@@ -161,7 +161,8 @@ class GeminiGateway:
             if dispatch_time is None
             else datetime.fromtimestamp(dispatch_time, UTC)
         )
-        if route.project == ENV_SHARED_PROJECT:
+        key_only = route.project == ENV_SHARED_PROJECT
+        if key_only and not self.settings.gemini_key_only_active:
             raise GatewayError("PROJECT_ENTITLEMENT_UNKNOWN")
         if (
             not re.fullmatch(provider.MODEL_PATTERN, route.model)
@@ -170,19 +171,27 @@ class GeminiGateway:
         ):
             raise GatewayError("MODEL_CAPABILITY_UNAPPROVED")
         policy = self.settings.gemini_gateway_project_policies.get(route.project)
-        if policy is None or route.model not in policy.models:
+        if key_only:
+            policy = None
+            if standard_text_rates(route.model, now) is None:
+                raise GatewayError("MODEL_CAPABILITY_UNAPPROVED")
+        elif policy is None or route.model not in policy.models:
             raise GatewayError("PROJECT_ENTITLEMENT_UNKNOWN")
         data_class = self.settings.gemini_gateway_data_class
+        billing = policy.billing if policy is not None else "FREE_ONLY"
         if (
             data_class == "UNCLASSIFIED"
-            or (data_class == "REDACTED_TEXT" and policy.data_class != "REDACTED_TEXT")
-            or (policy.billing == "FREE_ONLY" and data_class != "SYNTHETIC")
+            or (
+                data_class == "REDACTED_TEXT"
+                and (policy is None or policy.data_class != "REDACTED_TEXT")
+            )
+            or (billing == "FREE_ONLY" and data_class != "SYNTHETIC")
             or _SENSITIVE_TEXT.search(str(payload))
         ):
             raise GatewayError("PAYLOAD_CLASS_NOT_APPROVED")
-        if route.project == LEGACY_PROJECT and policy.billing != "FREE_ONLY":
+        if route.project == LEGACY_PROJECT and billing != "FREE_ONLY":
             raise GatewayError("PROJECT_ENTITLEMENT_UNKNOWN")
-        if policy.billing == "PAID_APPROVED" and (
+        if billing == "PAID_APPROVED" and (
             standard_text_rates(route.model, now) is None
             and (route.input_rate is None or route.output_rate is None)
         ):
@@ -191,11 +200,11 @@ class GeminiGateway:
         config = payload["generationConfig"]
         output = int(config["maxOutputTokens"])
         thinking = config.get("thinkingConfig", {})
-        if policy.max_output_exposure_tokens is not None:
+        if policy is not None and policy.max_output_exposure_tokens is not None:
             if policy.max_output_exposure_tokens < output:
                 raise GatewayError("OUTPUT_EXPOSURE_NOT_APPROVED")
             return policy.max_output_exposure_tokens
-        if policy.billing == "PAID_APPROVED":
+        if billing == "PAID_APPROVED":
             raise GatewayError("OUTPUT_EXPOSURE_NOT_APPROVED")
         # An estimate for local admission only. A qualitative Level is not a token limit.
         if "thinkingLevel" in thinking:
@@ -261,6 +270,12 @@ class GeminiGateway:
     ) -> GatewayResult:
         profile = task_profile(task, difficulty)
         workload = None
+        if self.settings.gemini_gateway_key_only and not self.settings.gemini_key_only_active:
+            raise GatewayError("PAYLOAD_CLASS_NOT_APPROVED")
+        key_only = self.settings.gemini_key_only_active
+        provider_count = (
+            not key_only and self.settings.gemini_gateway_count_strategy == "PROVIDER_COUNT"
+        )
         use_dynamic = (
             (
                 self.settings.gemini_dynamic_routing_enabled
@@ -269,7 +284,7 @@ class GeminiGateway:
             if dynamic_routing is None
             else dynamic_routing
         )
-        if use_dynamic:
+        if use_dynamic or key_only:
             # Use the same prompt envelope used for dispatch. Thinking flags for known
             # models are added later, so use the per-candidate check before any request.
             input_bound = provider.local_input_bound(
@@ -281,7 +296,7 @@ class GeminiGateway:
                 difficulty,
                 input_bound,
                 profile.max_output,
-                self.settings.gemini_gateway_count_strategy == "PROVIDER_COUNT",
+                provider_count,
                 high_risk=difficulty == 3,
                 thinking_budget=profile.thinking_budget,
             )
@@ -300,14 +315,14 @@ class GeminiGateway:
             deadline_monotonic or float("inf"),
             get_investigation_deadline() or float("inf"),
         )
-        retries = (
-            min(self.settings.model_max_retries, max_retries_override)
-            if max_retries_override is not None
-            else self.settings.model_max_retries
-        )
+        # Key-only failover has its own single backup attempt for a rejected credential.
+        retries = 1 if key_only else self.settings.model_max_retries
+        if max_retries_override is not None:
+            retries = min(retries, max_retries_override)
         logical_turn_id = str(uuid.uuid4())
         last_error: GatewayError | None = None
         unavailable: set[tuple[str, str]] = set()
+        rejected_accounts: set[str] = set()
         sends = 0
         probes = 0
         client = self.client or pooled_client()
@@ -317,7 +332,7 @@ class GeminiGateway:
                 or time.monotonic() >= deadline
             ):
                 break
-            if (route.project, route.model) in unavailable:
+            if (route.project, route.model) in unavailable or route.account_id in rejected_accounts:
                 continue
             probes += 1
             try:
@@ -330,7 +345,7 @@ class GeminiGateway:
                     raise GatewayError("INPUT_EXCEEDS_PROFILE_BOUND")
                 self.store.recover_expired(route)
                 reserved = local
-                if self.settings.gemini_gateway_count_strategy == "PROVIDER_COUNT":
+                if provider_count:
                     reserved = self._count(
                         client, route, task, difficulty, payload, deadline, logical_turn_id
                     )
@@ -350,13 +365,18 @@ class GeminiGateway:
                     sends,
                     deadline,
                     logical_turn_id,
-                    allocation="DYNAMIC" if use_dynamic else "STATIC",
+                    allocation="KEY_ONLY" if key_only else "DYNAMIC" if use_dynamic else "STATIC",
                 )
             except BudgetExhaustedError:
                 self.store.note_budget_denial()
                 raise
             except GatewayError as exc:
                 last_error = exc
+                if key_only:
+                    if not exc.invalid_credential:
+                        raise
+                    rejected_accounts.add(route.account_id)
+                    continue
                 if exc.code not in FAILOVER_ERRORS or exc.status is None:
                     raise
                 if exc.code in ("PROVIDER_TIMEOUT", "PROVIDER_UNAVAILABLE"):

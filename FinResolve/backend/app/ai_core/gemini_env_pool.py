@@ -13,6 +13,7 @@ import threading
 import time
 import uuid
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,18 +21,24 @@ import httpx
 from dotenv import dotenv_values
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.ai_core.gemini_budget import RESOURCE_LOCK
 from app.ai_core.gemini_gateway import GeminiGateway, pooled_client
 from app.ai_core.gemini_store import (
     ENV_CONFIG_BINDING,
     ENV_DISCOVERY_BINDING,
+    ENV_KEY_ONLY_BINDING,
+    ENV_MANAGED_BINDINGS,
+    ENV_POOL_LIMIT,
     ENV_SHARED_PROJECT,
     ENV_SLOT_PREFIX,
     cipher,
+    expected_health,
     project_lock,
 )
 from app.ai_core.gemini_types import GatewayError, GeminiTask
+from app.ai_core.pricebook import standard_text_rates
 from app.core.config import GeminiEnvProject, Settings, get_settings
 from app.db.session import get_engine, get_sessionmaker
 from app.models.gemini import GeminiAccount, GeminiLimit
@@ -84,27 +91,43 @@ def _sync_account(
 ) -> dict[str, Any]:
     store = gateway.store
     settings = gateway.settings
-    catalog_only = project == ENV_SHARED_PROJECT
-    binding = ENV_DISCOVERY_BINDING if catalog_only else ENV_CONFIG_BINDING
+    key_only = project == ENV_SHARED_PROJECT and settings.gemini_key_only_active
+    catalog_only = project == ENV_SHARED_PROJECT and not key_only
+    binding = (
+        ENV_KEY_ONLY_BINDING
+        if key_only
+        else ENV_DISCOVERY_BINDING
+        if catalog_only
+        else ENV_CONFIG_BINDING
+    )
+    healthy = expected_health(project) if key_only else "VERIFIED"
     prefix = f"{ENV_SLOT_PREFIX}{slot}/"
     fingerprint = store.credential_fingerprint(key)
     resource = f"{prefix}{fingerprint}"
     methods = {"generateContent"}
-    if settings.gemini_gateway_count_strategy == "PROVIDER_COUNT":
+    if not key_only and settings.gemini_gateway_count_strategy == "PROVIDER_COUNT":
         methods.add("countTokens")
 
     def usable(catalog: dict[str, Any]) -> list[str]:
+        now = datetime.now(UTC)
+        candidates = (
+            {model for model in catalog if standard_text_rates(model, now) is not None}
+            if key_only
+            else quota_models
+        )
         return [
             model
-            for model in sorted(quota_models)
+            for model in sorted(candidates)
             if methods.issubset(catalog.get(model, {}).get("methods", []))
         ]
 
     def can_bind(account: GeminiAccount) -> bool:
+        if key_only and account.project_binding == ENV_CONFIG_BINDING:
+            return account.key_resource.startswith(prefix)
         return account.project == project or (
             not catalog_only
             and account.project == ENV_SHARED_PROJECT
-            and account.project_binding == ENV_DISCOVERY_BINDING
+            and account.project_binding in {ENV_DISCOVERY_BINDING, ENV_KEY_ONLY_BINDING}
         )
 
     def report(account: GeminiAccount, cached: bool, http: int | None = None) -> dict[str, Any]:
@@ -146,7 +169,7 @@ def _sync_account(
         if existing is not None and (
             not can_bind(existing)
             or (
-                existing.project_binding in {ENV_CONFIG_BINDING, ENV_DISCOVERY_BINDING}
+                existing.project_binding in ENV_MANAGED_BINDINGS
                 and existing.key_resource != resource
             )
         ):
@@ -156,12 +179,15 @@ def _sync_account(
             existing is not None
             and existing.model_catalog is not None
             and existing.health != "REMOVED"
-            and existing.checked_at + (ttl if existing.health == "VERIFIED" else min(ttl, 600))
+            and existing.checked_at
+            + (ttl if existing.health in {"VERIFIED", "MODEL_VERIFIED"} else min(ttl, 600))
             > now
         )
         account_id = existing.id if existing is not None else str(uuid.uuid4())
         catalog = existing.model_catalog if cached and existing is not None else None
-        health = existing.health if cached and existing is not None else "VERIFIED"
+        health = existing.health if cached and existing is not None else healthy
+        if health in {"VERIFIED", "MODEL_VERIFIED"}:
+            health = healthy
         if (
             catalog is not None
             and existing is not None
@@ -170,6 +196,9 @@ def _sync_account(
         ):
             models = usable(catalog)
             if existing.models == models:
+                if key_only and existing.enabled:
+                    for model in models:
+                        _local_limit(db, settings, model, now)
                 return report(existing, cached=True)
 
     failure = None
@@ -177,6 +206,19 @@ def _sync_account(
         try:
             catalog = gateway.discover_catalog(client, key, project=project, account_id=account_id)
         except GatewayError as exc:
+            if (
+                key_only
+                and exc.status is None
+                and exc.code
+                in {
+                    "QUOTA_PROJECT",
+                    "QUOTA_PROJECT_DAILY",
+                    "QUOTA_MODEL",
+                    "QUOTA_DAILY",
+                    "CONCURRENCY_LIMIT",
+                }
+            ):
+                return {"slot": slot, "state": exc.code, "enabled": False}
             failure = exc
             health, catalog = exc.code, {}
     with store.maker.begin() as db:
@@ -187,8 +229,7 @@ def _sync_account(
             account = GeminiAccount(id=account_id, project=project)
             db.add(account)
         elif not can_bind(account) or (
-            account.project_binding in {ENV_CONFIG_BINDING, ENV_DISCOVERY_BINDING}
-            and account.key_resource != resource
+            account.project_binding in ENV_MANAGED_BINDINGS and account.key_resource != resource
         ):
             return {"slot": slot, "state": "KEY_PROJECT_CONFLICT"}
         # Reuse an existing account identity. Quota attempts remain indexed by Project + Model.
@@ -199,12 +240,83 @@ def _sync_account(
             account.ciphertext = None
         elif account.ciphertext is None:
             account.ciphertext = cipher(settings).encrypt(key.encode()).decode()
-        account.failover = False
+        account.failover = key_only
         if not cached:
             account.health, account.checked_at, account.model_catalog = health, now, catalog
+        else:
+            account.health = health
         account.models = usable(account.model_catalog or {})
-        account.enabled = not catalog_only and bool(account.models) and account.health == "VERIFIED"
+        account.enabled = not catalog_only and bool(account.models) and account.health == healthy
+        if key_only and account.enabled:
+            for model in account.models:
+                _local_limit(db, settings, model, now)
         return report(account, cached, failure.status if failure else None)
+
+
+def _local_limit(db: Session, settings: Settings, model: str, now: float) -> GeminiLimit:
+    """Local caps cover the pool. Provider quota is deliberately unknown."""
+    row = db.get(GeminiLimit, (ENV_SHARED_PROJECT, model))
+    if row is None:
+        pool = db.get(GeminiLimit, (ENV_SHARED_PROJECT, ENV_POOL_LIMIT))
+        row = GeminiLimit(
+            project=ENV_SHARED_PROJECT,
+            model=model,
+            cooldown_until=pool.cooldown_until if pool is not None else 0,
+            cooldown_reason=pool.cooldown_reason if pool is not None else None,
+        )
+        db.add(row)
+    row.rpm = settings.gemini_gateway_env_rpm
+    row.tpm = settings.gemini_gateway_env_tpm
+    row.rpd = settings.gemini_gateway_env_rpd
+    row.provider_rpm = row.provider_tpm = row.provider_rpd = None
+    row.tasks = [task.value for task in GeminiTask] if model != ENV_POOL_LIMIT else []
+    row.max_difficulty, row.evidence_ref = 2, "key-only-local-cap"
+    row.observed_at, row.expires_at = now, now + settings.gemini_gateway_health_ttl_seconds
+    return row
+
+
+def _sync_key_only(
+    gateway: GeminiGateway, keys: Mapping[int, str], client: httpx.Client
+) -> list[dict[str, Any]]:
+    store = gateway.store
+    configured = {
+        f"{ENV_SLOT_PREFIX}{slot}/{store.credential_fingerprint(key)}" for slot, key in keys.items()
+    }
+    with store.maker.begin() as db:
+        project_lock(db, RESOURCE_LOCK)
+        now = project_lock(db, ENV_SHARED_PROJECT)
+        pool = _local_limit(db, gateway.settings, ENV_POOL_LIMIT, now)
+        cooling = db.scalar(
+            select(GeminiLimit)
+            .where(GeminiLimit.cooldown_until > pool.cooldown_until)
+            .order_by(GeminiLimit.cooldown_until.desc())
+            .limit(1)
+        )
+        if cooling is not None:
+            pool.cooldown_until, pool.cooldown_reason = (
+                cooling.cooldown_until,
+                "QUOTA_PROJECT_DAILY"
+                if cooling.cooldown_reason and cooling.cooldown_reason.endswith("DAILY")
+                else "QUOTA_PROJECT",
+            )
+        accounts = db.scalars(
+            select(GeminiAccount).where(GeminiAccount.project_binding == ENV_KEY_ONLY_BINDING)
+        )
+        for account in accounts:
+            if account.key_resource not in configured:
+                account.enabled, account.ciphertext, account.health = False, None, "REMOVED"
+    reports = []
+    seen: set[str] = set()
+    for slot, key in sorted(keys.items()):
+        if key in seen:
+            reports.append({"slot": slot, "state": "DUPLICATE_ENV_KEY"})
+            continue
+        seen.add(key)
+        report = _sync_account(gateway, ENV_SHARED_PROJECT, set(), slot, key, client)
+        reports.append(report)
+        if report.get("http") == 429 or report["state"].startswith("QUOTA"):
+            break
+    return reports
 
 
 def _sync_limits(settings: Settings, project: str, config: GeminiEnvProject) -> set[str]:
@@ -263,12 +375,15 @@ def sync_projects(
     keys: Mapping[int, str],
     client: httpx.Client | None = None,
 ) -> dict[str, Any]:
+    if settings.gemini_gateway_key_only and not settings.gemini_key_only_active:
+        return {"ready": False, "reason": "PAYLOAD_CLASS_NOT_APPROVED", "slots": []}
     if not settings.env_gemini_projects and not settings.gemini_gateway_discover_unmapped:
-        return {"ready": False, "reason": "PROJECT_MAPPING_REQUIRED", "slots": []}
+        if not settings.gemini_key_only_active:
+            return {"ready": False, "reason": "PROJECT_MAPPING_REQUIRED", "slots": []}
     cipher(settings)
     slots = {slot for project in settings.env_gemini_projects.values() for slot in project.slots}
     configured = [keys[slot] for slot in slots if keys.get(slot)]
-    if len(configured) != len(set(configured)):
+    if not settings.gemini_key_only_active and len(configured) != len(set(configured)):
         raise GatewayError("DUPLICATE_ENV_KEY")
     gateway = GeminiGateway(settings)
     remote = client or pooled_client()
@@ -281,6 +396,9 @@ def sync_projects(
             return {"ready": False, "reason": "SYNC_IN_PROGRESS", "slots": []}
         rate_limited = False
         try:
+            if settings.gemini_key_only_active:
+                reports = _sync_key_only(gateway, keys, remote)
+                return {"ready": any(row.get("enabled") for row in reports), "slots": reports}
             for project, config in settings.env_gemini_projects.items():
                 quota_models = _sync_limits(settings, project, config)
                 for slot in config.slots:
@@ -328,7 +446,9 @@ _next_sync: dict[str, float] = {}
 def sync_if_due(settings: Settings) -> None:
     """Throttle refresh per process. PostgreSQL makes catalog refresh single-flight."""
     if not settings.gemini_gateway_enabled or not (
-        settings.env_gemini_projects or settings.gemini_gateway_discover_unmapped
+        settings.gemini_gateway_key_only
+        or settings.env_gemini_projects
+        or settings.gemini_gateway_discover_unmapped
     ):
         return
     now = time.monotonic()
@@ -337,7 +457,7 @@ def sync_if_due(settings: Settings) -> None:
             return
         _next_sync[settings.database_url] = now + 300
     keys = environment_keys(os.environ)
-    if not keys:
+    if not keys and not settings.gemini_gateway_key_only:
         return
     try:
         report = sync_projects(settings, keys)
@@ -481,7 +601,9 @@ def main() -> int:
     try:
         result = (
             sync_projects(settings, keys)
-            if settings.env_gemini_projects or settings.gemini_gateway_discover_unmapped
+            if settings.gemini_gateway_key_only
+            or settings.env_gemini_projects
+            or settings.gemini_gateway_discover_unmapped
             else enroll(settings, sorted(keys.items()))
         )
     except GatewayError as exc:
