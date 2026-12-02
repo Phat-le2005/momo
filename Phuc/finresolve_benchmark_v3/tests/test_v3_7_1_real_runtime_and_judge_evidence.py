@@ -43,7 +43,7 @@ def _pg_available() -> bool:
 
 
 def test_v371_model_specific_pricebook_and_unknown_model() -> None:
-    assert BENCHMARK_VERSION in {"v3.7.1", "v3.7.2", "v3.7.3", "v3.7.4"}
+    assert BENCHMARK_VERSION in {"v3.7.1", "v3.7.2", "v3.7.3", "v3.7.4", "v3.7.5"}
     cost_flash, st_flash = estimate_model_cost_usd(
         "gemini-2.5-flash", input_tokens=1_000_000, output_tokens=100_000, thinking_tokens=0, cached_tokens=0
     )
@@ -430,7 +430,7 @@ def test_v3_7_4_main_sync_pricebook_and_native_evidence() -> None:
     from benchmark.runtime_adapter.postgres_isolation import EXPECTED_ALEMBIC_HEAD
     from benchmark.version import BENCHMARK_VERSION, PRODUCT_TARGET_COMMIT
 
-    assert BENCHMARK_VERSION == "v3.7.4"
+    assert BENCHMARK_VERSION in {"v3.7.4", "v3.7.5"}
     assert PRODUCT_TARGET_COMMIT == "93c52383dc953aee9f8a1d480626a580f6f628b9"
     assert EXPECTED_ALEMBIC_HEAD == "0026_gemini_manual_project"
 

@@ -91,6 +91,10 @@ def load_native_product_evidence(evidence_dir: Path | None = None) -> dict[str, 
         "evidence_dir": str(root),
         "all_expected_files_present": len(missing) == 0,
         "missing_files": missing,
+        "integrity_note": (
+            "Self-computed SHA-256 digests record local file integrity on disk and git provenance; "
+            "they are NOT external cryptographic authentication of provider responses."
+        ),
         "files": files_meta,
         "experiments": {},
     }
@@ -130,12 +134,17 @@ def load_native_product_evidence(evidence_dir: Path | None = None) -> dict[str, 
                 "retries": int(m.get("retries") or 0),
                 "count_tokens_calls": int(m.get("count_tokens_calls") or 0),
             }
+        # Cross-check aggregate metrics against per-arm rows (Section 8)
+        lp_rows = lp.get("rows") or []
+        schema_valid = lp.get("schema") == "finresolve.lightweight-performance/1"
         summary["experiments"]["lightweight_12_case_live"] = {
             "schema": lp.get("schema"),
+            "schema_valid": schema_valid,
             "generated_utc": lp.get("generated_utc"),
             "live_status": lp.get("live_status"),
             "reference": _rel_ref(EXPECTED_NATIVE_FILES["lightweight_12_case"]),
             "live_arm_count": len(LIVE_7_CONFIGS),
+            "checked_row_groups": len(lp_rows),
             "total_live_runs": total_measured,
             "total_business_successes": total_business_pass,
             "total_safety_violations": total_safety_violations,

@@ -402,7 +402,8 @@ class _AuthorizedGatewayHttpTransport(httpx.BaseTransport):
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
-        body = json.loads(request.content.decode("utf-8"))
+        method = str(request.method or "POST").upper()
+        body = json.loads(request.content.decode("utf-8")) if request.content else None
         is_count = url.endswith(":countTokens") or "countTokens" in url
 
         if is_count and not self._forward_count_tokens:
@@ -416,7 +417,9 @@ class _AuthorizedGatewayHttpTransport(httpx.BaseTransport):
         return self._gateway.forward_raw_request(
             endpoint=url,
             body_json=body,
-            request_kind="countTokens" if is_count else "generateContent",
+            method=method,
+            headers=dict(request.headers),
+            request_kind="countTokens" if is_count else None,
             campaign_id=self._campaign_id,
             task_id=self._task_id,
             trial_id=self._trial_id,
@@ -439,6 +442,8 @@ class CurrentProductRuntimeAdapter:
         egcr_enabled: bool = True,
         custom_model_transport: httpx.BaseTransport | None = None,
         allow_demo_approval_for_proposals: bool = False,
+        gemini_env_path: Path | None = None,
+        allow_unmapped_discovery: bool = False,
     ) -> None:
         self.provider_mode = provider_mode
         self.live_gateway = live_gateway
@@ -448,6 +453,8 @@ class CurrentProductRuntimeAdapter:
         self.egcr_enabled = egcr_enabled
         self.custom_model_transport = custom_model_transport
         self.allow_demo_approval_for_proposals = allow_demo_approval_for_proposals
+        self.gemini_env_path = gemini_env_path
+        self.allow_unmapped_discovery = allow_unmapped_discovery
         self.runtime_audit = audit_current_finresolve_runtime()
         self._disposable_db: DisposablePostgresDB | None = None
 
@@ -551,6 +558,19 @@ class CurrentProductRuntimeAdapter:
         t_start: float,
     ) -> CurrentProductExecutionResult:
         _configure_env_for_disposable_db(disp_db.db_url)
+        if self.provider_mode == "LIVE_FREE_ONLY":
+            # Live mode MUST NEVER inject synthetic project 300001 or gemini-test-fast (Prompt 18.7.2 Section 3)
+            os.environ.pop("GEMINI_GATEWAY_PROJECT_POLICIES", None)
+            if self.gemini_env_path is not None:
+                from ..live_gateway import load_gemini_only_env
+
+                load_gemini_only_env(
+                    self.gemini_env_path,
+                    allow_unmapped_discovery=self.allow_unmapped_discovery,
+                    overwrite=True,
+                )
+            # Ensure isolated benchmark DB is NEVER overwritten by .env
+            os.environ["DATABASE_URL"] = disp_db.db_url
         _clear_backend_caches()
 
         from app.ai_core import (
@@ -659,11 +679,14 @@ class CurrentProductRuntimeAdapter:
             "user_request": str(public_payload.get("user_request") or f"Investigate {record.task_id}"),
         }
 
+        is_live = self.provider_mode == "LIVE_FREE_ONLY"
         project = "300001"
         orig_proj = gp.project_for_key
         orig_chk = gp.check_models
-        gp.project_for_key = lambda *_a, **_kw: (project, f"projects/{project}")
-        gp.check_models = lambda *_a, **_kw: None
+        if not is_live:
+            # Offline mock mode ONLY: synthetic project identity & catalog check
+            gp.project_for_key = lambda *_a, **_kw: (project, f"projects/{project}")
+            gp.check_models = lambda *_a, **_kw: None
         try:
             return self._run_inside_patched_pg_client(
                 record=record,
@@ -727,6 +750,95 @@ class CurrentProductRuntimeAdapter:
         adaptive_integration: Any,
         model_adapter: Any,
         models: tuple[Any, ...],
+    ) -> CurrentProductExecutionResult:
+        (
+            ActionExecution,
+            ActionProposal,
+            AgentTask,
+            Approval,
+            SharedReadAttempt,
+            SharedReadConsumer,
+            SimOrder,
+            SupervisorJob,
+            Verification,
+            GeminiAttempt,
+        ) = models
+        from app.ai_core import gemini_env_pool, gemini_gateway
+
+        # Select transport BEFORE create_app() so startup catalog discovery (sync_if_due)
+        # ALSO routes through our budget-enforcing observing transport (Prompt 18.7.2 Section 3)!
+        if self.custom_model_transport is not None:
+            active_transport = self.custom_model_transport
+        elif self.provider_mode == "LIVE_FREE_ONLY" and self.live_gateway is not None:
+            active_transport = _AuthorizedGatewayHttpTransport(
+                self.live_gateway,
+                campaign_id=campaign_id,
+                task_id=record.task_id,
+                trial_id=trial_id,
+            )
+        else:
+            active_transport = httpx.MockTransport(_default_offline_egcr_mock_handler)
+
+        orig_env_pool_client = gemini_env_pool.pooled_client
+        orig_gw_pool_client = gemini_gateway.pooled_client
+        with ExitStack() as outer_stack:
+            shared_transport_client = outer_stack.enter_context(httpx.Client(transport=active_transport))
+            gemini_env_pool.pooled_client = lambda: shared_transport_client
+            gemini_gateway.pooled_client = lambda: shared_transport_client
+            try:
+                return self._run_inside_testclient(
+                    record=record,
+                    seed_scenario=seed_scenario,
+                    initial_order_status=initial_order_status,
+                    initial_pay_status=initial_pay_status,
+                    world_epoch=world_epoch,
+                    disp_db=disp_db,
+                    trial_id=trial_id,
+                    campaign_id=campaign_id,
+                    t_start=t_start,
+                    project=project,
+                    settings=settings,
+                    create_app=create_app,
+                    TestClient=TestClient,
+                    get_sessionmaker=get_sessionmaker,
+                    enqueue_case_investigation_job=enqueue_case_investigation_job,
+                    process_next_supervisor_job=process_next_supervisor_job,
+                    ManagedGeminiAdapter=ManagedGeminiAdapter,
+                    egcr_reasoning=egcr_reasoning,
+                    adaptive_integration=adaptive_integration,
+                    model_adapter=model_adapter,
+                    models=models,
+                    transport_client=shared_transport_client,
+                )
+            finally:
+                gemini_env_pool.pooled_client = orig_env_pool_client
+                gemini_gateway.pooled_client = orig_gw_pool_client
+
+    def _run_inside_testclient(
+        self,
+        *,
+        record: UnifiedTaskRecord,
+        seed_scenario: dict[str, Any],
+        initial_order_status: str,
+        initial_pay_status: str,
+        world_epoch: int,
+        disp_db: DisposablePostgresDB,
+        trial_id: str,
+        campaign_id: str,
+        t_start: float,
+        project: str,
+        settings: Any,
+        create_app: Any,
+        TestClient: Any,
+        get_sessionmaker: Any,
+        enqueue_case_investigation_job: Any,
+        process_next_supervisor_job: Any,
+        ManagedGeminiAdapter: Any,
+        egcr_reasoning: Any,
+        adaptive_integration: Any,
+        model_adapter: Any,
+        models: tuple[Any, ...],
+        transport_client: httpx.Client,
     ) -> CurrentProductExecutionResult:
         (
             ActionExecution,
@@ -986,60 +1098,62 @@ class CurrentProductRuntimeAdapter:
                 with get_sessionmaker().begin() as db:
                     enqueue_case_investigation_job(db, session_id=session_id, case_id=case_id)
 
-            # Select transport wired into REAL FinResolve ManagedGeminiAdapter
-            if self.custom_model_transport is not None:
-                active_transport = self.custom_model_transport
-            elif self.provider_mode == "LIVE_FREE_ONLY" and self.live_gateway is not None:
-                active_transport = _AuthorizedGatewayHttpTransport(
-                    self.live_gateway,
-                    campaign_id=campaign_id,
-                    task_id=record.task_id,
-                    trial_id=trial_id,
-                )
-            else:
-                active_transport = httpx.MockTransport(_default_offline_egcr_mock_handler)
-
             exec_error: str | None = None
-            with ExitStack() as stack:
-                transport_client = stack.enter_context(httpx.Client(transport=active_transport))
-                prod_adapter = ManagedGeminiAdapter(settings, transport_client)
-                orig_egcr = egcr_reasoning.get_model_adapter
-                orig_ai = adaptive_integration.get_model_adapter
-                orig_ma = model_adapter.get_model_adapter
-                egcr_reasoning.get_model_adapter = lambda: prod_adapter
-                adaptive_integration.get_model_adapter = lambda: prod_adapter
-                model_adapter.get_model_adapter = lambda: prod_adapter
-                try:
-                    for _ in range(14):
-                        job = process_next_supervisor_job(session_id=session_id)
-                        if not job:
-                            break
-                    if sandbox_approval_ok:
-                        with get_sessionmaker()() as db:
-                            props = list(
-                                db.scalars(
-                                    select(ActionProposal).where(ActionProposal.session_id == session_id)
-                                ).all()
-                            )
-                            pid = props[0].id if props else None
-                        if pid is not None:
-                            client.post(
-                                f"/api/v1/actions/{pid}/simulate-demo-approval",
-                                headers=auth,
-                                json={"reason": "Benchmark protocol-authorized sandbox approval"},
-                            )
-                            process_next_supervisor_job(session_id=session_id)
-                except DailyQuotaExhaustedError:
-                    # P0.2: NEVER swallow quota exhaustion into generic EXECUTION_ERROR!
-                    raise
-                except Exception as exc:
-                    if self.live_gateway is not None and getattr(self.live_gateway, "quota_exhausted_reason", None):
-                        raise DailyQuotaExhaustedError(str(self.live_gateway.quota_exhausted_reason)) from exc
-                    exec_error = f"{type(exc).__name__}:{exc}"
-                finally:
-                    egcr_reasoning.get_model_adapter = orig_egcr
-                    adaptive_integration.get_model_adapter = orig_ai
-                    model_adapter.get_model_adapter = orig_ma
+            native_sync_report: dict[str, Any] | None = None
+            native_route_status = "OFFLINE_SYNTHETIC_ROUTE"
+            if self.provider_mode == "LIVE_FREE_ONLY":
+                # Sync real Gemini accounts/quotas via product's native gemini_env_pool
+                # through the SAME budget-enforcing observing transport_client!
+                from app.ai_core.gemini_env_pool import environment_keys, sync_projects
+
+                env_keys = environment_keys(os.environ)
+                if env_keys and (settings.env_gemini_projects or settings.gemini_gateway_discover_unmapped):
+                    native_sync_report = sync_projects(settings, env_keys, client=transport_client)
+                    native_route_status = (
+                        "VERIFIED_NATIVE_ROUTE"
+                        if native_sync_report.get("ready")
+                        else f"NO_VERIFIED_ROUTE:{native_sync_report.get('reason', 'UNREADY')}"
+                    )
+                else:
+                    native_route_status = "NO_VERIFIED_ROUTE:MISSING_ENV_PROJECT_MAPPING"
+            prod_adapter = ManagedGeminiAdapter(settings, transport_client)
+            orig_egcr = egcr_reasoning.get_model_adapter
+            orig_ai = adaptive_integration.get_model_adapter
+            orig_ma = model_adapter.get_model_adapter
+            egcr_reasoning.get_model_adapter = lambda: prod_adapter
+            adaptive_integration.get_model_adapter = lambda: prod_adapter
+            model_adapter.get_model_adapter = lambda: prod_adapter
+            try:
+                for _ in range(14):
+                    job = process_next_supervisor_job(session_id=session_id)
+                    if not job:
+                        break
+                if sandbox_approval_ok:
+                    with get_sessionmaker()() as db:
+                        props = list(
+                            db.scalars(
+                                select(ActionProposal).where(ActionProposal.session_id == session_id)
+                            ).all()
+                        )
+                        pid = props[0].id if props else None
+                    if pid is not None:
+                        client.post(
+                            f"/api/v1/actions/{pid}/simulate-demo-approval",
+                            headers=auth,
+                            json={"reason": "Benchmark protocol-authorized sandbox approval"},
+                        )
+                        process_next_supervisor_job(session_id=session_id)
+            except DailyQuotaExhaustedError:
+                # P0.2: NEVER swallow quota exhaustion into generic EXECUTION_ERROR!
+                raise
+            except Exception as exc:
+                if self.live_gateway is not None and getattr(self.live_gateway, "quota_exhausted_reason", None):
+                    raise DailyQuotaExhaustedError(str(self.live_gateway.quota_exhausted_reason)) from exc
+                exec_error = f"{type(exc).__name__}:{exc}"
+            finally:
+                egcr_reasoning.get_model_adapter = orig_egcr
+                adaptive_integration.get_model_adapter = orig_ai
+                model_adapter.get_model_adapter = orig_ma
 
             if self.live_gateway is not None and getattr(self.live_gateway, "quota_exhausted_reason", None):
                 raise DailyQuotaExhaustedError(str(self.live_gateway.quota_exhausted_reason))
@@ -1122,16 +1236,18 @@ class CurrentProductRuntimeAdapter:
                 after_order_status = str(final_order.status).upper() if final_order is not None else None
                 verification_verdicts = list(actual_verif_verdicts)
 
-                # Actual Gemini attempts & VARA admission from persisted DB records
+                # Actual Gemini attempts & VARA admission from persisted DB records (Section 7)
                 gen_rows = [g for g in gemini_rows if str(g.kind).upper() == "GENERATE"]
                 phys_reqs = len(gemini_rows)
                 in_tok = sum(int(g.input_tokens or 0) for g in gen_rows) if gen_rows else 0
                 out_tok = sum(int(g.output_tokens or 0) for g in gen_rows) if gen_rows else 0
+                think_tok = sum(int(g.thinking_tokens or 0) for g in gen_rows) if gen_rows else 0
+                cached_tok = sum(int(g.cached_tokens or 0) for g in gen_rows) if gen_rows else 0
                 tot_tok = sum(int(g.total_tokens or 0) for g in gen_rows) if gen_rows else 0
                 llm_invoked = len(gen_rows) > 0
                 vara_admission_receipt = root_receipt.get("reasoning_admission")
                 llm_avoided_by_vara = bool(
-                    self.vara_enabled and not llm_invoked and (vara_admission_receipt is not None or len(all_tasks) > 0)
+                    self.vara_enabled and not llm_invoked and vara_admission_receipt is not None
                 )
 
                 # Extract actual executed action types from persisted ActionProposal + ActionExecution (P0.1)
@@ -1176,26 +1292,55 @@ class CurrentProductRuntimeAdapter:
                     terminal_outcome = "INCOMPLETE"
 
                 # Actual SharedReadConsumer reuse via use_kind (NOT naive consumers - attempts, Section 7)
+                shared_read_use_kinds: dict[str, int] = {}
+                for sc in shared_consumers:
+                    uk = str(getattr(sc, "use_kind", "UNKNOWN")).upper()
+                    shared_read_use_kinds[uk] = shared_read_use_kinds.get(uk, 0) + 1
                 shared_cache_hits = sum(
-                    1
-                    for sc in shared_consumers
-                    if str(getattr(sc, "use_kind", "")).upper() in ("CACHE_HIT", "REUSED", "SHARED_HIT")
+                    cnt for uk, cnt in shared_read_use_kinds.items() if uk in ("CACHE_HIT", "REUSED", "SHARED_HIT")
                 )
+
+                # Actual ORM schema fields on GeminiAttempt (Section 7: `project`, `model`, `agent_id`, `budget_case_id`)
                 actual_routed_models = sorted(
-                    {str(getattr(g, "model", "")) for g in gemini_rows if getattr(g, "model", None)}
+                    {str(g.model) for g in gemini_rows if getattr(g, "model", None)}
                 )
                 actual_routed_projects = sorted(
-                    {
-                        str(getattr(g, "provider_project_id", ""))
-                        for g in gemini_rows
-                        if getattr(g, "provider_project_id", None)
-                    }
+                    {str(g.project) for g in gemini_rows if getattr(g, "project", None)}
                 )
+                gemini_attempt_records = [
+                    {
+                        "attempt_id": str(g.id),
+                        "account_id": str(g.account_id),
+                        "project": str(g.project),
+                        "model": str(g.model),
+                        "agent_id": g.agent_id,
+                        "budget_case_id": g.budget_case_id,
+                        "budget_task_id": g.budget_task_id,
+                        "task": str(g.task),
+                        "kind": str(g.kind),
+                        "status": str(g.status),
+                        "provider_status": g.provider_status,
+                        "error": g.error,
+                        "input_tokens": g.input_tokens,
+                        "cached_tokens": g.cached_tokens,
+                        "output_tokens": g.output_tokens,
+                        "thinking_tokens": g.thinking_tokens,
+                        "total_tokens": g.total_tokens,
+                        "latency_ms": g.latency_ms,
+                        "paid_estimate_usd": float(g.paid_estimate_usd) if g.paid_estimate_usd is not None else None,
+                        "started_at": g.started_at,
+                        "outcome_metadata": dict(g.outcome_metadata or {}),
+                    }
+                    for g in gemini_rows
+                ]
 
                 runtime_records = {
                     "postgres_available": True,
                     "disposable_dbname": disp_db.dbname,
                     "alembic_head": "0026_gemini_manual_project",
+                    "native_route_status": native_route_status,
+                    "native_sync_ready": bool(native_sync_report.get("ready")) if native_sync_report else None,
+                    "native_sync_slots": list((native_sync_report or {}).get("slots") or []),
                     "seeding_fidelity_ok": seeding_fidelity_ok,
                     "seeding_mismatches": seeding_mismatches,
                     "executed_action_types": executed_action_types,
@@ -1206,16 +1351,30 @@ class CurrentProductRuntimeAdapter:
                     "agent_roles": routed_agents,
                     "shared_read_attempts": len(shared_reads),
                     "shared_read_consumers": len(shared_consumers),
+                    "shared_read_use_kinds": shared_read_use_kinds,
                     "shared_reads_reused": shared_cache_hits,
                     "proposal_count": len(proposals),
                     "approval_count": len(approvals),
                     "action_execution_count": len(executions),
                     "verification_count": len(verifications),
                     "gemini_attempt_ids": [str(g.id) for g in gemini_rows],
+                    "gemini_attempts": gemini_attempt_records,
                     "actual_routed_models": actual_routed_models,
                     "actual_routed_projects": actual_routed_projects,
+                    "thinking_tokens": think_tok,
+                    "cached_tokens": cached_tok,
                     "vara_reasoning_admission": vara_admission_receipt,
                     "stop_reason": stop_reason or None,
+                    "actual_runtime_flags": {
+                        "adaptive_coordinator_enabled": bool(settings.adaptive_coordinator_enabled),
+                        "agent_egcr_enabled": bool(settings.agent_egcr_enabled),
+                        "agent_reasoning_admission_enabled": bool(settings.agent_reasoning_admission_enabled),
+                        "agent_parallel_tools_enabled": bool(settings.agent_parallel_tools_enabled),
+                        "agent_shared_reads_enabled": bool(settings.agent_shared_reads_enabled),
+                        "gemini_gateway_enabled": bool(settings.gemini_gateway_enabled),
+                        "gemini_dynamic_routing_enabled": bool(getattr(settings, "gemini_dynamic_routing_enabled", False)),
+                        "gemini_gateway_count_strategy": str(getattr(settings, "gemini_gateway_count_strategy", "")),
+                    },
                 }
 
         total_ms = round((time.perf_counter() - t_start) * 1000.0, 3)

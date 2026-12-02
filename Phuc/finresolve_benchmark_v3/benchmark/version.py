@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-BENCHMARK_VERSION = "v3.7.4"
-ORACLE_VERSION = "oracle_v3.7.4"
-METRICS_VERSION = "v3.7.4"
+BENCHMARK_VERSION = "v3.7.5"
+ORACLE_VERSION = "oracle_v3.7.5"
+METRICS_VERSION = "v3.7.5"
 TELEMETRY_SCHEMA_VERSION = "span_v1.4.4"
 DATASET_VERSION = "finresolve_benchmark_v3.2.0"
 PRODUCT_TARGET_COMMIT = "93c52383dc953aee9f8a1d480626a580f6f628b9"

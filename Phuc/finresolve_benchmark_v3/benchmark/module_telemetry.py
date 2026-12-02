@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import csv
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,254 @@ from .native_evidence import (
     load_native_product_evidence,
 )
 from .v3_catalog import V3_ROOT
+
+
+def _parse_iso_dt(value: Any) -> datetime | None:
+    if not value or not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def compute_per_attempt_cost_accounting(
+    *,
+    campaign_id: str,
+    provider_mode: str,
+    default_model_id: str | None,
+    trial_records: list[dict[str, Any]],
+    ledger_entries: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Compute per-actual-provider-attempt cost accounting reconciled with GeminiAttempt ORM rows.
+
+    Prompt 18.7.2 Section 5:
+      - Prices each actual attempt by its actual routed model and dispatch time via product pricebook.
+      - Never double-counts thinking tokens and never bills countTokens/listModels as generation cost.
+      - Counts retries, timeouts, provider errors, and failed/paused tasks.
+      - Separates known_estimated_cost_usd, unknown_usage_attempts, total_cost_completeness,
+        and actual_billed_cost_usd (always None without billing evidence).
+    """
+    orm_attempts: list[dict[str, Any]] = []
+    for tr in trial_records:
+        rr = tr.get("runtime_records") or {}
+        for att in rr.get("gemini_attempts") or []:
+            if isinstance(att, dict):
+                orm_attempts.append(att)
+
+    ledger = list(ledger_entries or [])
+    # Prefer actual ledger entries when present (covers discovery/retries/timeouts); else ORM attempts
+    source_rows: list[dict[str, Any]] = []
+    if ledger:
+        for e in ledger:
+            rk = str(e.get("request_kind") or "generateContent")
+            hs = e.get("http_status")
+            in_t = e.get("input_tokens")
+            out_t = e.get("output_tokens")
+            tot_t = e.get("total_tokens")
+            think_t = (
+                max(0, int(tot_t) - int(in_t) - int(out_t))
+                if (tot_t is not None and in_t is not None and out_t is not None and rk == "generateContent")
+                else 0
+            )
+            source_rows.append(
+                {
+                    "source": "LEDGER",
+                    "project": e.get("project_id") or "UNSPECIFIED",
+                    "model": e.get("model_id") or default_model_id,
+                    "request_kind": rk,
+                    "http_status": hs,
+                    "is_retry": int(e.get("attempt_number") or 1) > 1,
+                    "is_timeout": "timeout" in str(e.get("retry_reason") or "").lower(),
+                    "input_tokens": in_t,
+                    "cached_tokens": int(e.get("cached_tokens") or 0),
+                    "output_tokens": out_t,
+                    "thinking_tokens": think_t,
+                    "total_tokens": tot_t,
+                    "usage_status": str(e.get("usage_status") or "UNKNOWN_USAGE"),
+                    "dispatch_at": _parse_iso_dt(e.get("dispatch_timestamp")),
+                }
+            )
+    elif orm_attempts:
+        for a in orm_attempts:
+            rk_raw = str(a.get("kind") or "GENERATE").upper()
+            rk = "countTokens" if "COUNT" in rk_raw else ("listModels" if "DISCOVER" in rk_raw else "generateContent")
+            hs = a.get("provider_status")
+            in_t = a.get("input_tokens")
+            out_t = a.get("output_tokens")
+            think_t = int(a.get("thinking_tokens") or 0)
+            cached_t = int(a.get("cached_tokens") or 0)
+            tot_t = a.get("total_tokens")
+            usage_known = in_t is not None and out_t is not None
+            source_rows.append(
+                {
+                    "source": "ORM_GEMINI_ATTEMPT",
+                    "project": a.get("project") or "UNSPECIFIED",
+                    "model": a.get("model") or default_model_id,
+                    "request_kind": rk,
+                    "http_status": hs,
+                    "is_retry": False,
+                    "is_timeout": "timeout" in str(a.get("error") or "").lower(),
+                    "input_tokens": in_t,
+                    "cached_tokens": cached_t,
+                    "output_tokens": out_t,
+                    "thinking_tokens": think_t,
+                    "total_tokens": tot_t,
+                    "usage_status": "ACTUAL_PROVIDER_USAGE" if usage_known else "UNKNOWN_USAGE",
+                    "dispatch_at": (
+                        datetime.fromtimestamp(float(a["started_at"]), tz=timezone.utc)
+                        if a.get("started_at") is not None
+                        else None
+                    ),
+                }
+            )
+
+    total_phys = len(source_rows)
+    gen_success = 0
+    count_reqs = 0
+    disc_reqs = 0
+    failed_reqs = 0
+    retry_reqs = 0
+    timeout_reqs = 0
+    unknown_usage_reqs = 0
+    in_sum = 0
+    cached_sum = 0
+    out_sum = 0
+    think_sum = 0
+    tot_sum = 0
+    known_cost_sum = 0.0
+    unpriced_models: set[str] = set()
+    routed_models: set[str] = set()
+    routed_projects: set[str] = set()
+    pricing_notes: set[str] = set()
+
+    for r in source_rows:
+        rk = str(r["request_kind"])
+        mid = str(r["model"] or "")
+        if mid and mid != "catalog_discovery":
+            routed_models.add(mid)
+        proj = str(r["project"] or "")
+        if proj and proj != "UNSPECIFIED":
+            routed_projects.add(proj)
+        if r["is_retry"]:
+            retry_reqs += 1
+        if r["is_timeout"]:
+            timeout_reqs += 1
+        hs = r["http_status"]
+        if hs is None or int(hs) >= 400:
+            failed_reqs += 1
+
+        if rk == "countTokens":
+            count_reqs += 1
+            continue
+        if rk in ("listModels", "catalog_discovery"):
+            disc_reqs += 1
+            continue
+
+        # Generation attempt
+        if hs == 200:
+            gen_success += 1
+        if r["usage_status"] == "UNKNOWN_USAGE" or r["input_tokens"] is None or r["output_tokens"] is None:
+            unknown_usage_reqs += 1
+            continue
+
+        in_t = max(0, int(r["input_tokens"]))
+        out_t = max(0, int(r["output_tokens"]))
+        think_t = max(0, int(r["thinking_tokens"] or 0))
+        cached_t = max(0, int(r["cached_tokens"] or 0))
+        tot_t = max(in_t + out_t + think_t, int(r["total_tokens"] or 0))
+        in_sum += in_t
+        cached_sum += cached_t
+        out_sum += out_t
+        think_sum += think_t
+        tot_sum += tot_t
+
+        c_usd, note = estimate_model_cost_usd(
+            mid or None,
+            input_tokens=in_t,
+            output_tokens=out_t,
+            thinking_tokens=think_t,
+            cached_tokens=cached_t,
+            request_kind="generateContent",
+            dispatch_at=r["dispatch_at"],
+        )
+        pricing_notes.add(note)
+        if c_usd is None:
+            unknown_usage_reqs += 1
+            if mid:
+                unpriced_models.add(mid)
+        else:
+            known_cost_sum += float(c_usd)
+
+    # Also merge ORM projects/models for full attribution visibility
+    for a in orm_attempts:
+        if a.get("model"):
+            routed_models.add(str(a["model"]))
+        if a.get("project"):
+            routed_projects.add(str(a["project"]))
+
+    known_cost_round = round(known_cost_sum, 8)
+    if total_phys == 0:
+        completeness = "NO_GENERATION_ATTEMPTS"
+        est_total: float | None = 0.0 if provider_mode != "LIVE_FREE_ONLY" else 0.0
+    elif unknown_usage_reqs > 0 or unpriced_models:
+        completeness = "PARTIAL_UNKNOWN_USAGE"
+        est_total = None  # Never claim exact total cost when usage or pricing is missing!
+    else:
+        completeness = "COMPLETE"
+        est_total = known_cost_round
+
+    attempted = len(trial_records)
+    scored = [r for r in trial_records if r.get("oracle_scored")]
+    succ_n = sum(1 for r in scored if r.get("task_success"))
+    cost_per_task = round(est_total / attempted, 8) if (est_total is not None and attempted > 0) else None
+    cost_per_succ = round(est_total / succ_n, 8) if (est_total is not None and succ_n > 0) else None
+    cost_per_1k = round(cost_per_task * 1000.0, 6) if cost_per_task is not None else None
+
+    orm_gen_count = sum(1 for a in orm_attempts if str(a.get("kind") or "").upper() == "GENERATE")
+    ledger_gen_count = sum(
+        1 for e in ledger if str(e.get("request_kind") or "generateContent") == "generateContent"
+    )
+    if ledger and orm_attempts:
+        reconciled = "MATCHED" if orm_gen_count == ledger_gen_count else f"MISMATCH:orm={orm_gen_count},ledger={ledger_gen_count}"
+    else:
+        reconciled = "SINGLE_SOURCE_OK"
+
+    return {
+        "campaign_id": campaign_id,
+        "provider_mode": provider_mode,
+        "model_id": ",".join(sorted(routed_models)) if routed_models else (default_model_id or "NONE"),
+        "routed_projects": ",".join(sorted(routed_projects)) if routed_projects else "NONE",
+        "total_physical_requests": total_phys,
+        "successful_generations": gen_success,
+        "count_token_requests": count_reqs,
+        "discovery_requests": disc_reqs,
+        "failed_requests": failed_reqs,
+        "retry_requests": retry_reqs,
+        "timeout_requests": timeout_reqs,
+        "unknown_usage_attempts": unknown_usage_reqs,
+        "input_tokens": in_sum,
+        "cached_tokens": cached_sum,
+        "output_tokens": out_sum,
+        "thinking_tokens": think_sum,
+        "total_tokens": tot_sum,
+        "known_estimated_cost_usd": known_cost_round,
+        "estimated_cost_usd": est_total,
+        "total_cost_completeness": completeness,
+        "unknown_usage_exposure": "UNKNOWN_USAGE_PRESENT" if unknown_usage_reqs > 0 else "NONE",
+        "actual_billed_cost_usd": None,
+        "cost_per_task_usd": cost_per_task,
+        "cost_per_successful_task_usd": cost_per_succ,
+        "estimated_cost_per_1000_tasks_usd": cost_per_1k,
+        "pricing_status": ";".join(sorted(pricing_notes)) if pricing_notes else "NO_GENERATION_ATTEMPTS",
+        "orm_ledger_reconciliation": reconciled,
+        "extrapolation_note": "EXTRAPOLATED_FROM_CURRENT_SAMPLE_NOT_MEASURED_PRODUCTION",
+        "billing_status": (
+            "FREE_TIER_STATUS_OPERATOR_DECLARED"
+            if provider_mode == "LIVE_FREE_ONLY"
+            else "OFFLINE_MOCK_NO_BILLING"
+        ),
+    }
 
 MODULE_CONTRIBUTION_FIELDS = [
     "module_id",
@@ -254,44 +503,22 @@ def export_judge_evidence_package(
     mod_rows.extend(native_rows)
     _write_csv(campaign_dir / "module_contributions.csv", mod_rows, MODULE_CONTRIBUTION_FIELDS)
 
-    # 2. cost_summary.csv (Section 14)
-    in_tok = sum(int(r.get("input_tokens") or 0) for r in trial_records if r.get("input_tokens") is not None)
-    out_tok = sum(int(r.get("output_tokens") or 0) for r in trial_records if r.get("output_tokens") is not None)
-    tot_tok = sum(int(r.get("total_tokens") or 0) for r in trial_records if r.get("total_tokens") is not None)
-    phys_reqs = sum(int(r.get("physical_requests") or 0) for r in trial_records)
-    est_cost, price_note = estimate_model_cost_usd(model_id, input_tokens=in_tok, output_tokens=out_tok)
-    if phys_reqs == 0 and est_cost is None:
-        est_cost = 0.0 if provider_mode != "LIVE_FREE_ONLY" else None
-    attempted = len(trial_records)
-    succ_n = len(successful)
-    cost_per_task = round(est_cost / attempted, 8) if (est_cost is not None and attempted > 0) else None
-    cost_per_succ = round(est_cost / succ_n, 8) if (est_cost is not None and succ_n > 0) else None
-    cost_per_1k = round(cost_per_task * 1000.0, 6) if cost_per_task is not None else None
-
-    cost_row = {
-        "campaign_id": campaign_id,
-        "provider_mode": provider_mode,
-        "model_id": model_id or "NONE",
-        "total_physical_requests": phys_reqs,
-        "successful_generations": sum(1 for r in trial_records if r.get("llm_invoked")),
-        "failed_requests": sum(1 for r in trial_records if r.get("usage_status") == "PROVIDER_ERROR"),
-        "retry_requests": 0,
-        "input_tokens": in_tok,
-        "output_tokens": out_tok,
-        "total_tokens": tot_tok,
-        "estimated_cost_usd": est_cost,
-        "actual_billed_cost_usd": None,
-        "cost_per_task_usd": cost_per_task,
-        "cost_per_successful_task_usd": cost_per_succ,
-        "estimated_cost_per_1000_tasks_usd": cost_per_1k,
-        "pricing_status": price_note,
-        "extrapolation_note": "EXTRAPOLATED_FROM_CURRENT_SAMPLE_NOT_MEASURED_PRODUCTION",
-        "billing_status": (
-            "FREE_TIER_STATUS_OPERATOR_DECLARED"
-            if provider_mode == "LIVE_FREE_ONLY"
-            else "OFFLINE_MOCK_NO_BILLING"
-        ),
-    }
+    # 2. cost_summary.csv (Prompt 18.7.2 Section 5 — per-actual-provider-attempt accounting)
+    ledger_path = campaign_dir / "model_requests.jsonl"
+    ledger_entries: list[dict[str, Any]] = []
+    if ledger_path.is_file():
+        ledger_entries = [
+            json.loads(line)
+            for line in ledger_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+    cost_row = compute_per_attempt_cost_accounting(
+        campaign_id=campaign_id,
+        provider_mode=provider_mode,
+        default_model_id=model_id,
+        trial_records=trial_records,
+        ledger_entries=ledger_entries,
+    )
     _write_csv(campaign_dir / "cost_summary.csv", [cost_row], list(cost_row.keys()))
 
     # 3. paired_baseline_results.csv (EXP-02 from verified V3.6.2 matched PG common scope)

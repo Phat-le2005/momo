@@ -15,6 +15,8 @@ Prompt 18.6 Phases 4 & 5 (Sections 11–17):
 from __future__ import annotations
 
 import json
+import os
+import re
 import threading
 import time
 import uuid
@@ -27,6 +29,62 @@ from typing import Any
 import httpx
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+_MODEL_URL_RE = re.compile(r"/models/([^/:?]+)(?::([A-Za-z0-9_]+))?")
+
+ALLOWED_GEMINI_ENV_EXACT = frozenset(
+    {"GEMINI_API_KEYS", "GEMINI_DYNAMIC_ROUTING_ENABLED"}
+)
+ALLOWED_GEMINI_ENV_PREFIXES = (
+    "GEMINI_GATEWAY_",
+    "GEMINI_BUDGET_",
+    "GEMINI_API_KEY_",
+)
+
+
+def parse_model_and_kind_from_url(url: str, method: str = "POST") -> tuple[str | None, str]:
+    """Extract exact product-chosen (model_id, request_kind) from Gemini HTTP URL."""
+    m = _MODEL_URL_RE.search(url or "")
+    if m:
+        model_id = m.group(1)
+        action = m.group(2) or ("listModels" if method.upper() == "GET" else "generateContent")
+        return model_id, action
+    if "/models" in (url or "") and method.upper() == "GET":
+        return None, "listModels"
+    return None, "generateContent"
+
+
+def load_gemini_only_env(
+    env_path: Path,
+    *,
+    allow_unmapped_discovery: bool = False,
+    overwrite: bool = False,
+) -> dict[str, str]:
+    """Import ONLY Gemini Gateway/Pool/Routing env vars from a .env file.
+
+    Strictly ignores DATABASE_URL, COMMERCE_*, DEMO_APPROVAL_SECRET, MODEL_API_KEY,
+    and all non-Gemini infrastructure variables so isolated benchmark DBs are never touched.
+    Never logs or returns raw secret values in error messages.
+    """
+    from dotenv import dotenv_values
+
+    imported_keys: dict[str, str] = {}
+    if not env_path.is_file():
+        return imported_keys
+    raw = dotenv_values(env_path, interpolate=False)
+    for name, value in raw.items():
+        if value is None:
+            continue
+        if name in ALLOWED_GEMINI_ENV_EXACT or name.startswith(ALLOWED_GEMINI_ENV_PREFIXES):
+            if name == "GEMINI_GATEWAY_DISCOVER_UNMAPPED" and not allow_unmapped_discovery:
+                val = "false"
+            else:
+                val = str(value)
+            if overwrite or name not in os.environ:
+                os.environ[name] = val
+                imported_keys[name] = "<REDACTED>" if ("KEY" in name or "TOKEN" in name) else val
+    if not allow_unmapped_discovery:
+        os.environ["GEMINI_GATEWAY_DISCOVER_UNMAPPED"] = "false"
+    return imported_keys
 
 # Synchronized with FinResolve/backend/app/ai_core/pricebook.py (Prompt 18.7.1 Section 6).
 # `estimate_model_cost_usd()` delegates to product `standard_text_rates()` when available
@@ -106,20 +164,37 @@ def estimate_model_cost_usd(
     output_tokens: int | None,
     thinking_tokens: int = 0,
     cached_tokens: int = 0,
+    request_kind: str = "generateContent",
+    dispatch_at: datetime | None = None,
     custom_pricebook: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[float | None, str]:
-    """Compute model-specific paid-equivalent cost using product pricebook first; returns (None, UNKNOWN) if unavailable."""
+    """Compute model-specific paid-equivalent cost using product pricebook first.
+
+    Rules (Prompt 18.7.2 Section 5):
+      - `countTokens` and `listModels` are NEVER billed as generation cost (returns 0.0).
+      - Uses product `app.ai_core.pricebook.standard_text_rates(model, dispatch_at)` first.
+      - Never double-counts thinking tokens (product `Usage` separates `output` and `thinking`).
+      - Returns `(None, UNKNOWN_*)` if usage is missing or model pricing is unverified.
+    """
+    if request_kind in ("countTokens", "listModels", "catalog_discovery"):
+        return 0.0, f"NON_GENERATION_REQUEST:{request_kind}"
     if not model_id or input_tokens is None or output_tokens is None:
         return None, "UNKNOWN_USAGE_OR_MODEL"
     mid = str(model_id).strip()
+    at_ts = dispatch_at or datetime.now(timezone.utc)
 
     # 1. Prefer FinResolve product's official `app.ai_core.pricebook.standard_text_rates` (single source of truth)
     if custom_pricebook is None:
         try:
+            import sys
+
+            backend_root = str(Path(__file__).resolve().parents[3] / "FinResolve" / "backend")
+            if backend_root not in sys.path:
+                sys.path.insert(0, backend_root)
             from app.ai_core.gemini_types import Usage
             from app.ai_core.pricebook import standard_text_rates
 
-            rates = standard_text_rates(mid, datetime.now(timezone.utc))
+            rates = standard_text_rates(mid, at_ts)
             if rates is not None:
                 usage_obj = Usage(
                     input=int(input_tokens),
@@ -300,6 +375,8 @@ class PersistentRequestLedger:
         model_id: str,
         request_kind: str,
         estimated_tokens: int,
+        project_id: str | None = None,
+        is_retry: bool = False,
     ) -> None:
         """Persist reservation BEFORE outbound dispatch so process crash never loses accounting (P0.2)."""
         row = {
@@ -308,9 +385,11 @@ class PersistentRequestLedger:
             "reservation_id": reservation_id,
             "campaign_id": campaign_id,
             "task_id": task_id,
+            "project_id": project_id,
             "model_id": model_id,
             "request_kind": request_kind,
-            "estimated_tokens": estimated_tokens,
+            "estimated_tokens": int(estimated_tokens),
+            "is_retry": bool(is_retry),
         }
         with self._lock:
             with self.quota_ledger_path.open("a", encoding="utf-8") as qf:
@@ -323,6 +402,15 @@ class PersistentRequestLedger:
         return [
             json.loads(line)
             for line in self.model_requests_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+
+    def load_quota_events(self) -> list[dict[str, Any]]:
+        if not self.quota_ledger_path.is_file():
+            return []
+        return [
+            json.loads(line)
+            for line in self.quota_ledger_path.read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
 
@@ -383,16 +471,23 @@ class QuotaGuard:
         self._minute_req_ts: deque[float] = deque()
         self._minute_tok_events: deque[tuple[float, int]] = deque()
         self._in_flight: dict[str, dict[str, Any]] = {}
+        self._restored_request_ids: set[str] = set()
+        self._restored_reservation_ids: set[str] = set()
         self.daily_requests = 0
         self.total_requests = 0
         self.generate_requests = 0
         self.count_token_requests = 0
+        self.discovery_requests = 0
         self.retry_requests = 0
         self.failed_requests = 0
         self.unknown_usage_requests = 0
+        self.unresolved_reservations = 0
+        self.reserved_unknown_tokens = 0
         self.total_input_tokens = 0
         self.total_output_tokens = 0
+        self.total_thinking_tokens = 0
         self.total_tokens = 0
+        self.project_model_usage: dict[str, dict[str, int]] = {}
 
     def _prune_minute_window(self, now: float) -> None:
         cutoff = now - 60.0
@@ -401,21 +496,47 @@ class QuotaGuard:
         while self._minute_tok_events and self._minute_tok_events[0][0] < cutoff:
             self._minute_tok_events.popleft()
 
+    def _bump_project_model(self, project_id: str, model_id: str, *, requests: int = 1, tokens: int = 0) -> None:
+        key = f"{project_id or self.project_scope}::{model_id or self.model_id}"
+        bucket = self.project_model_usage.setdefault(key, {"requests": 0, "tokens": 0})
+        bucket["requests"] += int(requests)
+        bucket["tokens"] += max(0, int(tokens))
+
     def restore_from_ledger(
         self,
         ledger: PersistentRequestLedger,
         *,
         campaign_id: str | None = None,
     ) -> dict[str, Any]:
-        """Restore consumed daily/campaign quota & tokens from persistent ledger on resume (Section 12)."""
+        """Idempotently restore ALL consumed quota, retries, failures & unresolved in-flight reservations.
+
+        Prompt 18.7.2 Section 6:
+          - Restores completed requests, failed requests, retries, unknown usage, and
+            `RESERVED_IN_FLIGHT` reservations that never received a terminal response (process crash).
+          - Never refunds unresolved reservations and never double-counts a reservation that
+            subsequently completed (deduped by `reservation_id` and `request_id`).
+          - Counts campaign-wide budget across ALL models routed by the product (no model filter drop!).
+        """
         entries = ledger.load_entries()
+        quota_events = ledger.load_quota_events()
         today_utc = datetime.now(timezone.utc).date().isoformat()
         with self._lock:
+            terminal_res_ids: set[str] = set()
             for e in entries:
-                if str(e.get("model_id") or "") != self.model_id:
-                    continue
                 if campaign_id is not None and str(e.get("campaign_id") or "") != campaign_id:
                     continue
+                res_id = str(e.get("reservation_id") or "")
+                req_id = str(e.get("request_id") or "")
+                if res_id:
+                    terminal_res_ids.add(res_id)
+                dedup_key = req_id or res_id
+                if dedup_key and dedup_key in self._restored_request_ids:
+                    continue
+                if dedup_key:
+                    self._restored_request_ids.add(dedup_key)
+                if res_id:
+                    self._restored_reservation_ids.add(res_id)
+
                 self.total_requests += 1
                 ts = str(e.get("dispatch_timestamp") or "")
                 if ts.startswith(today_utc):
@@ -423,6 +544,8 @@ class QuotaGuard:
                 rk = str(e.get("request_kind") or "generateContent")
                 if rk == "countTokens":
                     self.count_token_requests += 1
+                elif rk in ("listModels", "catalog_discovery"):
+                    self.discovery_requests += 1
                 else:
                     self.generate_requests += 1
                 if int(e.get("attempt_number") or 1) > 1:
@@ -430,14 +553,67 @@ class QuotaGuard:
                 hs = e.get("http_status")
                 if hs is None or int(hs) >= 400:
                     self.failed_requests += 1
-                if str(e.get("usage_status") or "") == "UNKNOWN_USAGE" or e.get("input_tokens") is None:
+                used_tok = 0
+                if rk in ("countTokens", "listModels", "catalog_discovery"):
+                    used_tok = 0
+                elif str(e.get("usage_status") or "") == "UNKNOWN_USAGE" or e.get("input_tokens") is None:
                     self.unknown_usage_requests += 1
+                    used_tok = 512
+                    self.reserved_unknown_tokens += used_tok
+                    self.total_tokens += used_tok
                 else:
                     in_t = max(0, int(e.get("input_tokens") or 0))
                     out_t = max(0, int(e.get("output_tokens") or 0))
+                    tot_t = max(in_t + out_t, int(e.get("total_tokens") or 0))
+                    think_t = max(0, tot_t - (in_t + out_t))
                     self.total_input_tokens += in_t
                     self.total_output_tokens += out_t
-                    self.total_tokens += in_t + out_t
+                    self.total_thinking_tokens += think_t
+                    self.total_tokens += tot_t
+                    used_tok = tot_t
+                self._bump_project_model(
+                    str(e.get("project_id") or self.project_scope),
+                    str(e.get("model_id") or self.model_id),
+                    requests=1,
+                    tokens=used_tok,
+                )
+
+            # Conservatively restore unresolved RESERVED_IN_FLIGHT reservations (crash before response)
+            for ev in quota_events:
+                if ev.get("event") != "RESERVED_IN_FLIGHT":
+                    continue
+                if campaign_id is not None and str(ev.get("campaign_id") or "") != campaign_id:
+                    continue
+                res_id = str(ev.get("reservation_id") or "")
+                if not res_id or res_id in terminal_res_ids or res_id in self._restored_reservation_ids:
+                    continue
+                self._restored_reservation_ids.add(res_id)
+                self.unresolved_reservations += 1
+                self.total_requests += 1
+                self.unknown_usage_requests += 1
+                if bool(ev.get("is_retry")):
+                    self.retry_requests += 1
+                ts = str(ev.get("timestamp") or "")
+                if ts.startswith(today_utc):
+                    self.daily_requests += 1
+                rk = str(ev.get("request_kind") or "generateContent")
+                if rk == "countTokens":
+                    self.count_token_requests += 1
+                elif rk in ("listModels", "catalog_discovery"):
+                    self.discovery_requests += 1
+                else:
+                    self.generate_requests += 1
+                est_tok = 0 if rk in ("countTokens", "listModels", "catalog_discovery") else max(
+                    0, int(ev.get("estimated_tokens") or 512)
+                )
+                self.reserved_unknown_tokens += est_tok
+                self.total_tokens += est_tok
+                self._bump_project_model(
+                    str(ev.get("project_id") or self.project_scope),
+                    str(ev.get("model_id") or self.model_id),
+                    requests=1,
+                    tokens=est_tok,
+                )
             return self.snapshot_unlocked()
 
     def reserve(
@@ -550,13 +726,18 @@ class QuotaGuard:
             "total_requests": self.total_requests,
             "generate_requests": self.generate_requests,
             "count_token_requests": self.count_token_requests,
+            "discovery_requests": self.discovery_requests,
             "retry_requests": self.retry_requests,
             "failed_requests": self.failed_requests,
             "unknown_usage_requests": self.unknown_usage_requests,
+            "unresolved_reservations": self.unresolved_reservations,
+            "reserved_unknown_tokens": self.reserved_unknown_tokens,
             "total_input_tokens": self.total_input_tokens,
             "total_output_tokens": self.total_output_tokens,
+            "total_thinking_tokens": self.total_thinking_tokens,
             "total_tokens": self.total_tokens,
             "in_flight": len(self._in_flight),
+            "project_model_usage": dict(self.project_model_usage),
         }
 
     def snapshot(self) -> dict[str, Any]:
@@ -912,29 +1093,45 @@ class AuthorizedGeminiLiveGateway:
         self,
         *,
         endpoint: str,
-        body_json: dict[str, Any],
-        request_kind: str = "generateContent",
+        body_json: dict[str, Any] | None = None,
+        method: str = "POST",
+        headers: dict[str, str] | None = None,
+        request_kind: str | None = None,
         campaign_id: str = "LOCAL",
         task_id: str = "UNKNOWN",
         trial_id: str = "TRIAL",
         architecture_id: str = "FINRESOLVE_CURRENT_LIVE",
         agent_id: str = "managed_gemini_adapter",
+        project_id: str | None = None,
     ) -> httpx.Response:
-        """Pass-through quota-guarded Gemini HTTP dispatch preserving 100% of product request & response.
+        """Pass-through quota-guarded Gemini HTTP dispatch preserving 100% of product routing & credentials.
 
-        Prompt 18.6.2 Section 5:
-        Preserves exact model_id, contents, systemInstruction, generationConfig, responseSchema,
-        safetySettings, HTTP status, finishReason, usageMetadata, and relevant response headers.
+        Prompt 18.7.2 Section 3:
+          - Extracts actual `model_id` and `request_kind` from the product's HTTP URL/method;
+            NEVER replaces product-chosen model, credential (`x-goog-api-key`), or `thinkingConfig`
+            with fixed benchmark settings!
+          - Supports GET `/v1beta/models` (catalog discovery), POST `:countTokens`, and POST `:generateContent`.
+          - Persists `RESERVED_IN_FLIGHT` before outbound dispatch and records exact usage & cost.
         """
-        model_id = str(self.auth.model_id)
-        serialized_req = json.dumps(body_json, ensure_ascii=False)
-        est_tokens = max(64, len(serialized_req) // 4 + 256)
+        parsed_model, parsed_kind = parse_model_and_kind_from_url(endpoint, method=method)
+        actual_model_id = parsed_model or (
+            "catalog_discovery" if parsed_kind == "listModels" else str(self.auth.model_id)
+        )
+        actual_kind = request_kind or parsed_kind
+        req_method = str(method or "POST").upper()
+
+        serialized_req = json.dumps(body_json, ensure_ascii=False) if body_json is not None else ""
+        est_tokens = (
+            0
+            if actual_kind in ("listModels", "countTokens")
+            else max(64, len(serialized_req) // 4 + 256)
+        )
 
         res_id: str | None = None
         for _ in range(5):
             try:
                 res_id, wait_ms = self.quota_guard.reserve(
-                    request_kind=request_kind,
+                    request_kind=actual_kind,
                     estimated_tokens=est_tokens,
                     is_retry=False,
                 )
@@ -948,36 +1145,50 @@ class AuthorizedGeminiLiveGateway:
             self.quota_exhausted_reason = "QUOTA_ADMISSION_TIMEOUT_AFTER_WAIT"
             raise DailyQuotaExhaustedError(self.quota_exhausted_reason)
 
-        # Persist reservation BEFORE outbound HTTP dispatch (P0.2)
+        # Persist reservation BEFORE outbound HTTP dispatch (Section 6)
         self.ledger.record_reservation(
             reservation_id=res_id,
             campaign_id=campaign_id,
             task_id=task_id,
-            model_id=model_id,
-            request_kind=request_kind,
+            project_id=project_id or self.auth.project_scope,
+            model_id=actual_model_id,
+            request_kind=actual_kind,
             estimated_tokens=est_tokens,
         )
 
         req_id = f"REQ-{uuid.uuid4().hex[:12].upper()}"
-        dispatch_ts = datetime.now(timezone.utc).isoformat()
+        dispatch_dt = datetime.now(timezone.utc)
+        dispatch_ts = dispatch_dt.isoformat()
         t0 = time.perf_counter()
+
+        # Preserve product's exact headers (including product-selected x-goog-api-key!)
+        outbound_headers: dict[str, str] = {}
+        if headers:
+            for k, v in headers.items():
+                if k.lower() not in ("host", "content-length"):
+                    outbound_headers[k] = v
+        if not any(k.lower() == "x-goog-api-key" for k in outbound_headers):
+            outbound_headers["x-goog-api-key"] = self.auth.api_key
+        if req_method != "GET" and not any(k.lower() == "content-type" for k in outbound_headers):
+            outbound_headers["Content-Type"] = "application/json"
 
         try:
             with httpx.Client(transport=self._transport, timeout=self._timeout) as client:
-                resp = client.post(
-                    endpoint,
-                    headers={
-                        "Content-Type": "application/json",
-                        "x-goog-api-key": self.auth.api_key,
-                    },
-                    json=body_json,
-                )
+                if req_method == "GET":
+                    resp = client.get(endpoint, headers=outbound_headers)
+                else:
+                    resp = client.request(
+                        req_method,
+                        endpoint,
+                        headers=outbound_headers,
+                        json=body_json,
+                    )
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
             completion_ts = datetime.now(timezone.utc).isoformat()
             q_snap = self.quota_guard.commit(
                 res_id,
-                request_kind=request_kind,
+                request_kind=actual_kind,
                 http_status=None,
                 input_tokens=None,
                 output_tokens=None,
@@ -991,9 +1202,9 @@ class AuthorizedGeminiLiveGateway:
                     trial_id=trial_id,
                     architecture_id=architecture_id,
                     agent_id=agent_id,
-                    model_id=model_id,
+                    model_id=actual_model_id,
                     provider_endpoint=endpoint,
-                    request_kind=request_kind,
+                    request_kind=actual_kind,
                     attempt_number=1,
                     reservation_id=res_id,
                     dispatch_timestamp=dispatch_ts,
@@ -1026,7 +1237,12 @@ class AuthorizedGeminiLiveGateway:
             except Exception:
                 data = {}
             usage = data.get("usageMetadata") if isinstance(data, dict) else None
-            if request_kind == "countTokens" and isinstance(data, dict) and "totalTokens" in data:
+            if actual_kind == "listModels":
+                in_tok = 0
+                out_tok = 0
+                tot_tok = 0
+                usage_status = "METADATA_DISCOVERY"
+            elif actual_kind == "countTokens" and isinstance(data, dict) and "totalTokens" in data:
                 in_tok = int(data["totalTokens"])
                 out_tok = 0
                 tot_tok = in_tok
@@ -1041,21 +1257,20 @@ class AuthorizedGeminiLiveGateway:
 
         q_snap = self.quota_guard.commit(
             res_id,
-            request_kind=request_kind,
+            request_kind=actual_kind,
             http_status=resp.status_code,
             input_tokens=in_tok,
             output_tokens=out_tok,
             usage_status=usage_status,
         )
-        est_cost = (
-            None
-            if request_kind == "countTokens"
-            else self._estimate_paid_equivalent_cost(
-                in_tok,
-                out_tok,
-                thinking_tokens=thinking_tok,
-                cached_tokens=cached_tok,
-            )
+        est_cost, _ = estimate_model_cost_usd(
+            actual_model_id,
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            thinking_tokens=thinking_tok,
+            cached_tokens=cached_tok,
+            request_kind=actual_kind,
+            dispatch_at=dispatch_dt,
         )
         self.ledger.append(
             LedgerEntry(
@@ -1065,9 +1280,9 @@ class AuthorizedGeminiLiveGateway:
                 trial_id=trial_id,
                 architecture_id=architecture_id,
                 agent_id=agent_id,
-                model_id=model_id,
+                model_id=actual_model_id,
                 provider_endpoint=endpoint,
-                request_kind=request_kind,
+                request_kind=actual_kind,
                 attempt_number=1,
                 reservation_id=res_id,
                 dispatch_timestamp=dispatch_ts,
