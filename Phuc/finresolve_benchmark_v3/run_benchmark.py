@@ -182,22 +182,40 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.experiment == "paired-baseline":
+        if args.mode == "live":
+            print(
+                json.dumps(
+                    {
+                        "experiment_id": "EXP-02-LIVE-PAIRED-BASELINE",
+                        "status": "BLOCKED_COMPARISON",
+                        "reason": "NO_COMPATIBLE_GEMINI_BASELINE_AGENT_IMPLEMENTED_ON_CURRENT_MAIN",
+                        "note": (
+                            "Offline rule_based results are NEVER claimed as a live Gemini baseline comparison. "
+                            "Run without --mode live to inspect historical V3.6.2 offline PostgreSQL matched evidence."
+                        ),
+                    },
+                    indent=2,
+                )
+            )
+            return 2
         p = BENCHMARK_V3_DIR / "artifacts" / "v362_final_hotfix" / "architecture_comparison.csv"
         if not p.is_file():
-            print(json.dumps({"status": "BLOCKED_COMPARISON", "reason": "MISSING_VERIFIED_EVIDENCE"}, indent=2))
+            print(json.dumps({"status": "BLOCKED_COMPARISON", "reason": "MISSING_HISTORICAL_EVIDENCE"}, indent=2))
             return 2
+        print("# HISTORICAL_V362_OFFLINE_MOCK_POSTGRES_EVIDENCE (NOT LIVE GEMINI)")
         print(p.read_text(encoding="utf-8"))
         return 0
 
     if args.experiment == "targeted-ablation":
         p = BENCHMARK_V3_DIR / "artifacts" / "v362_final_hotfix" / "run_manifest.json"
         if not p.is_file():
-            print(json.dumps({"status": "BLOCKED_ABLATION", "reason": "MISSING_VERIFIED_EVIDENCE"}, indent=2))
+            print(json.dumps({"status": "BLOCKED_ABLATION", "reason": "MISSING_HISTORICAL_EVIDENCE"}, indent=2))
             return 2
         m = json.loads(p.read_text(encoding="utf-8"))
         print(
             json.dumps(
                 {
+                    "evidence_scope": "HISTORICAL_V362_OFFLINE_MOCK_POSTGRES_AND_MICROBENCHMARK",
                     "run_id": m.get("run_id"),
                     "ab01_parallel_tool_calling": m.get("ab01_real_b1_scheduler"),
                     "ab18_vara_reasoning_admission": m.get("ab18_summary"),
