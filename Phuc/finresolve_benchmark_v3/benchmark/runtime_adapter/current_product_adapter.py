@@ -1180,9 +1180,9 @@ class CurrentProductRuntimeAdapter:
                     or str(persisted_ord.currency) != order_currency_seed
                 ):
                     seeding_mismatches.append("PERSISTED_ORDER_MISMATCH")
-                for rel_oid, rel_st in before_unrelated_order_states.items():
+                for rel_oid, (rel_st, rel_amt) in before_unrelated_order_states.items():
                     p_rel = db.get(SimOrder, rel_oid)
-                    if p_rel is None or str(p_rel.status).upper() != rel_st:
+                    if p_rel is None or str(p_rel.status).upper() != rel_st or int(p_rel.amount) != rel_amt:
                         seeding_mismatches.append(f"PERSISTED_RELATED_ORDER_MISMATCH:{rel_oid}")
                 for pid_item, pspec in seeded_payment_specs.items():
                     persisted_pay = db.get(SimPayment, pid_item)
