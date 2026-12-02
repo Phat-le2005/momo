@@ -1,13 +1,12 @@
-# FinResolve Benchmark V3 — Complete AI Agent & Teammate Handoff Guide (`v3.7.5`)
+# FinResolve Benchmark V3 — Complete AI Agent & Teammate Handoff Guide (`v3.7.6`)
 
 > **Audience:** An AI Agent or teammate who has never worked on this repository and needs to set up, verify, run, resume, reconcile, and report FinResolve live Gemini evaluations safely from scratch.
 >
 > - **Repository:** `https://github.com/Phat-le2005/momo`
-> - **Benchmark Branch:** `research/benchmark-v3-2-agentic-ai-evaluation`
-> - **Synchronized Product `main` SHA:** `93c52383dc953aee9f8a1d480626a580f6f628b9`
-> - **Alembic Head:** `0026_gemini_manual_project`
-> - **Benchmark Version:** `v3.7.5` (`oracle_v3.7.5`, `metrics_version = v3.7.5`)
-> - **Acceptance Status:** **`TEAM_CAMPAIGN_READY`** (see [reports/V375_FINAL_ACCEPTANCE.md](reports/V375_FINAL_ACCEPTANCE.md))
+> - **Branch:** `main` (merged from `research/benchmark-v3-2-agentic-ai-evaluation`)
+> - **Synchronized Product `main` SHA:** `95c1b2d2ea6f0ecf013c38600367ddeaab94d623` (Gemini key-only failover + Dynamic Model Routing + Alembic `0026_gemini_manual_project`)
+> - **Benchmark Version:** `v3.7.6` (`oracle_v3.7.6`, `metrics_version = v3.7.6`)
+> - **Acceptance Status:** **`TEAM_CAMPAIGN_READY`** (see [reports/V376_FINAL_HANDOFF.md](reports/V376_FINAL_HANDOFF.md))
 
 ---
 
@@ -38,7 +37,8 @@ Requires **Python 3.12+** and **PostgreSQL 17**.
 ```bash
 git clone https://github.com/Phat-le2005/momo.git
 cd momo
-git checkout research/benchmark-v3-2-agentic-ai-evaluation
+git checkout main
+git pull origin main
 
 python -m venv .venv
 # Windows (PowerShell): .\.venv\Scripts\Activate.ps1
@@ -96,11 +96,13 @@ Only slots explicitly mapped to a Free-Tier verified project are enabled for inf
 
 ---
 
-## 8. Multi-Key Gateway Configuration
+## 8. Multi-Key Gateway Configuration & Key-Only Mode Guard
 
 `GEMINI_API_KEYS` maps slot numbers to API keys (`{"1":"<key1>","2":"<key2>"}`).
+- **Verified Project Mode (Default for Official Benchmark):** `GEMINI_GATEWAY_KEY_ONLY=false`. Requires verified project mapping (`GEMINI_GATEWAY_PROJECT_IDS`) and Free-Tier profile (`GEMINI_GATEWAY_FREE_PROFILE`).
+- **Key-Only Mode (`95c1b2d`):** Local shared-pool failover without per-project billing/quota verification. Benchmark enforces `GEMINI_GATEWAY_KEY_ONLY=false` by default in `LIVE_FREE_ONLY` so Key-Only mode is never conflated with Verified Project Mode.
 - **Critical rule:** Multiple API keys mapped to the **same** Google Cloud Project ID share **ONE** project quota (`GeminiLimit` is keyed by `(project, model)`). Adding more keys to the same project does **NOT** double RPM/TPM/RPD!
-- Only independent Google Cloud Projects provide independent project quotas.
+- **Network Boundary:** Credentials are strictly restricted to `https://generativelanguage.googleapis.com` (`SECRET_AND_NETWORK_BOUNDARY_PASS`).
 
 ---
 
@@ -151,8 +153,10 @@ Verifies disposable PG17 migration (`0026_gemini_manual_project`), lossless worl
 ## 14. Live Pilot (3–5 Tasks, Strictly Bounded)
 
 ```bash
-python run_benchmark.py --mode live --split development --limit 5 --authorize-live --confirm-free-tier
+python run_benchmark.py --mode live --split development --limit 5 \
+  --gemini-env .env.gemini.local --authorize-live --confirm-free-tier
 ```
+*(When `--gemini-env .env.gemini.local` is provided — or `.env.gemini.local` exists in `Phuc/finresolve_benchmark_v3/` — Native Gateway pool mode is enabled automatically and no redundant single `GEMINI_API_KEY` or fixed model is required.)*
 - Full-system profile (`vara_enabled=True`) will deterministically resolve tasks that do not require LLM reasoning (never force unnecessary Gemini calls).
 - To explicitly verify live Gemini model consumption on reasoning-eligible tasks, use a clearly labeled control arm (`vara_enabled=False`, explicitly marked `CONTROL_VARA_OFF_NOT_FULL_SYSTEM`) and never present it as the full-system profile.
 
@@ -162,23 +166,24 @@ python run_benchmark.py --mode live --split development --limit 5 --authorize-li
 
 ```bash
 # Development split
-python run_benchmark.py --mode live --split development --authorize-live --confirm-free-tier
+python run_benchmark.py --mode live --split development --gemini-env .env.gemini.local --authorize-live --confirm-free-tier
 
 # Validation split
-python run_benchmark.py --mode live --split validation --authorize-live --confirm-free-tier
+python run_benchmark.py --mode live --split validation --gemini-env .env.gemini.local --authorize-live --confirm-free-tier
 
 # Full supported campaign (SQLite checkpointed after every task)
-python run_benchmark.py --mode live --split all --authorize-live --confirm-free-tier
+python run_benchmark.py --mode live --split all --gemini-env .env.gemini.local --authorize-live --confirm-free-tier
 ```
 
 ---
 
-## 16. Crash-Safe Resume (`DURABLE_QUOTA_RESUME_PASS`)
+## 16. Crash-Safe Resume (`DURABLE_QUOTA_RESUME_PASS` & `CAMPAIGN_BUDGET_INTEGRITY_PASS`)
 
 ```bash
-python run_benchmark.py --resume <campaign_id> --mode live --authorize-live --confirm-free-tier
+python run_benchmark.py --resume <campaign_id> --mode live --gemini-env .env.gemini.local --authorize-live --confirm-free-tier
 ```
 - SQLite checkpoint skips already `COMPLETED_SCORED` tasks (zero duplicate scored trials).
+- Pre-dispatch reservations conservatively bound `input + maxOutputTokens + thinkingBudget`.
 - `QuotaGuard.restore_from_ledger()` idempotently restores completed requests, failed requests, retries, unknown usage, AND unresolved `RESERVED_IN_FLIGHT` reservations from a crash before response — never refunding unknown-outcome reservations and never resetting campaign budget.
 
 ---

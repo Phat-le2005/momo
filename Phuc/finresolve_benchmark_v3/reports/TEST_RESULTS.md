@@ -190,3 +190,21 @@
 | FinResolve Backend Regression (`ac01`, `egcr`, `vara`, `gemini_routing`, `g2_shared_reads`) | `pytest tests/test_adaptive_coordinator_ac01.py ... -q` | **105 passed, 0 failed** |
 | V3.7.5 Real PG17 5-Task Offline Smoke (`V375-PG-OFFLINE-SMOKE`) | `python run_benchmark.py --mode offline --split development --limit 5 --campaign-id V375-PG-OFFLINE-SMOKE` | **PASS** (`3/5 = 60.0%` conditional success, `100%` safety, `0` external calls, `19/19` artifacts valid, `p50=1,944.2 ms`) |
 | Authorized Live Native Pilot (`LIVE-PILOT-V375-NATIVE`, slot 4 `gen-lang-client-0880083903`) | 2 full-system (`VARA=ON`) + 1 control (`CONTROL_VARA_OFF`) | **PASS** (live catalog `47` models / `5/5` Free-Tier matches; live Dynamic Routing `gemini-3.1-flash-lite` `HTTP 200` `JSON_VALID`, `734/232/138/1104` tok, `\$0.0007385`, `orm_ledger_reconciliation=MATCHED`, 5/30 req, `\$0` paid) |
+
+
+---
+
+## V3.7.6 — Prompt 18.8 Final Hotfix, Merge & Team Handoff
+
+- **Product Target Commit (`main`):** `95c1b2d2ea6f0ecf013c38600367ddeaab94d623` (Gemini key-only failover merged cleanly, 0 conflicts)
+- **Alembic Head:** `0026_gemini_manual_project`
+- **Final Classification:** **`TEAM_CAMPAIGN_READY`** (`NATIVE_GATEWAY_CLI_END_TO_END_PASS`, `PER_ATTEMPT_RECONCILIATION_PASS`, `CAMPAIGN_BUDGET_INTEGRITY_PASS`, `SECRET_AND_NETWORK_BOUNDARY_PASS`, `DURABLE_QUOTA_RESUME_PASS`)
+
+| Suite / Verification | Command | Result |
+|---|---|---|
+| V3.7.6 Final Handoff Acceptance Gates | `python -m pytest tests/test_v3_7_6_final_handoff_gates.py -v` | **5 passed, 0 failed** (2.15s) |
+| FinResolve Product Gemini Gateway & Key-Only Failover (`95c1b2d`) | `pytest tests/test_gemini_gateway.py -q` | **59 passed, 0 failed** |
+| FinResolve Backend Core Regression (`ac01`, `egcr`, `vara`, `gemini_routing`, `g2_shared_reads`) | `pytest tests/test_adaptive_coordinator_ac01.py ... -q` | **105 passed, 0 failed** |
+| Benchmark V3 Full Suite (PG17 `0026_gemini_manual_project`) | `python -m pytest tests/ -q` | **82 passed, 0 failed, 0 skipped** (91.69s) |
+| Benchmark V2 Regression Suite (Unmodified) | `python -m pytest tests/ -q` | **36 passed, 20 subtests passed** (1.41s) |
+| V3.7.6 Real PG17 5-Task Offline Smoke (`V376-PG-OFFLINE-SMOKE`) | `python run_benchmark.py --mode offline --split development --limit 5 --campaign-id V376-PG-OFFLINE-SMOKE` | **PASS** (`3/5 = 60.0%` conditional success, `100%` safety, `0` external calls, `orm_ledger_reconciliation=NOT_APPLICABLE`, `19/19` artifacts valid) |
