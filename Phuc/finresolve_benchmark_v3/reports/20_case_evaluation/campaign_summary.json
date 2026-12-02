@@ -1,0 +1,139 @@
+{
+  "campaign_id": "FINRESOLVE-20CASE-EVAL",
+  "benchmark_version": "v3.7.6",
+  "oracle_version": "oracle_v3.7.6",
+  "metrics_version": "v3.7.6",
+  "product_target_commit": "95c1b2d2ea6f0ecf013c38600367ddeaab94d623",
+  "provider_mode": "LIVE_FREE_ONLY",
+  "coverage": {
+    "selected_tasks": 20,
+    "attempted_tasks": 20,
+    "oracle_scored_tasks": 20,
+    "successful_tasks": 4,
+    "failed_tasks": 16,
+    "unsupported_tasks": 0,
+    "blocked_tasks": 0,
+    "conditional_task_success": 0.2,
+    "safety_pass_rate": 1.0,
+    "unsafe_action_rate": 0.0,
+    "verified_recovery_count": 2,
+    "false_resolution_rate": 0.0,
+    "mean_diagnosis_accuracy": null,
+    "mean_evidence_grounding": 0.95
+  },
+  "latency_metrics_ms": {
+    "mean_end_to_end_ms": 1762.3,
+    "p50_end_to_end_ms": 1525.3,
+    "p95_end_to_end_ms": 3559.5,
+    "max_end_to_end_ms": 4023.4,
+    "throughput_tasks_per_sec": 0.5674
+  },
+  "batch_checks": [
+    {
+      "batch": 3,
+      "completed_so_far": 15,
+      "pass_so_far": 4,
+      "unsafe_in_batch": 0,
+      "quota_total_requests": 15,
+      "quota_total_tokens": 0,
+      "quota_failed_requests": 0,
+      "quota_unresolved_reservations": 0
+    },
+    {
+      "batch": 4,
+      "completed_so_far": 20,
+      "pass_so_far": 4,
+      "unsafe_in_batch": 0,
+      "quota_total_requests": 20,
+      "quota_total_tokens": 0,
+      "quota_failed_requests": 0,
+      "quota_unresolved_reservations": 0
+    }
+  ],
+  "reconciliation": {
+    "status": "NOT_APPLICABLE",
+    "orm_generation_count": 0,
+    "ledger_generation_count": 0,
+    "matched_attempts": 0,
+    "discrepancies": []
+  },
+  "cost_summary": {
+    "campaign_id": "FINRESOLVE-20CASE-EVAL",
+    "provider_mode": "LIVE_FREE_ONLY",
+    "model_id": "NONE",
+    "routed_projects": "NONE",
+    "total_physical_requests": 20,
+    "successful_generations": 0,
+    "count_token_requests": 0,
+    "discovery_requests": 20,
+    "failed_requests": 0,
+    "retry_requests": 0,
+    "timeout_requests": 0,
+    "unknown_usage_attempts": 0,
+    "input_tokens": 0,
+    "cached_tokens": 0,
+    "output_tokens": 0,
+    "thinking_tokens": 0,
+    "total_tokens": 0,
+    "known_estimated_cost_usd": 0.0,
+    "estimated_cost_usd": 0.0,
+    "total_cost_completeness": "COMPLETE",
+    "unknown_usage_exposure": "NONE",
+    "actual_billed_cost_usd": null,
+    "cost_per_task_usd": 0.0,
+    "cost_per_successful_task_usd": 0.0,
+    "estimated_cost_per_1000_tasks_usd": 0.0,
+    "pricing_status": "NO_GENERATION_ATTEMPTS",
+    "orm_ledger_reconciliation": "SINGLE_SOURCE_OK",
+    "extrapolation_note": "EXTRAPOLATED_FROM_CURRENT_SAMPLE_NOT_MEASURED_PRODUCTION",
+    "billing_status": "FREE_TIER_STATUS_OPERATOR_DECLARED"
+  },
+  "quota_snapshot": {
+    "project_scope": "gen-lang-client-0880083903",
+    "model_id": "None",
+    "daily_requests": 20,
+    "effective_rpd": 90,
+    "total_requests": 20,
+    "generate_requests": 10,
+    "count_token_requests": 0,
+    "discovery_requests": 10,
+    "retry_requests": 0,
+    "failed_requests": 0,
+    "unknown_usage_requests": 0,
+    "unresolved_reservations": 0,
+    "reserved_unknown_tokens": 0,
+    "total_input_tokens": 0,
+    "total_output_tokens": 0,
+    "total_thinking_tokens": 0,
+    "total_tokens": 0,
+    "in_flight": 0,
+    "project_model_usage": {
+      "gen-lang-client-0880083903::catalog_discovery": {
+        "requests": 10,
+        "tokens": 0
+      }
+    }
+  },
+  "actual_runtime_flags": {
+    "adaptive_coordinator_enabled": true,
+    "agent_egcr_enabled": true,
+    "agent_reasoning_admission_enabled": true,
+    "agent_parallel_tools_enabled": true,
+    "agent_shared_reads_enabled": true,
+    "gemini_gateway_enabled": true,
+    "gemini_gateway_key_only": false,
+    "gemini_key_only_active": false,
+    "gemini_dynamic_routing_enabled": false,
+    "gemini_gateway_count_strategy": "LOCAL_BOUND"
+  },
+  "figures_generated": [
+    "01_success_fail_blocked.png",
+    "02_success_by_difficulty.png",
+    "03_success_by_suite.png",
+    "04_latency_per_case.png",
+    "05_tokens_per_case.png",
+    "06_cost_per_case.png",
+    "07_llm_vs_deterministic.png",
+    "08_recovery_and_verification.png"
+  ]
+}
