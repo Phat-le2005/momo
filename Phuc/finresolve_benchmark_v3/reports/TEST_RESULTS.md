@@ -108,3 +108,19 @@
 | Cross-Platform Setup & Offline Smoke | `python setup_benchmark.py --no-generate-v2` | **PASS** (`UNIFIED_BENCHMARK_DEV_READY`, `offline_smoke_passed = true`, `actual_gemini_requests_made = 0`) |
 | 728-Task Unified Preflight | `python run_benchmark.py --preflight` | **PASS** (`728 total | 411 supported | 267 unsupported | 50 blocked | 684 contracts`) |
 | Unauthorized Live CLI Fail-Closed Probe | `python run_benchmark.py --mode live --split development --limit 5` | **PASS** (`exit = 2`, `external_provider_requests = 0`, `LIVE_PILOT_READY_PENDING_OPERATOR_AUTHORIZATION`) |
+
+
+---
+
+## V3.7.1 — Prompt 18.6.1 Real Runtime & Judge Evidence Fast Track
+
+- **Product Target Commit:** `4c4abbeb53b308aa594e925a18de1c66316a344e`
+- **Live Status:** **`LIVE_READY_PENDING_AUTHORIZATION`** (`0` paid/live API calls)
+
+| Suite / Verification | Command | Result |
+|---|---|---|
+| Benchmark V3 Full Suite (incl. real PG17 `test_v3_7_1_real_runtime_and_judge_evidence.py`) | `python -m pytest tests/ -q` | **70 passed (100%)** (51.75s, 0 failed, 0 skipped) |
+| Benchmark V2 Regression Suite (Unmodified) | `python -m pytest tests/ -q` | **36 passed, 20 subtests passed (100%)** (0.82s) |
+| Real PG17 5-Task Offline Smoke (`V371-PG-OFFLINE-SMOKE`) | `python run_benchmark.py --mode offline --split development --limit 5` | **PASS** (`19/19` campaign files + `6` judge files + `3` charts, `valid = true`, disposable PG dropped cleanly) |
+| Two-Response Model Consumption Integration Test | `test_v371_real_pg_runtime_and_two_response_model_consumption` | **PASS** (`ACTUAL_MODEL_RESPONSE_CONSUMED_BY_PRODUCT_RUNTIME`; forged ref rejected by product validator) |
+| CI `jsonschema` Dependency Fix | `requirements.txt` + `.github/workflows/benchmark-ci.yml` (Python 3.12) | **FIXED** (pending remote GitHub CI verification on pushed SHA) |

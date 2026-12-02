@@ -55,3 +55,12 @@
 2. **Missing 44 V3 Locked/Open-World Contracts (`FULL_CAMPAIGN_BLOCKED`):** `datasets/evaluator_private_locked.jsonl` is git-ignored and not bundled in the repository; those 44 tasks remain `BLOCKED_MISSING_PRIVATE_EVALUATOR_CONTRACT` until supplied locally.
 3. **Current Product Capability Coverage (`411 / 728`):** `265` tasks require objectives outside `DEFAULT_OBJECTIVES` (`PAYMENT_SYNC`, `PAYMENT_DELIVERY`, `REFUND_REVIEW`), `2` require event-scheduled execution, and `6` require unimplemented runtime adapter capabilities.
 4. **GitHub CI Verification (`M11`):** Remote GitHub Actions check-run verification on the final pushed V3.7.0 SHA remains `PENDING_CI` until the workflow completes green.
+
+
+---
+
+## V3.7.1 Real Runtime & Judge Evidence Notes (Prompt 18.6.1)
+
+1. **Live Gemini Authorization Required (`LIVE_READY_PENDING_AUTHORIZATION`):** Zero real Gemini API calls have been executed. Live pilot and live paired experiments await operator `GEMINI_API_KEY`, `model`, Free-Tier quota configuration, and `--authorize-live --confirm-free-tier`.
+2. **M04 (Dynamic Context Engineering) & M08 (Memory):** Marked `NOT_MEASURED` in `module_contributions.csv` because M04 has no standalone safe toggle and M08 is disabled in `FINRESOLVE_FULL_EVALUATION_PROFILE`.
+3. **V2 Task Seeding Fidelity in Real PG Smoke:** Removing all synthetic runtime shortcuts honestly surfaced that V2 development tasks evaluated through `CurrentProductRuntimeAdapter` without demo approval (`allow_demo_approval_for_proposals=False`) report `0/5` task success in smoke while maintaining `1.0` diagnosis accuracy.
