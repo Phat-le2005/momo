@@ -742,12 +742,13 @@ def _extract_facts_from_tool_payload(
     """
     if tool_name == "get_order":
         ent = str(data.get("order_id") or "")
+        ord_amt = data.get("grand_total") if data.get("grand_total") is not None else data.get("amount")
         return (
             ent,
             True,
             {
                 "order_id": data.get("order_id"),
-                "amount": data.get("amount"),
+                "amount": ord_amt,
                 "currency": data.get("currency"),
             },
         )
@@ -884,7 +885,7 @@ def _verify_actual_recovery_records(
         db.scalars(
             select(ActionExecution).where(
                 ActionExecution.proposal_id.in_(approved_prop_ids),
-                ActionExecution.state.in_(("COMPLETED", "SUCCEEDED")),
+                ActionExecution.state == "EXECUTED",
             )
         ).all()
     )
