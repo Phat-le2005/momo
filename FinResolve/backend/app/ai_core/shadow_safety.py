@@ -532,7 +532,13 @@ class ShadowAccess:
             ShadowRole.LEAD: GeminiTask.PLANNER,
             ShadowRole.CRITIC: GeminiTask.ROLE_SYNTHESIS,
         }.get(role, GeminiTask.ROLE_SELECTION)
-        profile_token = GEMINI_TASK.set((profile, 1))
+        difficulty = 1
+        if get_settings().gemini_dynamic_routing_enabled:
+            if conflict:
+                difficulty = 3
+            elif len(options) > 1:
+                difficulty = 2
+        profile_token = GEMINI_TASK.set((profile, difficulty))
         try:
             turn = reason_once(
                 planner,

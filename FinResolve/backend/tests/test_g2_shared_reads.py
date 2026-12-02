@@ -200,7 +200,10 @@ def test_scope_version_and_durable_logical_budget(subject):
         )
 
     first = read()
-    second = read()
+    with patch.object(
+        shared_reads, "_flight_pool", side_effect=AssertionError("fresh hit opened a flight")
+    ):
+        second = read()
     assert (first.shared_use, second.shared_use) == ("PHYSICAL", "CACHE_HIT")
     assert first.shared_attempt_id == second.shared_attempt_id
     assert first.observed_at == second.observed_at

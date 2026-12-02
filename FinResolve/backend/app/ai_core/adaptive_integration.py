@@ -1284,6 +1284,9 @@ def _advance_obligations(
         for task in children.values()
     )
     settings = get_settings()
+    dependencies = {
+        name for capability in objective.capabilities for name in capability.task.depends_on
+    }
     candidates = select_frontier(
         assessment,
         objective.capabilities,
@@ -1291,9 +1294,12 @@ def _advance_obligations(
         completed=frozenset(
             name
             for name, child in children.items()
-            if has_current_child_receipt(db, child, contract.world_epoch)
+            if name in dependencies and has_current_child_receipt(db, child, contract.world_epoch)
         ),
         reasoning=settings.gemini_gateway_enabled and settings.agent_specialist_b1_enabled,
+        read_slots=max(
+            0, min(settings.adaptive_parallel_read_slots, graph_limit(root) - len(children))
+        ),
     )
     child_stops = {
         str((task.adaptive_receipt or {}).get("stop_reason")) for task in children.values()

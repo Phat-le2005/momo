@@ -17,6 +17,8 @@ from app.ai_core.telemetry import (
     JobCancelledError,
     JobSupersededError,
     get_execution_context,
+    get_investigation_deadline,
+    investigation_deadline_scope,
 )
 from app.connectors.read_tools import ReadToolRegistry, ToolResult
 from app.db.session import get_sessionmaker
@@ -26,7 +28,8 @@ SYSTEM = (
     "Review these read-only MOCK evidence records. Return only JSON matching "
     '{"evidence":[{"ref":"ORDER or PAYMENT","status":"<input status>",'
     '"finding":"<code>"}]}. Include every provided reference once. '
-    "Finding precedence: for status TIMEOUT use UNKNOWN and for ERROR use READ_ERROR. "
+    "Copy the evidence record's top-level status exactly. "
+    "For TIMEOUT return UNKNOWN and for ERROR return READ_ERROR without interpreting observations. "
     "For ORDER: if is_ambiguous true use AMBIGUOUS, if found false use MISSING, "
     "when status and payment_status both equal PAID use SETTLED, otherwise use OPEN. "
     "For PAYMENT: if cross_order_conflict true or candidate_count > 1 use AMBIGUOUS; "
@@ -79,17 +82,33 @@ class CaseReviewResult:
 
 
 class ParallelCaseReview:
-    def __init__(self, arm: CaseArm, review: Callable[[str, str], dict[str, Any]]) -> None:
+    def __init__(
+        self,
+        arm: CaseArm,
+        review: Callable[[str, str], dict[str, Any]],
+        *,
+        always_joint: bool = False,
+        max_review_seconds: float | None = None,
+        complex_review_seconds: float | None = None,
+    ) -> None:
         self.arm = arm
         self.review = review
+        self.always_joint = always_joint
+        self.max_review_seconds = max_review_seconds
+        self.complex_review_seconds = complex_review_seconds
 
     def _review(self, branches: tuple[BranchResult, ...]) -> str:
+        deadline = get_investigation_deadline()
+        if deadline is not None and time.monotonic() >= deadline:
+            return "REVIEW_DEADLINE"
         payload = [
             {
                 "ref": branch.role,
                 "status": branch.tool.status,
                 "source": branch.tool.source,
-                "observations": _review_fields(branch),
+                "observations": (
+                    {} if branch.tool.status in {"TIMEOUT", "ERROR"} else _review_fields(branch)
+                ),
             }
             for branch in branches
         ]
@@ -97,6 +116,8 @@ class ParallelCaseReview:
             response = self.review(
                 SYSTEM, json.dumps({"source_mode": "MOCK", "evidence": payload}, sort_keys=True)
             )
+            if deadline is not None and time.monotonic() >= deadline:
+                return "REVIEW_DEADLINE"
             validated = ReviewResponse.model_validate(response)
         except (JobCancelledError, JobSupersededError, BudgetExhaustedError):
             raise
@@ -121,6 +142,7 @@ class ParallelCaseReview:
     ) -> CaseReviewResult:
         maker = get_sessionmaker()
         baseline = time.perf_counter()
+        review_started = time.monotonic()
         context = get_execution_context()
 
         def ms() -> float:
@@ -164,9 +186,13 @@ class ParallelCaseReview:
             )
 
         candidates = payment.tool.data.get("candidates") or []
-        if payment.tool.status == "TIMEOUT":
+        if not self.always_joint and payment.tool.status == "TIMEOUT":
             return CaseReviewResult(branches, 0, (), "PROVIDER_OUTCOME_UNKNOWN")
-        if order.tool.status == payment.tool.status == "OK" and len(candidates) == 1:
+        if (
+            not self.always_joint
+            and order.tool.status == payment.tool.status == "OK"
+            and len(candidates) == 1
+        ):
             if (
                 candidates[0].get("order_id") == order.tool.data.get("order_id")
                 and candidates[0].get("status") == "SUCCESS"
@@ -177,7 +203,18 @@ class ParallelCaseReview:
                 and _finding(payment) == "VERIFIED"
             ):
                 return CaseReviewResult(branches, 0, (), "RULES_CAN_EVALUATE_BOUND_PAYMENT")
-        return CaseReviewResult(branches, 1, (self._review(branches),), "JOINT_EVIDENCE_REVIEW")
+        if self.max_review_seconds is None:
+            return CaseReviewResult(branches, 1, (self._review(branches),), "JOINT_EVIDENCE_REVIEW")
+        # Both evidence records share one schema. Coalesce their advisory review
+        # so a second model call cannot hold up a completed read branch.
+        budget = self.max_review_seconds
+        if self.complex_review_seconds is not None and any(
+            _finding(branch) in {"AMBIGUOUS", "MISSING"} for branch in branches
+        ):
+            budget = self.complex_review_seconds
+        with investigation_deadline_scope(review_started + budget):
+            result = self._review(branches)
+        return CaseReviewResult(branches, 1, (result,), "DEADLINE_BOUNDED_JOINT_REVIEW")
 
 
 def _review_fields(branch: BranchResult) -> dict[str, Any]:

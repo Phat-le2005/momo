@@ -338,7 +338,10 @@ def select_frontier(
     *,
     reasoning: bool,
     completed: frozenset[str] = frozenset(),
+    read_slots: int = 2,
 ) -> tuple[CooperativeRead, ...]:
+    if read_slots <= 0:
+        return ()
     unresolved = {
         item.predicate: item
         for item in evaluation.obligations
@@ -363,5 +366,5 @@ def select_frontier(
         for c in sorted(
             reads or feasible,
             key=lambda item: (not unresolved[item.predicate].blocking, item.priority, item.id),
-        )[: 2 if reads else 1]
+        )[: read_slots if reads else 1]
     )
