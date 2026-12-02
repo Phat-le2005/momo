@@ -1,11 +1,12 @@
-# FinResolve Benchmark V3 (`v3.7.6` — Unified 728-Task Live Benchmark)
+# FinResolve Benchmark V3 (`v3.7.7` — Unified 728-Task Live Benchmark)
 
-Unified evaluation harness for **`FINRESOLVE_CURRENT_LIVE`** synchronized with latest `main` (`95c1b2d2ea6f0ecf013c38600367ddeaab94d623`, Alembic head `0026_gemini_manual_project`) across the **728-task** corpus (`600` V2 Financial Core + `128` V3 Agentic AI Expansion), executing on **disposable PostgreSQL 17** with the real FinResolve Supervisor runtime, Native Gemini Gateway CLI (`--gemini-env .env.gemini.local`, Verified Project Mode default `GEMINI_GATEWAY_KEY_ONLY=false`), strict Google API network boundary, per-attempt field-level ORM↔Ledger reconciliation (`PER_ATTEMPT_RECONCILIATION_PASS`), conservative input+output+thinking token exposure guard (`CAMPAIGN_BUDGET_INTEGRITY_PASS`), durable crash-safe quota resume (`DURABLE_QUOTA_RESUME_PASS`), verified native experiment evidence (`benchmark/native_evidence.py`), SQLite checkpoint/resume, and hardened Independent Oracle (`oracle_v3.7.6`).
+Unified evaluation harness for **`FINRESOLVE_CURRENT_LIVE`** synchronized with latest `main` (`fad694a09cbd508ce146b61a4e3c0c579ea4f356`, Alembic head `0028_caro_gemini_merge`) across the **728-task** corpus (`600` V2 Financial Core `data_id=501d9a84...24a` LF-canonical cross-platform + `128` V3 Agentic AI Expansion), executing on **disposable PostgreSQL 17** with lossless multi-order/multi-payment world seeding, 7-state terminal outcome fidelity, 15-mutation hardened Independent Oracle (`oracle_v3.7.7`), Native Gemini Gateway CLI (`--gemini-env .env.gemini.local`), strict Google API network boundary, per-attempt ORM↔Ledger reconciliation, conservative input+output+thinking token exposure guard, durable crash-safe quota resume, and SQLite checkpointing.
 
 - **Vietnamese Quickstart:** [QUICKSTART_VI.md](QUICKSTART_VI.md)
 - **Complete 23-Section Agent / Teammate Handoff:** [README_AGENT_HANDOFF.md](README_AGENT_HANDOFF.md)
 - **Secret-Free Native Gemini Config Template:** [.env.gemini.example](.env.gemini.example)
-- **Final Handoff & Merge Report (`TEAM_CAMPAIGN_READY`):** [reports/V376_FINAL_HANDOFF.md](reports/V376_FINAL_HANDOFF.md)
+- **V3.7.7 Integrity Repair & Revalidation Report:** [reports/V377_BENCHMARK_INTEGRITY_REPAIR.md](reports/V377_BENCHMARK_INTEGRITY_REPAIR.md)
+- **20-Case Revalidation (EXP-A & EXP-B):** [reports/20_case_revalidation/REPORT_20_CASE_REVALIDATION.md](reports/20_case_revalidation/REPORT_20_CASE_REVALIDATION.md)
 - **Judge-Ready Evaluation Report:** [reports/FINRESOLVE_FINAL_EVALUATION.md](reports/FINRESOLVE_FINAL_EVALUATION.md)
 
 ---

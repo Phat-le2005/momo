@@ -34,7 +34,10 @@ from .world_builder import (
 )
 
 V3_ROOT = Path(__file__).resolve().parent.parent
-V2_DATA_ID = "9a51edde1fb967a476232ba51f4ea0cb04a06d12d622f41278a8385253d62358"
+# Canonical cross-platform (LF JSON/JSONL, CSV RFC4180) V2 data_id (Windows == Linux CI bit-for-bit).
+# Semantically identical to legacy Windows-CRLF data_id `9a51edde...358` (proven 600/600 tasks/contracts/worlds equal).
+V2_DATA_ID = "501d9a845eac916bbbf658465679c688096c6b16917f80c2276372807d26c24a"
+V2_DATA_ID_LEGACY_WINDOWS_CRLF = "9a51edde1fb967a476232ba51f4ea0cb04a06d12d622f41278a8385253d62358"
 V3_DATASET_VERSION = "finresolve_benchmark_v3.2.0"
 V3_GENERATOR_VERSION = "v3.2.0-hotfix"
 V3_ORACLE_VERSION = "oracle_v3.2.0"

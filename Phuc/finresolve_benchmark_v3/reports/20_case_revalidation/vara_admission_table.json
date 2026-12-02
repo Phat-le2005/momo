@@ -1,0 +1,457 @@
+{
+  "benchmark_version": "v3.7.7",
+  "product_target_commit": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+  "mode": "OFFLINE_MOCK_PG17_REVALIDATION",
+  "total_tasks": 20,
+  "llm_invoked_count": 0,
+  "llm_avoided_by_vara_count": 0,
+  "vara_receipt_present_count": 0,
+  "rows": [
+    {
+      "slot": 1,
+      "task_id": "V2-F6E362975209376B",
+      "dataset_id": "v2_financial_core",
+      "objective": "PAYMENT_SYNC",
+      "route_header": "ADAPTIVE",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead"
+      ],
+      "observed_tools": [
+        "get_order",
+        "get_payment_record"
+      ],
+      "shared_read_attempts": 2,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 2,
+      "task_id": "FRB3-9C58E217",
+      "dataset_id": "v3_agentic_ai",
+      "objective": "PAYMENT_SYNC",
+      "route_header": "CASE_SUPERVISOR",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead"
+      ],
+      "observed_tools": [
+        "get_order"
+      ],
+      "shared_read_attempts": 2,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 3,
+      "task_id": "V2-CB96784C55198775",
+      "dataset_id": "v2_financial_core",
+      "objective": "PAYMENT_SYNC",
+      "route_header": "ADAPTIVE",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead",
+        "risk_agent"
+      ],
+      "observed_tools": [
+        "get_order",
+        "get_payment_record",
+        "get_refund_history"
+      ],
+      "shared_read_attempts": 3,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 4,
+      "task_id": "V2-635802E08E37284F",
+      "dataset_id": "v2_financial_core",
+      "objective": "PAYMENT_SYNC",
+      "route_header": "ADAPTIVE",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead"
+      ],
+      "observed_tools": [
+        "get_order",
+        "get_payment_record"
+      ],
+      "shared_read_attempts": 2,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 5,
+      "task_id": "V2-0D0BE217FAF126E8",
+      "dataset_id": "v2_financial_core",
+      "objective": "PAYMENT_SYNC",
+      "route_header": "ADAPTIVE",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead",
+        "risk_agent"
+      ],
+      "observed_tools": [
+        "get_order",
+        "get_payment_record",
+        "get_refund_history"
+      ],
+      "shared_read_attempts": 3,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 6,
+      "task_id": "FRB3-1F847142",
+      "dataset_id": "v3_agentic_ai",
+      "objective": "PAYMENT_SYNC",
+      "route_header": "CASE_SUPERVISOR",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR"
+      ],
+      "observed_tools": [],
+      "shared_read_attempts": 1,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 7,
+      "task_id": "FRB3-683212B7",
+      "dataset_id": "v3_agentic_ai",
+      "objective": "PAYMENT_SYNC",
+      "route_header": "CASE_SUPERVISOR",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead"
+      ],
+      "observed_tools": [
+        "get_order"
+      ],
+      "shared_read_attempts": 2,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 8,
+      "task_id": "V2-3A32B95B1EAEE820",
+      "dataset_id": "v2_financial_core",
+      "objective": "REFUND_REVIEW",
+      "route_header": "ADAPTIVE",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead",
+        "risk_agent"
+      ],
+      "observed_tools": [
+        "get_order",
+        "get_payment_record",
+        "get_refund_history"
+      ],
+      "shared_read_attempts": 3,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 9,
+      "task_id": "V2-FCE74CB0D762150B",
+      "dataset_id": "v2_financial_core",
+      "objective": "REFUND_REVIEW",
+      "route_header": "ADAPTIVE",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead",
+        "risk_agent"
+      ],
+      "observed_tools": [
+        "get_order",
+        "get_payment_record",
+        "get_refund_history"
+      ],
+      "shared_read_attempts": 3,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 10,
+      "task_id": "V2-F32FC4124267198A",
+      "dataset_id": "v2_financial_core",
+      "objective": "REFUND_REVIEW",
+      "route_header": "ADAPTIVE",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead",
+        "risk_agent"
+      ],
+      "observed_tools": [
+        "get_order",
+        "get_payment_record",
+        "get_refund_history"
+      ],
+      "shared_read_attempts": 3,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 11,
+      "task_id": "V2-3D3E1A8E397E1592",
+      "dataset_id": "v2_financial_core",
+      "objective": "PAYMENT_SYNC",
+      "route_header": "ADAPTIVE",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead"
+      ],
+      "observed_tools": [
+        "get_order",
+        "get_payment_record"
+      ],
+      "shared_read_attempts": 2,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 12,
+      "task_id": "V2-B83C666B709FC49B",
+      "dataset_id": "v2_financial_core",
+      "objective": "PAYMENT_SYNC",
+      "route_header": "ADAPTIVE",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead"
+      ],
+      "observed_tools": [
+        "get_order",
+        "get_payment_record"
+      ],
+      "shared_read_attempts": 2,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 13,
+      "task_id": "V2-D9F23A47F52DE4AE",
+      "dataset_id": "v2_financial_core",
+      "objective": "REFUND_REVIEW",
+      "route_header": "ADAPTIVE",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead",
+        "risk_agent"
+      ],
+      "observed_tools": [
+        "get_order",
+        "get_payment_record",
+        "get_refund_history"
+      ],
+      "shared_read_attempts": 3,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 14,
+      "task_id": "FRB3-6B4158D2",
+      "dataset_id": "v3_agentic_ai",
+      "objective": "PAYMENT_SYNC",
+      "route_header": "CASE_SUPERVISOR",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead"
+      ],
+      "observed_tools": [
+        "get_order"
+      ],
+      "shared_read_attempts": 2,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 15,
+      "task_id": "FRB3-CF60D1AC",
+      "dataset_id": "v3_agentic_ai",
+      "objective": "PAYMENT_SYNC",
+      "route_header": "CASE_SUPERVISOR",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead"
+      ],
+      "observed_tools": [
+        "get_order"
+      ],
+      "shared_read_attempts": 2,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 16,
+      "task_id": "V2-E2440EF568799781",
+      "dataset_id": "v2_financial_core",
+      "objective": "PAYMENT_SYNC",
+      "route_header": "ADAPTIVE",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead"
+      ],
+      "observed_tools": [
+        "get_order",
+        "get_payment_record"
+      ],
+      "shared_read_attempts": 2,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 17,
+      "task_id": "V2-FAA04C5AA25560A2",
+      "dataset_id": "v2_financial_core",
+      "objective": "PAYMENT_SYNC",
+      "route_header": "ADAPTIVE",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead"
+      ],
+      "observed_tools": [
+        "get_order",
+        "get_payment_record"
+      ],
+      "shared_read_attempts": 2,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 18,
+      "task_id": "V2-7D34E253575A2C07",
+      "dataset_id": "v2_financial_core",
+      "objective": "REFUND_REVIEW",
+      "route_header": "CASE_SUPERVISOR",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead",
+        "risk_agent"
+      ],
+      "observed_tools": [
+        "get_order",
+        "get_payment_record",
+        "get_refund_history"
+      ],
+      "shared_read_attempts": 3,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 19,
+      "task_id": "FRB3-9A33EBB9",
+      "dataset_id": "v3_agentic_ai",
+      "objective": "PAYMENT_SYNC",
+      "route_header": "CASE_SUPERVISOR",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead"
+      ],
+      "observed_tools": [
+        "get_order"
+      ],
+      "shared_read_attempts": 2,
+      "shared_reads_reused": 0
+    },
+    {
+      "slot": 20,
+      "task_id": "V2-BA0CA9F07CC39402",
+      "dataset_id": "v2_financial_core",
+      "objective": "REFUND_REVIEW",
+      "route_header": "ADAPTIVE",
+      "llm_invoked": false,
+      "llm_avoided_by_vara": false,
+      "vara_receipt_present": false,
+      "vara_reasoning_admission": null,
+      "routed_agents": [
+        "COORDINATOR",
+        "finance_agent",
+        "lead",
+        "risk_agent"
+      ],
+      "observed_tools": [
+        "get_order",
+        "get_payment_record",
+        "get_refund_history"
+      ],
+      "shared_read_attempts": 3,
+      "shared_reads_reused": 0
+    }
+  ]
+}

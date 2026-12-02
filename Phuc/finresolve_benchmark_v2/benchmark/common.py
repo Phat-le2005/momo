@@ -26,7 +26,7 @@ def file_hash(path):
 def write(path, obj):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
 
 
 def read(path):
@@ -40,7 +40,7 @@ def lines(path):
 def write_lines(path, rows):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(canonical(r) + "\n" for r in rows), encoding="utf-8")
+    path.write_text("".join(canonical(r) + "\n" for r in rows), encoding="utf-8", newline="\n")
 
 
 def utc():
