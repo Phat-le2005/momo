@@ -502,6 +502,7 @@ class CurrentProductRuntimeAdapter:
         gemini_env_path: Path | None = None,
         allow_unmapped_discovery: bool = False,
         allow_key_only: bool = False,
+        end_to_end_mode: bool = False,
     ) -> None:
         self.provider_mode = provider_mode
         self.live_gateway = live_gateway
@@ -514,6 +515,7 @@ class CurrentProductRuntimeAdapter:
         self.gemini_env_path = gemini_env_path
         self.allow_unmapped_discovery = allow_unmapped_discovery
         self.allow_key_only = allow_key_only
+        self.end_to_end_mode = end_to_end_mode
         self.runtime_audit = audit_current_finresolve_runtime()
         self._disposable_db: DisposablePostgresDB | None = None
 
@@ -995,11 +997,22 @@ class CurrentProductRuntimeAdapter:
             expected_refund_specs: dict[str, dict[str, Any]] = {}
             before_unrelated_order_states: dict[str, str] = {}
             with get_sessionmaker().begin() as db:
+                if self.end_to_end_mode:
+                    u_req_low = str(seed_scenario["user_request"] or "").lower()
+                    inferred_case_type = (
+                        "REFUND_REQUEST"
+                        if any(k in u_req_low for k in ("hoàn", "trả lại", "refund"))
+                        else "PAYMENT_DISPUTE"
+                    )
+                else:
+                    inferred_case_type = (
+                        "REFUND_REQUEST" if record.objective == "REFUND_REVIEW" else "PAYMENT_DISPUTE"
+                    )
                 db.add(
                     Case(
                         id=case_id,
                         session_id=session_id,
-                        type="REFUND_REQUEST" if record.objective == "REFUND_REVIEW" else "PAYMENT_DISPUTE",
+                        type=inferred_case_type,
                         goal=seed_scenario["user_request"][:240],
                     )
                 )
@@ -1017,7 +1030,7 @@ class CurrentProductRuntimeAdapter:
                 causal: dict[str, Any] = {"order_id": order_id}
                 if payment_obj is not None:
                     causal["payment_id"] = payment_id
-                if record.objective == "PAYMENT_DELIVERY":
+                if not self.end_to_end_mode and record.objective == "PAYMENT_DELIVERY":
                     causal["error_code"] = "ERR_DROPPED_WEBHOOK_SYNC"
                 db.add(
                     IncidentCase(
@@ -1835,6 +1848,12 @@ class CurrentProductRuntimeAdapter:
                     "runtime_postcondition_snapshot": after_snapshot,
                     "reasoning_admission_state": reasoning_admission_state,
                     "reasoning_admission_trace": reasoning_admission_trace,
+                    "reasoning_lifecycle": root_receipt.get("reasoning_lifecycle") or "NOT_ADMITTED",
+                    "replanning_rounds": int(root_receipt.get("replanning_rounds") or 0),
+                    "hypotheses_generated": int(root_receipt.get("hypotheses_generated") or 0),
+                    "generalized_hypotheses": list(root_receipt.get("generalized_hypotheses") or []),
+                    "handoff_reads_completed": list(root_receipt.get("handoff_reads_completed") or []),
+                    "evaluation_mode": "MODE_B_END_TO_END" if self.end_to_end_mode else "MODE_A_KNOWN_INCIDENT",
                     "status_mapping_provenance": {
                         "source_order_status": order_status_seed,
                         "runtime_order_status": order_status_seed,
