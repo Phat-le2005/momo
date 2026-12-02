@@ -18,6 +18,7 @@ import platform
 import statistics
 import subprocess
 import sys
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -45,6 +46,7 @@ from .runtime_adapter.current_product_adapter import (
 )
 from .v3_catalog import V3_ROOT
 from .version import BENCHMARK_VERSION, METRICS_VERSION, ORACLE_VERSION, PRODUCT_TARGET_COMMIT
+from .runtime_adapter.postgres_isolation import EXPECTED_ALEMBIC_HEAD
 
 
 def _git_head_sha() -> tuple[str, bool]:
@@ -327,6 +329,11 @@ def run_unified_campaign(
     gemini_env_path: Path | None = None,
     allow_unmapped_discovery: bool = False,
     allow_key_only: bool = False,
+    evaluation_arm: str | None = None,
+    product_sha: str = PRODUCT_TARGET_COMMIT,
+    alembic_head: str = EXPECTED_ALEMBIC_HEAD,
+    supervisor_workers: int = 1,
+    task_ids: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     """Run or resume a unified FINRESOLVE_CURRENT_LIVE benchmark campaign."""
     cid = campaign_id or f"CAMP-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6].upper()}"
@@ -336,6 +343,11 @@ def run_unified_campaign(
 
     reg = registry or UnifiedDatasetRegistry()
     records, contract_store, catalog_meta = reg.load_unified_catalog(dataset=dataset, split=split)
+    if task_ids is not None:
+        by_id = {row.task_id: row for row in records}
+        if len(task_ids) != len(set(task_ids)) or set(task_ids) - by_id.keys():
+            raise ValueError("Unknown or duplicate task ID in campaign manifest")
+        records = [by_id[task_id] for task_id in task_ids]
     reg.export_capability_matrix_csv(records, camp_dir / "capability_matrix.csv")
 
     bench_sha, dirty = _git_head_sha()
@@ -361,6 +373,10 @@ def run_unified_campaign(
         gemini_env_path=gemini_env_path,
         allow_unmapped_discovery=allow_unmapped_discovery,
         allow_key_only=allow_key_only,
+        evaluation_arm=evaluation_arm,
+        product_sha=product_sha,
+        alembic_head=alembic_head,
+        supervisor_workers=supervisor_workers,
     )
 
     cfg_hash = hashlib.sha256(
@@ -372,6 +388,12 @@ def run_unified_campaign(
                 "model_id": model_id,
                 "concurrency": concurrency,
                 "repetitions": repetitions,
+                **(
+                    {"evaluation_arm": evaluation_arm, "task_ids": task_ids,
+                     "alembic_head": alembic_head, "supervisor_workers": supervisor_workers}
+                    if evaluation_arm is not None
+                    else {}
+                ),
             },
             sort_keys=True,
         ).encode("utf-8")
@@ -387,7 +409,7 @@ def run_unified_campaign(
     ).hexdigest()[:16]
 
     resume_contract = ResumeContract(
-        product_sha=PRODUCT_TARGET_COMMIT,
+        product_sha=product_sha,
         benchmark_sha=bench_sha,
         dataset_hash=ds_hash,
         model_id=model_id,
@@ -401,6 +423,21 @@ def run_unified_campaign(
     ckpt = CampaignCheckpointStore(camp_dir / "checkpoint_state.sqlite")
     if resume:
         ckpt.verify_resume_contract(cid, resume_contract)
+        if evaluation_arm is not None:
+            dispatched_tasks = {
+                row.get("task_id")
+                for row in ledger.load_entries()
+                if row.get("request_kind") == "generateContent" and row.get("http_status") != 429
+            }
+            for task_id in ckpt.list_resumable_task_ids(cid):
+                task_status = ckpt.get_task_status(cid, task_id)
+                if task_status == "RUNNING" or (
+                    task_status == "QUOTA_PAUSED" and task_id in dispatched_tasks
+                ):
+                    ckpt.update_task(
+                        campaign_id=cid, task_id=task_id, status="EXECUTION_ERROR",
+                        error_message="INTERRUPTED_OUTCOME_UNKNOWN_NO_REPLAY",
+                    )
         ckpt.update_campaign_status(cid, "RUNNING")
     else:
         if ckpt.get_campaign(cid) is not None:
@@ -430,6 +467,7 @@ def run_unified_campaign(
         exec_queue = exec_queue[:limit]
 
     paused_reason: str | None = None
+    progress_started = time.monotonic()
     trial_records: list[dict[str, Any]] = []
     latency_rows: list[dict[str, Any]] = []
     token_rows: list[dict[str, Any]] = []
@@ -475,13 +513,13 @@ def run_unified_campaign(
                 continue
 
             # P0.3 FAIL-CLOSED: dataset fidelity mismatch or blocked adapter MUST NOT be scored!
-            if exec_res.terminal_outcome == "BLOCKED_RUNTIME_ADAPTER":
+            if exec_res.terminal_outcome in {"BLOCKED_RUNTIME_ADAPTER", "BLOCKED_POSTGRES_UNAVAILABLE"}:
                 ckpt.update_task(
                     campaign_id=cid,
                     task_id=rec.task_id,
                     status="BLOCKED",
                     trial_id=trial_id,
-                    verdict_code="BLOCKED_RUNTIME_ADAPTER",
+                    verdict_code=exec_res.terminal_outcome,
                     task_success=None,
                     error_message=exec_res.execution_error,
                 )
@@ -653,6 +691,20 @@ def run_unified_campaign(
                     "usage_status": exec_res.usage_status,
                 }
             )
+            if evaluation_arm is not None:
+                elapsed = max(time.monotonic() - progress_started, 0.001)
+                statuses = ckpt.get_status_counts(cid)
+                runtime = exec_res.runtime_records
+                print(json.dumps({
+                    "event": "TASK_RESULT", "arm": evaluation_arm, "task_id": rec.task_id,
+                    "oracle_verdict": verdict["verdict_code"], "states": statuses,
+                    "task_latency_ms": exec_res.latency_breakdown_ms.get("end_to_end_ms"),
+                    "process_cpu_ms": runtime.get("process_cpu_ms"),
+                    "process_rss_mib": runtime.get("process_rss_mib"),
+                    "wall_seconds_this_invocation": round(elapsed, 3),
+                    "case_provider_requests": exec_res.physical_requests,
+                    "case_tokens": exec_res.total_tokens,
+                }), flush=True)
     finally:
         adapter.close()
 
@@ -811,7 +863,7 @@ def run_unified_campaign(
         "campaign_id": cid,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "target_system_id": TARGET_SYSTEM_ID,
-        "product_commit_sha": PRODUCT_TARGET_COMMIT,
+        "product_commit_sha": product_sha,
         "benchmark_commit_sha": bench_sha,
         "working_tree_dirty": dirty,
         "benchmark_version": BENCHMARK_VERSION,

@@ -243,8 +243,12 @@ def _get_windows_rss_bytes() -> int | None:
 
         pmc = _PMC()
         pmc.cb = ctypes.sizeof(_PMC)
-        handle = ctypes.windll.kernel32.GetCurrentProcess()
-        if ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(pmc), pmc.cb):
+        current_process = ctypes.windll.kernel32.GetCurrentProcess
+        current_process.restype = ctypes.c_void_p
+        memory_info = ctypes.windll.psapi.GetProcessMemoryInfo
+        memory_info.argtypes = (ctypes.c_void_p, ctypes.POINTER(_PMC), ctypes.c_ulong)
+        memory_info.restype = ctypes.c_int
+        if memory_info(current_process(), ctypes.byref(pmc), pmc.cb):
             return int(pmc.WorkingSetSize)
     except Exception:  # noqa: BLE001
         return None
