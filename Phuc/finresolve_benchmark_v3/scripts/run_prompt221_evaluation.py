@@ -485,7 +485,7 @@ def main() -> None:
         (r, raw_by_id.get(r.task_id) or {})
         for r in all_records
         if r.task_id not in used_ids
-        and r.dataset_id == "v2"
+        and r.dataset_id == "v2_financial_core"
         and r.objective in {"PAYMENT_SYNC", "PAYMENT_DELIVERY", "REFUND_REVIEW"}
     ]
     locked_candidates.sort(key=lambda pair: (0 if "test" in pair[0].split.lower() else 1, pair[0].task_id))
