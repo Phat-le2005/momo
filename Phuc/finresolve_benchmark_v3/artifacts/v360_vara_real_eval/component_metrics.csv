@@ -1,0 +1,5 @@
+component_id,invocations,successful_invocations,mean_latency_ms,p50_latency_ms,p95_latency_ms,total_latency_ms,measurement_status
+canonical_knowledge_publish,59,59,0.1165,0.1162,0.154,6.8762,MEASURED_REAL_BOUNDARY
+coordinator_cooperative_task,100,100,282.6931,261.0634,460.212,28269.3119,MEASURED_REAL_BOUNDARY
+finance_agent,8,8,9.0405,8.4291,11.29,72.3239,MEASURED_REAL_BOUNDARY
+rule_based_runtime,8,8,62.5117,35.2755,38.33,500.094,MEASURED_REAL_BOUNDARY

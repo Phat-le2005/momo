@@ -1,0 +1,8 @@
+ablation_id,baseline_name,improved_name,status,metric_summary,blocker_reason
+AB-01,B1 ReadTaskScheduler Serial (max_concurrency=1),B1 ReadTaskScheduler Parallel (max_concurrency=3),MOCK_MECHANISM_VERIFIED,"serial=48.522ms, parallel=17.281ms, speedup=2.8079x",
+AB-18,AC-01 + EGCR (Without VARA),AC-01 + EGCR + VARA,ACCEPTED_MOCK_MECHANISM_AND_REAL_POSTGRES,paired=10; gens: 12->0; tokens: 3216->0 (100.0% reduction); findings: 8->10,
+AB-13,EGCR Unconditional Critic,EGCR Selective Critic,BLOCKED_ABLATION,NOT_ISOLATABLE_WITHOUT_PRODUCT_FLAG,No product feature flag isolates selective critic independently of EGCR.
+AB-14,Raw Evidence Re-Transmission,EGCR Canonical Knowledge Projection Reuse,BLOCKED_ABLATION,NOT_ISOLATABLE_WITHOUT_PRODUCT_FLAG,Canonical knowledge projection is mandatory inside EGCR; cannot be toggled off.
+AB-15,Unvalidated Free-Form Reasoning Delta,EGCR Closed Wire Vocabulary & Grounding Validation,BLOCKED_ABLATION,NOT_ISOLATABLE_WITHOUT_PRODUCT_FLAG,Delta grounding validation is a non-bypassable safety invariant in EGCR.
+AB-16,Fixed Handoff Sequence,EGCR Hypothesis Discrimination Frontier,BLOCKED_ABLATION,NOT_ISOLATABLE_WITHOUT_PRODUCT_FLAG,Hypothesis discrimination is coupled to EGCR frontier planning with no separate toggle.
+AB-17,Unshared Per-Agent Reads,G2 Shared Read Admission & Deduplication,BLOCKED_ABLATION,NOT_ISOLATABLE_WITHOUT_PRODUCT_FLAG,G2 shared read admission is mandatory in AC-01/EGCR with no separate disable flag.

@@ -1,0 +1,18 @@
+{
+  "reconciliation_method": "V360_PER_ATTEMPT_DB_VS_INDEPENDENT_TRANSPORT",
+  "independent_receipt_reconciled": true,
+  "discrepancy_count": 0,
+  "discrepancies": [],
+  "physical_attempts": 36,
+  "independent_transport_receipts": 36,
+  "count_token_attempts": 18,
+  "generate_attempts": 18,
+  "db_generate_input_tokens": 3960,
+  "db_generate_output_tokens": 864,
+  "transport_generate_input_tokens": 3960,
+  "transport_generate_output_tokens": 864,
+  "gateway_accounted_cost_usd": 0.185681,
+  "estimated_live_cost_usd": 0.003348,
+  "actual_billed_cost_usd": 0.0,
+  "cost_status": "FREE_ONLY_MOCK_WIRE"
+}
