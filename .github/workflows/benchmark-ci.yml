@@ -55,6 +55,9 @@ jobs:
       - name: Run Benchmark V2 regression suite
         working-directory: Phuc/finresolve_benchmark_v2
         run: python -m pytest tests/ -q
+      - name: Prepare & verify V2/V3 datasets on clean checkout
+        working-directory: Phuc/finresolve_benchmark_v3
+        run: python setup_benchmark.py --skip-smoke
       - name: Run Benchmark V3 full suite (DB safety, Oracle mutations, live safety & artifacts)
         working-directory: Phuc/finresolve_benchmark_v3
         run: python -m pytest tests/ -q

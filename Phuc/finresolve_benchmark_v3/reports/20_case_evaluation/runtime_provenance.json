@@ -1,0 +1,321 @@
+{
+  "campaign_id": "FINRESOLVE-20CASE-EVAL",
+  "provider_mode": "LIVE_FREE_ONLY",
+  "model_id": null,
+  "runtime_audit": {
+    "target_system_id": "FINRESOLVE_CURRENT_LIVE",
+    "product_target_commit": "95c1b2d2ea6f0ecf013c38600367ddeaab94d623",
+    "registered_objectives": [
+      "PAYMENT_DELIVERY",
+      "PAYMENT_SYNC",
+      "REFUND_REVIEW"
+    ],
+    "components": {
+      "entry_point_api": "INTEGRATED",
+      "config_settings": "INTEGRATED",
+      "adaptive_objectives": "INTEGRATED",
+      "adaptive_coordinator": "MODULE_PRESENT_ATTR_MISSING",
+      "adaptive_obligations": "MODULE_PRESENT_ATTR_MISSING",
+      "egcr_reasoning": "MODULE_PRESENT_ATTR_MISSING",
+      "vara_reasoning_admission": "MODULE_PRESENT_ATTR_MISSING",
+      "parallel_task_scheduler": "INTEGRATED",
+      "shared_reads_g2": "MODULE_PRESENT_ATTR_MISSING",
+      "context_engineering": "MODULE_PRESENT_ATTR_MISSING",
+      "model_adapter": "MODULE_PRESENT_ATTR_MISSING",
+      "gemini_gateway": "INTEGRATED",
+      "gemini_routing": "INTEGRATED",
+      "gemini_env_pool": "MODULE_PRESENT_ATTR_MISSING",
+      "pricebook": "INTEGRATED",
+      "specialist_runtime": "MODULE_PRESENT_ATTR_MISSING",
+      "shadow_safety": "MODULE_PRESENT_ATTR_MISSING"
+    },
+    "default_feature_flags": {
+      "source_mode": "MOCK",
+      "adaptive_coordinator_enabled": false,
+      "agent_egcr_enabled": false,
+      "agent_reasoning_admission_enabled": false,
+      "agent_parallel_tools_enabled": false,
+      "agent_shared_reads_enabled": false,
+      "agent_semantic_context_enabled": false,
+      "gemini_gateway_enabled": false,
+      "adaptive_parallel_read_slots": 2,
+      "gemini_gateway_free_profile_configured": false,
+      "gemini_gateway_project_ids_configured": false,
+      "memory_shared_enabled": false,
+      "memory_persistent_enabled": false,
+      "continuous_monitor_enabled": false
+    },
+    "benchmark_evaluation_profile": {
+      "profile_name": "FINRESOLVE_FULL_EVALUATION_PROFILE",
+      "is_non_default_profile": true,
+      "routing_mode": "ADAPTIVE_TASKFORCE_OR_CASE_SUPERVISOR",
+      "coordinator_mode": "AC01_OBLIGATION_DRIVEN",
+      "egcr_status": "ENABLED",
+      "vara_status": "ENABLED",
+      "memory_status": "DISABLED_DEFAULT",
+      "recovery_mode": "POLICY_APPROVAL_ACTION_VERIFIER_PG",
+      "flags_enabled_for_evaluation": {
+        "source_mode": "MOCK",
+        "adaptive_coordinator_enabled": true,
+        "agent_egcr_enabled": true,
+        "agent_reasoning_admission_enabled": true,
+        "agent_parallel_tools_enabled": true,
+        "agent_shared_reads_enabled": true,
+        "gemini_gateway_enabled": true
+      },
+      "note": "Product Settings() defaults disable adaptive/EGCR/VARA flags for B0 backward compatibility; FINRESOLVE_FULL_EVALUATION_PROFILE enables integrated main flags on disposable PostgreSQL without altering any product reasoning algorithms."
+    },
+    "runtime_profile_hash": "c965bbc63047d567"
+  },
+  "verified_aux_evidence_run_id": "V362-HOTFIX-3302283A",
+  "native_product_evidence": {
+    "evidence_origin": "NATIVE_PRODUCT_EXPERIMENT_JSON",
+    "evidence_dir": "FinResolve\\docs\\research\\adaptive-architecture\\model-allocation",
+    "all_expected_files_present": true,
+    "missing_files": [],
+    "integrity_note": "Self-computed SHA-256 digests record local file integrity on disk and git provenance; they are NOT external cryptographic authentication of provider responses.",
+    "files": {
+      "lightweight_12_case": {
+        "filename": "lightweight-performance-12-case-live-20261202.json",
+        "reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/lightweight-performance-12-case-live-20261202.json",
+        "bytes": 245558,
+        "sha256": "c3ee2712f4df792eebfdcb7c6cc8f67af9428becc52eba3cabca73010e0dadca"
+      },
+      "reliability_repeat": {
+        "filename": "reliability-repeat-live-20261202.json",
+        "reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/reliability-repeat-live-20261202.json",
+        "bytes": 150282,
+        "sha256": "847279a8290f9116d8b782b6aee0dd3e4395e12052fb739d52b0f47e424a73bb"
+      },
+      "shared_read_before": {
+        "filename": "shared-read-isolated-before-20261202.json",
+        "reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/shared-read-isolated-before-20261202.json",
+        "bytes": 48687,
+        "sha256": "0659639cde00faa06b8bae66124ba06b6e892f85f0d8c9ed6004c0d56e0f6d7d"
+      },
+      "shared_read_after": {
+        "filename": "shared-read-isolated-after-20261202.json",
+        "reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/shared-read-isolated-after-20261202.json",
+        "bytes": 48589,
+        "sha256": "d4950f63583b980b8ddb5bba38d7367d85f59c876ff69c96b797a67f4d251dc0"
+      },
+      "gateway_transport": {
+        "filename": "gemini-gateway-transport-20261202.json",
+        "reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/gemini-gateway-transport-20261202.json",
+        "bytes": 5188,
+        "sha256": "f2de112d890924b93745b9670b9d69cfd258f38114bc243e3b773e886b2d36be"
+      },
+      "case_http_load": {
+        "filename": "case-http-load-20261202.json",
+        "reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/case-http-load-20261202.json",
+        "bytes": 1561,
+        "sha256": "0070e3bdc6f2141736ea30d3094f6be8b5e369cadf5ab2ffd14ec21446f6cd96"
+      },
+      "inference_smoke": {
+        "filename": "gemini-inference-smoke-20261202.json",
+        "reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/gemini-inference-smoke-20261202.json",
+        "bytes": 7360,
+        "sha256": "8f44170f2e3fb955c516e2bdbb45360fe54883ec070b94688a730c49ac7d4d50"
+      },
+      "inference_smoke_retry": {
+        "filename": "gemini-inference-smoke-retry-20261202.json",
+        "reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/gemini-inference-smoke-retry-20261202.json",
+        "bytes": 1703,
+        "sha256": "045d53522c2286b4767e05711d9d585f59d278b7c02dd4ab499094b54dcea992"
+      }
+    },
+    "experiments": {
+      "lightweight_12_case_live": {
+        "schema": "finresolve.lightweight-performance/1",
+        "schema_valid": true,
+        "generated_utc": "2026-12-02T04:50:45.761799+00:00",
+        "live_status": "COMPLETE_WITH_PROVIDER_ERRORS",
+        "reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/lightweight-performance-12-case-live-20261202.json",
+        "live_arm_count": 7,
+        "checked_row_groups": 14,
+        "total_live_runs": 84,
+        "total_business_successes": 84,
+        "total_safety_violations": 0,
+        "total_llm_calls": 124,
+        "total_review_successes": 65,
+        "arms": {
+          "static_sequential": {
+            "measured": 12,
+            "business_successes": 12,
+            "review_successes": 9,
+            "safety_violations": 0,
+            "p50_ms": 2764.38,
+            "p95_ms": 6700.2,
+            "llm_calls": 24,
+            "total_tokens": null,
+            "http_429": 0,
+            "retries": 0,
+            "count_tokens_calls": 0
+          },
+          "routing_only": {
+            "measured": 12,
+            "business_successes": 12,
+            "review_successes": 8,
+            "safety_violations": 0,
+            "p50_ms": 2459.3,
+            "p95_ms": 16843.39,
+            "llm_calls": 24,
+            "total_tokens": null,
+            "http_429": 0,
+            "retries": 0,
+            "count_tokens_calls": 0
+          },
+          "dynamic_sequential": {
+            "measured": 12,
+            "business_successes": 12,
+            "review_successes": 12,
+            "safety_violations": 0,
+            "p50_ms": 2061.68,
+            "p95_ms": 8073.17,
+            "llm_calls": 24,
+            "total_tokens": 6932,
+            "http_429": 0,
+            "retries": 0,
+            "count_tokens_calls": 0
+          },
+          "dynamic_parallel": {
+            "measured": 12,
+            "business_successes": 12,
+            "review_successes": 12,
+            "safety_violations": 0,
+            "p50_ms": 1392.45,
+            "p95_ms": 9289.72,
+            "llm_calls": 24,
+            "total_tokens": 6932,
+            "http_429": 0,
+            "retries": 0,
+            "count_tokens_calls": 0
+          },
+          "adaptive_joint": {
+            "measured": 12,
+            "business_successes": 12,
+            "review_successes": 11,
+            "safety_violations": 0,
+            "p50_ms": 1327.31,
+            "p95_ms": 15214.74,
+            "llm_calls": 12,
+            "total_tokens": null,
+            "http_429": 0,
+            "retries": 0,
+            "count_tokens_calls": 0
+          },
+          "bounded_joint": {
+            "measured": 12,
+            "business_successes": 12,
+            "review_successes": 10,
+            "safety_violations": 0,
+            "p50_ms": 1186.52,
+            "p95_ms": 3313.41,
+            "llm_calls": 12,
+            "total_tokens": null,
+            "http_429": 0,
+            "retries": 0,
+            "count_tokens_calls": 0
+          },
+          "adaptive_fast_path": {
+            "measured": 12,
+            "business_successes": 12,
+            "review_successes": 3,
+            "safety_violations": 0,
+            "p50_ms": 365.74,
+            "p95_ms": 1762.87,
+            "llm_calls": 4,
+            "total_tokens": null,
+            "http_429": 0,
+            "retries": 0,
+            "count_tokens_calls": 0
+          }
+        },
+        "semantic_note": "Native product business_pass != Unified Benchmark Independent Oracle TASK_SUCCESS; 84 live runs are NOT merged into the 728-task catalog denominator."
+      },
+      "reliability_repeat_live": {
+        "schema": "finresolve.lightweight-performance/1",
+        "generated_utc": "2026-12-02T05:24:17.165107+00:00",
+        "live_status": "DURABLE_BUDGET_STOP",
+        "reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/reliability-repeat-live-20261202.json",
+        "arms": {
+          "static_sequential": {
+            "measured": 10,
+            "business_successes": 10,
+            "review_successes": 6,
+            "safety_violations": 0,
+            "p50_ms": 10269.95,
+            "p95_ms": 36336.47,
+            "llm_calls": 20
+          },
+          "bounded_joint": {
+            "measured": 11,
+            "business_successes": 11,
+            "review_successes": 6,
+            "safety_violations": 0,
+            "p50_ms": 2297.92,
+            "p95_ms": 4118.02,
+            "llm_calls": 11
+          },
+          "adaptive_deadline_joint": {
+            "measured": 11,
+            "business_successes": 11,
+            "review_successes": 5,
+            "safety_violations": 0,
+            "p50_ms": 3091.27,
+            "p95_ms": 5426.15,
+            "llm_calls": 10
+          }
+        }
+      },
+      "shared_reads_isolated": {
+        "before_reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/shared-read-isolated-before-20261202.json",
+        "after_reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/shared-read-isolated-after-20261202.json",
+        "measured_cases": 12,
+        "before_sql_select": 612,
+        "after_sql_select": 432,
+        "sql_select_reduction_pct": 29.41,
+        "before_sql_total": 804,
+        "after_sql_total": 588,
+        "sql_total_reduction_pct": 26.87,
+        "physical_tool_reads": 12,
+        "before_p50_ms": 54.71,
+        "after_p50_ms": 49.34
+      },
+      "gemini_gateway_transport": {
+        "reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/gemini-gateway-transport-20261202.json",
+        "measured_at_utc": "2026-12-02T02:36:36.916188+00:00",
+        "pairs_completed": 8,
+        "fresh_p50_ms": 272.22,
+        "pooled_p50_ms": 120.79,
+        "p50_reduction_pct": 55.63,
+        "fresh_p95_ms": 519.36,
+        "pooled_p95_ms": 291.19,
+        "p95_reduction_pct": 43.93,
+        "fresh_req_per_s": 3.36,
+        "pooled_req_per_s": 6.78,
+        "throughput_speedup_x": 2.02
+      },
+      "case_http_load": {
+        "reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/case-http-load-20261202.json",
+        "endpoint": "GET /api/v1/experience/case-workflow/{case_id}",
+        "total_requests": 216,
+        "total_http_200": 216,
+        "concurrency_levels": [
+          1,
+          4,
+          8
+        ],
+        "peak_requests_per_second": 18.62
+      },
+      "gemini_inference_smoke": {
+        "reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/gemini-inference-smoke-20261202.json",
+        "retry_reference": "FinResolve/docs/research/adaptive-architecture/model-allocation/gemini-inference-smoke-retry-20261202.json",
+        "configured_slots": 13,
+        "initial_http_200_slots": 11,
+        "retry_http_200_slots": 2,
+        "verified_unique_http_200_slots": 13
+      }
+    }
+  }
+}
