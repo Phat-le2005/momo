@@ -406,14 +406,17 @@ def test_case_budget_is_shared_across_contexts(
     assert case.status_code == 201
     case_id = case.json()["id"]
     case_limit = (
-        {"gemini_budget_case_tokens": 6000} if limit == "token"
+        {"gemini_budget_case_tokens": 6000}
+        if limit == "token"
         else {"gemini_budget_case_usd": Decimal("0.015")}
     )
-    settings = gateway_env.model_copy(update={
-        "gemini_dynamic_routing_enabled": limit == "token",
-        "gemini_gateway_count_strategy": "LOCAL_BOUND",
-        **case_limit,
-    })
+    settings = gateway_env.model_copy(
+        update={
+            "gemini_dynamic_routing_enabled": limit == "token",
+            "gemini_gateway_count_strategy": "LOCAL_BOUND",
+            **case_limit,
+        }
+    )
     sent = threading.Event()
     release = threading.Event()
 

@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
+from typing import Any
 
 from sqlalchemy import Connection, Engine, create_engine, func, select, text, update
 from sqlalchemy.orm import Session, aliased
@@ -505,7 +506,7 @@ class SharedReadAdmission:
             guard("shared_read")
 
     @staticmethod
-    def _cache_query(key: str) -> Select[tuple[SharedReadAttempt]]:
+    def _cache_query(key: str) -> Select[Any]:
         return (
             select(SharedReadAttempt)
             .where(

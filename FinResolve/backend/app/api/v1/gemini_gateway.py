@@ -183,7 +183,7 @@ def add_account(data: AddAccount, settings: Settings = Depends(get_settings)) ->
     key = (
         data.api_key.get_secret_value().strip()
         if data.api_key is not None
-        else environment_keys(os.environ).get(data.env_key_slot, "")
+        else environment_keys(os.environ).get(data.env_key_slot or 0, "")
     )
     if not key and data.env_key_slot is not None:
         raise AppError(
