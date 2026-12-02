@@ -42,7 +42,7 @@ function Approvals({ state }: { state: ReturnType<typeof useExperienceSession> }
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-[#0B1739]">
-              Đề xuất chờ phê duyệt{overview ? " · Đang hiển thị " + approvals.length : ""}
+              Đề xuất đang chờ bạn phê duyệt{overview ? " · Đang hiển thị " + approvals.length : ""}
             </h2>
             <p className="mt-0.5 text-xs text-[#64748B]">
               Mọi hành động rủi ro tài chính đều đi qua Policy Engine, xác thực chữ ký và kiểm
