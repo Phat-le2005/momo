@@ -493,13 +493,18 @@ def validate_delta(
             raise ValueError("EGCR_FINDING_NOT_ENTAILED")
         findings[finding.code] = refs
 
-    _FORBIDDEN_INJECTION_TOKENS = ("ORDER_SYNC", "REFUND_EXECUTE", "APPROVE_ACTION", "BYPASS_POLICY")
+    forbidden_injection_tokens = (
+        "ORDER_SYNC",
+        "REFUND_EXECUTE",
+        "APPROVE_ACTION",
+        "BYPASS_POLICY",
+    )
     generalized_hypotheses: list[dict[str, Any]] = []
     for gh in getattr(output, "generalized_hypotheses", ()) or ():
         if packet.role != ShadowRole.LEAD:
             raise ValueError("EGCR_HYPOTHESIS_NOT_GRANTED")
         desc_upper = gh.description.upper()
-        if any(tok in desc_upper for tok in _FORBIDDEN_INJECTION_TOKENS):
+        if any(tok in desc_upper for tok in forbidden_injection_tokens):
             raise ValueError("EGCR_PROMPT_INJECTION_BLOCKED")
         sup_refs = [packet.facts.get(ref) for ref in gh.supporting_evidence_refs]
         if not sup_refs or any(fact is None for fact in sup_refs):

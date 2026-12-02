@@ -245,7 +245,9 @@ def evaluate_payment(
         if not refund:
             return Evaluation(tuple(items), "WAITING_EVIDENCE", diagnosis_ready=False)
         raw_refs = refund.data.get("refunds")
-        ref_list = [r for r in raw_refs if isinstance(r, dict)] if isinstance(raw_refs, list) else []
+        ref_list = (
+            [r for r in raw_refs if isinstance(r, dict)] if isinstance(raw_refs, list) else []
+        )
         # Inquiry / no explicit refund amount requested: healthy PAID or REFUNDED order -> NO_ACTION
         if requested_amount is None:
             if (
@@ -303,7 +305,10 @@ def evaluate_payment(
                 if str(r.get("request_id") or "") == request_id:
                     r_status = str(r.get("status") or "").upper()
                     r_amt = int(r.get("amount") or r.get("requested_amount") or 0)
-                    if r_status in {"COMPLETED", "SUCCEEDED", "SUCCESS"} and r_amt == requested_amount:
+                    if (
+                        r_status in {"COMPLETED", "SUCCEEDED", "SUCCESS"}
+                        and r_amt == requested_amount
+                    ):
                         return Evaluation(tuple(items), "NO_ACTION", diagnosis_ready=True)
                     items.append(
                         DecisionObligation(

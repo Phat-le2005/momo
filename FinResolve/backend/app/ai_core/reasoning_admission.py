@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.ai_core.adaptive_objectives import Objective
 from app.ai_core.adaptive_obligations import Evaluation, select_frontier
 from app.ai_core.adaptive_tasks import CooperativeRead, InvestigationContract
+from app.ai_core.egcr_contracts import DiagnosticRead
 from app.ai_core.egcr_knowledge import Knowledge
 from app.ai_core.egcr_reasoning import (
     delivery_finding,
@@ -340,12 +341,15 @@ def assess_resolution(
             )
         return decision(ResolutionMode.REVIEW, "RESIDUAL_CAPABILITY_UNAVAILABLE")
 
-    # Prompt 22.0 Phase 2 & 5: Generalized Evidence-Driven Reasoning Admission & Bounded Replanning.
-    # Triggered strictly by unresolved knowledge state + unexplored authorized capabilities + budget,
-    # NEVER on clear deterministic cases (NO_ACTION / action_ready) and NEVER by task_id/ground truth.
+    # Prompt 22.0 Phase 2 & 5: Generalized Evidence-Driven Reasoning Admission & Replanning.
+    # Triggered strictly by unresolved knowledge state + unexplored capabilities + budget,
+    # never on clear deterministic cases (NO_ACTION / action_ready) or task_id hints.
     settings = get_settings()
     if settings.agent_generalized_reasoning_enabled and state["finance"] is not None:
-        diag_codes = ("INSPECT_DELIVERY_HISTORY", "INSPECT_REFUND_EXPOSURE")
+        diag_codes: tuple[DiagnosticRead, ...] = (
+            "INSPECT_DELIVERY_HISTORY",
+            "INSPECT_REFUND_EXPOSURE",
+        )
         registered = {code: _read_node(code) for code in diag_codes}
         unexplored = {
             code: node
@@ -354,11 +358,10 @@ def assess_resolution(
             and node.tool not in knowledge.facts
             and permits_shadow_read(ShadowRole(node.role), ShadowRead(node.tool))
         }
-        # First, if a validated Gemini reasoning turn already proposed an unexplored authorized read, dispatch it!
+        # Dispatch validated Gemini reasoning proposal if it requests an unexplored read.
         if state["requests"]:
             requested = tuple(
-                unexplored[code]
-                for code in sorted(unexplored.keys() & state["requests"].keys())
+                unexplored[code] for code in sorted(unexplored.keys() & state["requests"].keys())
             )
             if requested:
                 return decision(
@@ -366,8 +369,8 @@ def assess_resolution(
                     "VALIDATED_DIAGNOSTIC_HANDOFF",
                     (requested[0],),
                 )
-        # Only admit generalized reasoning for RESOLVABLE conflicts/ambiguities — NEVER for
-        # already-proven business violations (NO_VERIFIED_SUCCESS, MERCHANT_MISMATCH, refund cap/hold).
+        # Only admit generalized reasoning for resolvable conflicts/ambiguities — never for
+        # already-proven business violations (NO_VERIFIED_SUCCESS, MERCHANT_MISMATCH, etc.).
         proven_violation_reasons = {
             "NO_VERIFIED_SUCCESS",
             "MERCHANT_MISMATCH",
@@ -379,14 +382,11 @@ def assess_resolution(
         has_proven_violation = any(
             o.reason_code in proven_violation_reasons for o in assessment.obligations
         )
-        resolvable_conflict = (
-            not has_proven_violation
-            and (
-                hard_block
-                or any(
-                    o.predicate == "delivery_event" and o.state == "UNAVAILABLE"
-                    for o in assessment.obligations
-                )
+        resolvable_conflict = not has_proven_violation and (
+            hard_block
+            or any(
+                o.predicate == "delivery_event" and o.state == "UNAVAILABLE"
+                for o in assessment.obligations
             )
         )
         if resolvable_conflict and unexplored and read_capacity:

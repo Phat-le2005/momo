@@ -220,7 +220,9 @@ def _publish_proposal(
     ]
     proposal_ids: list[str] = []
     prop_amount = requested_amount if is_refund else receipt.payment.data.get("amount")
-    prop_currency = str(receipt.payment.data.get("currency") or receipt.order.data.get("currency") or "VND")
+    prop_currency = str(
+        receipt.payment.data.get("currency") or receipt.order.data.get("currency") or "VND"
+    )
     prop_reason = (
         f"Hoàn tiền đã xác minh cho yêu cầu {request_id}"
         if (is_refund and request_id)
@@ -1109,12 +1111,16 @@ def run_cooperative_task(
                         raise ValueError("EGCR_SNAPSHOT_CHANGED")
                     delta = validate_delta(model_decision, packet, current_knowledge)
                     is_generalized = spec.name.startswith("generalized_reason_r")
-                    if contract.reasoning_strategy and not is_generalized and (
-                        len(delta["requests"]) > 1 or delta["hypotheses"] or delta["findings"]
+                    if (
+                        contract.reasoning_strategy
+                        and not is_generalized
+                        and (len(delta["requests"]) > 1 or delta["hypotheses"] or delta["findings"])
                     ):
                         raise ValueError("VARA_EXPECTED_ONE_DIAGNOSTIC_HANDOFF")
-                    if contract.reasoning_strategy and is_generalized and (
-                        len(delta["requests"]) > 1 or delta["findings"]
+                    if (
+                        contract.reasoning_strategy
+                        and is_generalized
+                        and (len(delta["requests"]) > 1 or delta["findings"])
                     ):
                         raise ValueError("VARA_EXPECTED_ONE_DIAGNOSTIC_HANDOFF")
                     if any(
@@ -1123,7 +1129,9 @@ def run_cooperative_task(
                     ):
                         accepted_delta = {
                             **delta,
-                            "state_digest": (root.adaptive_receipt or {}).get("knowledge", {}).get("digest"),
+                            "state_digest": (root.adaptive_receipt or {})
+                            .get("knowledge", {})
+                            .get("digest"),
                         }
                         status = "EGCR_ACCEPTED"
                     else:
@@ -1669,8 +1677,7 @@ def _advance_obligations(
         handoff_reads = [
             (name, c)
             for name, c in children.items()
-            if name in {"history_check", "exposure_check"}
-            and c.state == AgentTaskState.COMPLETED
+            if name in {"history_check", "exposure_check"} and c.state == AgentTaskState.COMPLETED
         ]
         if accepted_deltas and handoff_reads:
             lifecycle = "REASONING_EFFECT_VERIFIED"
@@ -1687,6 +1694,8 @@ def _advance_obligations(
 
         gen_hyps: list[dict[str, Any]] = []
         for d in accepted_deltas:
+            if not isinstance(d, dict):
+                continue
             gen_hyps.extend(d.get("generalized_hypotheses") or [])
             for hcode, hrefs in (d.get("hypotheses") or {}).items():
                 gen_hyps.append({"code": hcode, "supporting_evidence_refs": hrefs})
