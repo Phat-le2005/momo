@@ -131,25 +131,16 @@ def probe_postgres_environment(pg_url: str | None = None) -> dict[str, Any]:
 
 
 def _truncate_test_tables(engine: Any) -> None:
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                "TRUNCATE demo_sessions, cases, evidence, case_events, "
-                "action_proposals, approvals, action_executions, verifications, "
-                "risk_signals, sim_orders, sim_payments, sim_refunds, "
-                "products, warehouses, inventory_levels, order_items, "
-                "inventory_reservations, inventory_movements, sim_payment_events, "
-                "supervisor_states, supervisor_jobs, challenges, "
-                "supervisor_activities, supervisor_workers, "
-                "normalized_events, llm_concurrency_leases, "
-                "commerce_source_bindings, anomaly_observations, "
-                "blind_challenge_runs, recovery_commands, business_observations, "
-                "behavioral_baselines, incident_experiences, agent_memory_runs, "
-                "gemini_accounts, gemini_limits, gemini_attempts, gemini_billing, "
-                "shared_read_attempts, shared_read_consumers, incidents, incident_cases, "
-                "agent_tasks CASCADE"
-            )
-        )
+    """DEPRECATED & DISABLED (Prompt 18.5 Section 8): Unguarded TRUNCATE is forbidden.
+
+    Use `DisposablePostgresDB.safe_truncate(engine)` from `postgres_isolation.py` instead.
+    """
+    from .postgres_isolation import UnsafeDatabaseTargetError
+
+    raise UnsafeDatabaseTargetError(
+        "DEPRECATED_LEGACY_RUNNER_UNGUARDED_TRUNCATE_DISABLED: "
+        "Use vara_eval_runner + DisposablePostgresDB.safe_truncate()."
+    )
 
 
 @contextmanager
