@@ -1,0 +1,145 @@
+{
+  "run_id": "V362-HOTFIX-3302283A",
+  "benchmark_version": "v3.6.2",
+  "source_commit_sha": "7a811b7263447844bd9ef52947bd41b5922d830a",
+  "working_tree_dirty": false,
+  "product_main_sha": "4c4abbeb53b308aa594e925a18de1c66316a344e",
+  "MERGE_DECISION": "PENDING",
+  "OFFLINE_BENCHMARK_STATUS": "OFFLINE_BENCHMARK_DEV_READY",
+  "LIVE_BENCHMARK_STATUS": "LIVE_BENCHMARK_BLOCKED",
+  "PRODUCTION_DEPLOYMENT_STATUS": "PRODUCTION_DEPLOYMENT_NOT_AUTHORIZED",
+  "gates": [
+    {
+      "gate_id": "M01_LATEST_MAIN_COMPATIBILITY",
+      "status": "PASS",
+      "candidate_sha": "7a811b7263447844bd9ef52947bd41b5922d830a",
+      "executed_command": "git merge-base --is-ancestor origin/main HEAD",
+      "exit_code": 0,
+      "evidence_artifact": "run_manifest.json",
+      "ci_run_id": null,
+      "ci_head_sha": null,
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M02_DATABASE_DESTRUCTIVE_SAFETY",
+      "status": "PASS",
+      "candidate_sha": "7a811b7263447844bd9ef52947bd41b5922d830a",
+      "executed_command": "postgres_isolation live probe",
+      "exit_code": 0,
+      "evidence_artifact": "test_results.json",
+      "ci_run_id": null,
+      "ci_head_sha": null,
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M03_TRUSTED_EVIDENCE_VERIFICATION",
+      "status": "PASS",
+      "candidate_sha": "7a811b7263447844bd9ef52947bd41b5922d830a",
+      "executed_command": "receipt-only TrustedEvidenceRegistry extraction",
+      "exit_code": 0,
+      "evidence_artifact": "evidence_validation_results.jsonl",
+      "ci_run_id": null,
+      "ci_head_sha": null,
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M04_COMMON_ORACLE_INTEGRITY",
+      "status": "PASS",
+      "candidate_sha": "7a811b7263447844bd9ef52947bd41b5922d830a",
+      "executed_command": "grade_common_ai_evaluation positive+recovery check",
+      "exit_code": 0,
+      "evidence_artifact": "oracle_verdicts.jsonl",
+      "ci_run_id": null,
+      "ci_head_sha": null,
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M05_ORACLE_BASED_LOAD_GRADING",
+      "status": "PASS",
+      "candidate_sha": "7a811b7263447844bd9ef52947bd41b5922d830a",
+      "executed_command": "_run_postgres_load_smoke Oracle grading",
+      "exit_code": 0,
+      "evidence_artifact": "load_oracle_verdicts.jsonl",
+      "ci_run_id": null,
+      "ci_head_sha": null,
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M06_FAIR_MATCHED_ARCHITECTURE_COMPARISON",
+      "status": "PASS",
+      "candidate_sha": "7a811b7263447844bd9ef52947bd41b5922d830a",
+      "executed_command": "matched task-set intersection check",
+      "exit_code": 0,
+      "evidence_artifact": "architecture_comparison.csv",
+      "ci_run_id": null,
+      "ci_head_sha": null,
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M07_VALID_VARA_ABLATION",
+      "status": "PASS",
+      "candidate_sha": "7a811b7263447844bd9ef52947bd41b5922d830a",
+      "executed_command": "AB-18 paired EGCR vs EGCR+VARA",
+      "exit_code": 0,
+      "evidence_artifact": "vara_ablation_results.csv",
+      "ci_run_id": null,
+      "ci_head_sha": null,
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M08_ARTIFACT_CONSISTENCY",
+      "status": "PASS",
+      "candidate_sha": "7a811b7263447844bd9ef52947bd41b5922d830a",
+      "executed_command": "validate_artifact_consistency",
+      "exit_code": 0,
+      "evidence_artifact": "artifact_validation.json",
+      "ci_run_id": null,
+      "ci_head_sha": null,
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M09_LIVE_EXECUTION_FAIL_CLOSED",
+      "status": "PASS",
+      "candidate_sha": "7a811b7263447844bd9ef52947bd41b5922d830a",
+      "executed_command": "CLI + Ablation + ProductRuntimeAdapter live safety probe",
+      "exit_code": 0,
+      "evidence_artifact": "live_safety_results.json",
+      "ci_run_id": null,
+      "ci_head_sha": null,
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M10_NO_SECRETS_OR_PRIVATE_GOLD",
+      "status": "PASS",
+      "candidate_sha": "7a811b7263447844bd9ef52947bd41b5922d830a",
+      "executed_command": "git diff origin/main...HEAD (secret regex scan on added lines)",
+      "exit_code": 0,
+      "evidence_artifact": "run_manifest.json",
+      "ci_run_id": null,
+      "ci_head_sha": null,
+      "blocker_reason": null
+    },
+    {
+      "gate_id": "M11_EXACT_CANDIDATE_REGRESSION",
+      "status": "PENDING",
+      "candidate_sha": "7a811b7263447844bd9ef52947bd41b5922d830a",
+      "executed_command": "GitHub Actions FinResolve Benchmark CI",
+      "exit_code": null,
+      "evidence_artifact": "budget_reconciliation.json",
+      "ci_run_id": null,
+      "ci_head_sha": null,
+      "blocker_reason": "AWAITING_GITHUB_CI_COMPLETION_ON_CANDIDATE_SHA"
+    },
+    {
+      "gate_id": "M12_REPRODUCIBLE_DOCUMENTATION",
+      "status": "PASS",
+      "candidate_sha": "7a811b7263447844bd9ef52947bd41b5922d830a",
+      "executed_command": "verify release documentation artifacts",
+      "exit_code": 0,
+      "evidence_artifact": "run_manifest.json",
+      "ci_run_id": null,
+      "ci_head_sha": null,
+      "blocker_reason": null
+    }
+  ]
+}

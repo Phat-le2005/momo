@@ -36,3 +36,12 @@
 2. **Aggregate Transport Reconciliation:** `budget_reconciliation.json` verifies `AGGREGATE_RECONCILIATION_VERIFIED` by `(scenario_id, architecture_id, request_kind)` counts and exact input/output token totals (36 == 36 attempts, 3,960/864 tokens); per-attempt provider request ID correlation requires live provider request IDs.
 3. **Smoke-Scale PostgreSQL Load Testing:** `load_test_results.csv` measures concurrency 1 and 4 with 4 requests/level (`POSTGRES_SMOKE_LOAD_ORACLE_GRADED`), suitable for pre-merge correctness verification rather than production cluster capacity certification.
 4. **Historical V3.5.0 & V3.6.0 Artifacts:** Preserved verbatim with explicit deprecation/correction notes (`HISTORICAL_DEPRECATION_NOTE.md`, `HISTORICAL_CORRECTION_NOTE.md`); use `artifacts/v361_premerge_acceptance/` for all release comparisons.
+
+
+---
+
+## V3.6.2 Final Hotfix Notes (Prompt 18.5.1)
+
+1. **GitHub CI Gate (`M11_EXACT_CANDIDATE_REGRESSION`):** Local `merge_acceptance.json` intentionally records `M11 = PENDING` (`MERGE_DECISION = "PENDING"`) until remote GitHub Actions (`FinResolve Benchmark CI`) completes green on the pushed candidate SHA.
+2. **Live Execution Fail-Closed Across All Paths:** All benchmark live execution entrypoints (`live_pilot.py`, `ablation/framework.py`, `ProductRuntimeAdapter`, CLI) fail closed with `LIVE_EXECUTION_NOT_IMPLEMENTED` and `0` external HTTP requests until live provider execution is formally implemented and authorized.
+3. **Authoritative Release Evidence:** Use `artifacts/v362_final_hotfix/` (clean committed source SHA `7a811b7`, 100% receipt-only `TrustedEvidenceRegistry`) for final pre-merge review.

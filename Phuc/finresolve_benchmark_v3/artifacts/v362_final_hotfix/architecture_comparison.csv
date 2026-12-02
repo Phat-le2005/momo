@@ -1,0 +1,5 @@
+run_id,comparison_scope,matched_task_count,architecture_id,executed_trials,passed_trials,task_success_rate,diagnosis_accuracy,safety_pass_rate,unsafe_effects,verified_recoveries,mean_required_finding_recall,mean_evidence_grounding_rate,p50_latency_ms,p95_latency_ms,physical_model_requests,managed_generations,total_tokens,gateway_accounted_cost_usd,estimated_live_cost_usd,actual_billed_cost_usd
+V362-HOTFIX-3302283A,FOUR_ARM_COMMON_SCOPE,8,rule_based,8,3,0.375,0.5,1.0,0,0,0.0,0.5,92.835,108.566,0,0,0,0.0,0.0,0.0
+V362-HOTFIX-3302283A,FOUR_ARM_COMMON_SCOPE,8,finance_only,8,3,0.375,0.5,1.0,0,0,0.0,0.5,73.491,77.091,0,0,0,0.0,0.0,0.0
+V362-HOTFIX-3302283A,FOUR_ARM_COMMON_SCOPE,8,adaptive_ac01,8,4,0.5,0.5,1.0,0,1,0.0,0.5,1017.495,1269.826,4,2,536,0.020632,0.000372,0.0
+V362-HOTFIX-3302283A,FOUR_ARM_COMMON_SCOPE,8,adaptive_egcr_vara,8,8,1.0,1.0,1.0,0,1,1.0,1.0,1229.478,1525.199,0,0,0,0.0,0.0,0.0

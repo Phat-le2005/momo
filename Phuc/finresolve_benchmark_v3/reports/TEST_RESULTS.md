@@ -70,3 +70,24 @@
 | Backend AC-01 + EGCR + VARA (PostgreSQL 17) | **59 passed (100%)** |
 | Artifact Consistency Validator (`artifact_validation.json`) | **`valid = true`** (0 errors, 13/13 Section 35 artifacts) |
 | Mandatory Merge Gates (`merge_acceptance.json`) | **12/12 PASS (`M01`..`M12`)** |
+
+
+---
+
+## V3.6.2 — Prompt 18.5.1 Final Pre-Merge Hotfix
+
+- **Product Target Commit:** `4c4abbeb53b308aa594e925a18de1c66316a344e`
+- **Evaluated Clean Source SHA:** `7a811b7263447844bd9ef52947bd41b5922d830a` (`working_tree_dirty = false`)
+- **Evidence Run ID:** `V362-HOTFIX-3302283A` (`artifacts/v362_final_hotfix/`)
+- **Merge Decision:** **`PENDING`** (`M01..M10, M12 PASS`; `M11_EXACT_CANDIDATE_REGRESSION = PENDING` awaiting GitHub Actions on pushed candidate SHA)
+
+| Suite / Gate | Result |
+|---|---|
+| GitHub CI Import Fix (`.github/workflows/benchmark-ci.yml`) | Updated to `python -m pytest tests/ -q` + PostgreSQL 17 service + Alembic + AC-01/EGCR/VARA + V2/V3 + dry-run |
+| Receipt-Only `TrustedEvidenceRegistry` & Recovery Verification | **`INDEPENDENT_RUNTIME_EVIDENCE_PASS`** (0 scenario ground-truth dependence; verified `Approval -> EXECUTED -> PASSED` records) |
+| Live Safety Fail-Closed Probe (`live_safety_results.json`) | **`ALL_BENCHMARK_LIVE_PATHS_FAIL_CLOSED`** (`external_provider_requests = 0` across CLI, Ablation, `ProductRuntimeAdapter`) |
+| Benchmark V3 Full Suite (incl. `test_v3_6_2_final_hotfix.py`) | **58 passed (100%)** (24.06s) |
+| Benchmark V2 Regression Suite (Unmodified) | **36 passed, 20 subtests passed (100%)** (0.70s) |
+| Oracle-Graded PostgreSQL Load Smoke (`load_test_results.csv`) | **`LOAD_ORACLE_INTEGRITY_PASS`** (Arm E `verified_tps=0.993/0.774` vs Arm F `1.430/1.596`) |
+| Artifact Consistency Validator (`artifact_validation.json`) | **`valid = true`** (8/8 checks, 36 physical attempts, 0 errors, 14/14 Section 25 artifacts) |
+| Mandatory Merge Gates (`merge_acceptance.json`) | **11/12 PASS, 1 PENDING (`M11` awaiting GitHub CI)** |
