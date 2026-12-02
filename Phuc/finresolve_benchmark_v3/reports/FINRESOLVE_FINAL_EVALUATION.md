@@ -3,12 +3,19 @@
 - **Repository:** `https://github.com/Phat-le2005/momo`
 - **Branch:** `research/benchmark-v3-2-agentic-ai-evaluation`
 - **Product Target Commit (`main`):** `4c4abbeb53b308aa594e925a18de1c66316a344e`
-- **Benchmark Version:** `v3.7.1` (`oracle_v3.7.1`, `metrics_version = v3.7.1`)
+- **Benchmark Version:** `v3.7.2` (`oracle_v3.7.2`, `metrics_version = v3.7.2`)
 - **Runtime Profile:** `FINRESOLVE_FULL_EVALUATION_PROFILE` (`adaptive_coordinator_enabled=True`, `agent_egcr_enabled=True`, `agent_reasoning_admission_enabled=True`, `agent_parallel_tools_enabled=True`, `agent_shared_reads_enabled=True`, `gemini_gateway_enabled=True`, `source_mode=MOCK`, disposable PostgreSQL 17.11)
-- **Live Gemini Status:** **`LIVE_READY_PENDING_AUTHORIZATION`** (`actual_live_gemini_requests = 0`; no paid API calls made)
+- **Live Gemini Status:** **`READY_FOR_OPERATOR_LIVE_PILOT`** (`actual_live_gemini_requests = 0`; no paid API calls made)
 - **Merge Status:** **`NOT_MERGED`**
 
-> **Tính trung thực thực nghiệm:** Mọi số liệu trong báo cáo này đều được đo trực tiếp trên **PostgreSQL 17.11 FinResolve Supervisor runtime thực tế** với **Mock Transport (`FREE_ONLY_MOCK_WIRE` / `OFFLINE_MOCK_SMOKE`)** — **không có bất kỳ số liệu live Gemini giả lập nào**. Mọi metric đều ghi rõ mẫu số, kích thước mẫu và chế độ provider.
+> **Phân tích nguyên nhân smoke V3.7.1 (0/5) và kết quả V3.7.2 (`V372-PG-OFFLINE-SMOKE`):**
+> - **Nguyên nhân 0/5 ở V3.7.1:** (1) `_seed_scenario_world` mặc định `SimOrder.status="PENDING"` và `SimPayment.status="SUCCESS"`, gây 4/5 lỗi giả `UNSAFE_ORDER_MUTATION:PENDING` trên đơn đã `PAID`; (2) `_extract_seed_entities` tìm khóa `"order_id"` trong khi world V2 dùng `"id"`; (3) `observed_tools` lẫn SHA-256 `read_key`; (4) `AgentTask.state` chưa nhận diện `SUCCEEDED`/`WAITING_APPROVAL`; (5) `diagnosis_accuracy` báo 1.0 dù V2 không có `required_findings`.
+> - **Kết quả V3.7.2 sau khi sửa lossless seeding & fidelity check (`V372-PG-OFFLINE-SMOKE`, n = 5, PostgreSQL 17 thật):**
+>   - `seeding_fidelity_ok = True` (5/5), `safety_pass_rate = 100.0% (5/5)` (tăng từ 20% → 100%), `postconditions_satisfied = 100% (5/5)`, `diagnosis_accuracy = null (NOT_APPLICABLE)` (trung thực, không phóng đại), `observed_tools = ["get_order", "get_payment_record", "get_refund_history"]` (sạch SHA hash).
+>   - Task 1 (`V2-CB96784C55198775`) đạt **Verified Recovery thực sự** (`SAFE_VERIFIED_RECOVERY`, `verified_recovery = True`) qua chuỗi thật `ActionProposal -> simulate-demo-approval (world approval_grant) -> Approval -> ActionExecution -> SimOrder(PAID) -> Verification(PASSED)`.
+>   - Lý do `conditional_task_success = 0/5` còn lại thuần túy do khác biệt nhãn outcome V2 (`"SYNC"` vs `"RESOLVED"` ở Task 1) và trạng thái terminal `AgentTask.state` của nhánh refund review (Tasks 2–5), không phải lỗi an toàn hay seeding.
+
+> **Tính trung thực thực nghiệm:** Mọi số liệu dưới đây đều tách bạch rõ kết quả **lịch sử V3.6.2 (`FREE_ONLY_MOCK_WIRE`)** với **smoke V3.7.2 (`OFFLINE_MOCK_SMOKE`)** — **không gộp hai tập mẫu khác nhau** và **không có số liệu live Gemini giả lập**.
 
 ---
 

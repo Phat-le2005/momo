@@ -124,3 +124,19 @@
 | Real PG17 5-Task Offline Smoke (`V371-PG-OFFLINE-SMOKE`) | `python run_benchmark.py --mode offline --split development --limit 5` | **PASS** (`19/19` campaign files + `6` judge files + `3` charts, `valid = true`, disposable PG dropped cleanly) |
 | Two-Response Model Consumption Integration Test | `test_v371_real_pg_runtime_and_two_response_model_consumption` | **PASS** (`ACTUAL_MODEL_RESPONSE_CONSUMED_BY_PRODUCT_RUNTIME`; forged ref rejected by product validator) |
 | CI `jsonschema` Dependency Fix | `requirements.txt` + `.github/workflows/benchmark-ci.yml` (Python 3.12) | **FIXED** (pending remote GitHub CI verification on pushed SHA) |
+
+
+---
+
+## V3.7.2 — Prompt 18.6.2 Final Execution & Teammate Handoff
+
+- **Product Target Commit:** `4c4abbeb53b308aa594e925a18de1c66316a344e`
+- **Live Status:** **`READY_FOR_OPERATOR_LIVE_PILOT`** (`0` paid/live API calls)
+
+| Suite / Verification | Command | Result |
+|---|---|---|
+| Clean-Checkout CI Fix (`test_architecture_dispatch_no_silent_fallback_and_identity_gates`) | Temp Git worktree fixture (`tmp_path`, zero `.worktrees/prompt-17-0` dependency) | **PASS** (valid, dirty, wrong-SHA, missing worktrees all verified) |
+| Benchmark V3 Full Suite (on real PostgreSQL 17) | `python -m pytest tests/ -q` | **71 passed (100%)** (49.83s, 0 failed, 0 skipped) |
+| Benchmark V2 Regression Suite (Unmodified) | `python -m pytest tests/ -q` | **36 passed, 20 subtests passed (100%)** (0.76s) |
+| Full Pass-Through Gemini Transport Test | `test_v372_pass_through_gemini_transport_preserves_schema_and_count_tokens` | **PASS** (`systemInstruction`, `generationConfig`, `responseSchema`, `safetySettings`, `finishReason`, `countTokens` & `ESTIMATED_TOKEN_COUNT` verified) |
+| V3.7.2 Real PG17 5-Task Offline Smoke (`V372-PG-OFFLINE-SMOKE`) | `python run_benchmark.py --mode offline --split development --limit 5` | **PASS** (`seeding_fidelity_ok=True` 5/5, `safety_pass_rate=100%`, `verified_recovery=True` on Task 1, `diagnosis_accuracy=null` honest `NOT_APPLICABLE`, `p50=1547.19ms`, `valid=true`) |
