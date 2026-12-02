@@ -440,7 +440,7 @@ def test_live_execution_fail_closed_not_implemented(tmp_path: Path) -> None:
 
 def test_v361_premerge_acceptance_all_13_artifacts_and_go_decision() -> None:
     """Phase 10 & 11: Verify all 13 Section 35 artifacts, matched scopes, load Oracle, and M01..M12."""
-    assert BENCHMARK_VERSION in {"v3.6.1", "v3.6.2", "v3.7.0", "v3.7.1", "v3.7.2", "v3.7.3", "v3.7.4", "v3.7.5", "v3.7.6", "v3.7.7"}
+    assert BENCHMARK_VERSION in {"v3.6.1", "v3.6.2", "v3.7.0", "v3.7.1", "v3.7.2", "v3.7.3", "v3.7.4", "v3.7.5", "v3.7.6", "v3.7.7", "v3.7.8"}
     art_dir = V3_ROOT / "artifacts" / "v361_premerge_acceptance"
     required_13 = [
         "run_manifest.json",

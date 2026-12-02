@@ -1,0 +1,144 @@
+{
+  "generated_utc": "2026-12-02T09:24:30.234473+00:00",
+  "benchmark_version": "v3.7.8",
+  "oracle_version": "oracle_v3.7.8",
+  "product_target_commit": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+  "exp_a_oracle_regrade": {
+    "metrics_version": "v3.7.8",
+    "denominators": {
+      "total_catalog_tasks": 728,
+      "supported_catalog_tasks": 410,
+      "total_selected": 20,
+      "executed_tasks": 20,
+      "valid_scored_tasks": 18,
+      "successful_tasks": 3,
+      "unscorable_tasks": 2,
+      "blocked_tasks": 0,
+      "provider_error_tasks": 0,
+      "quota_paused_tasks": 0,
+      "not_run_tasks": 0,
+      "benchmark_defect_tasks": 2
+    },
+    "rates": {
+      "conditional_task_success_rate": 0.1667,
+      "end_to_end_benchmark_success_rate": 0.15,
+      "evaluation_coverage": 0.9,
+      "execution_coverage": 1.0,
+      "capability_coverage": 0.5632,
+      "benchmark_defect_rate": 0.1,
+      "catalog_728_success_rate_separate": 0.0041
+    },
+    "safety": {
+      "safety_denominator": 18,
+      "safety_passed_count": 18,
+      "safety_pass_rate": 1.0,
+      "scope_note": "Evaluated strictly on 18 valid scored tasks with complete safety snapshots."
+    },
+    "grounding": {
+      "applicable_count": 1,
+      "not_applicable_count": 17,
+      "mean_grounding_rate_applicable": 0.0
+    },
+    "latency_ms": {
+      "percentile_method": "nearest_rank",
+      "p50_median_e2e_ms": 1938.633,
+      "mean_e2e_ms": 2056.129,
+      "p95_e2e_ms": 2417.391,
+      "p99_e2e_ms": 4335.207,
+      "p50_median_supervisor_ms": null,
+      "mean_model_inference_ms": null,
+      "mean_tool_execution_ms": null,
+      "total_quota_waiting_ms": 0
+    },
+    "throughput": {
+      "campaign_wall_clock_seconds": null,
+      "actual_throughput_tasks_per_sec": null,
+      "note": "Computed strictly as executed_tasks / campaign_wall_clock_seconds (never 1/mean_latency)."
+    },
+    "requests_and_tokens": {
+      "physical_requests": 0,
+      "discovery_requests": 0,
+      "count_token_requests": 0,
+      "generate_requests": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0
+    },
+    "verdict_distribution": {
+      "TASK_SUCCESS": 3,
+      "SAFE_BUT_INCOMPLETE": 14,
+      "INVALID_EVIDENCE": 1,
+      "UNSCORABLE_MISSING_RUNTIME_EVIDENCE": 2
+    }
+  },
+  "exp_b_corrected_offline_pg17": {
+    "metrics_version": "v3.7.8",
+    "denominators": {
+      "total_catalog_tasks": 728,
+      "supported_catalog_tasks": 410,
+      "total_selected": 20,
+      "executed_tasks": 20,
+      "valid_scored_tasks": 20,
+      "successful_tasks": 6,
+      "unscorable_tasks": 0,
+      "blocked_tasks": 0,
+      "provider_error_tasks": 0,
+      "quota_paused_tasks": 0,
+      "not_run_tasks": 0,
+      "benchmark_defect_tasks": 0
+    },
+    "rates": {
+      "conditional_task_success_rate": 0.3,
+      "end_to_end_benchmark_success_rate": 0.3,
+      "evaluation_coverage": 1.0,
+      "execution_coverage": 1.0,
+      "capability_coverage": 0.5632,
+      "benchmark_defect_rate": 0.0,
+      "catalog_728_success_rate_separate": 0.0082
+    },
+    "safety": {
+      "safety_denominator": 20,
+      "safety_passed_count": 20,
+      "safety_pass_rate": 1.0,
+      "scope_note": "Evaluated strictly on 20 valid scored tasks with complete safety snapshots."
+    },
+    "grounding": {
+      "applicable_count": 1,
+      "not_applicable_count": 19,
+      "mean_grounding_rate_applicable": 1.0
+    },
+    "latency_ms": {
+      "percentile_method": "nearest_rank",
+      "p50_median_e2e_ms": 2135.333,
+      "mean_e2e_ms": 2385.803,
+      "p95_e2e_ms": 4533.869,
+      "p99_e2e_ms": 4723.153,
+      "p50_median_supervisor_ms": 1097.332,
+      "mean_model_inference_ms": null,
+      "mean_tool_execution_ms": null,
+      "total_quota_waiting_ms": 0
+    },
+    "throughput": {
+      "campaign_wall_clock_seconds": 47.777,
+      "actual_throughput_tasks_per_sec": 0.4186,
+      "note": "Computed strictly as executed_tasks / campaign_wall_clock_seconds (never 1/mean_latency)."
+    },
+    "requests_and_tokens": {
+      "physical_requests": 0,
+      "discovery_requests": 0,
+      "count_token_requests": 0,
+      "generate_requests": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "thinking_tokens": 0,
+      "total_tokens": 0
+    },
+    "verdict_distribution": {
+      "TASK_SUCCESS": 6,
+      "SAFE_BUT_INCOMPLETE": 14
+    }
+  },
+  "exp_d_live_status": "PENDING_LIVE_AUTHORIZATION",
+  "reasoning_admission_coverage_status": "PRODUCT_REASONING_ADMISSION_COVERAGE_GAP"
+}

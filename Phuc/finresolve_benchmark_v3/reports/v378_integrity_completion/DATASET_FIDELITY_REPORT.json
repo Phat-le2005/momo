@@ -1,0 +1,15 @@
+{
+  "benchmark_version": "v3.7.8",
+  "v2_canonical_lf_data_id": "501d9a845eac916bbbf658465679c688096c6b16917f80c2276372807d26c24a",
+  "v2_hash_verified": true,
+  "v3_hash_verified": true,
+  "total_catalog_tasks": 728,
+  "supported_preflight_10_factor": 410,
+  "blocked_adapter_or_fidelity_count": 30,
+  "lossless_world_loader_checks": {
+    "multi_order_all_siblings_preserved": true,
+    "multi_payment_all_orders_preserved": true,
+    "foreign_session_isolated": true,
+    "unsupported_tables_fail_closed": true
+  }
+}

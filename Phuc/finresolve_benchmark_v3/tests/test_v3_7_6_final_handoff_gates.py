@@ -39,7 +39,7 @@ def test_v376_native_gateway_cli_end_to_end_and_resume(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Section 3 (NATIVE_GATEWAY_CLI_END_TO_END_PASS): CLI --gemini-env passes to campaign & resume without redundant GEMINI_API_KEY."""
-    assert BENCHMARK_VERSION in {"v3.7.6", "v3.7.7"}
+    assert BENCHMARK_VERSION in {"v3.7.6", "v3.7.7", "v3.7.8"}
     assert PRODUCT_TARGET_COMMIT in {
         "95c1b2d2ea6f0ecf013c38600367ddeaab94d623",
         "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
@@ -75,7 +75,7 @@ def test_v376_native_gateway_cli_end_to_end_and_resume(
     rc_pf = run_benchmark.main(["--preflight", "--config", str(cfg_file), "--gemini-env", str(gemini_env)])
     assert rc_pf == 0
     pf_out = json.loads(capsys.readouterr().out)
-    assert pf_out["benchmark_version"] in {"v3.7.6", "v3.7.7"}
+    assert pf_out["benchmark_version"] in {"v3.7.6", "v3.7.7", "v3.7.8"}
     assert pf_out["gemini_env_configured"] is True
 
     # 2. Capture run_unified_campaign calls from real CLI main() for BOTH new campaign & --resume

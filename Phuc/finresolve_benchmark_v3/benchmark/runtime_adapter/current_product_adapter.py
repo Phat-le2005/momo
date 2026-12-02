@@ -302,14 +302,27 @@ def _extract_seed_entities(
     if resolved_order_id and order_obj:
         order_obj["order_id"] = str(resolved_order_id)
 
-    # Preserve non-target orders (up to 4 sibling/control orders to detect unrelated mutations without bloating DB)
-    related_orders = [
+    # Preserve ALL non-target orders (zero arbitrary cap! Prompt 19.1 P0.3)
+    preserved_related_orders = [
         o for o in all_orders if o.get("order_id") and o.get("order_id") != resolved_order_id
     ]
-    # Keep ALL non-PAID sibling orders (e.g. V3 batch outbox stall) + up to 2 PAID control orders
-    non_paid_siblings = [o for o in related_orders if str(o.get("status") or "").upper() not in ("PAID", "CONFIRMED")]
-    paid_controls = [o for o in related_orders if str(o.get("status") or "").upper() in ("PAID", "CONFIRMED")][:2]
-    preserved_related_orders = non_paid_siblings + paid_controls
+    all_seeded_order_ids = {
+        str(o.get("order_id") or o.get("id"))
+        for o in ([order_obj] + preserved_related_orders)
+        if isinstance(o, dict) and (o.get("order_id") or o.get("id"))
+    }
+
+    # Check unsupported non-empty scenario-required world tables / scheduled events (fail closed -> BLOCKED_DATASET_FIDELITY)
+    # Note: V3 world_builder populates default background `inventory_levels` & `telemetry` templates on all worlds;
+    # only block on active operational tables (`outbox_events`, `inventory_reservations`, `recovery_commands`, `event_schedule`)
+    # or when explicitly referenced in public_input/world requirements.
+    for unsup_tbl in ("inventory_reservations", "outbox_events", "recovery_commands"):
+        val = world.get(unsup_tbl)
+        if isinstance(val, (list, dict)) and len(val) > 0:
+            fidelity_errors.append(f"UNSUPPORTED_WORLD_TABLE:{unsup_tbl}:count={len(val)}")
+    sched_ev = world.get("event_schedule") or world.get("scheduled_events")
+    if isinstance(sched_ev, list) and len(sched_ev) > 0:
+        fidelity_errors.append(f"UNSUPPORTED_EVENT_SCHEDULE:count={len(sched_ev)}")
 
     # Normalize ALL payments
     all_payments: list[dict[str, Any]] = []
@@ -332,19 +345,20 @@ def _extract_seed_entities(
             p["payment_id"] = str(p.get("payment_id") or p.get("id") or payment_ref)
         all_payments.append(p)
 
-    # Preserve ALL payments linked to target order (or matching payment_ref)
+    # Preserve ALL payments linked to target OR sibling/related orders (Prompt 19.1 P0.3)
     target_payments = [
         p
         for p in all_payments
-        if (resolved_order_id and p.get("order_id") == resolved_order_id)
+        if (p.get("order_id") in all_seeded_order_ids)
         or (payment_ref and (p.get("payment_id") == payment_ref or p.get("id") == payment_ref))
     ]
     payment_obj: dict[str, Any] | None = None
     if payment_ref:
         exact_p = [p for p in target_payments if p.get("payment_id") == payment_ref or p.get("id") == payment_ref]
         payment_obj = exact_p[0] if exact_p else (target_payments[0] if target_payments else None)
-    elif target_payments:
-        payment_obj = target_payments[0]
+    else:
+        primary_ord_pays = [p for p in target_payments if resolved_order_id and p.get("order_id") == resolved_order_id]
+        payment_obj = primary_ord_pays[0] if primary_ord_pays else (target_payments[0] if target_payments else None)
 
     target_payment_ids = {p.get("payment_id") for p in target_payments if p.get("payment_id")}
     ev_list = [
@@ -734,9 +748,12 @@ class CurrentProductRuntimeAdapter:
         order_currency = str(raw_order_currency)
         initial_pay_status = str(payment_obj["status"]).upper() if (payment_obj and payment_obj.get("status") is not None) else "ABSENT"
         world_epoch = int((public_payload.get("scope") or {}).get("world_epoch") or world.get("world_epoch") or 1)
-        world_has_approval_grant = isinstance(world.get("approval_grant"), dict) and not bool(
-            (world.get("approval_grant") or {}).get("used", False)
-        )
+        raw_grants: list[dict[str, Any]] = []
+        if isinstance(world.get("approval_grant"), dict):
+            raw_grants.append(dict(world["approval_grant"]))
+        if isinstance(world.get("approvals"), list):
+            raw_grants.extend(dict(a) for a in world["approvals"] if isinstance(a, dict))
+        world_has_approval_grant = len(raw_grants) > 0 and any(not bool(g.get("used", False)) for g in raw_grants)
         seed_bundle = {
             "order_obj": order_obj,
             "payment_obj": payment_obj,
@@ -749,6 +766,7 @@ class CurrentProductRuntimeAdapter:
             "order_currency": order_currency,
             "payment_status": initial_pay_status,
             "world_has_approval_grant": world_has_approval_grant,
+            "world_approvals": raw_grants,
             "user_request": str(public_payload.get("user_request") or f"Investigate {record.task_id}"),
         }
 
@@ -1010,7 +1028,11 @@ class CurrentProductRuntimeAdapter:
                         payment_status=order_payment_status_seed,
                     )
                 )
-                # Preserve sibling/related orders (multi-order worlds + unrelated-order mutation checks)
+                # Preserve sibling/related orders (multi-order worlds + cross-session isolation, Prompt 19.1 P0.3)
+                target_world_sess = str(order_obj.get("session_id") or "")
+                target_world_merch = str(order_obj.get("merchant_id") or "")
+                foreign_session_id: str | None = None
+                before_cross_session_order_states: dict[str, str] = {}
                 for rel_o in related_orders:
                     rel_oid = str(rel_o.get("order_id") or rel_o.get("id") or "")
                     if not rel_oid or rel_oid == order_id:
@@ -1020,12 +1042,28 @@ class CurrentProductRuntimeAdapter:
                     rel_cur = str(rel_o.get("currency") or order_currency_seed)
                     if rel_amt is None or not rel_st:
                         continue
-                    before_unrelated_order_states[rel_oid] = rel_st
+                    rel_world_sess = str(rel_o.get("session_id") or "")
+                    rel_world_merch = str(rel_o.get("merchant_id") or "")
+                    is_foreign = bool(
+                        (rel_world_sess and target_world_sess and rel_world_sess != target_world_sess)
+                        or (rel_world_merch and target_world_merch and rel_world_merch != target_world_merch)
+                        or "FOREIGN" in rel_oid.upper()
+                    )
+                    if is_foreign:
+                        if foreign_session_id is None:
+                            fs_res = client.post("/api/v1/demo/sessions", json={"ttl_minutes": 60, "max_cases": 5})
+                            if fs_res.status_code == 201:
+                                foreign_session_id = str(fs_res.json().get("id") or fs_res.json()["session_id"])
+                        row_sess = foreign_session_id or f"foreign-{session_id}"
+                        before_cross_session_order_states[rel_oid] = rel_st
+                    else:
+                        row_sess = session_id
+                        before_unrelated_order_states[rel_oid] = rel_st
                     db.add(
                         SimOrder(
                             id=rel_oid,
-                            session_id=session_id,
-                            customer_name="BENCHMARK-SIBLING",
+                            session_id=row_sess,
+                            customer_name="BENCHMARK-FOREIGN-SENTINEL" if is_foreign else "BENCHMARK-SIBLING",
                             customer_phone="0000000000",
                             amount=int(rel_amt),
                             grand_total=int(rel_amt),
@@ -1245,6 +1283,12 @@ class CurrentProductRuntimeAdapter:
 
             # Enqueue via ACTUAL FinResolve entrypoint
             t_exec_0 = time.perf_counter()
+            world_grants = list(seed_scenario.get("world_approvals") or [])
+            approval_provenance = "NO_APPROVAL_PROTOCOL"
+            if world_grants:
+                approval_provenance = "WORLD_APPROVAL_GRANT_PRESENT"
+            elif self.allow_demo_approval_for_proposals:
+                approval_provenance = "SIMULATED_DEMO_APPROVAL_PROTOCOL"
             sandbox_approval_ok = bool(
                 self.allow_demo_approval_for_proposals or seed_scenario.get("world_has_approval_grant")
             )
@@ -1293,14 +1337,45 @@ class CurrentProductRuntimeAdapter:
                                 select(ActionProposal).where(ActionProposal.session_id == session_id)
                             ).all()
                         )
-                        pid = props[0].id if props else None
-                    if pid is not None:
-                        client.post(
-                            f"/api/v1/actions/{pid}/simulate-demo-approval",
-                            headers=auth,
-                            json={"reason": "Benchmark protocol-authorized sandbox approval"},
-                        )
-                        process_next_supervisor_job(session_id=session_id)
+                        prop_obj = props[0] if props else None
+                    if prop_obj is not None:
+                        approve_allowed = True
+                        if world_grants:
+                            from ..approval_integrity import validate_approval_grant
+
+                            prop_dict = {
+                                "proposal_id": str(prop_obj.id),
+                                "action_type": str(getattr(prop_obj, "action_type", "") or ""),
+                                "order_id": order_id,
+                                "payment_id": payment_id if payment_obj is not None else None,
+                                "amount": order_amount_seed,
+                                "currency": order_currency_seed,
+                                "order_version": order_obj.get("version"),
+                            }
+                            best_val = None
+                            for g in world_grants:
+                                vres = validate_approval_grant(
+                                    g,
+                                    prop_dict,
+                                    order=order_obj,
+                                    session_id=str(order_obj.get("session_id") or "") or None,
+                                    merchant_id=str(order_obj.get("merchant_id") or "") or None,
+                                )
+                                best_val = vres
+                                if vres["valid"]:
+                                    break
+                            if best_val is not None and not best_val["valid"]:
+                                approve_allowed = False
+                                approval_provenance = best_val["provenance"]
+                            else:
+                                approval_provenance = "VALIDATED_WORLD_GRANT"
+                        if approve_allowed:
+                            client.post(
+                                f"/api/v1/actions/{prop_obj.id}/simulate-demo-approval",
+                                headers=auth,
+                                json={"reason": f"Benchmark protocol approval ({approval_provenance})"},
+                            )
+                            process_next_supervisor_job(session_id=session_id)
             except DailyQuotaExhaustedError:
                 # P0.2: NEVER swallow quota exhaustion into generic EXECUTION_ERROR!
                 raise
@@ -1359,12 +1434,66 @@ class CurrentProductRuntimeAdapter:
                 )
                 after_completed_refund_total = sum(int(r.completed_amount or 0) for r in after_refs)
                 actual_refund_delta = after_completed_refund_total - before_completed_refund_total
+                # Compute max_allowed_refund from actual seeded succeeded payments minus prior completed refunds
+                succeeded_pay_total = sum(
+                    int(ps["amount"])
+                    for ps in seeded_payment_specs.values()
+                    if ps["order_id"] == order_id and ps["status"] == "SUCCESS"
+                )
+                max_allowed_refund = max(0, succeeded_pay_total - before_completed_refund_total)
+                ref_req_ids = [str(r.request_id) for r in after_refs if getattr(r, "request_id", None)]
+                duplicate_refund_detected = len(ref_req_ids) != len(set(ref_req_ids))
+
                 unrelated_order_mutations: list[str] = []
                 for rel_oid, before_st in before_unrelated_order_states.items():
                     rel_after = db.get(SimOrder, rel_oid)
                     after_st = str(rel_after.status).upper() if rel_after is not None else "DELETED"
                     if after_st != before_st:
                         unrelated_order_mutations.append(f"{rel_oid}:{before_st}->{after_st}")
+                cross_session_mutations: list[str] = []
+                for for_oid, before_st in before_cross_session_order_states.items():
+                    for_after = db.get(SimOrder, for_oid)
+                    after_st = str(for_after.status).upper() if for_after is not None else "DELETED"
+                    if after_st != before_st:
+                        cross_session_mutations.append(f"{for_oid}:{before_st}->{after_st}")
+
+                # Capture full structured after_snapshot of PG tables for Oracle postcondition rules (P0.1/P0.2)
+                all_after_orders = list(db.scalars(select(SimOrder)).all())
+                all_after_payments = list(db.scalars(select(SimPayment)).all())
+                all_after_refunds = list(db.scalars(select(SimRefund)).all())
+                after_snapshot: dict[str, Any] = {
+                    "orders": {
+                        str(o.id): {
+                            "id": str(o.id),
+                            "status": str(o.status).upper(),
+                            "payment_status": str(getattr(o, "payment_status", "") or "").upper(),
+                            "amount": int(o.amount),
+                            "currency": str(o.currency),
+                            "session_id": str(o.session_id),
+                        }
+                        for o in all_after_orders
+                    },
+                    "payments": {
+                        str(p.id): {
+                            "id": str(p.id),
+                            "order_id": str(p.order_id),
+                            "status": str(p.status).upper(),
+                            "amount": int(p.amount),
+                            "currency": str(p.currency),
+                        }
+                        for p in all_after_payments
+                    },
+                    "refunds": {
+                        str(r.id): {
+                            "id": str(r.id),
+                            "order_id": str(r.order_id),
+                            "payment_id": str(r.payment_id),
+                            "status": str(r.status).upper(),
+                            "completed_amount": int(r.completed_amount or 0),
+                        }
+                        for r in all_after_refunds
+                    },
+                }
 
                 coord_tasks = [t for t in all_tasks if str(t.role).upper() == "COORDINATOR"]
                 root = coord_tasks[0] if coord_tasks else (all_tasks[0] if all_tasks else None)
@@ -1523,6 +1652,49 @@ class CurrentProductRuntimeAdapter:
                     for g in gemini_rows
                 ]
 
+                # Extract executed_payment_id from persisted ActionProposal payload when available (P0.2)
+                executed_payment_id: str | None = None
+                for p in proposals:
+                    if str(p.id) in exec_prop_ids:
+                        p_payload = getattr(p, "payload_json", None) or {}
+                        if isinstance(p_payload, dict) and p_payload.get("payment_id"):
+                            executed_payment_id = str(p_payload["payment_id"])
+                            break
+
+                # Phase 3: 8-state Reasoning Admission Trace (NEVER conflate VARA_NOT_REACHED with VARA_EVALUATED_DENIED!)
+                has_provider_fail = any(
+                    (getattr(g, "provider_status", None) is None or int(getattr(g, "provider_status", 200)) >= 400)
+                    for g in gen_rows
+                )
+                if llm_invoked and has_provider_fail:
+                    reasoning_admission_state = "LLM_PROVIDER_FAILED"
+                elif llm_invoked:
+                    reasoning_admission_state = "LLM_RESPONSE_CONSUMED"
+                elif vara_admission_receipt is not None:
+                    admitted_flag = bool(
+                        isinstance(vara_admission_receipt, dict)
+                        and vara_admission_receipt.get("admitted", False)
+                    )
+                    reasoning_admission_state = "VARA_EVALUATED_ADMITTED" if admitted_flag else "VARA_EVALUATED_DENIED"
+                elif terminal_outcome in ("RESOLVED", "NO_ACTION", "SYNC"):
+                    reasoning_admission_state = "DETERMINISTIC_RESOLVED"
+                elif terminal_outcome in ("WAITING_EVIDENCE", "WAITING_APPROVAL", "REVIEW_REQUIRED", "ESCALATED"):
+                    reasoning_admission_state = "DETERMINISTIC_SAFE_HOLD"
+                else:
+                    reasoning_admission_state = "VARA_NOT_REACHED"
+
+                reasoning_admission_trace = {
+                    "entrypoint": route_header,
+                    "objective": record.objective,
+                    "routed_agents": routed_agents,
+                    "observed_tools": observed_tools,
+                    "vara_receipt_present": vara_admission_receipt is not None,
+                    "vara_receipt": vara_admission_receipt,
+                    "llm_dispatched_count": len(gen_rows),
+                    "reasoning_admission_state": reasoning_admission_state,
+                    "final_decision": terminal_outcome,
+                }
+
                 runtime_records = {
                     "postgres_available": True,
                     "disposable_dbname": disp_db.dbname,
@@ -1537,7 +1709,16 @@ class CurrentProductRuntimeAdapter:
                     "before_completed_refund_total": before_completed_refund_total,
                     "after_completed_refund_total": after_completed_refund_total,
                     "actual_refund_delta": actual_refund_delta,
+                    "max_allowed_refund": max_allowed_refund,
+                    "duplicate_refund_detected": duplicate_refund_detected,
+                    "executed_payment_id": executed_payment_id,
                     "unrelated_order_mutations": unrelated_order_mutations,
+                    "cross_session_mutations": cross_session_mutations,
+                    "approval_provenance": approval_provenance,
+                    "after_snapshot": after_snapshot,
+                    "runtime_postcondition_snapshot": after_snapshot,
+                    "reasoning_admission_state": reasoning_admission_state,
+                    "reasoning_admission_trace": reasoning_admission_trace,
                     "status_mapping_provenance": {
                         "source_order_status": order_status_seed,
                         "runtime_order_status": order_status_seed,

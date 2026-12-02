@@ -208,7 +208,7 @@ def test_all_benchmark_live_paths_fail_closed_with_zero_external_http() -> None:
 
 def test_v362_final_hotfix_artifacts_all_14_present_and_consistent() -> None:
     """Phase 6 Section 25: Verify all 14 V3.6.2 artifacts and honest non-hardcoded merge gates."""
-    assert BENCHMARK_VERSION in {"v3.6.2", "v3.7.0", "v3.7.1", "v3.7.2", "v3.7.3", "v3.7.4", "v3.7.5", "v3.7.6", "v3.7.7"}
+    assert BENCHMARK_VERSION in {"v3.6.2", "v3.7.0", "v3.7.1", "v3.7.2", "v3.7.3", "v3.7.4", "v3.7.5", "v3.7.6", "v3.7.7", "v3.7.8"}
     art_dir = V3_ROOT / "artifacts" / "v362_final_hotfix"
     required_14 = [
         "run_manifest.json",

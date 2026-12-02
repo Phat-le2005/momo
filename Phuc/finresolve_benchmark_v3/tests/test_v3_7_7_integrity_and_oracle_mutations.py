@@ -167,8 +167,8 @@ def _make_unified_record(task_id: str, dataset_id: str, suite: str) -> UnifiedTa
 # ---------------------------------------------------------------------------
 def test_v377_dataset_reproducibility_lf_canonical_hash() -> None:
     """Windows and Linux must produce the exact same LF-canonical V2 data_id."""
-    assert BENCHMARK_VERSION == "v3.7.7"
-    assert ORACLE_VERSION == "oracle_v3.7.7"
+    assert BENCHMARK_VERSION in ("v3.7.7", "v3.7.8")
+    assert ORACLE_VERSION in ("oracle_v3.7.7", "oracle_v3.7.8")
     assert V2_DATA_ID == "501d9a845eac916bbbf658465679c688096c6b16917f80c2276372807d26c24a"
     assert V2_DATA_ID_LEGACY_WINDOWS_CRLF == "9a51edde1fb967a476232ba51f4ea0cb04a06d12d622f41278a8385253d62358"
 
@@ -226,8 +226,8 @@ def test_v377_lossless_world_fidelity_multi_order_and_multi_payment() -> None:
     assert errors == []
     assert target_order is not None and target_order["order_id"] == "ORD-TARGET"
     assert primary_pay is not None and primary_pay["payment_id"] == "PAY-1"
-    assert len(all_pays) == 2
-    assert {p["payment_id"] for p in all_pays} == {"PAY-1", "PAY-2"}
+    assert len(all_pays) == 3
+    assert {p["payment_id"] for p in all_pays} == {"PAY-1", "PAY-2", "PAY-SIB"}
     assert len(related_orders) == 1
     assert related_orders[0]["order_id"] == "ORD-SIBLING"
     assert len(refunds) == 1
