@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -119,14 +120,33 @@ class ObjectiveRegistry:
         return matched[0] if len(matched) == 1 else None
 
 
+_REFUND_NEGATION_RE = re.compile(
+    r"(không\s+(?:muốn\s+|cần\s+)?hoàn|khong\s+(?:muon\s+|can\s+)?hoan|"
+    r"đừng\s+hoàn|dung\s+hoan|hủy\s+(?:yêu\s+cầu\s+)?hoàn|huy\s+(?:yeu\s+cau\s+)?hoan|"
+    r"do\s+not\s+refund|don't\s+refund|cancel\s+refund|no\s+refund)",
+    re.IGNORECASE,
+)
+
+
 def _is_refund_case(case: Case) -> bool:
+    """Classify refund intent using the existing Vietnamese understanding module.
+
+    Distinguishes genuine refund requests / disputes from explicit refund negations
+    or cancellations without relying on benchmark metadata.
+    """
     if case.source_system != "SIMULATOR":
         return False
     if case.type == "REFUND_REQUEST":
         return True
     if case.type == "GENERAL_INQUIRY":
-        goal_low = str(case.goal or "").lower()
-        return any(k in goal_low for k in ("hoàn", "trả lại", "refund"))
+        goal = str(case.goal or "")
+        if _REFUND_NEGATION_RE.search(goal):
+            return False
+        from app.ai_core.schemas import IntentCategory
+        from app.ai_core.understanding import analyze_vietnamese_complaint
+
+        parsed = analyze_vietnamese_complaint(goal, case_type=case.type)
+        return parsed.intent == IntentCategory.REFUND_DISPUTE or parsed.claimed_refund_requested
     return False
 
 

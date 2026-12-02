@@ -143,6 +143,22 @@ def enabled_for_case(
     targets = links[0].causal_factors_json
     objective = (objectives or DEFAULT_OBJECTIVES).resolve(case, targets)
     order_id, payment_id = targets.get("order_id"), targets.get("payment_id")
+    if (
+        payment_id is None
+        and isinstance(order_id, str)
+        and order_id
+        and case.source_system == "SIMULATOR"
+    ):
+        from app.models import SimPayment
+
+        discovered_payment = db.scalar(
+            select(SimPayment.id)
+            .where(SimPayment.session_id == session_id, SimPayment.order_id == order_id)
+            .order_by(SimPayment.created_at.desc())
+            .limit(1)
+        )
+        if discovered_payment is not None:
+            payment_id = str(discovered_payment)
     return bool(
         objective is not None
         and isinstance(order_id, str)
@@ -153,6 +169,11 @@ def enabled_for_case(
                 payment_id is None
                 and objective.allow_order_only
                 and objective.task_generator is None
+            )
+            or (
+                payment_id is None
+                and case.source_system == "SIMULATOR"
+                and objective.code == "REFUND_REVIEW"
             )
         )
     )
@@ -452,6 +473,24 @@ def investigate(
         outcome = _advance_obligations(db, root, {}, objective, case, linked, None)
         db.commit()
         return ShadowReport(run_id=task_id, outcome=outcome)
+    if (
+        obligation_route
+        and objective.evaluator is not None
+        and payment_id is None
+        and objective.code == "REFUND_REVIEW"
+    ):
+        root = db.get(AgentTask, task_id, with_for_update=True)
+        if root is None:
+            raise PermissionError("ADAPTIVE_TASK_ROOT_INVALID")
+        root.state = AgentTaskState.BLOCKED
+        root.adaptive_receipt = {
+            "stop_reason": "WAITING_EVIDENCE",
+            "reason_code": "NO_LINKED_PAYMENT_FOR_ORDER",
+            "reasoning_lifecycle": "NOT_ADMITTED",
+        }
+        case.state = CaseState.WAITING_EVIDENCE
+        db.commit()
+        return ShadowReport(run_id=task_id, outcome="WAITING_EVIDENCE")
     if (
         not obligation_route
         and get_settings().agent_specialist_b1_enabled
