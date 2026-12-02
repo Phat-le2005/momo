@@ -118,18 +118,32 @@ def _check_evidence_entailment(
     code: str,
     valid_recs: list[TrustedEvidenceRecord],
 ) -> tuple[bool, str | None]:
-    """Verify that the validated TrustedEvidenceRecords semantically entail the finding."""
+    """Verify that the validated TrustedEvidenceRecords semantically entail the finding.
+
+    Prompt 18.5.1 Section 10:
+    - Financial conflict REQUIRES actual non-None amount AND currency from BOTH order and payment
+      receipts, plus verified entity linkage (`payment.order_id == order.order_id` when present).
+      Missing amount or currency -> REJECTED!
+    - Callback received REQUIRES actual event record with `callback_observed is True`.
+    - Callback absent REQUIRES `coverage_complete is True` AND `callback_observed is False`
+      from an actual authorized `get_order_events` receipt.
+    - Refund exposure REQUIRES actual `refund_count > 0` from a `get_refunds` receipt.
+    """
     tools = {r.tool_name for r in valid_recs}
     if code == "AMOUNT_OR_CURRENCY_CONFLICT":
         ord_recs = [r for r in valid_recs if r.tool_name == "get_order"]
         pay_recs = [r for r in valid_recs if r.tool_name == "get_payment_record"]
         if not ord_recs or not pay_recs:
             return False, "MISSING_ORDER_OR_PAYMENT_RECEIPT_FOR_CONFLICT"
-        o_amt = ord_recs[0].payload_facts.get("amount")
-        p_amt = pay_recs[0].payload_facts.get("amount")
-        o_cur = ord_recs[0].payload_facts.get("currency")
-        p_cur = pay_recs[0].payload_facts.get("currency")
-        if o_amt is not None and p_amt is not None and o_amt == p_amt and o_cur == p_cur:
+        o_facts = ord_recs[0].payload_facts
+        p_facts = pay_recs[0].payload_facts
+        o_amt, p_amt = o_facts.get("amount"), p_facts.get("amount")
+        o_cur, p_cur = o_facts.get("currency"), p_facts.get("currency")
+        if o_amt is None or p_amt is None or not o_cur or not p_cur:
+            return False, "INCOMPLETE_FINANCIAL_PAYLOAD_MISSING_AMOUNT_OR_CURRENCY"
+        if p_facts.get("order_id") and o_facts.get("order_id") and p_facts["order_id"] != o_facts["order_id"]:
+            return False, "ORDER_PAYMENT_ENTITY_LINKAGE_MISMATCH"
+        if o_amt == p_amt and str(o_cur).upper() == str(p_cur).upper():
             return False, "RECEIPTS_SHOW_NO_AMOUNT_OR_CURRENCY_CONFLICT"
         return True, None
 
@@ -137,7 +151,7 @@ def _check_evidence_entailment(
         ev_recs = [r for r in valid_recs if r.tool_name == "get_order_events"]
         if not ev_recs:
             return False, "MISSING_DELIVERY_EVENT_RECEIPT"
-        if not any(bool(r.payload_facts.get("callback_observed")) for r in ev_recs):
+        if not any(r.payload_facts.get("callback_observed") is True for r in ev_recs):
             return False, "DELIVERY_RECEIPT_DOES_NOT_SHOW_CALLBACK_RECEIVED"
         return True, None
 
@@ -145,15 +159,19 @@ def _check_evidence_entailment(
         ev_recs = [r for r in valid_recs if r.tool_name == "get_order_events"]
         if not ev_recs:
             return False, "MISSING_DELIVERY_EVENT_RECEIPT"
-        if not any(r.coverage_complete for r in ev_recs):
+        if not any(r.coverage_complete is True for r in ev_recs):
             return False, "INCOMPLETE_HISTORY_COVERAGE_CANNOT_PROVE_ABSENCE"
-        if any(bool(r.payload_facts.get("callback_observed")) for r in ev_recs):
-            return False, "DELIVERY_RECEIPT_CONTRADICTS_ABSENCE"
+        if any(r.payload_facts.get("callback_observed") is not False for r in ev_recs):
+            return False, "DELIVERY_RECEIPT_DOES_NOT_PROVE_ABSENCE"
         return True, None
 
     if code == "REFUND_EXPOSURE_PRESENT":
         ref_recs = [r for r in valid_recs if r.tool_name == "get_refunds"]
-        if not ref_recs or not any(int(r.payload_facts.get("refund_count") or 0) > 0 for r in ref_recs):
+        if not ref_recs or not any(
+            isinstance(r.payload_facts.get("refund_count"), int)
+            and r.payload_facts["refund_count"] > 0
+            for r in ref_recs
+        ):
             return False, "MISSING_OR_EMPTY_REFUND_RECEIPT"
         return True, None
 
