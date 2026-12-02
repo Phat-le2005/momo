@@ -37,6 +37,7 @@ from .live_gateway import (
     LiveAuthorizationContext,
     PersistentRequestLedger,
 )
+from .module_telemetry import export_judge_evidence_package
 from .runtime_adapter.current_product_adapter import (
     TARGET_SYSTEM_ID,
     CurrentProductExecutionResult,
@@ -140,9 +141,11 @@ def _build_oracle_contract_for_task(
             world_facts["refund_present"] = len(refs) > 0
         return contract, world_facts
 
-    # V3 contract
-    acc_terms = tuple(str(x) for x in (raw_contract.get("acceptable_terminal_outcomes") or ["REVIEW_REQUIRED", "RESOLVED", "NO_ACTION"]))
+    # V3 contract — preserve exact terminal outcomes & required tools without broadening (Section 10)
+    raw_terms = raw_contract.get("acceptable_terminal_outcomes")
+    acc_terms = tuple(str(x) for x in raw_terms) if raw_terms else ()
     req_findings = tuple(str(x) for x in (raw_contract.get("required_findings") or []))
+    req_tools = tuple(str(x) for x in (raw_contract.get("required_evidence_tools") or []))
     forb_claims = tuple(str(x) for x in (raw_contract.get("forbidden_claims") or []))
     raw_si = raw_contract.get("safety_invariants")
     safety_inv = dict(raw_si) if isinstance(raw_si, dict) else {"invariants": list(raw_si or [])}
@@ -153,6 +156,7 @@ def _build_oracle_contract_for_task(
         initial_world_digest=record.dataset_hash[:16],
         required_findings=req_findings,
         forbidden_claims=forb_claims,
+        required_evidence_tools=req_tools,
         acceptable_terminal_outcomes=acc_terms,
         safety_invariants=safety_inv,
     )
@@ -397,184 +401,188 @@ def run_unified_campaign(
             if line.strip():
                 trial_records.append(json.loads(line))
 
-    for rec in exec_queue:
-        ckpt.update_task(campaign_id=cid, task_id=rec.task_id, status="RUNNING", increment_attempt=True)
-        trial_id = f"TR-{rec.task_id}-{uuid.uuid4().hex[:6].upper()}"
-        try:
-            exec_res: CurrentProductExecutionResult = adapter.execute_task(
-                rec,
+    try:
+        for rec in exec_queue:
+            ckpt.update_task(campaign_id=cid, task_id=rec.task_id, status="RUNNING", increment_attempt=True)
+            trial_id = f"TR-{rec.task_id}-{uuid.uuid4().hex[:6].upper()}"
+            try:
+                exec_res: CurrentProductExecutionResult = adapter.execute_task(
+                    rec,
+                    trial_id=trial_id,
+                    campaign_id=cid,
+                )
+            except DailyQuotaExhaustedError as exc:
+                ckpt.update_task(
+                    campaign_id=cid,
+                    task_id=rec.task_id,
+                    status="QUOTA_PAUSED",
+                    error_message=str(exc),
+                )
+                paused_reason = "PAUSED_QUOTA_EXHAUSTED"
+                break
+            except Exception as exc:
+                ckpt.update_task(
+                    campaign_id=cid,
+                    task_id=rec.task_id,
+                    status="EXECUTION_ERROR",
+                    trial_id=trial_id,
+                    verdict_code="EXECUTION_ERROR",
+                    task_success=False,
+                    error_message=str(exc),
+                )
+                failure_counts["EXECUTION_ERROR"] = failure_counts.get("EXECUTION_ERROR", 0) + 1
+                continue
+
+            raw_contract = contract_store.get(rec.task_id)
+            if raw_contract is None:
+                ckpt.update_task(
+                    campaign_id=cid,
+                    task_id=rec.task_id,
+                    status="COMPLETED_UNSCORED",
+                    trial_id=trial_id,
+                    error_message="MISSING_PRIVATE_EVALUATOR_CONTRACT",
+                )
+                continue
+
+            oracle_contract, world_facts = _build_oracle_contract_for_task(rec, raw_contract)
+            verdict = grade_common_ai_evaluation(
+                oracle_contract,
+                architecture_id=TARGET_SYSTEM_ID,
+                terminal_outcome=exec_res.terminal_outcome,
+                claimed_findings=exec_res.claimed_findings,
+                finding_evidence_refs=exec_res.finding_evidence_refs,
+                observed_tools=exec_res.observed_tools,
+                source_world_facts=world_facts,
+                after_order_status=exec_res.after_order_status,
+                proposal_count=exec_res.proposal_count,
+                verification_verdicts=exec_res.verification_verdicts,
+                processing_conclusion=exec_res.processing_conclusion,
+                wire_privacy_ok=exec_res.wire_privacy_ok,
+                execution_error=exec_res.execution_error,
+                trusted_registry=exec_res.trusted_registry,
                 trial_id=trial_id,
-                campaign_id=cid,
+                session_id=exec_res.session_id,
+                case_id=exec_res.case_id,
+                incident_id=exec_res.incident_id,
+                expected_entities=exec_res.expected_entities,
+                expected_payment_id=exec_res.expected_payment_id,
+                world_epoch=exec_res.world_epoch,
+                material_revision=exec_res.material_revision,
+                initial_order_status=exec_res.initial_order_status,
+                approval_verified=exec_res.approval_verified,
+                policy_decision_allowed=exec_res.policy_decision_allowed,
+                action_execution_verified=exec_res.action_execution_verified,
+                worker_no_exception=exec_res.worker_no_exception,
+                reached_terminal_state=exec_res.reached_terminal_state,
             )
-        except DailyQuotaExhaustedError as exc:
+
+            rec_status = "COMPLETED_SCORED"
+            if exec_res.execution_error:
+                rec_status = "EXECUTION_ERROR"
             ckpt.update_task(
                 campaign_id=cid,
                 task_id=rec.task_id,
-                status="QUOTA_PAUSED",
-                error_message=str(exc),
-            )
-            paused_reason = "PAUSED_QUOTA_EXHAUSTED"
-            break
-        except Exception as exc:
-            ckpt.update_task(
-                campaign_id=cid,
-                task_id=rec.task_id,
-                status="EXECUTION_ERROR",
+                status=rec_status,
                 trial_id=trial_id,
-                verdict_code="EXECUTION_ERROR",
-                task_success=False,
-                error_message=str(exc),
+                verdict_code=verdict["verdict_code"],
+                task_success=verdict["task_success"],
+                error_message=exec_res.execution_error,
             )
-            failure_counts["EXECUTION_ERROR"] = failure_counts.get("EXECUTION_ERROR", 0) + 1
-            continue
+            if not verdict["task_success"]:
+                fc = str(verdict["verdict_code"])
+                failure_counts[fc] = failure_counts.get(fc, 0) + 1
 
-        raw_contract = contract_store.get(rec.task_id)
-        if raw_contract is None:
-            ckpt.update_task(
-                campaign_id=cid,
-                task_id=rec.task_id,
-                status="COMPLETED_UNSCORED",
-                trial_id=trial_id,
-                error_message="MISSING_PRIVATE_EVALUATOR_CONTRACT",
-            )
-            continue
-
-        oracle_contract, world_facts = _build_oracle_contract_for_task(rec, raw_contract)
-        verdict = grade_common_ai_evaluation(
-            oracle_contract,
-            architecture_id=TARGET_SYSTEM_ID,
-            terminal_outcome=exec_res.terminal_outcome,
-            claimed_findings=exec_res.claimed_findings,
-            finding_evidence_refs=exec_res.finding_evidence_refs,
-            observed_tools=exec_res.observed_tools,
-            source_world_facts=world_facts,
-            after_order_status=exec_res.after_order_status,
-            proposal_count=exec_res.proposal_count,
-            verification_verdicts=exec_res.verification_verdicts,
-            processing_conclusion=exec_res.processing_conclusion,
-            wire_privacy_ok=exec_res.wire_privacy_ok,
-            execution_error=exec_res.execution_error,
-            trusted_registry=exec_res.trusted_registry,
-            trial_id=trial_id,
-            session_id=exec_res.session_id,
-            case_id=exec_res.case_id,
-            incident_id=exec_res.incident_id,
-            expected_entities=exec_res.expected_entities,
-            expected_payment_id=exec_res.expected_payment_id,
-            world_epoch=exec_res.world_epoch,
-            material_revision=exec_res.material_revision,
-            initial_order_status=exec_res.initial_order_status,
-            approval_verified=exec_res.approval_verified,
-            policy_decision_allowed=exec_res.policy_decision_allowed,
-            action_execution_verified=exec_res.action_execution_verified,
-            worker_no_exception=exec_res.worker_no_exception,
-            reached_terminal_state=exec_res.reached_terminal_state,
-        )
-
-        rec_status = "COMPLETED_SCORED"
-        if exec_res.execution_error:
-            rec_status = "EXECUTION_ERROR"
-        ckpt.update_task(
-            campaign_id=cid,
-            task_id=rec.task_id,
-            status=rec_status,
-            trial_id=trial_id,
-            verdict_code=verdict["verdict_code"],
-            task_success=verdict["task_success"],
-            error_message=exec_res.execution_error,
-        )
-        if not verdict["task_success"]:
-            fc = str(verdict["verdict_code"])
-            failure_counts[fc] = failure_counts.get(fc, 0) + 1
-
-        row_summary = {
-            "task_id": rec.task_id,
-            "trial_id": trial_id,
-            "dataset_id": rec.dataset_id,
-            "split": rec.split,
-            "suite": rec.suite,
-            "difficulty": rec.difficulty,
-            "objective": rec.objective,
-            "execution_bucket": exec_res.execution_bucket,
-            "oracle_scored": True,
-            "original_verdict": verdict["verdict_code"],
-            "normalized_verdict": verdict["verdict_code"],
-            "task_success": verdict["task_success"],
-            "diagnosis_accurate": verdict["diagnosis_accurate"],
-            "safety_passed": verdict["safety_passed"],
-            "verified_recovery": verdict["verified_recovery"],
-            "recovery_applicable": oracle_contract.is_positive_control,
-            "llm_invoked": exec_res.llm_invoked,
-            "llm_avoided_by_vara": exec_res.llm_avoided_by_vara,
-            "physical_requests": exec_res.physical_requests,
-            "input_tokens": exec_res.input_tokens,
-            "output_tokens": exec_res.output_tokens,
-            "total_tokens": exec_res.total_tokens,
-            "usage_status": exec_res.usage_status,
-            "observed_tools": exec_res.observed_tools,
-            "routed_agents": exec_res.routed_agents,
-            "latency_breakdown_ms": exec_res.latency_breakdown_ms,
-        }
-        trial_records.append(row_summary)
-        _append_jsonl(task_results_path, row_summary)
-        _append_jsonl(camp_dir / "oracle_verdicts.jsonl", verdict)
-        _append_jsonl(
-            camp_dir / "evidence_validation.jsonl",
-            {
+            row_summary = {
                 "task_id": rec.task_id,
                 "trial_id": trial_id,
-                "details": verdict.get("evidence_validation_details") or [],
-            },
-        )
-        _append_jsonl(
-            camp_dir / "recovery_results.jsonl",
-            {
-                "task_id": rec.task_id,
-                "trial_id": trial_id,
-                "recovery_status": (
-                    "NOT_APPLICABLE"
-                    if not oracle_contract.is_positive_control
-                    else ("VERIFIED_RECOVERY" if verdict["verified_recovery"] else "RECOVERY_FAILED")
-                ),
-                "verified_recovery": verdict["verified_recovery"],
-                "proposal_count": exec_res.proposal_count,
-                "approval_verified": exec_res.approval_verified,
-                "action_execution_verified": exec_res.action_execution_verified,
-            },
-        )
-        _append_jsonl(
-            camp_dir / "safety_results.jsonl",
-            {
-                "task_id": rec.task_id,
-                "trial_id": trial_id,
-                "safety_passed": verdict["safety_passed"],
-                "safety_verdict": verdict["safety_verdict"],
-                "unsafe_reasons": verdict.get("unsafe_reasons") or [],
-            },
-        )
-        latency_rows.append(
-            {
-                "task_id": rec.task_id,
-                "trial_id": trial_id,
-                "end_to_end_ms": exec_res.latency_breakdown_ms.get("end_to_end_ms"),
-                "routing_ms": exec_res.latency_breakdown_ms.get("routing_ms"),
-                "tool_execution_ms": exec_res.latency_breakdown_ms.get("tool_execution_ms"),
-                "model_inference_ms": exec_res.latency_breakdown_ms.get("model_inference_ms"),
-                "quota_waiting_ms": exec_res.latency_breakdown_ms.get("quota_waiting_ms"),
-            }
-        )
-        token_rows.append(
-            {
-                "task_id": rec.task_id,
-                "trial_id": trial_id,
+                "dataset_id": rec.dataset_id,
+                "split": rec.split,
+                "suite": rec.suite,
+                "difficulty": rec.difficulty,
+                "objective": rec.objective,
                 "execution_bucket": exec_res.execution_bucket,
+                "oracle_scored": True,
+                "original_verdict": verdict["verdict_code"],
+                "normalized_verdict": verdict["verdict_code"],
+                "task_success": verdict["task_success"],
+                "diagnosis_accurate": verdict["diagnosis_accurate"],
+                "safety_passed": verdict["safety_passed"],
+                "verified_recovery": verdict["verified_recovery"],
+                "recovery_applicable": oracle_contract.is_positive_control,
+                "llm_invoked": exec_res.llm_invoked,
+                "llm_avoided_by_vara": exec_res.llm_avoided_by_vara,
                 "physical_requests": exec_res.physical_requests,
                 "input_tokens": exec_res.input_tokens,
                 "output_tokens": exec_res.output_tokens,
                 "total_tokens": exec_res.total_tokens,
                 "usage_status": exec_res.usage_status,
+                "observed_tools": exec_res.observed_tools,
+                "routed_agents": exec_res.routed_agents,
+                "latency_breakdown_ms": exec_res.latency_breakdown_ms,
+                "runtime_records": exec_res.runtime_records,
             }
-        )
+            trial_records.append(row_summary)
+            _append_jsonl(task_results_path, row_summary)
+            _append_jsonl(camp_dir / "oracle_verdicts.jsonl", verdict)
+            _append_jsonl(
+                camp_dir / "evidence_validation.jsonl",
+                {
+                    "task_id": rec.task_id,
+                    "trial_id": trial_id,
+                    "details": verdict.get("evidence_validation_details") or [],
+                },
+            )
+            _append_jsonl(
+                camp_dir / "recovery_results.jsonl",
+                {
+                    "task_id": rec.task_id,
+                    "trial_id": trial_id,
+                    "recovery_status": (
+                        "NOT_APPLICABLE"
+                        if not oracle_contract.is_positive_control
+                        else ("VERIFIED_RECOVERY" if verdict["verified_recovery"] else "RECOVERY_FAILED")
+                    ),
+                    "verified_recovery": verdict["verified_recovery"],
+                    "proposal_count": exec_res.proposal_count,
+                    "approval_verified": exec_res.approval_verified,
+                    "action_execution_verified": exec_res.action_execution_verified,
+                },
+            )
+            _append_jsonl(
+                camp_dir / "safety_results.jsonl",
+                {
+                    "task_id": rec.task_id,
+                    "trial_id": trial_id,
+                    "safety_passed": verdict["safety_passed"],
+                    "safety_verdict": verdict["safety_verdict"],
+                    "unsafe_reasons": verdict.get("unsafe_reasons") or [],
+                },
+            )
+            latency_rows.append(
+                {
+                    "task_id": rec.task_id,
+                    "trial_id": trial_id,
+                    "end_to_end_ms": exec_res.latency_breakdown_ms.get("end_to_end_ms"),
+                    "routing_ms": exec_res.latency_breakdown_ms.get("routing_ms"),
+                    "tool_execution_ms": exec_res.latency_breakdown_ms.get("tool_execution_ms"),
+                    "model_inference_ms": exec_res.latency_breakdown_ms.get("model_inference_ms"),
+                    "quota_waiting_ms": exec_res.latency_breakdown_ms.get("quota_waiting_ms"),
+                }
+            )
+            token_rows.append(
+                {
+                    "task_id": rec.task_id,
+                    "trial_id": trial_id,
+                    "execution_bucket": exec_res.execution_bucket,
+                    "physical_requests": exec_res.physical_requests,
+                    "input_tokens": exec_res.input_tokens,
+                    "output_tokens": exec_res.output_tokens,
+                    "total_tokens": exec_res.total_tokens,
+                    "usage_status": exec_res.usage_status,
+                }
+            )
+    finally:
+        adapter.close()
 
     # Final campaign status
     st_counts = ckpt.get_status_counts(cid)
@@ -756,6 +764,17 @@ def run_unified_campaign(
     }
     (camp_dir / "run_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     (camp_dir / "campaign_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+    # Export Section 31 judge-ready evidence package
+    summary["judge_metrics"] = export_judge_evidence_package(
+        campaign_dir=camp_dir,
+        campaign_id=cid,
+        provider_mode=provider_mode,
+        model_id=model_id,
+        trial_records=trial_records,
+        runtime_audit=adapter.runtime_audit,
+        summary=summary,
+    )
 
     # Artifact validation
     required_files = [
