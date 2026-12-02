@@ -97,13 +97,22 @@ Toàn bộ đơn hàng, giao dịch thanh toán, hoàn tiền và tồn kho tron
 ## Khởi chạy nhanh (API + Standalone Supervisor Worker + Frontend)
 
 ### 1. Docker Compose (khuyến nghị)
-`infra/docker-compose.yml` chạy đầy đủ 4 dịch vụ: `db` (PostgreSQL), `api` (FastAPI + Alembic migrations), `worker` (Standalone Autonomous Supervisor: `python -m app.supervisor.worker`), và `web` (Next.js):
+`infra/docker-compose.yml` khởi động PostgreSQL, FastAPI, Next.js, Supervisor Worker, Monitor Worker và FinShop LIVE. Cài Docker Compose v2 và Python 3 để tạo cấu hình local. Lệnh khởi tạo có thể chạy lại và giữ các secret hợp lệ đã có.
 
-```bash
-cp infra/.env.example infra/.env
-# Đặt DEMO_APPROVAL_SECRET ngẫu nhiên >= 32 ký tự trong infra/.env
-docker compose -f infra/docker-compose.yml up --build
+```powershell
+python infra/init_local_secrets.py
+docker compose --env-file infra/.env -f infra/docker-compose.yml up -d --wait db
+docker compose --env-file infra/.env -f infra/docker-compose.yml build
+docker compose --env-file infra/.env -f infra/docker-compose.yml run --rm --no-deps api alembic upgrade head
+docker compose --env-file infra/.env -f infra/docker-compose.yml up -d --wait
+docker compose --env-file infra/.env -f infra/docker-compose.yml ps
 ```
+
+Sau khi pull phiên bản mới, chạy lại các lệnh trên từ `FinResolve/`. API cũng chạy migration khi khởi động. Kiểm tra Web ở `http://localhost:3000/demo` và readiness ở `http://localhost:8000/readyz`. FinShop LIVE dùng cổng 3100 cho Web và 8100 cho API. Kịch bản local có thể chạy bằng Rules với cấu hình mặc định.
+
+Gemini là tùy chọn. Đặt key trong `infra/.env`, map từng slot đủ điều kiện tới Project ID, rồi xác nhận quota dùng chung từ một Global Free Tier Profile hoặc bổ sung override theo Project. Xem lệnh smoke, thiết lập ledger và cách đọc Dashboard trong [hướng dẫn Gateway](docs/research/adaptive-architecture/model-allocation/GEMINI_GATEWAY_ENV.md).
+
+[Báo cáo Reliability và Scalability](docs/research/adaptive-architecture/model-allocation/RELIABILITY_AND_SCALE.md) có kết quả đo, giới hạn ngân sách và hợp đồng đầu ra để nối vào benchmark của nhóm.
 
 ### 2. Chạy cục bộ (Linux / macOS / Windows PowerShell)
 Mở 3 terminal riêng biệt (giữ `ENABLE_EMBEDDED_SUPERVISOR_WORKER=false` để tránh nhân đôi worker):

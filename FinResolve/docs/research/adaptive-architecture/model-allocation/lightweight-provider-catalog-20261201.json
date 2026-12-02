@@ -1,0 +1,13 @@
+{
+  "measured_at_utc": "2026-12-01T11:04:13.783126+00:00",
+  "credential_slot": 11,
+  "kind": "GOOGLE_MODELS_LIST",
+  "wall_ms": 843.5980129979725,
+  "http_statuses": [
+    200
+  ],
+  "catalog_entries": 47,
+  "has_gemini_3_5_flash_lite": true,
+  "generation_calls": 0,
+  "project_quota": "NOT_VERIFIED_BY_MODELS_LIST"
+}
