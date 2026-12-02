@@ -1,14 +1,14 @@
-"""Unified Version & Provenance Contract for FinResolve Benchmark V3.5.0."""
+"""Unified Version & Provenance Contract for FinResolve Benchmark V3.6.0."""
 
 from __future__ import annotations
 
-BENCHMARK_VERSION = "v3.5.0"
-ORACLE_VERSION = "oracle_v3.5.0"
-METRICS_VERSION = "v3.5.0"
-TELEMETRY_SCHEMA_VERSION = "span_v1.2.0"
+BENCHMARK_VERSION = "v3.6.0"
+ORACLE_VERSION = "oracle_v3.6.0"
+METRICS_VERSION = "v3.6.0"
+TELEMETRY_SCHEMA_VERSION = "span_v1.3.0"
 DATASET_VERSION = "finresolve_benchmark_v3.2.0"
-PRODUCT_TARGET_COMMIT = "586839979b53616a2b42c1739c81e3c7d5026352"
-PRICEBOOK_VERSION = "gemini-ref-2026-12-01"
+PRODUCT_TARGET_COMMIT = "4c4abbeb53b308aa594e925a18de1c66316a344e"
+PRICEBOOK_VERSION = "gemini-ref-2026-12-02"
 
 VERSION_HISTORY = (
     "v2.0 (core_v4 / 600 tasks)",
@@ -17,5 +17,6 @@ VERSION_HISTORY = (
     "v3.2.0-foundation (3-track AI metrics draft)",
     "v3.4.0 (runtime correctness + component profiling + ablation + load eval)",
     "v3.4.1 (per-request budget admission, physical attempt ledger, structured findings, consistency)",
-    "v3.5.0 (AC-01 & EGCR main 5868399 sync, official A/D/E/F arms, real Postgres Supervisor lifecycle, evidence-based readiness, real B1 scheduler AB-01)",
+    "v3.5.0 (AC-01 & EGCR main 5868399 sync, official A/D/E/F arms, real Postgres Supervisor lifecycle, evidence-based readiness, real B1 scheduler AB-01; NOTE: historical Arm A row contained hardcoded placeholder metrics, invalidated in v3.6.0)",
+    "v3.6.0 (VARA main 4c4abbe sync, zero hardcoded results, disposable Postgres ownership guard, Track-1/Track-2 Common Oracle, real capability preflight, real Arm A/D/E/F + AB-18 VARA ablation, 3-category cost separation, authorized live runner)",
 )
