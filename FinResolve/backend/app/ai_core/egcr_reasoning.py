@@ -33,6 +33,7 @@ from app.ai_core.egcr_knowledge import (
     Observation,
     OrderProjection,
     PaymentProjection,
+    RefundProjection,
 )
 from app.ai_core.gemini_gateway import GEMINI_TASK, ManagedGeminiAdapter
 from app.ai_core.gemini_provider import generation_payload
@@ -131,6 +132,134 @@ def discover_authorized_capabilities(
 
 def diagnostic_target(code: str) -> str:
     return "payment" if code in {"CHECK_FINANCIAL_CONFLICT", "INSPECT_REFUND_EXPOSURE"} else "order"
+
+
+def resolve_generalized_hypotheses(
+    hypotheses: list[dict[str, Any]],
+    knowledge: Knowledge,
+    executed_handoffs: set[str],
+) -> list[dict[str, Any]]:
+    """Deterministically evaluate proposed hypotheses against newly acquired Knowledge.
+
+    Gemini can never self-promote a hypothesis to SUPPORTED; transitions from
+    PROPOSED -> TESTING -> SUPPORTED | CONTRADICTED | INCONCLUSIVE require
+    verified PostgreSQL tool observations in `knowledge`.
+    """
+    refund_obs = [o for o in knowledge.observations if o.tool == ShadowRead.REFUNDS]
+    ops_obs = [o for o in knowledge.observations if o.tool == ShadowRead.OPERATIONS]
+    delivery_outcome = "UNKNOWN"
+    for obs in ops_obs:
+        if isinstance(obs.value, DeliveryProjection):
+            if any(ev.event_type == "CALLBACK_RECEIVED" for ev in obs.value.timeline):
+                delivery_outcome = "RECEIVED"
+            elif obs.value.coverage == "COMPLETE":
+                delivery_outcome = "ABSENT_IN_COVERED_HISTORY"
+            break
+
+    resolved: list[dict[str, Any]] = []
+    for raw in hypotheses:
+        h = dict(raw)
+        tests = list(h.get("candidate_tests") or [])
+        desc_low = str(h.get("description") or "").lower()
+        sup = list(h.get("supporting_evidence_refs") or [])
+        con = list(h.get("contradicting_evidence_refs") or [])
+        ver_refs: list[str] = []
+        status = "PROPOSED"
+        ver_tool: str | None = h.get("verification_tool") or (tests[0] if tests else None)
+        ver_cond = str(h.get("verification_condition") or "Verify against diagnostic read")
+        ver_result = "PENDING_DIAGNOSTIC_TOOL"
+
+        wants_refund = (
+            "INSPECT_REFUND_EXPOSURE" in tests
+            or "refund" in desc_low
+            or "exposure" in desc_low
+            or "exposure_check" in executed_handoffs
+        )
+        wants_delivery = (
+            "INSPECT_DELIVERY_HISTORY" in tests
+            or "callback" in desc_low
+            or "delivery" in desc_low
+            or "event" in desc_low
+            or "history_check" in executed_handoffs
+        )
+
+        if wants_refund and refund_obs:
+            ver_tool = "get_refund_history"
+            ver_refs = sorted({o.ref for o in refund_obs})
+            ref_val = refund_obs[0].value
+            refund_count = (
+                ref_val.refund_count
+                if isinstance(ref_val, RefundProjection)
+                else (
+                    1
+                    if isinstance(ref_val, CommerceRefundExposure)
+                    and (
+                        ref_val.completed_minor > 0
+                        or ref_val.pending_minor > 0
+                        or ref_val.unknown_minor > 0
+                    )
+                    else 0
+                )
+            )
+            has_refunds = refund_count > 0
+            expects_refund = any(
+                k in desc_low
+                for k in ("partial refund", "refund exists", "prior refund", "already")
+            )
+            if has_refunds:
+                status = "SUPPORTED"
+                sup = sorted(set(sup) | set(ver_refs))
+                ver_result = f"CONFIRMED_REFUND_RECORDS_FOUND(count={refund_count})"
+            elif expects_refund:
+                status = "CONTRADICTED"
+                con = sorted(set(con) | set(ver_refs))
+                ver_result = "REFUTED_NO_PRIOR_REFUNDS_IN_LEDGER"
+            else:
+                status = "SUPPORTED"
+                sup = sorted(set(sup) | set(ver_refs))
+                ver_result = "CONFIRMED_ZERO_REFUND_EXPOSURE_UNEXPLAINED_CONFLICT"
+        elif wants_delivery and ops_obs:
+            ver_tool = "get_order_events"
+            ver_refs = sorted({o.ref for o in ops_obs})
+            if delivery_outcome == "RECEIVED":
+                status = (
+                    "CONTRADICTED"
+                    if any(k in desc_low for k in ("missing", "absent", "dropped", "not received"))
+                    else "SUPPORTED"
+                )
+                ver_result = "DELIVERY_CALLBACK_RECEIVED_IN_EVENTS"
+            elif delivery_outcome == "ABSENT_IN_COVERED_HISTORY":
+                status = (
+                    "SUPPORTED"
+                    if any(k in desc_low for k in ("missing", "absent", "dropped", "not received"))
+                    else "CONTRADICTED"
+                )
+                ver_result = "DELIVERY_CALLBACK_ABSENT_IN_COVERED_HISTORY"
+            else:
+                status = "INCONCLUSIVE"
+                ver_result = f"DELIVERY_OUTCOME_{delivery_outcome}"
+            if status == "SUPPORTED":
+                sup = sorted(set(sup) | set(ver_refs))
+            elif status == "CONTRADICTED":
+                con = sorted(set(con) | set(ver_refs))
+        elif executed_handoffs:
+            status = "TESTING"
+            ver_result = "DIAGNOSTIC_HANDOFF_IN_PROGRESS"
+
+        h.update(
+            {
+                "status": status,
+                "supporting_evidence_refs": sup,
+                "contradicting_evidence_refs": con,
+                "verification_tool": ver_tool,
+                "verification_condition": ver_cond,
+                "verification_result": ver_result,
+                "verification_evidence_refs": ver_refs,
+                "verified": status in {"SUPPORTED", "CONTRADICTED"},
+            }
+        )
+        resolved.append(h)
+    return resolved
 
 
 def hypothesis_state(code: str, observed: str) -> str:
@@ -555,10 +684,17 @@ def validate_delta(
         generalized_hypotheses.append(
             {
                 "description": gh.description,
+                "status": "PROPOSED",
                 "supporting_evidence_refs": sorted({f.ref for f in sup_refs if f is not None}),
                 "contradicting_evidence_refs": sorted({f.ref for f in con_refs if f is not None}),
                 "missing_facts": list(gh.missing_facts),
                 "candidate_tests": list(gh.candidate_tests),
+                "verification_tool": (gh.candidate_tests[0] if gh.candidate_tests else None),
+                "verification_condition": (
+                    gh.missing_facts[0] if gh.missing_facts else "Verify against diagnostic read"
+                ),
+                "verification_result": "PENDING_DIAGNOSTIC_TOOL",
+                "verification_evidence_refs": [],
                 "verified": False,
             }
         )

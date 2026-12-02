@@ -52,6 +52,7 @@ from app.ai_core.egcr_reasoning import (
     RolePacket,
     compile_packet,
     egcr_frontier,
+    resolve_generalized_hypotheses,
     update_state,
     uses_egcr,
     validate_delta,
@@ -1679,7 +1680,45 @@ def _advance_obligations(
             for name, c in children.items()
             if name in {"history_check", "exposure_check"} and c.state == AgentTaskState.COMPLETED
         ]
-        if accepted_deltas and handoff_reads:
+        executed_handoff_names = {name for name, _ in handoff_reads}
+
+        gen_hyps: list[dict[str, Any]] = []
+        for d in accepted_deltas:
+            if not isinstance(d, dict):
+                continue
+            gen_hyps.extend(d.get("generalized_hypotheses") or [])
+            for hcode, hrefs in (d.get("hypotheses") or {}).items():
+                gen_hyps.append(
+                    {
+                        "code": hcode,
+                        "description": hcode,
+                        "supporting_evidence_refs": hrefs,
+                        "status": "PROPOSED",
+                    }
+                )
+        if knowledge is not None and gen_hyps:
+            gen_hyps = resolve_generalized_hypotheses(gen_hyps, knowledge, executed_handoff_names)
+
+        new_evidence_acquired = sum(
+            int((c.adaptive_receipt or {}).get("physical_reads", 0)) for _, c in handoff_reads
+        )
+        hyp_status_counts: dict[str, int] = {
+            "PROPOSED": 0,
+            "TESTING": 0,
+            "SUPPORTED": 0,
+            "CONTRADICTED": 0,
+            "INCONCLUSIVE": 0,
+        }
+        for gh in gen_hyps:
+            st_key = str(gh.get("status") or "PROPOSED").upper()
+            hyp_status_counts[st_key] = hyp_status_counts.get(st_key, 0) + 1
+        hypotheses_resolved = hyp_status_counts["SUPPORTED"] + hyp_status_counts["CONTRADICTED"]
+
+        if (
+            accepted_deltas
+            and handoff_reads
+            and (new_evidence_acquired > 0 or hypotheses_resolved > 0)
+        ):
             lifecycle = "REASONING_EFFECT_VERIFIED"
         elif accepted_deltas:
             lifecycle = "RESPONSE_CONSUMED"
@@ -1692,21 +1731,28 @@ def _advance_obligations(
         else:
             lifecycle = "NOT_ADMITTED"
 
-        gen_hyps: list[dict[str, Any]] = []
-        for d in accepted_deltas:
-            if not isinstance(d, dict):
-                continue
-            gen_hyps.extend(d.get("generalized_hypotheses") or [])
-            for hcode, hrefs in (d.get("hypotheses") or {}).items():
-                gen_hyps.append({"code": hcode, "supporting_evidence_refs": hrefs})
+        reasoning_metrics = {
+            "reasoning_admitted": bool(resolution.mode == ResolutionMode.REASON or reason_children),
+            "provider_dispatched": gen_attempts,
+            "response_received": len(accepted_deltas)
+            + sum(1 for r in rejected_or_failed if r == "EGCR_DELTA_REJECTED"),
+            "response_validated": len(accepted_deltas),
+            "response_consumed": len(accepted_deltas),
+            "diagnostic_tool_executed": len(handoff_reads),
+            "new_evidence_acquired": new_evidence_acquired,
+            "hypothesis_resolved": hypotheses_resolved,
+            "hypotheses_by_status": hyp_status_counts,
+        }
 
         root.adaptive_receipt = {
             **root.adaptive_receipt,
             "strategy": contract.reasoning_strategy,
             "resolution": resolution.trace(),
             "reasoning_lifecycle": lifecycle,
+            "reasoning_metrics": reasoning_metrics,
             "replanning_rounds": len(reason_children),
             "hypotheses_generated": len(gen_hyps),
+            "hypotheses_resolved": hypotheses_resolved,
             "generalized_hypotheses": gen_hyps,
             "handoff_reads_completed": [name for name, _ in handoff_reads],
             "reasoning_suppressed_tasks": sum(
