@@ -208,3 +208,20 @@
 | Benchmark V3 Full Suite (PG17 `0026_gemini_manual_project`) | `python -m pytest tests/ -q` | **82 passed, 0 failed, 0 skipped** (91.69s) |
 | Benchmark V2 Regression Suite (Unmodified) | `python -m pytest tests/ -q` | **36 passed, 20 subtests passed** (1.41s) |
 | V3.7.6 Real PG17 5-Task Offline Smoke (`V376-PG-OFFLINE-SMOKE`) | `python run_benchmark.py --mode offline --split development --limit 5 --campaign-id V376-PG-OFFLINE-SMOKE` | **PASS** (`3/5 = 60.0%` conditional success, `100%` safety, `0` external calls, `orm_ledger_reconciliation=NOT_APPLICABLE`, `19/19` artifacts valid) |
+
+
+---
+
+## V3.7.7 — Prompt 19.0 Benchmark Integrity Repair & Baseline Revalidation
+
+- **Branch:** `fix/benchmark-v377-integrity`
+- **Product Target Commit:** `fad694a09cbd508ce146b61a4e3c0c579ea4f356` (Alembic head `0028_caro_gemini_merge`)
+- **Canonical Cross-Platform V2 `data_id`:** `501d9a845eac916bbbf658465679c688096c6b16917f80c2276372807d26c24a`
+
+| Test Suite | Command | Result |
+|---|---|---|
+| Benchmark V3 Full Suite (incl. 15-mutation Oracle tests on PG17) | `pytest tests/ -q` | **91 passed, 0 failed** (87.50s) |
+| Benchmark V2 Regression Suite & Dataset Validation | `pytest tests/ -q` & `bench.py validate` | **36 passed, 20 subtests passed** (15,116 assertions, 0 failures) |
+| FinResolve Backend Regression Suite (PG17 `0028_caro_gemini_merge`) | `pytest tests/test_adaptive_coordinator_ac01.py tests/test_egcr.py tests/test_vara.py tests/test_gemini_routing.py tests/test_gemini_gateway.py tests/test_g2_shared_reads.py -q` | **164 passed, 0 failed** |
+| 5-Task PG17 Offline Smoke (`V377-PG-OFFLINE-SMOKE`) | `python run_benchmark.py --mode offline --split development --limit 5 --campaign-id V377-PG-OFFLINE-SMOKE` | **PASS** (`19/19` artifacts valid, `0` external API calls) |
+| 20-Case Revalidation (`EXP-A` Oracle Regrade + `EXP-B` Offline PG17) | `reports/20_case_revalidation/revalidation_summary.json` | **EXP-A: 4/20 PASS** (`14 V2 + 6 V3`); **EXP-B: 6/20 PASS** (`3` V3.7.6 FNs fixed, `1` V3.7.6 FP caught, `20/20` scoped safety pass) |

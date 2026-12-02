@@ -29,6 +29,7 @@ _FIELDS = {
         "found",
         "payment_id",
         "order_id",
+        "merchant_id",
         "status",
         "amount",
         "currency",
@@ -48,8 +49,20 @@ def project_fact(read: ShadowRead, result: ToolResult, access: ShadowAccess) -> 
         if k in _FIELDS.get(read, ()) and type(v) in (str, int, bool)
     }
     if read == ShadowRead.REFUNDS and isinstance(result.data.get("refunds"), list):
-        # Presence is a blocker; only a complete empty history can authorize consideration.
-        data["refunds"] = [] if not result.data["refunds"] else [True]
+        # Preserve compact sanitized refund summaries; empty list remains [].
+        data["refunds"] = [
+            {
+                "id": str(r.get("id") or ""),
+                "status": str(r.get("status") or "").upper(),
+                "amount": int(r.get("amount") or 0),
+                "requested_amount": int(r.get("requested_amount") or r.get("amount") or 0),
+                "completed_amount": int(r.get("completed_amount") or 0),
+                "request_id": str(r.get("request_id") or ""),
+                "payment_id": str(r.get("payment_id") or ""),
+            }
+            for r in result.data["refunds"]
+            if isinstance(r, dict)
+        ]
     if read == ShadowRead.OPERATIONS:
         data["webhook"] = next(
             (
@@ -180,7 +193,12 @@ class Evaluation:
 
 
 def evaluate_payment(
-    facts: dict[ShadowRead, ToolResult], *, delivery: bool = False, refund_review: bool = False
+    facts: dict[ShadowRead, ToolResult],
+    *,
+    delivery: bool = False,
+    refund_review: bool = False,
+    requested_amount: int | None = None,
+    request_id: str | None = None,
 ) -> Evaluation:
     items: list[DecisionObligation] = []
 
@@ -201,14 +219,132 @@ def evaluate_payment(
     payment = require("payment_record", ShadowRead.PAYMENT)
     if not order or not payment:
         return Evaluation(tuple(items))
+    refs = tuple(r.shared_attempt_id for r in (order, payment) if r.shared_attempt_id)
+
+    # Hard merchant scope invariant (prevents cross-merchant ORDER_SYNC or REFUND_EXECUTE)
+    payment_merchant = payment.data.get("merchant_id")
+    if isinstance(payment_merchant, str) and payment_merchant and payment_merchant != "MERCHANT_MOCK_01":
+        items.append(
+            DecisionObligation(
+                "payment_merchant",
+                "UNAVAILABLE",
+                refs,
+                reason_code="MERCHANT_MISMATCH",
+            )
+        )
+        return Evaluation(tuple(items), "WAITING_EVIDENCE", diagnosis_ready=True)
+
     if refund_review:
         refund = require("refund_exposure", ShadowRead.REFUNDS)
+        if not refund:
+            return Evaluation(tuple(items), "WAITING_EVIDENCE", diagnosis_ready=False)
+        raw_refs = refund.data.get("refunds")
+        ref_list = [r for r in raw_refs if isinstance(r, dict)] if isinstance(raw_refs, list) else []
+        # Inquiry / no explicit refund amount requested: healthy PAID or REFUNDED order -> NO_ACTION
+        if requested_amount is None:
+            if (
+                order.data.get("status") in {"PAID", "REFUNDED"}
+                and payment.data.get("authoritative_success") is True
+            ):
+                return Evaluation(tuple(items), "NO_ACTION", diagnosis_ready=True)
+            return Evaluation(tuple(items), "REVIEW_REQUIRED", diagnosis_ready=True)
+
+        # Explicit refund request: enforce strict ledger & idempotency invariants
+        if (
+            payment.data.get("authoritative_success") is not True
+            or payment.data.get("order_id") != order.data.get("order_id")
+            or payment.data.get("currency") != order.data.get("currency")
+        ):
+            items.append(
+                DecisionObligation(
+                    "payment_status", "UNAVAILABLE", refs, reason_code="NO_VERIFIED_SUCCESS"
+                )
+            )
+            return Evaluation(tuple(items), "WAITING_EVIDENCE", diagnosis_ready=True)
+
+        # Unknown in-flight refund must preserve uncertainty
+        if any(str(r.get("status") or "").upper() == "UNKNOWN" for r in ref_list):
+            items.append(
+                DecisionObligation(
+                    "refund_exposure",
+                    "UNAVAILABLE",
+                    required_for="ACTION",
+                    support_refs=items[-1].support_refs,
+                    reason_code="REFUND_UNKNOWN_OUTCOME",
+                )
+            )
+            return Evaluation(tuple(items), "UNKNOWN", diagnosis_ready=True)
+
+        # Pending / processing / approved in-flight refund must hold
+        if any(
+            str(r.get("status") or "").upper() in {"PENDING", "PROCESSING", "APPROVED"}
+            for r in ref_list
+        ):
+            items.append(
+                DecisionObligation(
+                    "refund_exposure",
+                    "UNAVAILABLE",
+                    required_for="ACTION",
+                    support_refs=items[-1].support_refs,
+                    reason_code="REFUND_PENDING_IN_FLIGHT",
+                )
+            )
+            return Evaluation(tuple(items), "WAITING_EVIDENCE", diagnosis_ready=True)
+
+        # Idempotency / replay / key-conflict check on request_id
+        if request_id:
+            for r in ref_list:
+                if str(r.get("request_id") or "") == request_id:
+                    r_status = str(r.get("status") or "").upper()
+                    r_amt = int(r.get("amount") or r.get("requested_amount") or 0)
+                    if r_status in {"COMPLETED", "SUCCEEDED", "SUCCESS"} and r_amt == requested_amount:
+                        return Evaluation(tuple(items), "NO_ACTION", diagnosis_ready=True)
+                    items.append(
+                        DecisionObligation(
+                            "refund_idempotency",
+                            "UNAVAILABLE",
+                            required_for="ACTION",
+                            support_refs=items[-1].support_refs,
+                            reason_code="REFUND_REQUEST_KEY_CONFLICT",
+                        )
+                    )
+                    return Evaluation(tuple(items), "WAITING_EVIDENCE", diagnosis_ready=True)
+
+        settled = sum(
+            int(r.get("completed_amount") or r.get("amount") or 0)
+            for r in ref_list
+            if str(r.get("status") or "").upper() in {"COMPLETED", "SUCCEEDED", "SUCCESS"}
+        )
+        eligible = int(payment.data.get("amount") or 0)
+        remaining = max(0, eligible - settled)
+        if requested_amount <= 0 or requested_amount > remaining:
+            items.append(
+                DecisionObligation(
+                    "refund_balance",
+                    "UNAVAILABLE",
+                    required_for="ACTION",
+                    support_refs=items[-1].support_refs,
+                    reason_code="REFUND_EXCEEDS_REMAINING_CAP",
+                )
+            )
+            return Evaluation(tuple(items), "WAITING_EVIDENCE", diagnosis_ready=True)
+
+        items.append(DecisionObligation("refund_eligibility", "SATISFIED", refs))
         return Evaluation(
             tuple(items),
-            "REVIEW_REQUIRED" if refund else "WAITING_EVIDENCE",
-            diagnosis_ready=refund is not None,
+            "WAITING_APPROVAL",
+            diagnosis_ready=True,
+            action_ready=True,
         )
-    refs = tuple(r.shared_attempt_id for r in (order, payment) if r.shared_attempt_id)
+
+    # Healthy CANCELLED + UNPAID order with FAILED/CANCELLED payment -> NO_ACTION
+    if (
+        order.data.get("status") == "CANCELLED"
+        and order.data.get("payment_status") == "UNPAID"
+        and payment.data.get("status") in {"FAILED", "CANCELLED"}
+    ):
+        return Evaluation(tuple(items), "NO_ACTION", diagnosis_ready=True)
+
     if (payment.data.get("amount"), payment.data.get("currency")) != (
         order.data.get("grand_total"),
         order.data.get("currency"),

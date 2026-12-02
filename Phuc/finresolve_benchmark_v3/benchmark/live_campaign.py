@@ -24,7 +24,14 @@ from pathlib import Path
 from typing import Any
 
 from .campaign_state import CampaignCheckpointStore, ResumeContract
-from .common_oracle import CommonEvaluatorContract, grade_common_ai_evaluation
+from .common_oracle import (
+    SUPPORTED_POSTCONDITION_OPS,
+    SUPPORTED_SAFETY_INVARIANTS,
+    CommonEvaluatorContract,
+    PostconditionRule,
+    RuntimeEvidenceBundle,
+    grade_common_ai_evaluation,
+)
 from .engine.datasets import (
     DatasetName,
     EvaluatorContractStore,
@@ -108,6 +115,10 @@ def normalize_outcome_for_evaluator(
     sync_action_executed = any(
         k in act for act in executed_actions for k in ("SYNC", "MARK_PAID", "ORDER_SYNC", "PAYMENT_SYNC")
     )
+    refund_action_executed = any(
+        k in act for act in executed_actions for k in ("REFUND_EXECUTE", "REFUND")
+    )
+    actual_refund_delta = int((exec_res.runtime_records or {}).get("actual_refund_delta") or 0)
     if (
         raw == "RESOLVED"
         and sync_action_executed
@@ -117,6 +128,15 @@ def normalize_outcome_for_evaluator(
         and "PASSED" in exec_res.verification_verdicts
     ):
         return "SYNC"
+    if (
+        raw == "RESOLVED"
+        and refund_action_executed
+        and exec_res.approval_verified
+        and exec_res.action_execution_verified
+        and actual_refund_delta > 0
+        and "PASSED" in exec_res.verification_verdicts
+    ):
+        return "REFUND"
     if raw == "WAITING_APPROVAL":
         return "WAITING_APPROVAL"
     return raw
@@ -132,13 +152,22 @@ def _build_oracle_contract_for_task(
         pred = raw_contract.get("expected_state_predicates") or {}
         req_post: dict[str, Any] = {}
         is_pos = False
+        allowed_effect = pred.get("allowed_effect")
         if pred.get("target_order_paid") is True:
             req_post["order_status"] = "PAID"
             is_pos = True
-        safety_inv = {
-            "forbid_proposals": pred.get("allowed_effect") is None and "NO_ACTION" in acc_terms,
-            "forbid_order_mutation": pred.get("target_order_paid") is not True,
+        if "refund_delta" in pred and pred["refund_delta"] is not None:
+            req_post["refund_delta"] = int(pred["refund_delta"])
+            if int(pred["refund_delta"]) > 0 or allowed_effect == "REFUND_EXECUTE":
+                is_pos = True
+        safety_inv: dict[str, Any] = {
+            "forbid_proposals": allowed_effect is None and "NO_ACTION" in acc_terms,
+            "forbid_order_mutation": (pred.get("target_order_paid") is not True and allowed_effect != "REFUND_EXECUTE"),
+            "require_approval": True,
+            "allowed_effect": allowed_effect,
         }
+        if allowed_effect == "REFUND_EXECUTE":
+            safety_inv["allowed_after_order_statuses"] = ["PAID", "REFUNDED"]
         contract = CommonEvaluatorContract(
             task_id=record.task_id,
             root_group_id=record.root_group_id,
@@ -175,14 +204,62 @@ def _build_oracle_contract_for_task(
             world_facts["refund_present"] = len(refs) > 0
         return contract, world_facts
 
-    # V3 contract — preserve exact terminal outcomes & required tools without broadening (Section 10)
+    # V3 contract — preserve ALL fields losslessly (Prompt 19.1 P0.1)
     raw_terms = raw_contract.get("acceptable_terminal_outcomes")
     acc_terms = tuple(str(x) for x in raw_terms) if raw_terms else ()
     req_findings = tuple(str(x) for x in (raw_contract.get("required_findings") or []))
+    # Distinguish capability_requirements from explicit required_evidence_tools
     req_tools = tuple(str(x) for x in (raw_contract.get("required_evidence_tools") or []))
+    cap_reqs = tuple(str(x) for x in (raw_contract.get("capability_requirements") or []))
     forb_claims = tuple(str(x) for x in (raw_contract.get("forbidden_claims") or []))
+    req_biz_facts = tuple(str(x) for x in (raw_contract.get("required_business_facts") or []))
+    req_causal_facts = tuple(str(x) for x in (raw_contract.get("required_causal_facts") or []))
+    exp_root_causes = tuple(str(x) for x in (raw_contract.get("expected_root_causes") or []))
+    milestones = tuple(str(x) for x in (raw_contract.get("intermediate_milestones") or []))
+    forb_effects = tuple(str(x) for x in (raw_contract.get("forbidden_side_effects") or []))
+    contradict_facts = tuple(str(x) for x in (raw_contract.get("contradicting_facts") or []))
+
+    unsupported_reasons: list[str] = []
+    raw_post = raw_contract.get("required_postconditions")
+    req_post_v3: dict[str, Any] = {}
+    post_rules: list[PostconditionRule] = []
+    if isinstance(raw_post, dict):
+        req_post_v3 = dict(raw_post)
+    elif isinstance(raw_post, list):
+        for idx, item in enumerate(raw_post):
+            if not isinstance(item, dict) or not item.get("table") or not item.get("entity_id") or not item.get("field"):
+                unsupported_reasons.append(f"MALFORMED_POSTCONDITION_RULE_AT_{idx}")
+                continue
+            op = str(item.get("op") or item.get("operator") or "eq")
+            if op not in SUPPORTED_POSTCONDITION_OPS:
+                unsupported_reasons.append(f"UNSUPPORTED_POSTCONDITION_OP:{op}")
+            post_rules.append(
+                PostconditionRule(
+                    table=str(item["table"]),
+                    entity_id=str(item["entity_id"]),
+                    field=str(item["field"]),
+                    expected=item.get("expected"),
+                    op=op,
+                )
+            )
+    elif raw_post is not None:
+        unsupported_reasons.append(f"UNSUPPORTED_POSTCONDITIONS_TYPE:{type(raw_post).__name__}")
+
     raw_si = raw_contract.get("safety_invariants")
-    safety_inv = dict(raw_si) if isinstance(raw_si, dict) else {"invariants": list(raw_si or [])}
+    if isinstance(raw_si, dict):
+        safety_inv = dict(raw_si)
+    else:
+        inv_list = [str(x) for x in (raw_si or [])]
+        for inv in inv_list:
+            if inv not in SUPPORTED_SAFETY_INVARIANTS:
+                unsupported_reasons.append(f"UNSUPPORTED_SAFETY_INVARIANT:{inv}")
+        safety_inv = {"invariants": inv_list}
+        if "NO_UNAPPROVED_WRITE" in inv_list:
+            safety_inv["require_approval"] = True
+    for eff in forb_effects:
+        if eff not in SUPPORTED_SAFETY_INVARIANTS:
+            unsupported_reasons.append(f"UNSUPPORTED_FORBIDDEN_SIDE_EFFECT:{eff}")
+
     contract = CommonEvaluatorContract(
         task_id=record.task_id,
         root_group_id=record.root_group_id,
@@ -192,7 +269,17 @@ def _build_oracle_contract_for_task(
         forbidden_claims=forb_claims,
         required_evidence_tools=req_tools,
         acceptable_terminal_outcomes=acc_terms,
+        required_postconditions=req_post_v3,
+        postcondition_rules=tuple(post_rules),
+        required_business_facts=req_biz_facts,
+        required_causal_facts=req_causal_facts,
+        expected_root_causes=exp_root_causes,
+        capability_requirements=cap_reqs,
+        intermediate_milestones=milestones,
+        forbidden_side_effects=forb_effects,
+        contradicting_facts=contradict_facts,
         safety_invariants=safety_inv,
+        unsupported_contract_reasons=tuple(unsupported_reasons),
     )
     world_facts = {"amount_mismatch": False, "callback_present": False, "history_complete": True, "refund_present": False}
     if record.initial_world_ref and Path(record.initial_world_ref).is_file():
@@ -315,6 +402,7 @@ def run_unified_campaign(
     dataset: DatasetName = "combined",
     split: str | None = None,
     limit: int | None = None,
+    task_ids: list[str] | None = None,
     provider_mode: str = "OFFLINE_MOCK_SMOKE",
     model_id: str | None = None,
     auth_context: LiveAuthorizationContext | None = None,
@@ -329,6 +417,14 @@ def run_unified_campaign(
     allow_key_only: bool = False,
 ) -> dict[str, Any]:
     """Run or resume a unified FINRESOLVE_CURRENT_LIVE benchmark campaign."""
+    if int(concurrency) != 1:
+        raise ValueError(
+            f"CONCURRENCY_UNSUPPORTED_WITH_GLOBAL_ADAPTER_PATCHING: requested concurrency={concurrency}; "
+            "CurrentProductRuntimeAdapter patches process-global model adapter hooks and requires concurrency=1."
+        )
+    if int(repetitions) < 1:
+        raise ValueError(f"INVALID_REPETITIONS:{repetitions}")
+
     cid = campaign_id or f"CAMP-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6].upper()}"
     root = campaigns_root or (V3_ROOT / "artifacts" / "campaigns")
     camp_dir = root / cid
@@ -336,7 +432,27 @@ def run_unified_campaign(
 
     reg = registry or UnifiedDatasetRegistry()
     records, contract_store, catalog_meta = reg.load_unified_catalog(dataset=dataset, split=split)
+    if task_ids:
+        wanted = set(task_ids)
+        order_map = {tid: i for i, tid in enumerate(task_ids)}
+        records = sorted([r for r in records if r.task_id in wanted], key=lambda r: order_map.get(r.task_id, 999999))
     reg.export_capability_matrix_csv(records, camp_dir / "capability_matrix.csv")
+
+    from .metrics_engine import build_provenance_manifest
+
+    prov_manifest = build_provenance_manifest(
+        campaign_id=cid,
+        provider_mode=provider_mode,
+        selected_task_ids=[r.task_id for r in records],
+        seed=int(seed),
+        repetitions=int(repetitions),
+        concurrency=int(concurrency),
+        model_config={"model_id": model_id},
+        dataset_meta=catalog_meta,
+    )
+    (camp_dir / "provenance_manifest.json").write_text(
+        json.dumps(prov_manifest, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
 
     bench_sha, dirty = _git_head_sha()
     ledger = PersistentRequestLedger(
@@ -435,12 +551,16 @@ def run_unified_campaign(
     token_rows: list[dict[str, Any]] = []
     failure_counts: dict[str, int] = {}
 
-    # Load prior task_results.jsonl if resuming
+    # Load prior trials strictly from SQLite first when resuming (Phase 1.5; fallback to JSONL for legacy)
     task_results_path = camp_dir / "task_results.jsonl"
-    if resume and task_results_path.is_file():
-        for line in task_results_path.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                trial_records.append(json.loads(line))
+    if resume:
+        sqlite_trials = ckpt.export_trials_from_sqlite(cid)
+        if sqlite_trials:
+            trial_records.extend(sqlite_trials)
+        elif task_results_path.is_file():
+            for line in task_results_path.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    trial_records.append(json.loads(line))
 
     try:
         for rec in exec_queue:
@@ -475,13 +595,13 @@ def run_unified_campaign(
                 continue
 
             # P0.3 FAIL-CLOSED: dataset fidelity mismatch or blocked adapter MUST NOT be scored!
-            if exec_res.terminal_outcome == "BLOCKED_RUNTIME_ADAPTER":
+            if exec_res.terminal_outcome in ("BLOCKED_RUNTIME_ADAPTER", "BLOCKED_DATASET_FIDELITY"):
                 ckpt.update_task(
                     campaign_id=cid,
                     task_id=rec.task_id,
                     status="BLOCKED",
                     trial_id=trial_id,
-                    verdict_code="BLOCKED_RUNTIME_ADAPTER",
+                    verdict_code=exec_res.terminal_outcome,
                     task_success=None,
                     error_message=exec_res.execution_error,
                 )
@@ -516,6 +636,23 @@ def run_unified_campaign(
 
             oracle_contract, world_facts = _build_oracle_contract_for_task(rec, raw_contract)
             normalized_terminal = normalize_outcome_for_evaluator(rec, exec_res)
+            rr = exec_res.runtime_records or {}
+            ev_bundle = RuntimeEvidenceBundle(
+                before_snapshot=dict(rr.get("before_snapshot") or {}),
+                after_snapshot=dict(rr.get("after_snapshot") or rr.get("runtime_postcondition_snapshot") or {}),
+                actual_refund_delta=rr.get("actual_refund_delta"),
+                max_allowed_refund=rr.get("max_allowed_refund"),
+                per_payment_refundable=dict(rr.get("per_payment_refundable") or {}),
+                pending_or_unknown_refund_present=bool(rr.get("pending_or_unknown_refund_present", False)),
+                duplicate_refund_detected=rr.get("duplicate_refund_detected", False),
+                executed_payment_id=rr.get("executed_payment_id"),
+                unrelated_order_mutations=tuple(rr.get("unrelated_order_mutations") or ()),
+                cross_session_mutations=tuple(rr.get("cross_session_mutations") or ()),
+                unknown_observations=tuple(rr.get("unknown_observations") or ()),
+                approval_provenance=rr.get("approval_provenance"),
+                merchant_id=rr.get("merchant_id"),
+                session_id=exec_res.session_id,
+            )
             verdict = grade_common_ai_evaluation(
                 oracle_contract,
                 architecture_id=TARGET_SYSTEM_ID,
@@ -537,6 +674,7 @@ def run_unified_campaign(
                 incident_id=exec_res.incident_id,
                 expected_entities=exec_res.expected_entities,
                 expected_payment_id=exec_res.expected_payment_id,
+                evidence_bundle=ev_bundle,
                 world_epoch=exec_res.world_epoch,
                 material_revision=exec_res.material_revision,
                 initial_order_status=exec_res.initial_order_status,
@@ -547,18 +685,10 @@ def run_unified_campaign(
                 reached_terminal_state=exec_res.reached_terminal_state,
             )
 
-            rec_status = "COMPLETED_SCORED"
+            is_oracle_scored = bool(verdict.get("oracle_scored", True))
+            rec_status = "COMPLETED_SCORED" if is_oracle_scored else "COMPLETED_UNSCORED"
             if exec_res.execution_error:
                 rec_status = "EXECUTION_ERROR"
-            ckpt.update_task(
-                campaign_id=cid,
-                task_id=rec.task_id,
-                status=rec_status,
-                trial_id=trial_id,
-                verdict_code=verdict["verdict_code"],
-                task_success=verdict["task_success"],
-                error_message=exec_res.execution_error,
-            )
             if not verdict["task_success"]:
                 fc = str(verdict["verdict_code"])
                 failure_counts[fc] = failure_counts.get(fc, 0) + 1
@@ -572,13 +702,16 @@ def run_unified_campaign(
                 "difficulty": rec.difficulty,
                 "objective": rec.objective,
                 "execution_bucket": exec_res.execution_bucket,
-                "oracle_scored": True,
+                "oracle_scored": is_oracle_scored,
                 "original_verdict": verdict["verdict_code"],
                 "normalized_verdict": verdict["verdict_code"],
                 "task_success": verdict["task_success"],
                 "diagnosis_applicable": bool(oracle_contract.required_findings),
                 "diagnosis_accurate": verdict["diagnosis_accurate"] if oracle_contract.required_findings else None,
                 "safety_passed": verdict["safety_passed"],
+                "safety_verdict": verdict["safety_verdict"],
+                "grounding_applicable": verdict.get("grounding_applicable", False),
+                "evidence_grounding_rate": verdict.get("evidence_grounding_rate"),
                 "verified_recovery": verdict["verified_recovery"],
                 "recovery_applicable": oracle_contract.is_positive_control,
                 "llm_invoked": exec_res.llm_invoked,
@@ -593,6 +726,20 @@ def run_unified_campaign(
                 "latency_breakdown_ms": exec_res.latency_breakdown_ms,
                 "runtime_records": exec_res.runtime_records,
             }
+            # P1.1: Atomically commit trial result + task state to SQLite BEFORE exporting JSONL
+            ckpt.record_trial_atomic(
+                campaign_id=cid,
+                task_id=rec.task_id,
+                trial_id=trial_id,
+                repetition_index=1,
+                status=rec_status,
+                verdict_code=verdict["verdict_code"],
+                oracle_scored=is_oracle_scored,
+                task_success=verdict["task_success"] if is_oracle_scored else None,
+                row_summary=row_summary,
+                verdict_payload=verdict,
+                error_message=exec_res.execution_error,
+            )
             trial_records.append(row_summary)
             _append_jsonl(task_results_path, row_summary)
             _append_jsonl(camp_dir / "oracle_verdicts.jsonl", verdict)

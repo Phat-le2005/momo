@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -156,10 +157,40 @@ def enabled_for_case(
     )
 
 
+_REFUND_INTENT_RE = re.compile(r"(hoàn|trả\s+lại|refund)", re.IGNORECASE)
+_REFUND_AMOUNT_RE = re.compile(r"(\d{1,12})\s*(VND|USD)\b", re.IGNORECASE)
+_REFUND_REQ_ID_RE = re.compile(r"\b(REQ-[A-Za-z0-9_-]{3,64})\b")
+
+
+def _extract_refund_request(case: Case, targets: dict[str, Any]) -> tuple[int | None, str | None]:
+    """Deterministically extract explicit refund amount and request_id from Case input."""
+    raw_amt = targets.get("requested_amount")
+    req_id = targets.get("request_id") if isinstance(targets.get("request_id"), str) else None
+    goal = str(case.goal or "")
+    if req_id is None:
+        m_req = _REFUND_REQ_ID_RE.search(goal)
+        if m_req:
+            req_id = m_req.group(1)
+    if isinstance(raw_amt, int) and not isinstance(raw_amt, bool) and raw_amt > 0:
+        return raw_amt, req_id
+    if _REFUND_INTENT_RE.search(goal):
+        m_amt = _REFUND_AMOUNT_RE.search(goal)
+        if m_amt:
+            return int(m_amt.group(1)), req_id
+    return None, req_id
+
+
 def _publish_proposal(
-    db: Session, case: Case, receipt: RecoveryReceipt, skill: RecoverySkill
+    db: Session,
+    case: Case,
+    receipt: RecoveryReceipt,
+    skill: RecoverySkill,
+    *,
+    requested_amount: int | None = None,
+    request_id: str | None = None,
 ) -> str:
     scope = receipt.access.scope
+    is_refund = skill.action_type == "REFUND_EXECUTE"
     if (
         not scope.incident_id
         or scope.case_id != case.id
@@ -168,7 +199,7 @@ def _publish_proposal(
             db,
             receipt.order,
             receipt.payment,
-            require_empty_refunds=True,
+            require_empty_refunds=not is_refund,
             webhook_event=receipt.webhook_event,
         )
     ):
@@ -179,7 +210,7 @@ def _publish_proposal(
         case,
         CaseState.INVESTIGATING,
         expected_version=scope.case_version,
-        reason="?i?u tra thanh to?n qua Coordinator",
+        reason="Điều tra thanh toán qua Coordinator",
         extra_payload={"run_id": scope.run_id},
     )
     records = [
@@ -187,6 +218,13 @@ def _publish_proposal(
         for result in (receipt.order, receipt.payment, receipt.refunds)
     ]
     proposal_ids: list[str] = []
+    prop_amount = requested_amount if is_refund else receipt.payment.data.get("amount")
+    prop_currency = str(receipt.payment.data.get("currency") or receipt.order.data.get("currency") or "VND")
+    prop_reason = (
+        f"Hoàn tiền đã xác minh cho yêu cầu {request_id}"
+        if (is_refund and request_id)
+        else "Hoàn tiền đã xác minh từ sổ cái thanh toán"
+    )
     runtime._handle_propose_action(
         case=case,
         session_id=scope.session_id,
@@ -195,10 +233,16 @@ def _publish_proposal(
         args=skill.proposal_arguments(
             order_id=scope.order_id,
             payment_id=scope.payment_id or "",
-            amount=receipt.payment.data.get("amount"),
+            amount=prop_amount,
             order_version=receipt.order.data.get("version"),
+            currency=prop_currency,
+            reason=prop_reason if is_refund else None,
         ),
-        decision_summary="??i so?t LOCAL_MOCK ?? b?ng ch?ng. Ch? ph? duy?t.",
+        decision_summary=(
+            "Đối soát hoàn tiền đủ bằng chứng. Chờ phê duyệt."
+            if is_refund
+            else "Đối soát LOCAL_MOCK đủ bằng chứng. Chờ phê duyệt."
+        ),
         tool_observations=records,
         proposed_action_ids=proposal_ids,
         risk_signal_ids=[],
@@ -1319,23 +1363,92 @@ def _advance_obligations(
     previous = root.adaptive_receipt or {}
     knowledge = None
     state: dict[str, Any] = {}
+    refund_req_amount: int | None = None
+    refund_req_id: str | None = None
+    if objective.code == "REFUND_REVIEW":
+        refund_req_amount, refund_req_id = _extract_refund_request(case, link.causal_factors_json)
     if contract.version in {3, 4}:
         targets = link.causal_factors_json
         knowledge = load_knowledge(
             db, root, children, contract, targets.get("order_id"), targets.get("payment_id")
         )
-        facts = knowledge.facts
+        facts = dict(knowledge.facts)
         state = (
             close_knowledge(knowledge, children, previous.get("knowledge", {}), contract)
             if contract.reasoning_strategy
             else update_state(knowledge, children, previous.get("knowledge", {}))
         )
-        assessment = _assess_knowledge(objective, knowledge)
+        if objective.code == "REFUND_REVIEW":
+            from app.ai_core.adaptive_obligations import evaluate_payment
+            from app.models.simulator import SimRefund
+
+            ref_fact = facts.get(ShadowRead.REFUNDS)
+            if ref_fact is not None and ref_fact.shared_attempt_id:
+                pid = ref_fact.data.get("payment_id")
+                if isinstance(pid, str) and pid:
+                    db_refunds = list(
+                        db.scalars(
+                            select(SimRefund).where(
+                                SimRefund.session_id == root.session_id,
+                                SimRefund.payment_id == pid,
+                            )
+                        ).all()
+                    )
+                    raw_refunds = [
+                        {
+                            "id": str(r.id),
+                            "status": str(r.status or "").upper(),
+                            "amount": int(r.amount or 0),
+                            "requested_amount": int(r.requested_amount or r.amount or 0),
+                            "completed_amount": int(r.completed_amount or 0),
+                            "request_id": str(r.request_id or ""),
+                            "payment_id": str(r.payment_id or ""),
+                        }
+                        for r in db_refunds
+                    ]
+                    updated_ref = ref_fact.model_copy(
+                        update={"data": {**ref_fact.data, "refunds": raw_refunds}}
+                    )
+                    updated_ref._shared_attempt_id = ref_fact.shared_attempt_id
+                    updated_ref._shared_use = ref_fact.shared_use
+                    updated_ref._scope = getattr(ref_fact, "_scope", None)
+                    facts[ShadowRead.REFUNDS] = updated_ref
+            assessment = evaluate_payment(
+                facts,
+                refund_review=True,
+                requested_amount=refund_req_amount,
+                request_id=refund_req_id,
+            )
+            if knowledge.conflicts:
+                assessment = replace(
+                    assessment,
+                    obligations=assessment.obligations
+                    + tuple(
+                        DecisionObligation(
+                            f"observation_{tool}", "CONFLICT", conflict_refs=tuple(refs)
+                        )
+                        for tool, refs in sorted(knowledge.conflicts.items())
+                    ),
+                    action_ready=False,
+                    disposition="REVIEW_REQUIRED",
+                )
+        else:
+            assessment = _assess_knowledge(objective, knowledge)
     else:
         facts = current_observations(
             db, root, children, contract.world_epoch, link.causal_factors_json
         )
-        assessment = objective.evaluator(facts)
+        if objective.code == "REFUND_REVIEW":
+            from app.ai_core.adaptive_obligations import evaluate_payment
+
+            assessment = evaluate_payment(
+                facts,
+                refund_review=True,
+                requested_amount=refund_req_amount,
+                request_id=refund_req_id,
+            )
+        else:
+            assessment = objective.evaluator(facts)
     step = assessment.trace()
     running = any(
         task.state in {AgentTaskState.ASSIGNED, AgentTaskState.IN_PROGRESS}
@@ -1407,8 +1520,9 @@ def _advance_obligations(
     elif assessment.action_ready and (
         resolution is None or resolution.mode == ResolutionMode.PROPOSE
     ):
+        action_type = "REFUND_EXECUTE" if objective.code == "REFUND_REVIEW" else "ORDER_SYNC"
         skill = recovery_skills.DEFAULT_RECOVERY_SKILLS.resolve(
-            objective.recovery_skill or "", action_type="ORDER_SYNC", source_mode="MOCK"
+            objective.recovery_skill or "", action_type=action_type, source_mode="MOCK"
         )
         required_facts = {ShadowRead.ORDER, ShadowRead.PAYMENT, ShadowRead.REFUNDS}
         if skill is not None and access is not None and required_facts <= facts.keys():
@@ -1426,6 +1540,8 @@ def _advance_obligations(
                             delivery.data.get("webhook") if delivery else None,
                         ),
                         skill,
+                        requested_amount=refund_req_amount,
+                        request_id=refund_req_id,
                     )
             except PermissionError:
                 stop = "WAITING_EVIDENCE"

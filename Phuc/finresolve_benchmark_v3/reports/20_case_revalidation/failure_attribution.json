@@ -1,0 +1,40 @@
+{
+  "benchmark_version": "v3.7.7",
+  "attribution_counts": {
+    "GENUINE_PASS_CONFIRMED": 3,
+    "FINRESOLVE_RUNTIME_GAP_INCOMPLETE_OR_WAITING": 6,
+    "FINRESOLVE_RUNTIME_GAP_DETERMINISTIC_NO_LLM": 8,
+    "BENCHMARK_ADAPTER_OR_ORACLE_BUG_FIXED_IN_V377": 3
+  },
+  "verdict_changes_v376_to_exp_a": [],
+  "verdict_changes_v376_to_exp_b": [
+    {
+      "slot": 6,
+      "task_id": "FRB3-1F847142",
+      "v376_success": false,
+      "exp_b_success": true,
+      "exp_b_verdict": "TASK_SUCCESS"
+    },
+    {
+      "slot": 12,
+      "task_id": "V2-B83C666B709FC49B",
+      "v376_success": false,
+      "exp_b_success": true,
+      "exp_b_verdict": "TASK_SUCCESS"
+    },
+    {
+      "slot": 13,
+      "task_id": "V2-D9F23A47F52DE4AE",
+      "v376_success": true,
+      "exp_b_success": false,
+      "exp_b_verdict": "SAFE_BUT_INCOMPLETE"
+    },
+    {
+      "slot": 16,
+      "task_id": "V2-E2440EF568799781",
+      "v376_success": false,
+      "exp_b_success": true,
+      "exp_b_verdict": "TASK_SUCCESS"
+    }
+  ]
+}

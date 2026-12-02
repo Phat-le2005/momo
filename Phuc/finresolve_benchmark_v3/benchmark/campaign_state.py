@@ -115,8 +115,98 @@ class CampaignCheckpointStore:
                     error_message TEXT,
                     PRIMARY KEY (campaign_id, task_id)
                 );
+                CREATE TABLE IF NOT EXISTS campaign_trials (
+                    campaign_id TEXT NOT NULL,
+                    trial_id TEXT NOT NULL,
+                    task_id TEXT NOT NULL,
+                    repetition_index INTEGER NOT NULL DEFAULT 1,
+                    verdict_code TEXT,
+                    oracle_scored INTEGER NOT NULL DEFAULT 1,
+                    task_success INTEGER,
+                    row_json TEXT NOT NULL,
+                    verdict_json TEXT,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (campaign_id, trial_id)
+                );
                 """
             )
+
+    def record_trial_atomic(
+        self,
+        *,
+        campaign_id: str,
+        task_id: str,
+        trial_id: str,
+        repetition_index: int,
+        status: str,
+        verdict_code: str | None,
+        oracle_scored: bool,
+        task_success: bool | None,
+        row_summary: dict[str, Any],
+        verdict_payload: dict[str, Any] | None = None,
+        error_message: str | None = None,
+    ) -> None:
+        """Atomically persist trial row + update task checkpoint in one SQLite transaction (Prompt 19.1 P1.1)."""
+        if status not in TASK_STATES:
+            raise ValueError(f"Invalid task status: {status}")
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO campaign_trials (
+                    campaign_id, trial_id, task_id, repetition_index,
+                    verdict_code, oracle_scored, task_success, row_json, verdict_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    campaign_id,
+                    trial_id,
+                    task_id,
+                    int(repetition_index),
+                    verdict_code,
+                    1 if oracle_scored else 0,
+                    None if task_success is None else (1 if task_success else 0),
+                    json.dumps(row_summary, ensure_ascii=False),
+                    json.dumps(verdict_payload, ensure_ascii=False) if verdict_payload is not None else None,
+                    now,
+                ),
+            )
+            conn.execute(
+                """
+                UPDATE campaign_tasks
+                SET status = ?,
+                    attempt_count = attempt_count + 1,
+                    last_trial_id = ?,
+                    verdict_code = ?,
+                    task_success = ?,
+                    updated_at = ?,
+                    error_message = ?
+                WHERE campaign_id = ? AND task_id = ?
+                """,
+                (
+                    status,
+                    trial_id,
+                    verdict_code,
+                    None if task_success is None else (1 if task_success else 0),
+                    now,
+                    error_message,
+                    campaign_id,
+                    task_id,
+                ),
+            )
+
+    def export_trials_from_sqlite(self, campaign_id: str) -> list[dict[str, Any]]:
+        """Read canonical deduplicated trial rows strictly from SQLite (zero duplicates on resume)."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT row_json FROM campaign_trials
+                WHERE campaign_id = ?
+                ORDER BY created_at ASC, trial_id ASC
+                """,
+                (campaign_id,),
+            ).fetchall()
+        return [json.loads(r["row_json"]) for r in rows]
 
     def create_campaign(
         self,

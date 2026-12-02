@@ -447,7 +447,7 @@ DEFAULT_OBJECTIVES = ObjectiveRegistry(
                 "REFUND_REVIEW",
                 "HIGH",
                 workflow=workflow_for_detector("D02"),
-                recovery_skill=None,
+                recovery_skill="LOCAL_MOCK_REFUND_EXECUTE_V1",
                 task_generator=refund_review_tasks,
                 evaluate_tasks=review_refund_tasks,
                 evaluator=partial(evaluate_payment, refund_review=True),
