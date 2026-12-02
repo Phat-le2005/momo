@@ -1,6 +1,9 @@
 """AC-01 proofs through the real Incident API, Supervisor queue and PostgreSQL."""
 
 import json
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import httpx
@@ -10,6 +13,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.db.session import get_sessionmaker
 from app.models import (
+    ActionExecution,
     ActionProposal,
     AgentTask,
     Case,
@@ -436,6 +440,62 @@ def test_parallel_receipts_append_one_new_frontier(subject, monkeypatch):
         receipt = _root(db).adaptive_receipt
         assert receipt["stop_reason"] == "WAITING_APPROVAL"
         assert receipt["physical_reads"] == 3 and receipt["llm_calls"] == 0
+
+
+@pytest.mark.parametrize(
+    "read_slots",
+    [
+        pytest.param(slots, id=f"{mode}-{trial + 1}")
+        for trial in range(int(os.getenv("FINRESOLVE_AC01_BENCHMARK_REPEATS", "1")))
+        for slots, mode in ((1, "sequential"), (2, "parallel"))
+    ],
+)
+def test_read_frontier_preserves_verified_recovery(
+    client, active_session, subject, monkeypatch, record_property, read_slots
+):
+    _setup(subject, monkeypatch)
+    monkeypatch.setattr(get_settings(), "adaptive_parallel_read_slots", read_slots)
+    auth = headers(active_session)
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        started = time.perf_counter()
+        accepted = client.post("/api/v1/incidents/INC-G2/taskforce", headers=auth)
+        assert accepted.status_code == 202 and accepted.headers["X-Incident-Route"] == "ADAPTIVE"
+        _advance(subject)
+        with get_sessionmaker()() as db:
+            first_frontier = set(_root(db).handoff_json["children"])
+        expected_frontier = {"order"} if read_slots == 1 else {"order", "payment"}
+        assert first_frontier == expected_frontier
+        if read_slots == 2:
+            futures = [workers.submit(_advance, subject) for _ in range(2)]
+            assert len({future.result(timeout=15)["job_id"] for future in futures}) == 2
+        else:
+            _advance(subject)
+            _advance(subject)
+        _advance(subject)
+        with get_sessionmaker()() as db:
+            waiting = _root(db).adaptive_receipt
+            assert waiting["stop_reason"] == "WAITING_APPROVAL"
+            assert not db.scalars(select(ActionExecution)).all()
+            assert db.get(SimOrder, g2.ORDER_ID).status == "PENDING"
+        approved = client.post(
+            f"/api/v1/actions/{waiting['proposal_id']}/simulate-demo-approval",
+            headers=auth,
+            json={"reason": "Synthetic benchmark fixture approval"},
+        )
+        assert approved.status_code == 200
+        _advance(subject)
+        with get_sessionmaker()() as db:
+            receipt = _root(db).adaptive_receipt
+            verdict = db.scalars(select(Verification)).one().verdict
+            executions = len(list(db.scalars(select(ActionExecution))))
+            assert db.get(SimOrder, g2.ORDER_ID).status == "PAID"
+        elapsed_ms = (time.perf_counter() - started) * 1000
+    assert receipt["stop_reason"] == "VERIFIED_RECOVERY"
+    assert waiting["physical_reads"] == 3 and waiting["llm_calls"] == 0
+    assert verdict == "PASSED" and executions == 1
+    record_property("wall_ms", elapsed_ms)
+    record_property("physical_reads", waiting["physical_reads"])
+    record_property("llm_calls", waiting["llm_calls"])
 
 
 def test_material_change_resumes_once_with_existing_budget(subject, monkeypatch):

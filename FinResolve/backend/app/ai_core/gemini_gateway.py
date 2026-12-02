@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import atexit
+import os
 import re
+import threading
 import time
 import uuid
 from collections.abc import Callable, Sequence
@@ -10,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar, copy_context
 from dataclasses import replace
 from datetime import UTC, datetime
-from functools import partial
+from functools import lru_cache, partial
 from typing import Any
 
 import httpx
@@ -18,6 +21,7 @@ import httpx
 from app.ai_core import gemini_provider as provider
 from app.ai_core.context import ContextBuilder, InvestigationContext
 from app.ai_core.gemini_budget import RESEARCH_SCOPE
+from app.ai_core.gemini_routing import RoutingWorkload
 from app.ai_core.gemini_store import (
     ENV_SHARED_PROJECT,
     FAILOVER_ERRORS,
@@ -31,6 +35,7 @@ from app.ai_core.gemini_types import (
     Generation,
     Route,
     Usage,
+    is_managed_project,
     task_profile,
 )
 from app.ai_core.model_adapter import (
@@ -58,6 +63,7 @@ GEMINI_TASK: ContextVar[tuple[GeminiTask, int]] = ContextVar(
 GEMINI_ATTEMPT_RECORDER: ContextVar[Callable[[str], None] | None] = ContextVar(
     "gemini_attempt_recorder", default=None
 )
+_client_lock = threading.Lock()
 
 
 _SENSITIVE_TEXT = re.compile(
@@ -66,6 +72,22 @@ _SENSITIVE_TEXT = re.compile(
     r"\s*[:=]\s*\S+|\b(?:\d[ -]?){13,19}\b",
     re.IGNORECASE,
 )
+
+
+@lru_cache(maxsize=1)
+def _client_for_process(pid: int) -> httpx.Client:
+    client = httpx.Client(
+        timeout=8,
+        limits=httpx.Limits(max_connections=12, max_keepalive_connections=6, keepalive_expiry=30),
+        trust_env=False,
+    )
+    atexit.register(client.close)
+    return client
+
+
+def pooled_client() -> httpx.Client:
+    with _client_lock:
+        return _client_for_process(os.getpid())
 
 
 class GeminiGateway:
@@ -105,6 +127,22 @@ class GeminiGateway:
                 raise GatewayError("INVALID_MODEL")
             route = Route("catalog-probe", project, model, False, None, None, None)
             self._admin_call(route, "CATALOG", partial(provider.check_models, client, key, [model]))
+
+    def discover_catalog(
+        self, client: httpx.Client, key: str, *, project: str, account_id: str
+    ) -> dict[str, Any]:
+        """Discover capability facts without certifying entitlement, cost or quota."""
+        route = Route(account_id, project, "model-catalog", False, None, None, None)
+        catalog: dict[str, Any] = {}
+        next_page = None
+        for _ in range(5):
+            models, next_page = self._admin_call(
+                route, "CATALOG", partial(provider.catalog_page, client, key, next_page)
+            )
+            catalog.update(models)
+            if not next_page:
+                return catalog
+        raise GatewayError("CATALOG_PAGE_LIMIT")
 
     def lookup_project(self, key: str, expected_project: str) -> tuple[str, str]:
         route = Route("key-lookup", expected_project, "control-plane", False, None, None, None)
@@ -165,7 +203,17 @@ class GeminiGateway:
         return output + int(thinking.get("thinkingBudget", 0))
 
     def run_research(
-        self, *, run_id: str, trial_id: str, project: str, system: str, message: str
+        self,
+        *,
+        run_id: str,
+        trial_id: str,
+        project: str,
+        system: str,
+        message: str,
+        task: GeminiTask = GeminiTask.STRUCTURED,
+        difficulty: int = 1,
+        model: str | None = None,
+        dynamic_routing: bool | None = None,
     ) -> GatewayResult:
         """Trusted evaluator entry point. The sandbox worker never receives credentials."""
         if (
@@ -173,7 +221,7 @@ class GeminiGateway:
             or not self.settings.gemini_gateway_enabled
             or get_execution_context() is not None
             or self.settings.gemini_gateway_data_class != "SYNTHETIC"
-            or not project.isdecimal()
+            or not is_managed_project(project)
         ):
             raise GatewayError("RESEARCH_SCOPE_NOT_AUTHORIZED")
         ids = (run_id, trial_id)
@@ -182,11 +230,13 @@ class GeminiGateway:
         token = RESEARCH_SCOPE.set((f"research:{run_id}", trial_id))
         try:
             return self.run(
-                GeminiTask.STRUCTURED,
-                1,
+                task,
+                difficulty,
                 system,
                 message,
                 project=project,
+                model=model,
+                dynamic_routing=dynamic_routing,
                 allow_fallback=False,
                 max_retries_override=0,
             )
@@ -207,9 +257,37 @@ class GeminiGateway:
         deadline_monotonic: float | None = None,
         max_retries_override: int | None = None,
         allow_fallback: bool = True,
+        dynamic_routing: bool | None = None,
     ) -> GatewayResult:
         profile = task_profile(task, difficulty)
-        routes = self.store.routes(task, difficulty, project, account_id=account_id, model=model)
+        workload = None
+        use_dynamic = (
+            (
+                self.settings.gemini_dynamic_routing_enabled
+                or bool(self.settings.env_gemini_projects)
+            )
+            if dynamic_routing is None
+            else dynamic_routing
+        )
+        if use_dynamic:
+            # Use the same prompt envelope used for dispatch. Thinking flags for known
+            # models are added later, so use the per-candidate check before any request.
+            input_bound = provider.local_input_bound(
+                provider.generation_payload("", system, message, profile)
+            )
+            if input_bound > profile.max_input:
+                raise GatewayError("INPUT_EXCEEDS_PROFILE_BOUND")
+            workload = RoutingWorkload(
+                difficulty,
+                input_bound,
+                profile.max_output,
+                self.settings.gemini_gateway_count_strategy == "PROVIDER_COUNT",
+                high_risk=difficulty == 3,
+                thinking_budget=profile.thinking_budget,
+            )
+        routes = self.store.routes(
+            task, difficulty, project, account_id=account_id, model=model, workload=workload
+        )
         if not routes:
             raise GatewayError("NO_VERIFIED_ROUTE")
         deadline = min(
@@ -232,6 +310,7 @@ class GeminiGateway:
         unavailable: set[tuple[str, str]] = set()
         sends = 0
         probes = 0
+        client = self.client or pooled_client()
         for route in routes:
             if (
                 probes >= (min(profile.max_attempts, retries + 1) if allow_fallback else 1)
@@ -241,12 +320,10 @@ class GeminiGateway:
             if (route.project, route.model) in unavailable:
                 continue
             probes += 1
-            client = self.client or httpx.Client(
-                timeout=max(0.1, (deadline - time.monotonic()) / 2),
-                trust_env=False,
-            )
             try:
-                payload = provider.generation_payload(route.model, system, message, profile)
+                payload = provider.generation_payload(
+                    route.model, system, message, profile, adaptive_thinking=use_dynamic
+                )
                 output_bound = self._authorize(route, payload)
                 local = provider.local_input_bound(payload)
                 if local > profile.max_input:
@@ -273,6 +350,7 @@ class GeminiGateway:
                     sends,
                     deadline,
                     logical_turn_id,
+                    allocation="DYNAMIC" if use_dynamic else "STATIC",
                 )
             except BudgetExhaustedError:
                 self.store.note_budget_denial()
@@ -283,9 +361,6 @@ class GeminiGateway:
                     raise
                 if exc.code in ("PROVIDER_TIMEOUT", "PROVIDER_UNAVAILABLE"):
                     unavailable.add((route.project, route.model))
-            finally:
-                if self.client is None:
-                    client.close()
         raise last_error or GatewayError("GATEWAY_DEADLINE")
 
     def _count(
@@ -367,13 +442,20 @@ class GeminiGateway:
         sends: int,
         deadline: float,
         logical_turn_id: str,
+        *,
+        allocation: str,
     ) -> GatewayResult:
         ctx = get_execution_context()
         budget_held = False
         reservation_id: str | None = None
         sent = False
         attempt = self.store.enqueue(
-            route, task, difficulty, reserved, logical_turn_id=logical_turn_id
+            route,
+            task,
+            difficulty,
+            reserved,
+            logical_turn_id=logical_turn_id,
+            allocation=allocation,
         )
         if (record := GEMINI_ATTEMPT_RECORDER.get()) is not None:
             record(attempt)

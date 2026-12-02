@@ -556,19 +556,25 @@ def test_dependency_rejects_cross_case_receipt_without_dispatch(subject, monkeyp
         assert len(list(db.scalars(select(SharedReadConsumer)))) == 2
 
 
-@pytest.mark.parametrize("scenario", ["finance", "conflict", "resume", "stale", "cancel"])
+@pytest.mark.parametrize(
+    "scenario", ["finance", "conflict", "dynamic-conflict", "resume", "stale", "cancel"]
+)
 def test_managed_reasoning_handoff_runs_through_supervisor(
     client, gateway_env, subject, monkeypatch, scenario
 ):
-    conflict = scenario == "conflict"
+    dynamic = scenario == "dynamic-conflict"
+    conflict = scenario in ("conflict", "dynamic-conflict")
     from app.ai_core.gemini_gateway import ManagedGeminiAdapter
     from app.models import ActionProposal, GeminiAttempt, SimPayment, SimPaymentEvent, SupervisorJob
-    from tests.test_gemini_gateway import FAST, KEY_A, PROJECT, add, enable, quota
+    from tests.test_gemini_gateway import FAST, KEY_A, PROJECT, STRONG, add, enable, quota
 
     monkeypatch.setattr(get_settings(), "adaptive_coordinator_enabled", True)
     monkeypatch.setattr(get_settings(), "agent_specialist_b1_enabled", True)
-    account = add(client, PROJECT, KEY_A, [FAST])
-    assert quota(client, PROJECT, FAST).is_success
+    monkeypatch.setattr(get_settings(), "gemini_dynamic_routing_enabled", dynamic)
+    account = add(client, PROJECT, KEY_A, [FAST, STRONG] if dynamic else [FAST])
+    assert quota(client, PROJECT, FAST, max_difficulty=2 if dynamic else 1).is_success
+    if dynamic:
+        assert quota(client, PROJECT, STRONG, max_difficulty=3, input_rate="1.5").is_success
     assert enable(client, account).is_success
     enqueue(subject, cross_domain=True)
     with get_sessionmaker().begin() as db:
@@ -690,6 +696,13 @@ def test_managed_reasoning_handoff_runs_through_supervisor(
         }
         assert len({row.job_id for row in settled}) == 2
         assert {row.budget_subject for row in settled} == {"INC-G2"}
+        if dynamic:
+            assert {row.task: row.model for row in settled} == {
+                "PLANNER": FAST,
+                "ROLE_SYNTHESIS": STRONG,
+            }
+            assert {row.budget_case_id for row in settled} == {"CASE-G2"}
+            assert all(row.agent_id for row in settled)
         assert not db.scalars(select(ActionProposal)).all()
 
 

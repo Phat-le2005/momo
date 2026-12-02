@@ -31,6 +31,21 @@ class TextRates:
 
 
 def standard_text_rates(model: str, at: datetime) -> TextRates | None:
+    if at >= datetime(2026, 12, 2, tzinfo=UTC):
+        if model == "gemini-3.1-flash-lite":
+            return TextRates(
+                Decimal("0.25"),
+                Decimal("0.025"),
+                Decimal("1.50"),
+                "gemini-3.1-flash-lite-standard-2026-12-02",
+            )
+        if model == "gemini-3.5-flash-lite":
+            return TextRates(
+                Decimal("0.30"),
+                Decimal("0.03"),
+                Decimal("2.50"),
+                "gemini-3.5-flash-lite-standard-2026-12-02",
+            )
     if model == "gemini-2.5-flash" and REFERENCE_START <= at < FLASH_25_RETIREMENT:
         return TextRates(
             Decimal("0.30"),

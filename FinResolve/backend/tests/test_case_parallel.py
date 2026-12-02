@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from threading import Barrier, current_thread
 from typing import Any
 
@@ -9,7 +10,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.ai_core.telemetry import LlmInvocationRecord, get_execution_context
+from app.ai_core.case_parallel import ParallelCaseReview
+from app.ai_core.telemetry import (
+    LlmInvocationRecord,
+    get_execution_context,
+    get_investigation_deadline,
+)
 from app.db.session import get_sessionmaker
 from app.models.cases import Case
 from app.models.supervisor import SupervisorState
@@ -39,6 +45,49 @@ def test_optimization_skips_model_for_bound_verified_payment(client: TestClient)
     assert result["business_pass"] and result["review_pass"]
     assert result["branches"]["requested_reviews"] == 0
     assert result["actual"] == "NO_ACTION" and not result["execution_count"]
+
+
+def test_unavailable_payment_keeps_status_and_omits_candidate_absence(client: TestClient) -> None:
+    seen = []
+
+    def inspect_review(system: str, prompt: str) -> dict[str, Any]:
+        seen.extend(json.loads(prompt)["evidence"])
+        return offline_review(system, prompt)
+
+    result = run_arm(client, "provider_timeout", "A", inspect_review, None)
+    payment = next(row for row in seen if row["ref"] == "PAYMENT")
+    assert payment["status"] == "TIMEOUT" and payment["observations"] == {}
+    assert result["business_pass"] and result["review_pass"]
+    assert result["actual"] == "UNKNOWN" and result["execution_count"] == 0
+
+
+@pytest.mark.parametrize("deadline", [3.0, 1e-9])
+def test_bounded_joint_review_checks_both_evidence_records(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, deadline: float
+) -> None:
+    from scripts import benchmark_case_parallel as benchmark
+
+    sent = []
+
+    def review(system: str, prompt: str) -> dict[str, Any]:
+        assert get_investigation_deadline() is not None
+        sent.append({record["ref"] for record in json.loads(prompt)["evidence"]})
+        return offline_review(system, prompt)
+
+    monkeypatch.setattr(
+        benchmark,
+        "ParallelCaseReview",
+        lambda arm, callback: ParallelCaseReview(arm, callback, max_review_seconds=deadline),
+    )
+    result = run_arm(client, "ambiguous_payment", "C", review, None)
+    assert result["business_pass"] and result["actual"] == "WAITING_EVIDENCE"
+    assert result["execution_count"] == 0
+    if deadline == 3.0:
+        assert result["branches"]["reviews"] == ["REVIEWED"]
+        assert sent == [{"ORDER", "PAYMENT"}]
+    else:
+        assert result["branches"]["reviews"] == ["REVIEW_DEADLINE"]
+        assert sent == []
 
 
 def test_ambiguous_case_keeps_waiting_with_fabricated_model_review(client: TestClient) -> None:

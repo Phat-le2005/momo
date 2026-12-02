@@ -4,7 +4,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.ai_core.gemini_types import GatewayError, Route, Usage
@@ -60,12 +60,15 @@ def bind_scope(row: GeminiAttempt, logical_turn_id: str | None) -> None:
     if research is not None:
         row.budget_subject, row.budget_task_id = research
     ctx = get_execution_context()
+    if ctx is not None:
+        row.agent_id = ctx.model_agent_id
     if ctx is not None and ctx.durable_scope:
         row.budget_session_id = ctx.session_id
         row.budget_subject = ctx.budget_subject or ctx.session_id
         row.budget_epoch = ctx.world_epoch
         row.job_id = ctx.job_id or None
         row.budget_task_id = ctx.task_budget.task_id if ctx.task_budget is not None else None
+        row.budget_case_id = ctx.budget_case_id
 
 
 def reserve(
@@ -120,6 +123,7 @@ def reserve(
             * max((rate.output for rate in (rates, high) if rate is not None), default=Decimal(10))
         ) / 1_000_000
         row.outcome_metadata = {
+            **(row.outcome_metadata or {}),
             "reserved_reference": rates.version if rates else None,
             "reserved_cost_usd": str(price_bound),
         }
@@ -146,6 +150,35 @@ def reserve(
     ):
         raise BudgetExhaustedError("Gemini durable resource cap reached")
     ctx = get_execution_context()
+    case_id = row.budget_case_id
+    case_usd = settings.gemini_budget_case_usd
+    case_token_cap_enabled = settings.gemini_dynamic_routing_enabled or bool(
+        settings.env_gemini_projects
+    )
+    if case_id is not None and (case_token_cap_enabled or case_usd is not None):
+        case_tokens, case_cost = db.execute(
+            select(
+                func.coalesce(
+                    func.sum(GeminiAttempt.accounted_input + GeminiAttempt.accounted_output), 0
+                ),
+                func.coalesce(func.sum(GeminiAttempt.accounted_cost_usd), 0),
+            ).where(
+                *live,
+                GeminiAttempt.kind == "GENERATE",
+                GeminiAttempt.budget_session_id == row.budget_session_id,
+                or_(
+                    GeminiAttempt.budget_case_id == case_id,
+                    GeminiAttempt.budget_case_id.is_(None)
+                    & (GeminiAttempt.budget_subject == case_id),
+                ),
+            )
+        ).one()
+        if case_token_cap_enabled and (
+            (case_tokens or 0) + input_bound + result_bound > settings.gemini_budget_case_tokens
+        ):
+            raise BudgetExhaustedError("Gemini Case token budget exhausted")
+        if case_usd is not None and (case_cost or Decimal(0)) + price_bound > case_usd:
+            raise BudgetExhaustedError("Gemini Case cost budget exhausted")
     task_budget = ctx.task_budget if ctx and row.budget_task_id else None
     if task_budget is not None:
         calls, spent_in, spent_out, spent_cost = db.execute(
@@ -228,6 +261,8 @@ def _activity(
         title_vi=title,
         metadata_json={
             "attempt_id": row.id,
+            "model_task": row.task,
+            "agent_id": row.agent_id,
             "model_name": row.model,
             "total_tokens": total,
             "failure_category": reason,

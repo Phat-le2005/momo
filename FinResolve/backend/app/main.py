@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 
 from app import __version__
 from app.api.health import router as health_router
@@ -25,12 +27,30 @@ from app.supervisor.worker import (
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
+    refresh = None
+    if settings.gemini_gateway_enabled and (
+        settings.env_gemini_projects or settings.gemini_gateway_discover_unmapped
+    ):
+        from app.ai_core.gemini_env_pool import sync_if_due
+
+        await run_in_threadpool(sync_if_due, settings)
+
+        async def refresh_catalog() -> None:
+            while True:
+                await asyncio.sleep(300)
+                await run_in_threadpool(sync_if_due, settings)
+
+        refresh = asyncio.create_task(refresh_catalog())
     if settings.enable_embedded_supervisor_worker and settings.app_env.strip().lower() != "test":
         start_embedded_supervisor_worker()
     try:
         yield
     finally:
         stop_embedded_supervisor_worker()
+        if refresh is not None:
+            refresh.cancel()
+            with suppress(asyncio.CancelledError):
+                await refresh
 
 
 def create_app() -> FastAPI:

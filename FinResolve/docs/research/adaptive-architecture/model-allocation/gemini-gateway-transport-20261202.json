@@ -1,0 +1,182 @@
+{
+  "measured_at_utc": "2026-12-02T02:36:36.916188+00:00",
+  "scope": "real_Google_Models_list_HTTP_and_PostgreSQL_admin_ledger",
+  "credential_slot": 11,
+  "pairs_requested": 8,
+  "failure": null,
+  "generation_calls": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "thinking_tokens": 0,
+  "generation_cost_usd": 0,
+  "metrics": {
+    "fresh": {
+      "completed": 8,
+      "p50_ms": 272.219482500077,
+      "p95_ms": 519.364782001503,
+      "requests_per_s_service_time": 3.3559109344749443,
+      "sql_read_statements": 208,
+      "cpu_ms": 371.1523899999998,
+      "sampled_peak_rss_mib": 122.7578125
+    },
+    "pooled": {
+      "completed": 8,
+      "p50_ms": 120.7925235012226,
+      "p95_ms": 291.1947910033632,
+      "requests_per_s_service_time": 6.784823577676054,
+      "sql_read_statements": 208,
+      "cpu_ms": 231.84097899999932,
+      "sampled_peak_rss_mib": 122.7578125
+    }
+  },
+  "trials": {
+    "fresh": [
+      {
+        "wall_ms": 519.364782001503,
+        "cpu_ms": 182.123233,
+        "sampled_peak_rss_mib": 120.5078125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      },
+      {
+        "wall_ms": 248.84337600087747,
+        "cpu_ms": 30.410025999999757,
+        "sampled_peak_rss_mib": 121.3828125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      },
+      {
+        "wall_ms": 255.57213999854866,
+        "cpu_ms": 26.235368000000037,
+        "sampled_peak_rss_mib": 122.0078125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      },
+      {
+        "wall_ms": 238.78470500130788,
+        "cpu_ms": 27.354370999999933,
+        "sampled_peak_rss_mib": 122.1328125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      },
+      {
+        "wall_ms": 261.2394220013812,
+        "cpu_ms": 24.708669999999877,
+        "sampled_peak_rss_mib": 122.7578125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      },
+      {
+        "wall_ms": 289.6751949992904,
+        "cpu_ms": 26.68029599999988,
+        "sampled_peak_rss_mib": 122.7578125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      },
+      {
+        "wall_ms": 287.1743290015729,
+        "cpu_ms": 24.88212100000009,
+        "sampled_peak_rss_mib": 122.7578125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      },
+      {
+        "wall_ms": 283.1995429987728,
+        "cpu_ms": 28.758305000000206,
+        "sampled_peak_rss_mib": 122.7578125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      }
+    ],
+    "pooled": [
+      {
+        "wall_ms": 291.1947910033632,
+        "cpu_ms": 79.75247999999979,
+        "sampled_peak_rss_mib": 121.1328125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      },
+      {
+        "wall_ms": 152.83624199946644,
+        "cpu_ms": 42.80113499999993,
+        "sampled_peak_rss_mib": 121.1328125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      },
+      {
+        "wall_ms": 156.58803500264185,
+        "cpu_ms": 18.984836000000005,
+        "sampled_peak_rss_mib": 122.0078125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      },
+      {
+        "wall_ms": 115.75788799746078,
+        "cpu_ms": 18.524332999999782,
+        "sampled_peak_rss_mib": 122.0078125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      },
+      {
+        "wall_ms": 120.48472800233867,
+        "cpu_ms": 16.198382000000233,
+        "sampled_peak_rss_mib": 122.7578125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      },
+      {
+        "wall_ms": 112.97450900019612,
+        "cpu_ms": 16.455048999999722,
+        "sampled_peak_rss_mib": 122.7578125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      },
+      {
+        "wall_ms": 108.16562800027896,
+        "cpu_ms": 18.057969000000007,
+        "sampled_peak_rss_mib": 122.7578125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      },
+      {
+        "wall_ms": 121.10031900010654,
+        "cpu_ms": 21.06679499999986,
+        "sampled_peak_rss_mib": 122.7578125,
+        "sql_read_statements": 26,
+        "sql_statements": 32,
+        "models_found": 47,
+        "status": 200
+      }
+    ]
+  }
+}

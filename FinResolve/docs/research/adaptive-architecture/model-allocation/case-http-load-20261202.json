@@ -1,0 +1,62 @@
+{
+  "source_mode": "MOCK",
+  "endpoint": "GET /api/v1/experience/case-workflow/{case_id}",
+  "requests_per_batch": 36,
+  "fixtures": 12,
+  "batches": [
+    {
+      "concurrency": 1,
+      "requests": 36,
+      "successes": 36,
+      "wall_seconds": 3.7567573999986053,
+      "requests_per_second": 9.582732172168841,
+      "p50_ms": 102.0675,
+      "p95_ms": 197.888
+    },
+    {
+      "concurrency": 4,
+      "requests": 36,
+      "successes": 36,
+      "wall_seconds": 2.4958498000050895,
+      "requests_per_second": 14.423944902424251,
+      "p50_ms": 251.063,
+      "p95_ms": 542.792
+    },
+    {
+      "concurrency": 8,
+      "requests": 36,
+      "successes": 36,
+      "wall_seconds": 1.9330488999985391,
+      "requests_per_second": 18.623429546985182,
+      "p50_ms": 391.5525,
+      "p95_ms": 605.521
+    },
+    {
+      "concurrency": 8,
+      "requests": 36,
+      "successes": 36,
+      "wall_seconds": 2.231851699994877,
+      "requests_per_second": 16.130103984992658,
+      "p50_ms": 468.98199999999997,
+      "p95_ms": 619.714
+    },
+    {
+      "concurrency": 4,
+      "requests": 36,
+      "successes": 36,
+      "wall_seconds": 1.9949319000006653,
+      "requests_per_second": 18.04572877900644,
+      "p50_ms": 209.5955,
+      "p95_ms": 346.566
+    },
+    {
+      "concurrency": 1,
+      "requests": 36,
+      "successes": 36,
+      "wall_seconds": 2.4410734999983106,
+      "requests_per_second": 14.747610016668862,
+      "p50_ms": 63.4615,
+      "p95_ms": 109.24
+    }
+  ]
+}

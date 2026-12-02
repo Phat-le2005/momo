@@ -286,12 +286,15 @@ class ModelAgentPlannerAdapter:
             record_llm_outcome=_record_llm_outcome,
             emit_activity=lambda *_a: None,
             release_llm_reservation=_release_reservation,
+            model_agent_id=definition.agent_id,
         )
         if parent is not None:
             exec_ctx = replace(
                 parent,
                 check_guard=_check_guard,
                 budget_subject=state.incident_id or parent.budget_subject or state.case_id,
+                budget_case_id=state.case_id or parent.budget_case_id,
+                model_agent_id=definition.agent_id,
                 task_budget=ModelTaskBudget(
                     state.agent_run_id,
                     budget.limits.max_llm_requests,
