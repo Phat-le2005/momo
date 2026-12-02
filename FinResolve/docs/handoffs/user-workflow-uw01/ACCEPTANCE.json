@@ -716,5 +716,141 @@
     "Hosted provider behavior is limited to offline fixtures. Production payment, public deployment and refund execution were outside acceptance."
   ],
   "upstream_core_blockers": [],
-  "merged_main": false
+  "merged_main": false,
+  "shared_intent_follow_up": {
+    "reviewed_candidate": "9a77b0f994cae799c55bf57992f3d8e582032c7b",
+    "finding": "The frontend's outer shared-scope guard suppressed the first dispatch for persisted ZaloPay Shared Sandbox INTENT.",
+    "base_red": {
+      "failed": 1,
+      "expected": true,
+      "actual": false
+    },
+    "backend_contract": {
+      "eligibility": {
+        "provider": "ZALOPAY_SANDBOX",
+        "credential_scope": "SHARED_SANDBOX",
+        "order_status": "PENDING_PAYMENT",
+        "payment_status": "INITIATED",
+        "hosted_create_state": "INTENT",
+        "backend_dispatches": 0
+      },
+      "frontend": "INTENT is public; the adapter initializes dispatches to zero, locks and rechecks at dispatch.",
+      "blocked_create_states": [
+        "IN_FLIGHT",
+        "UNKNOWN"
+      ],
+      "authority": "Existing Query-only demo and refund limits retained."
+    },
+    "verification": {
+      "frontend": {
+        "passed": 11,
+        "files": [
+          "user-workflow.test.mts",
+          "commerce-utils.test.mts"
+        ]
+      },
+      "backend": {
+        "passed": 38,
+        "database": "PostgreSQL",
+        "provider_transport": "HTTP mock",
+        "files": [
+          "test_user_workflow.py",
+          "test_commerce_acceptance.py",
+          "test_hosted_sandbox.py",
+          "test_zalopay_shared_sandbox.py"
+        ]
+      },
+      "browser": {
+        "journeys": {
+          "J02": {
+            "status": "PASS",
+            "order": "ORD-C5C4E281D9",
+            "payment": "PAY-1846A7BA97",
+            "orders": 1,
+            "postDispatches": 1,
+            "amount": 950000,
+            "voucherDiscount": 30000,
+            "sameOrderOnLookup": true
+          },
+          "J03": {
+            "status": "PASS",
+            "order": "ORD-86D3529365",
+            "payment": "PAY-418448895E",
+            "orders": 1,
+            "live": "LIVE_FINSHOP_01",
+            "cartUnchanged": true,
+            "staleQuoteRejected": true,
+            "oldTotal": 490000,
+            "newTotal": 485000
+          },
+          "J04": {
+            "status": "PASS",
+            "sourceUnknown": "ORD-AF171F3F64",
+            "sourceUnsynced": "ORD-7C9AE9705F",
+            "actualStates": 5,
+            "wrongOrderHadNoCheckout": true,
+            "hostedMockPolls": 2,
+            "hostedMockResumes": 1,
+            "sharedIntentResumes": 1,
+            "sharedInFlightBlocked": true,
+            "sharedUnknownBlocked": true
+          }
+        },
+        "provider_transport": "Browser HTTP fixtures",
+        "build": "MiniStore production build PASS"
+      },
+      "live_provider_calls": 0
+    },
+    "upstream_overlap": {
+      "fix/benchmark-v377-integrity": {
+        "head": "473db9bbc6997952f3fb5831ced28c6efaf9d842",
+        "merge_base": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+        "overlapping_paths": [],
+        "changed_contract_paths": []
+      },
+      "fix/finresolve-final-business-resolution": {
+        "head": "6233eba22a3322894474605fcfc8456943fa032f",
+        "merge_base": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+        "overlapping_paths": [],
+        "changed_contract_paths": []
+      },
+      "integration/caro-main-v1": {
+        "head": "b86b658e03a019e1f6a3fdce03a4fd13889081fc",
+        "merge_base": "b86b658e03a019e1f6a3fdce03a4fd13889081fc",
+        "overlapping_paths": [],
+        "changed_contract_paths": []
+      },
+      "integration/finresolve-final-release": {
+        "head": "490023b29ded824ea6b524d4bc01952844019f08",
+        "merge_base": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+        "overlapping_paths": [],
+        "changed_contract_paths": []
+      },
+      "integration/prompt21-team-testing": {
+        "head": "fe2f4b4c38e540292e305faa539bfba3fec0d910",
+        "merge_base": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+        "overlapping_paths": [],
+        "changed_contract_paths": []
+      },
+      "main": {
+        "head": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+        "merge_base": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+        "overlapping_paths": [],
+        "changed_contract_paths": []
+      },
+      "research/finresolve-final-benchmark-fast-track": {
+        "head": "b8d5fea2b188e44d280e63eba097b5ea25ef3bf4",
+        "merge_base": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+        "overlapping_paths": [],
+        "changed_contract_paths": []
+      },
+      "work/finresolve-reliability-evaluation": {
+        "head": "19278960a57876bc8f98d1720d706187d88698d8",
+        "merge_base": "19278960a57876bc8f98d1720d706187d88698d8",
+        "overlapping_paths": [],
+        "changed_contract_paths": []
+      }
+    },
+    "candidate_checks_url": "https://github.com/Phat-le2005/momo/actions?query=branch%3Afeat%2Fuser-workflow-completion-uw01"
+  }
 }

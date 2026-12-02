@@ -34,6 +34,31 @@ test("separate order, payment and refund transitions", () => {
   assert.equal(paymentAffordances({ status: "CONFIRMED" }, payment("REFUNDED")).canRequestRefund, false);
 });
 
+test("Shared ZaloPay can dispatch the initial intent but cannot retry a dispatched create", () => {
+  const intent = {
+    ...payment("INITIATED", "ZALOPAY_SANDBOX"),
+    credential_scope: "SHARED_SANDBOX",
+    hosted_create_state: "INTENT",
+  };
+  assert.equal(paymentAffordances(pending, intent).canResumeSameAttempt, true);
+  for (const dispatched of [
+    { ...intent, status: "UNKNOWN", hosted_create_state: "UNKNOWN" },
+    { ...intent, status: "UNKNOWN", hosted_create_state: "IN_FLIGHT" },
+    { ...intent, hosted_create_state: "IN_FLIGHT" },
+    { ...intent, status: "PENDING", hosted_create_state: "BOUND" },
+  ]) {
+    assert.equal(paymentAffordances(pending, dispatched).canResumeSameAttempt, false);
+  }
+  assert.equal(paymentAffordances(pending, { ...intent, status: "UNKNOWN" }).canResumeSameAttempt, false);
+  assert.equal(paymentAffordances(pending, { ...intent, reconciliation_required: true }).canResumeSameAttempt, false);
+  assert.equal(paymentAffordances({ ...pending, payment_status: "PENDING" }, intent).canResumeSameAttempt, false);
+  assert.equal(paymentAffordances({ status: "CANCELLED" }, intent).canResumeSameAttempt, false);
+  assert.equal(paymentAffordances(pending, { ...intent, provider: "STRIPE_SANDBOX" }).canResumeSameAttempt, false);
+  assert.equal(paymentAffordances({ status: "CONFIRMED" }, {
+    ...intent, status: "SUCCEEDED", hosted_create_state: "BOUND",
+  }).canRequestRefund, false);
+});
+
 test("recover the same Stripe create attempt, with conservative Shared Sandbox scope", () => {
   const stripe = { ...payment("UNKNOWN", "STRIPE_SANDBOX"), hosted_create_state: "UNKNOWN" };
   assert.ok(paymentAffordances(pending, stripe).canResumeSameAttempt);

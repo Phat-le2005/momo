@@ -26,9 +26,11 @@ export function paymentAffordances(
     creating || (order.status === "CANCELLED" && paid);
   const awaitingSync = !uncertain && pendingOrder && status === "SUCCEEDED";
   const payable = !uncertain && pendingOrder && (status === "INITIATED" || status === "PENDING");
-  const canResumeSameAttempt = pendingOrder && !shared && !conflicting && !paid &&
-    ((hosted && created === "INTENT" && !uncertain && status === "INITIATED") ||
-      (provider === "STRIPE_SANDBOX" && creating && (status === "INITIATED" || status === "PENDING" || status === "UNKNOWN")));
+  const canDispatchIntent = hosted && created === "INTENT" && status === "INITIATED" &&
+    !uncertain && (!shared || provider === "ZALOPAY_SANDBOX");
+  const canReplayStripe = provider === "STRIPE_SANDBOX" && !shared && creating &&
+    (status === "INITIATED" || status === "PENDING" || status === "UNKNOWN");
+  const canResumeSameAttempt = pendingOrder && !conflicting && !paid && (canDispatchIntent || canReplayStripe);
   return {
     uncertain,
     awaitingSync,

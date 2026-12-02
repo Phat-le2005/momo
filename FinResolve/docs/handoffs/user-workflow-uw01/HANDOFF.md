@@ -26,3 +26,10 @@ Lệnh chạy trong WSL, từ gốc worktree, dùng Playwright image cục bộ 
 MiniStore đạt 63 hồi quy PostgreSQL và 2 test checkout khi chạy lại trên bản cuối. Hai frontend đạt lint, typecheck, production build và lần lượt 10 test MiniStore, 51 test FinResolve. Runtime Acceptance mặc định chạy CARO-off. Bằng chứng CARO-on đến từ hai Compose project tại máy local. Runtime Acceptance trên SHA trước phát hiện tiêu đề Approvals không còn khớp bài test cũ. SHA triển khai giữ lại tiêu đề quen thuộc, Chromium kiểm tra lại tiêu đề và nút Refresh theo đúng scope.
 
 Lookup chưa thấy đơn sẽ giữ yêu cầu checkout ở trạng thái chưa xác định. Complaint và refund request dùng guard ở giao diện và đọc lại bản ghi nguồn. Phiên nghiệm thu dùng text và mã tham chiếu cho khiếu nại. Hosted provider dùng fixture và phạm vi này kết thúc trước giao dịch live, refund execution hoặc triển khai công khai.
+
+## Kiểm tra sau review — ZaloPay Shared Sandbox
+
+- Đã tái hiện `paymentAffordances()` trả sai `false` cho đơn `PENDING_PAYMENT` với payment `INITIATED + INTENT`. Trong `hosted.py`, `INTENT` được tạo với `dispatches=0`. Adapter khóa và kiểm tra lại số dispatch qua endpoint thuộc phiên khách.
+- UI cho phép dispatch lần đầu với đúng trạng thái và provider ZaloPay Shared. `IN_FLIGHT` và `UNKNOWN` tiếp tục ở chế độ đọc lại và đối soát. Stripe giữ đường retry hiện hữu. Phạm vi Query-only demo và quyền refund giữ nguyên.
+- **11 test frontend**, **38 test backend trên PostgreSQL** và **Chromium J02, J03, J04** đều qua. Browser gửi đúng một POST khi nhấn hai lần trong ca INTENT. Sau khi nhận IN_FLIGHT hoặc UNKNOWN, UI ẩn cả nút resume lẫn đường mở checkout. Hosted provider dùng HTTP fixture.
+- Đối chiếu main và bảy nhánh của nhóm không thấy đường dẫn trùng hay thay đổi contract checkout liên quan. Chi tiết SHA và receipt nằm trong [ACCEPTANCE.json](ACCEPTANCE.json). [Checks của nhánh](https://github.com/Phat-le2005/momo/actions?query=branch%3Afeat%2Fuser-workflow-completion-uw01)

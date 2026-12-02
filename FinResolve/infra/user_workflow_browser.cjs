@@ -367,8 +367,50 @@ async function paymentProof(page) {
   await page.getByText(/Đã thanh toán Sandbox/).waitFor();
   assert.equal(resumes, 1);
   assert.ok(polls >= 2);
+  const sharedHosted = "**/api/v1/store/orders/STUB-ZALOPAY-SHARED/hosted-payment";
+  let sharedCreateState = "INTENT";
+  let sharedResumes = 0;
+  const sharedResponse = () => ({
+    order_status: "PENDING_PAYMENT",
+    payment: {
+      provider: "ZALOPAY_SANDBOX",
+      credential_scope: "SHARED_SANDBOX",
+      hosted_create_state: sharedCreateState,
+      status: sharedCreateState === "INTENT" ? "INITIATED" : "UNKNOWN",
+      reconciliation_required: false,
+    },
+  });
+  await page.route(sharedHosted, route => route.fulfill({ status: 200, headers: cors, json: sharedResponse() }));
+  await page.route(sharedHosted + "/resume", route => {
+    assert.equal(route.request().method(), "POST");
+    assert.equal(sharedCreateState, "INTENT");
+    sharedResumes++;
+    sharedCreateState = "IN_FLIGHT";
+    return route.fulfill({ status: 200, headers: cors, json: sharedResponse() });
+  });
+  await page.goto(SHOP + "/payment/zalopay/return?order_id=STUB-ZALOPAY-SHARED");
+  const resumeShared = page.getByRole("button", { name: "Tiếp tục phiên hiện tại" });
+  await resumeShared.waitFor();
+  await resumeShared.evaluate(button => {
+    button.click();
+    button.click();
+  });
+  const unresolved = page.getByText("Thanh toán · Chưa xác định · cần đối soát", { exact: true });
+  await unresolved.waitFor();
+  assert.equal(await resumeShared.count(), 0);
+  assert.equal(await page.getByRole("link", { name: "Mở phiên thanh toán" }).count(), 0);
+  sharedCreateState = "UNKNOWN";
+  const unknownRead = page.waitForResponse(response =>
+    response.url().endsWith("/STUB-ZALOPAY-SHARED/hosted-payment") && response.request().method() === "GET");
+  await page.getByRole("button", { name: "Đọc lại thanh toán" }).click();
+  assert.equal((await (await unknownRead).json()).payment.hosted_create_state, "UNKNOWN");
+  await unresolved.waitFor();
+  assert.equal(await resumeShared.count(), 0);
+  assert.equal(await page.getByRole("link", { name: "Mở phiên thanh toán" }).count(), 0);
+  assert.equal(sharedResumes, 1);
   return { status: "PASS", sourceUnknown: unknown.order.id, sourceUnsynced: unsynced.order.id,
-    actualStates: fixtures.length, wrongOrderHadNoCheckout: true, hostedMockPolls: polls, hostedMockResumes: resumes };
+    actualStates: fixtures.length, wrongOrderHadNoCheckout: true, hostedMockPolls: polls, hostedMockResumes: resumes,
+    sharedIntentResumes: sharedResumes, sharedInFlightBlocked: true, sharedUnknownBlocked: true };
 }
 
 async function supportProof(page) {
