@@ -330,14 +330,16 @@ def _consumer_receipt(
         [ReadTaskSpec(task_id="delivery-receipt", tool_name=BATCH_TOOL, args=args)],
         source_system="COMMERCE_HTTP",
     )
+
+    def read(tool: str, values: dict[str, Any]) -> ToolResult:
+        return _read_batch(scope, connector, tool, values)
+
     scheduler = ReadTaskScheduler(
         session_id=scope.session_id,
         case_id=scope.case_id,
         source_system="COMMERCE_HTTP",
         source_binding_id=scope.source_binding_id,
-        tool_executor_factory=lambda: lambda tool, values: _read_batch(
-            scope, connector, tool, values
-        ),
+        tool_executor_factory=lambda: read,
         shared_admission=SharedReadAdmission(
             get_engine(),
             scope,
