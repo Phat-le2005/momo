@@ -20,12 +20,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="vi" className={beVietnamPro.variable}>
       <body className="min-h-screen font-sans">
-        <a
-          href="#main"
-          className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-blue-600 focus:shadow"
-        >
-          Bỏ qua điều hướng
-        </a>
         <AppShell>{children}</AppShell>
       </body>
     </html>

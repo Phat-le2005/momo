@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   type CartDTO,
   type CustomerIdentityDTO,
@@ -10,10 +10,20 @@ import {
   type LiveSessionDTO,
   commerceFetch,
   ensureCustomerBootstrap,
+  getStoredCustomerToken,
+  mutationOutcomeUnknown,
+  subscribeCustomerSession,
 } from "@/lib/commerce-api";
 import { formatCountdown, formatDiscountBadge, formatVnd } from "@/lib/commerce-utils";
 
+import { validQuantity } from "@/lib/user-workflow";
+
 export default function LiveShoppingPage() {
+  const token = useSyncExternalStore(subscribeCustomerSession, getStoredCustomerToken, () => null);
+  return <LiveShopping key={token ?? "guest"} />;
+}
+
+function LiveShopping() {
   const router = useRouter();
   const [live, setLive] = useState<LiveSessionDTO | null>(null);
   const [customer, setCustomer] = useState<CustomerIdentityDTO | null>(null);
@@ -23,6 +33,8 @@ export default function LiveShoppingPage() {
   const [quickQty, setQuickQty] = useState(1);
   const [commentText, setCommentText] = useState("");
   const [busy, setBusy] = useState(false);
+  const addLock = useRef(false);
+  const commentLock = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -31,11 +43,12 @@ export default function LiveShoppingPage() {
     return () => clearInterval(t);
   }, []);
 
-  async function refreshLive() {
+  async function refreshLive(customerToken: string) {
     const [liveData, cartData] = await Promise.all([
-      commerceFetch<LiveSessionDTO>("/api/v1/store/live"),
-      commerceFetch<CartDTO>("/api/v1/store/cart"),
+      commerceFetch<LiveSessionDTO>("/api/v1/store/live", { customerToken }),
+      commerceFetch<CartDTO>("/api/v1/store/cart", { customerToken }),
     ]);
+    if (getStoredCustomerToken() !== customerToken) return;
     setLive(liveData);
     setCart(cartData);
   }
@@ -47,7 +60,7 @@ export default function LiveShoppingPage() {
         const { activeCustomer } = await ensureCustomerBootstrap();
         if (!mounted) return;
         setCustomer(activeCustomer);
-        await refreshLive();
+        await refreshLive(activeCustomer.session_token);
       } catch (err) {
         if (mounted) setNotice(err instanceof Error ? err.message : "Không tải được phiên LIVE");
       }
@@ -59,80 +72,84 @@ export default function LiveShoppingPage() {
   }, []);
 
   async function handleAddCart(item: LiveProductItemDTO) {
-    if (!live) return;
-    try {
-      const updated = await commerceFetch<CartDTO>("/api/v1/store/cart/items", {
-        method: "POST",
-        body: JSON.stringify({
-          variant_id: item.variant_id,
-          quantity: 1,
-          live_session_id: live.id,
-        }),
-      });
-      setCart(updated);
-      setNotice(`Đã thêm ${item.product_title} vào giỏ!`);
-      setTimeout(() => setNotice(null), 2200);
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Lỗi thêm giỏ hàng");
-    }
-  }
-
-  async function handleInstantLiveCheckout() {
-    if (!live || !quickBuyProduct || !customer) return;
+    const customerToken = customer?.session_token;
+    if (!live || !customerToken || getStoredCustomerToken() !== customerToken ||
+      addLock.current || item.available_qty <= 0) return;
+    addLock.current = true;
     setBusy(true);
     try {
-      const res = await commerceFetch<{
-        order: { id: string; order_code: string; total_vnd: number; merchant_id: string };
-        payment: { provider_ref: string; amount_vnd: number };
-      }>("/api/v1/store/checkout", {
-        method: "POST",
-        headers: { "X-Idempotency-Key": `LIVE-BUY-${Date.now()}-${quickBuyProduct.variant_id}` },
-        body: JSON.stringify({
-          recipient_name: customer.display_name,
-          recipient_phone: customer.phone || "0901234567",
-          shipping_address: customer.default_address || "TP. Hồ Chí Minh",
-          payment_method: "LOCAL_MOCK",
-          direct_items: [
-            {
-              variant_id: quickBuyProduct.variant_id,
-              quantity: quickQty,
-              live_session_id: live.id,
-            },
-          ],
-        }),
+      const updated = await commerceFetch<CartDTO>("/api/v1/store/cart/items", {
+        method: "POST", customerToken,
+        body: JSON.stringify({ variant_id: item.variant_id, quantity: 1, live_session_id: live.id }),
       });
-      setQuickBuyProduct(null);
-      setNotice(`Đã tạo đơn ${res.order.order_code}! Chuyển sang xác nhận thanh toán MOCK...`);
-      router.push(`/checkout?order_id=${encodeURIComponent(res.order.id)}`);
+      if (getStoredCustomerToken() !== customerToken) return;
+      setCart(updated);
+      setNotice("Đã thêm " + item.product_title + " vào giỏ.");
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Không thể đặt hàng nhanh");
+      if (getStoredCustomerToken() !== customerToken) return;
+      setNotice(mutationOutcomeUnknown(err) ? "Chưa xác định kết quả. Hãy kiểm tra giỏ trước khi thêm lại."
+        : err instanceof Error ? err.message : "Không thể thêm vào giỏ.");
+      if (mutationOutcomeUnknown(err)) {
+        try {
+          await refreshLive(customerToken);
+        } catch {
+          setCart(null);
+        }
+      }
     } finally {
+      addLock.current = false;
       setBusy(false);
     }
   }
 
+  function handleInstantLiveCheckout() {
+    if (!live || !quickBuyProduct || !customer || busy ||
+      !validQuantity(quickQty, quickBuyProduct.available_qty)) return;
+    const params = new URLSearchParams({
+      variant_id: quickBuyProduct.variant_id, qty: String(quickQty), live_session_id: live.id,
+    });
+    router.push("/checkout?" + params.toString());
+  }
+
   async function handleSendComment(e: React.FormEvent) {
     e.preventDefault();
-    if (!live || !commentText.trim()) return;
+    const customerToken = customer?.session_token;
+    if (!live || !customerToken || getStoredCustomerToken() !== customerToken ||
+      !commentText.trim() || commentLock.current) return;
+    commentLock.current = true;
+    let saved = false;
     try {
-      await commerceFetch(`/api/v1/store/live/${live.id}/comments`, {
-        method: "POST",
-        body: JSON.stringify({ message: commentText.trim() }),
+      await commerceFetch("/api/v1/store/live/" + encodeURIComponent(live.id) + "/comments", {
+        method: "POST", customerToken, body: JSON.stringify({ message: commentText.trim() }),
       });
+      saved = true;
+      if (getStoredCustomerToken() !== customerToken) return;
       setCommentText("");
-      await refreshLive();
+      await refreshLive(customerToken);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Không gửi được bình luận");
+      if (getStoredCustomerToken() !== customerToken) return;
+      setNotice(saved ? "Đã gửi bình luận. Chưa tải lại được phiên LIVE."
+        : mutationOutcomeUnknown(err) ? "Chưa xác định kết quả gửi bình luận. Kiểm tra trước khi gửi lại."
+        : err instanceof Error ? err.message : "Không gửi được bình luận.");
+    } finally {
+      commentLock.current = false;
     }
   }
 
   const cartCount = cart ? cart.items.reduce((s, i) => s + i.quantity, 0) : 0;
 
   return (
-    <div className="min-h-screen bg-[#0b0c10] text-white">
-      <div className="mx-auto flex min-h-screen max-w-6xl flex-col items-center justify-center gap-6 px-3 py-4 lg:flex-row lg:items-stretch">
+    <main className="fs-live-room min-h-screen bg-[#11121a] text-white">
+      <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight">FinShop LIVE</h1>
+          <p className="mt-1 text-sm text-slate-300">Phiên mua sắm mô phỏng</p>
+        </div>
+        <Link href="/" className="rounded-lg border border-slate-600 px-3 py-2 text-sm font-semibold">Về cửa hàng</Link>
+      </header>
+      <div className="mx-auto flex max-w-6xl flex-col items-center justify-center gap-5 px-3 pb-5 lg:flex-row lg:items-start">
         {/* 9:16 Vertical Immersive Live Stage */}
-        <div className="relative flex aspect-[9/16] w-full max-w-[420px] flex-col justify-between overflow-hidden rounded-3xl border border-white/15 bg-[#161823] p-4 shadow-2xl">
+        <div className="relative flex aspect-[9/15] w-full max-w-[420px] flex-col justify-between overflow-hidden rounded-2xl border border-white/15 bg-[#161823] p-4 shadow-2xl">
           {/* Top Bar */}
           <div className="z-10 flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 rounded-full bg-black/55 px-3 py-1.5 backdrop-blur">
@@ -142,8 +159,7 @@ export default function LiveShoppingPage() {
                   {live?.merchant_name || "FinShop Official"}
                 </p>
                 <p className="text-[10px] text-slate-300">
-                  {live?.active_participants_count ?? 0} tài khoản test ·{" "}
-                  {live?.session_orders_count ?? 0} đơn trong phiên
+                  {live ? <>{live.active_participants_count} tài khoản test · {live.session_orders_count} đơn trong phiên</> : "Đang đọc phiên"}
                 </p>
               </div>
             </div>
@@ -152,14 +168,9 @@ export default function LiveShoppingPage() {
                 href="/cart"
                 className="rounded-full bg-black/55 px-3 py-1.5 text-xs font-bold backdrop-blur"
               >
-                🛒 {cartCount}
+                Giỏ {cart ? cartCount : "—"}
               </Link>
-              <Link
-                href="/"
-                className="rounded-full bg-black/55 px-3 py-1.5 text-xs font-semibold text-slate-200 backdrop-blur"
-              >
-                ✕
-              </Link>
+
             </div>
           </div>
 
@@ -331,7 +342,7 @@ export default function LiveShoppingPage() {
                         <div className="flex flex-col gap-1">
                           <button
                             type="button"
-                            disabled={item.available_qty <= 0}
+                            disabled={busy || item.available_qty <= 0}
                             onClick={() => {
                               setSheetOpen(false);
                               setQuickBuyProduct(item);
@@ -343,7 +354,7 @@ export default function LiveShoppingPage() {
                           </button>
                           <button
                             type="button"
-                            disabled={item.available_qty <= 0}
+                            disabled={busy || item.available_qty <= 0}
                             onClick={() => void handleAddCart(item)}
                             className="rounded-lg border border-slate-300 px-3 py-1 text-[11px] font-semibold"
                           >
@@ -415,11 +426,11 @@ export default function LiveShoppingPage() {
                 </div>
                 <button
                   type="button"
-                  disabled={busy}
-                  onClick={() => void handleInstantLiveCheckout()}
+                  disabled={busy || !validQuantity(quickQty, quickBuyProduct.available_qty)}
+                  onClick={handleInstantLiveCheckout}
                   className="mt-4 w-full rounded-xl bg-[#fe2c55] py-3 text-sm font-extrabold text-white hover:bg-[#e02047] disabled:bg-slate-300"
                 >
-                  {busy ? "Đang giữ hàng & tạo đơn..." : "Đặt hàng ngay (LOCAL_MOCK)"}
+                  Xem giá và tiếp tục
                 </button>
               </div>
             </div>
@@ -457,7 +468,7 @@ export default function LiveShoppingPage() {
                   </div>
                   <button
                     type="button"
-                    disabled={item.available_qty <= 0}
+                    disabled={busy || item.available_qty <= 0}
                     onClick={() => {
                       setQuickBuyProduct(item);
                       setQuickQty(1);
@@ -479,6 +490,6 @@ export default function LiveShoppingPage() {
           </div>
         </aside>
       </div>
-    </div>
+    </main>
   );
 }

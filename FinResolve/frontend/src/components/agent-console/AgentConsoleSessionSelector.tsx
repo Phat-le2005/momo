@@ -17,9 +17,11 @@ export function AgentConsoleSessionSelector({ source, onChange, empty }: {
       </select>
     </label>
     <p>{empty
-      ? "Phiên này chưa có lượt chạy. Mở Mission Control, chạy một thử thách rồi quay lại Console trong cùng tab. "
-      : "Chọn phiên đã chạy tình huống. Mỗi tab hoặc trình duyệt có thể có phiên riêng. "}
-      <a href="/demo">Mở Mission Control</a>
+      ? "Chưa có lượt chạy trong nguồn này. Mở đúng không gian, chạy một tình huống rồi quay lại trong cùng tab. "
+      : "Nhật ký được đọc từ phiên tương ứng với nguồn đã chọn. "}
+      {source === "guardian"
+        ? <a href="/experience/guardian">Mở Guardian</a>
+        : <a href="/demo">Mở Mission Control</a>}
     </p>
   </section>;
 }

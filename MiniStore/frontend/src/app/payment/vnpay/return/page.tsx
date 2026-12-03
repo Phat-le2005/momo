@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { StoreShell } from "@/components/StoreShell";
 import {
   type CustomerIdentityDTO,
@@ -10,6 +10,8 @@ import {
   type PaymentDTO,
   commerceFetch,
   ensureCustomerBootstrap,
+  getStoredCustomerToken,
+  subscribeCustomerSession,
 } from "@/lib/commerce-api";
 import {
   formatVnd,
@@ -17,6 +19,8 @@ import {
   paymentStatusLabelVi,
   reconciliationLabelVi,
 } from "@/lib/commerce-utils";
+
+import { paymentAffordances } from "@/lib/user-workflow";
 
 interface ReturnVerifyResponse {
   return_signature_valid: boolean;
@@ -35,25 +39,29 @@ function VnpayReturnContent({ queryString }: { queryString: string }) {
   );
   const [loading, setLoading] = useState(!missingParams);
   const [pollExpired, setPollExpired] = useState(false);
+  const [refresh, setRefresh] = useState(0);
   const orderId = result?.order.id;
   const paymentStatus = result?.payment.status;
   const orderStatus = result?.order.status;
   const awaitingPaymentEvidence = paymentStatus === "PENDING" || paymentStatus === "INITIATED";
-  const awaitingOrderSync = paymentStatus === "SUCCEEDED" && orderStatus === "PENDING_PAYMENT";
+  const view = result ? paymentAffordances(result.order, result.payment) : null;
+  const awaitingOrderSync = !!view?.awaitingSync;
   const shouldPoll = (awaitingPaymentEvidence && orderStatus !== "CANCELLED") || awaitingOrderSync;
 
   useEffect(() => {
     if (!queryString) return;
     let mounted = true;
+    const controller = new AbortController();
     async function verifyReturn() {
       try {
-        const { activeCustomer } = await ensureCustomerBootstrap();
+        const { activeCustomer } = await ensureCustomerBootstrap({ existingOnly: true });
         if (!mounted) return;
         setCustomer(activeCustomer);
         const data = await commerceFetch<ReturnVerifyResponse>(
           `/api/v1/store/payments/vnpay/return-verify?${queryString}`,
+          { customerToken: activeCustomer.session_token, signal: controller.signal },
         );
-        if (mounted) setResult(data);
+        if (mounted && getStoredCustomerToken() === activeCustomer.session_token) setResult(data);
       } catch (err) {
         if (mounted) {
           setError(
@@ -69,12 +77,14 @@ function VnpayReturnContent({ queryString }: { queryString: string }) {
     void verifyReturn();
     return () => {
       mounted = false;
+      controller.abort();
     };
-  }, [queryString]);
+  }, [queryString, refresh]);
 
   // Poll persisted state sequentially and stop after a bounded wait.
   useEffect(() => {
-    if (!orderId || !shouldPoll) return;
+    if (!orderId || !shouldPoll || !customer) return;
+    const token = customer.session_token;
     const controller = new AbortController();
     const expiresAt = Date.now() + 90_000;
     let timer: ReturnType<typeof setTimeout>;
@@ -87,10 +97,10 @@ function VnpayReturnContent({ queryString }: { queryString: string }) {
       try {
         const detail = await commerceFetch<{ order: OrderDTO }>(
           `/api/v1/store/orders/${encodeURIComponent(orderId)}`,
-          { signal: controller.signal },
+          { signal: controller.signal, customerToken: token },
         );
         const payment = detail.order.payment;
-        if (payment && !controller.signal.aborted) {
+        if (payment && !controller.signal.aborted && getStoredCustomerToken() === token) {
           setResult((prev) =>
             prev?.order.id === orderId
               ? { ...prev, order: detail.order, payment }
@@ -112,19 +122,28 @@ function VnpayReturnContent({ queryString }: { queryString: string }) {
       clearTimeout(timer);
       clearTimeout(stop);
     };
-  }, [orderId, queryString, shouldPoll]);
+  }, [customer, orderId, queryString, shouldPoll]);
 
   return (
     <StoreShell customerName={customer?.display_name}>
       <div className="mx-auto max-w-2xl space-y-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
+        <div className="fs-card fs-payment-card">
           <span className="rounded-full bg-blue-50 px-3 py-1 text-[11px] font-bold text-blue-800">
             VNPAY SANDBOX — KẾT QUẢ CHUYỂN HƯỚNG (RETURN URL)
           </span>
-          <h1 className="mt-3 text-lg font-extrabold text-slate-900">
+          <h1 className="fs-heading mt-3">
             Trạng thái xác minh thanh toán
           </h1>
 
+          {queryString && <button type="button" disabled={loading}
+            onClick={() => {
+              setLoading(true);
+              setError(null);
+              setPollExpired(false);
+              setRefresh((value) => value + 1);
+            }} className="mt-3 text-sm text-blue-700 underline">
+            Đọc lại kết quả
+          </button>}
           {loading ? (
             <div className="mt-4 h-28 animate-pulse rounded-xl bg-slate-100" />
           ) : error ? (
@@ -158,7 +177,8 @@ function VnpayReturnContent({ queryString }: { queryString: string }) {
                 <div>
                   <p className="text-slate-500">Trạng thái thanh toán (Authoritative)</p>
                   <p className="font-bold text-slate-900">
-                    {paymentStatusLabelVi(result.payment.status)}
+                    {view?.uncertain ? "Chưa xác định · cần đối soát"
+                      : paymentStatusLabelVi(result.payment.status, result.payment.provider, result.payment.credential_scope)}
                   </p>
                 </div>
                 <div>
@@ -217,7 +237,8 @@ function VnpayReturnContent({ queryString }: { queryString: string }) {
 
 function VnpayReturnRoute() {
   const queryString = useSearchParams().toString();
-  return <VnpayReturnContent key={queryString} queryString={queryString} />;
+  const token = useSyncExternalStore(subscribeCustomerSession, getStoredCustomerToken, () => null);
+  return <VnpayReturnContent key={JSON.stringify([queryString, token])} queryString={queryString} />;
 }
 
 export default function VnpayReturnPage() {

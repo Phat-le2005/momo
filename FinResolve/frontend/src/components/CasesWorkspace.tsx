@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { MockBadge } from "@/components/MockBadge";
 import { PolicyDecisionTrace, selectPolicyTrace } from "@/components/PolicyDecisionTrace";
 import { Panel, StatusPill, Timestamp, primaryButton, secondaryButton } from "@/components/StatusPill";
@@ -25,7 +26,24 @@ import { useDemoSession } from "@/lib/useDemoSession";
 const KINDS = ["CLAIM", "OBSERVED_FACT", "HYPOTHESIS", "UNKNOWN"];
 
 export function CasesWorkspace() {
-  const { session, loading, error: sessionError, reload } = useDemoSession();
+  return <Suspense fallback={<p role="status">Đang tải hồ sơ…</p>}><CasesRoute /></Suspense>;
+}
+
+function CasesRoute() {
+  const params = useSearchParams();
+  const linkedCase = params.get("case") ?? params.get("caseId");
+  const state = useDemoSession({ existingOnly: linkedCase !== null });
+  const { session } = state;
+  return <ScopedCasesWorkspace key={JSON.stringify([session?.session_id, session?.token, session?.world_epoch])}
+    state={state} linkedCase={linkedCase} incidentId={params.get("incident")} />;
+}
+
+function ScopedCasesWorkspace({ state, linkedCase, incidentId }: {
+  state: ReturnType<typeof useDemoSession>; linkedCase: string | null; incidentId: string | null;
+}) {
+  const { session, loading, error: sessionError, reload } = state;
+  const readOnly = session?.workspace_role === "READ_ONLY_PREVIEW";
+  const mutationLock = useRef(false);
   const activeSessionIdRef = useRef<string | null>(null);
   const [allCases, setAllCases] = useState<CaseRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -35,41 +53,48 @@ export function CasesWorkspace() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<Investigation | null>(null);
   const [busy, setBusy] = useState(false);
-  const [approvalAcknowledged, setApprovalAcknowledged] = useState(false);
+  const [approvalAcknowledged, setApprovalAcknowledged] = useState<string | null>(null);
+  const [listReady, setListReady] = useState(false);
+  const [unknownActions, setUnknownActions] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const sessionId = session?.session_id ?? null;
 
-  const loadCases = useCallback(async () => {
+  const loadCases = useCallback(async (signal?: AbortSignal) => {
     if (!session || !sessionId) return;
     const reqSessionId = sessionId;
-    const list = await apiRequest<CaseRecord[]>("/api/v1/cases", { session });
-    if (activeSessionIdRef.current !== reqSessionId) return;
-    setAllCases(list);
-    const searchParams = new URLSearchParams(window.location.search);
-    const urlCase = searchParams.get("case") ?? searchParams.get("caseId");
-    if (urlCase && !list.some((c) => c.id === urlCase)) {
-      // Prompt 15.5 P0: NEVER silently switch to another case when an explicit case ID is missing!
-      selectedIdRef.current = null;
-      setSelectedId(null);
-      setError(
-        `Không tìm thấy hồ sơ "${urlCase}" trong phiên làm việc hiện tại. Vui lòng quay lại Quản lý sự cố để chọn đúng hồ sơ.`,
-      );
-      return;
+    const opts = { session, signal };
+    const current = () => !signal?.aborted && activeSessionIdRef.current === reqSessionId;
+    const params = new URLSearchParams(window.location.search);
+    const requested = params.get("case") ?? params.get("caseId");
+    let list = await apiRequest<CaseRecord[]>("/api/v1/cases", opts);
+    if (!current()) return;
+    setListReady(true);
+    if (requested !== null && !list.some((record) => record.id === requested)) {
+      try {
+        const exact = await apiRequest<CaseRecord>("/api/v1/cases/" + encodeURIComponent(requested), opts);
+        if (!current()) return;
+        if (exact.id !== requested) throw new Error("Hồ sơ trả về không khớp yêu cầu.");
+        list = [exact, ...list];
+      } catch (err) {
+        if (!current()) return;
+        selectedIdRef.current = null;
+        setSelectedId(null);
+        setDetail(null);
+        setEvents([]);
+        setAllCases(list);
+        setError(err instanceof ApiError && [401, 403, 404].includes(err.status)
+          ? "Không tìm thấy hồ sơ yêu cầu trong phiên này."
+          : "Chưa đọc được hồ sơ yêu cầu. Tải lại để kiểm tra.");
+        return;
+      }
     }
-    const nextId = resolveSelectedCaseId(
-      selectedIdRef.current,
-      urlCase,
-      list.map((c) => c.id),
-    );
+    if (!current()) return;
+    setAllCases(list);
+    const nextId = resolveSelectedCaseId(selectedIdRef.current, requested, list.map((record) => record.id));
     selectedIdRef.current = nextId;
     setSelectedId(nextId);
-    if (nextId) {
-      window.history.replaceState(null, "", `/cases?case=${encodeURIComponent(nextId)}`);
-    } else if (urlCase) {
-      window.history.replaceState(null, "", "/cases");
-    }
   }, [session, sessionId]);
 
   const loadDetail = useCallback(
@@ -99,38 +124,18 @@ export function CasesWorkspace() {
     [session, sessionId],
   );
 
-  // Fetch cases for the active session; ignore any stale response from prior sessions
   useEffect(() => {
     activeSessionIdRef.current = sessionId;
-    if (!session || !sessionId) return;
-    let active = true;
-    const reqSessionId = sessionId;
-    void apiRequest<CaseRecord[]>("/api/v1/cases", { session })
-      .then((list) => {
-        if (!active || activeSessionIdRef.current !== reqSessionId) return;
-        setAllCases(list);
-        const searchParams = new URLSearchParams(window.location.search);
-    const urlCase = searchParams.get("case") ?? searchParams.get("caseId");
-        const nextId = resolveSelectedCaseId(
-          selectedIdRef.current,
-          urlCase,
-          list.map((c) => c.id),
-        );
-        selectedIdRef.current = nextId;
-        setSelectedId(nextId);
-        if (!nextId) {
-          setDetail(null);
-          setEvents([]);
-          if (urlCase) window.history.replaceState(null, "", "/cases");
-        }
-      })
-      .catch((e: unknown) => {
-        if (active && activeSessionIdRef.current === reqSessionId) setError(readableError(e));
-      });
+    selectedIdRef.current = null;
+    const controller = new AbortController();
+    void loadCases(controller.signal).catch((err: unknown) => {
+      if (!controller.signal.aborted) setError(readableError(err));
+    });
     return () => {
-      active = false;
+      controller.abort();
+      activeSessionIdRef.current = null;
     };
-  }, [session, sessionId]);
+  }, [linkedCase, loadCases, sessionId]);
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
@@ -141,13 +146,12 @@ export function CasesWorkspace() {
       try {
         await loadDetail(selectedId);
       } catch (e) {
-        if (!active || activeSessionIdRef.current !== reqSessionId) return;
-        if (e instanceof ApiError && e.status === 404) {
+        if (!active || activeSessionIdRef.current !== reqSessionId || selectedIdRef.current !== selectedId) return;
+        if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
           selectedIdRef.current = null;
           setSelectedId(null);
           setDetail(null);
           setEvents([]);
-          window.history.replaceState(null, "", "/cases");
         }
         setError(readableError(e));
       }
@@ -214,7 +218,7 @@ export function CasesWorkspace() {
     setEvents([]);
     setJobId(null);
     setJob(null);
-    setApprovalAcknowledged(false);
+    setApprovalAcknowledged(null);
     setError(null);
     setNotice(null);
     window.history.replaceState(null, "", "/cases");
@@ -227,7 +231,7 @@ export function CasesWorkspace() {
     setEvents([]);
     setJobId(null);
     setJob(null);
-    setApprovalAcknowledged(false);
+    setApprovalAcknowledged(null);
     setSelectedId(id);
     setError(null);
     setNotice(null);
@@ -235,7 +239,7 @@ export function CasesWorkspace() {
   }
 
   async function investigate() {
-    if (!session || !selectedId || busy || jobId) return;
+    if (!session || !selectedId || readOnly || busy || jobId) return;
     const reqSessionId = session.session_id;
     setBusy(true);
     setError(null);
@@ -259,8 +263,19 @@ export function CasesWorkspace() {
     }
   }
 
+  async function refreshAction(caseId: string, acknowledged: boolean) {
+    const reads = await Promise.allSettled([loadDetail(caseId), loadCases()]);
+    if (activeSessionIdRef.current === sessionId && reads.some((read) => read.status === "rejected")) {
+      setError(acknowledged
+        ? "Máy chủ đã nhận thao tác. Chưa tải lại được trạng thái hồ sơ."
+        : "Chưa tải lại được kết quả. Mở lại hồ sơ để kiểm tra trước khi thao tác tiếp.");
+    }
+  }
+
   async function approve(proposal: CaseProposal) {
-    if (!session || !selectedId || busy || !approvalAcknowledged) return;
+    if (!session || !selectedId || readOnly || busy || mutationLock.current ||
+      unknownActions.includes(proposal.id) || approvalAcknowledged !== proposal.id) return;
+    mutationLock.current = true;
     const reqSessionId = session.session_id;
     setBusy(true);
     setError(null);
@@ -275,17 +290,26 @@ export function CasesWorkspace() {
       );
       if (activeSessionIdRef.current !== reqSessionId) return;
       setNotice(`Phê duyệt thử nghiệm: ${response.approval_mode}. Không phải quyền Manager thật.`);
-      await Promise.all([loadDetail(selectedId), loadCases()]);
-      if (activeSessionIdRef.current === reqSessionId) setApprovalAcknowledged(false);
+      await refreshAction(selectedId, true);
+      if (activeSessionIdRef.current === reqSessionId) setApprovalAcknowledged(null);
     } catch (e) {
-      if (activeSessionIdRef.current === reqSessionId) setError(readableError(e));
+      if (activeSessionIdRef.current === reqSessionId) {
+        if (!(e instanceof ApiError) || e.status >= 500) {
+          setUnknownActions((actions) => [...actions, proposal.id]);
+          setNotice("Chưa xác định kết quả. Đang đọc lại hồ sơ từ nguồn.");
+          await refreshAction(selectedId, false);
+        } else {
+          setError(readableError(e));
+        }
+      }
     } finally {
+      mutationLock.current = false;
       setBusy(false);
     }
   }
 
   async function execute(proposal: CaseProposal) {
-    if (!session || !selectedId || busy) return;
+    if (!session || !selectedId || readOnly || busy || mutationLock.current || unknownActions.includes(proposal.id)) return;
     if (
       !window.confirm(
         `Thực thi ${proposal.action_type} trong dữ liệu MOCK? Backend sẽ kiểm tra Policy, Approval và Verifier. Chỉ tiếp tục khi bạn đồng ý.`,
@@ -293,6 +317,7 @@ export function CasesWorkspace() {
     ) {
       return;
     }
+    mutationLock.current = true;
     const reqSessionId = session.session_id;
     setBusy(true);
     setError(null);
@@ -310,16 +335,26 @@ export function CasesWorkspace() {
       setNotice(
         `Trạng thái Case: ${result.case_state || "UNKNOWN"}; Verification: ${result.verification?.verdict || "CHƯA CÓ"}.`,
       );
-      await Promise.all([loadDetail(selectedId), loadCases()]);
+      await refreshAction(selectedId, true);
     } catch (e) {
-      if (activeSessionIdRef.current === reqSessionId) setError(readableError(e));
+      if (activeSessionIdRef.current === reqSessionId) {
+        if (!(e instanceof ApiError) || e.status >= 500) {
+          setUnknownActions((actions) => [...actions, proposal.id]);
+          setNotice("Chưa xác định kết quả. Đang đọc lại hồ sơ từ nguồn.");
+          await refreshAction(selectedId, false);
+        } else {
+          setError(readableError(e));
+        }
+      }
     } finally {
+      mutationLock.current = false;
       setBusy(false);
     }
   }
 
   async function recover(proposal: CaseProposal) {
-    if (!session || !selectedId || busy) return;
+    if (!session || !selectedId || readOnly || busy || mutationLock.current || unknownActions.includes(proposal.id)) return;
+    mutationLock.current = true;
     const reqSessionId = session.session_id;
     setBusy(true);
     setError(null);
@@ -335,10 +370,19 @@ export function CasesWorkspace() {
       setNotice(
         `Read-back: ${result.verification?.verdict || "UNKNOWN"}; Case: ${result.case_state || "UNKNOWN"}.`,
       );
-      await Promise.all([loadDetail(selectedId), loadCases()]);
+      await refreshAction(selectedId, true);
     } catch (e) {
-      if (activeSessionIdRef.current === reqSessionId) setError(readableError(e));
+      if (activeSessionIdRef.current === reqSessionId) {
+        if (!(e instanceof ApiError) || e.status >= 500) {
+          setUnknownActions((actions) => [...actions, proposal.id]);
+          setNotice("Chưa xác định kết quả. Đang đọc lại hồ sơ từ nguồn.");
+          await refreshAction(selectedId, false);
+        } else {
+          setError(readableError(e));
+        }
+      }
     } finally {
+      mutationLock.current = false;
       setBusy(false);
     }
   }
@@ -383,8 +427,11 @@ export function CasesWorkspace() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-5">
+      {incidentId && linkedCase && <Link className="fr-link text-sm" href={"/experience/incidents/" + encodeURIComponent(incidentId) + "?tab=investigation"}>
+        ← Quay lại hồ sơ sự cố
+      </Link>}
+      <div className="fr-page-header flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="mb-2">
             <MockBadge compact />
@@ -421,8 +468,8 @@ export function CasesWorkspace() {
       {sessionError && (
         <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
           {sessionError}{" "}
-          <button onClick={() => void handleNewSession()} className="ml-2 underline">
-            Thử lại với phiên mới
+          <button onClick={() => void reload()} className="ml-2 underline">
+            Đọc lại phiên hiện tại
           </button>
         </p>
       )}
@@ -437,14 +484,14 @@ export function CasesWorkspace() {
         </p>
       )}
       <div className="grid gap-5 lg:grid-cols-[310px_minmax(0,1fr)]">
-        <aside className="space-y-3">
+        <aside className="fr-panel fr-panel-pad min-w-0 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold">Case của phiên ({allCases.length})</h2>
+            <h2 className="font-semibold">Case của phiên{listReady ? " (" + allCases.length + ")" : ""}</h2>
             <Link href="/demo" className="text-xs text-indigo-700 underline">
               Tạo mới
             </Link>
           </div>
-          {allCases.length === 0 && (
+          {listReady && allCases.length === 0 && !error && (
             <div className="rounded-xl border border-dashed border-slate-300 p-5 text-sm text-slate-500">
               Chưa có Case.{" "}
               <Link href="/demo" className="text-indigo-700 underline">
@@ -488,7 +535,7 @@ export function CasesWorkspace() {
               <p className="text-sm text-slate-600">Truy vấn dữ liệu và lịch sử điều tra…</p>
             </Panel>
           )}
-          {detail && detail.id === selectedId && aiMode && (
+          {detail && detail.id === selectedId && (!linkedCase || detail.id === linkedCase) && aiMode && (
             <>
               <Panel title="Trạng thái và quyết định">
                 <div className="flex flex-wrap items-center gap-2">
@@ -578,6 +625,7 @@ export function CasesWorkspace() {
                     type="button"
                     onClick={() => void investigate()}
                     disabled={
+                      readOnly ||
                       busy || !!jobId || !["NEW", "WAITING_EVIDENCE", "ESCALATED"].includes(detail.state)
                     }
                   >
@@ -654,13 +702,13 @@ export function CasesWorkspace() {
                       <pre className="mt-3 overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-xs">
                         {JSON.stringify(p.params_json, null, 2)}
                       </pre>
-                      {p.status === "PROPOSED" && detail.state === "WAITING_APPROVAL" && (
+                      {!readOnly && p.status === "PROPOSED" && detail.state === "WAITING_APPROVAL" && (
                         <div className="mt-3 space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
                           <label className="flex cursor-pointer items-start gap-2">
                             <input
                               type="checkbox"
-                              checked={approvalAcknowledged}
-                              onChange={(e) => setApprovalAcknowledged(e.target.checked)}
+                              checked={approvalAcknowledged === p.id}
+                              onChange={(e) => setApprovalAcknowledged(e.target.checked ? p.id : null)}
                             />{" "}
                             <span>
                               Tôi hiểu đây là <strong>SIMULATED_DEMO_APPROVAL (MOCK)</strong>, không
@@ -670,18 +718,18 @@ export function CasesWorkspace() {
                           <button
                             className={primaryButton}
                             type="button"
-                            disabled={busy || !approvalAcknowledged}
+                            disabled={busy || approvalAcknowledged !== p.id || unknownActions.includes(p.id)}
                             onClick={() => void approve(p)}
                           >
                             Phê duyệt thử nghiệm (MOCK)
                           </button>
                         </div>
                       )}
-                      {p.status === "APPROVED" && (
+                      {!readOnly && p.status === "APPROVED" && (
                         <button
                           className={`${primaryButton} mt-3`}
                           type="button"
-                          disabled={busy}
+                          disabled={busy || unknownActions.includes(p.id)}
                           onClick={() => void execute(p)}
                         >
                           Thực thi qua Policy & Verifier
@@ -691,7 +739,7 @@ export function CasesWorkspace() {
                         <button
                           className={`${secondaryButton} mt-3`}
                           type="button"
-                          disabled={busy}
+                          disabled={busy || readOnly || unknownActions.includes(p.id)}
                           onClick={() => void recover(p)}
                         >
                           Kiểm tra lại sau commit

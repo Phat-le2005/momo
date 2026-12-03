@@ -115,6 +115,7 @@ export interface CartLineDTO {
 
 export interface CartDTO {
   cart_id: string;
+  cart_fingerprint?: string | null;
   items: CartLineDTO[];
   subtotal_vnd: number;
   discount_vnd: number;
@@ -365,14 +366,16 @@ export function getStoredCustomerToken(): string | null {
 }
 
 export function setStoredCustomerToken(token: string): void {
-  if (typeof window !== "undefined") {
+  if (typeof window !== "undefined" && getStoredCustomerToken() !== token) {
     window.localStorage.setItem(CUSTOMER_TOKEN_STORAGE_KEY, token);
+    window.dispatchEvent(new Event("finshop:customer-session"));
   }
 }
 
 export function clearStoredCustomerToken(): void {
-  if (typeof window !== "undefined") {
+  if (typeof window !== "undefined" && getStoredCustomerToken()) {
     window.localStorage.removeItem(CUSTOMER_TOKEN_STORAGE_KEY);
+    window.dispatchEvent(new Event("finshop:customer-session"));
   }
 }
 
@@ -382,89 +385,149 @@ export function getStoredMerchantToken(): string | null {
 }
 
 export function setStoredMerchantToken(token: string): void {
-  if (typeof window !== "undefined") {
+  if (typeof window !== "undefined" && getStoredMerchantToken() !== token) {
     window.localStorage.setItem(MERCHANT_TOKEN_STORAGE_KEY, token);
+    window.dispatchEvent(new Event("finshop:merchant-session"));
   }
 }
 
 export function clearStoredMerchantToken(): void {
-  if (typeof window !== "undefined") {
+  if (typeof window !== "undefined" && getStoredMerchantToken()) {
     window.localStorage.removeItem(MERCHANT_TOKEN_STORAGE_KEY);
+    window.dispatchEvent(new Event("finshop:merchant-session"));
   }
 }
 
-export async function commerceFetch<T>(
-  path: string,
-  options: RequestInit & { customerToken?: string | null; merchantToken?: string | null } = {},
-): Promise<T> {
-  const headers = new Headers(options.headers);
-  if (options.body && !headers.has("Content-Type")) {
+function subscribeSession(key: string, name: string, listener: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === key || event.key === null) listener();
+  };
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(name, listener);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(name, listener);
+  };
+}
+
+export const subscribeCustomerSession = (listener: () => void) =>
+  subscribeSession(CUSTOMER_TOKEN_STORAGE_KEY, "finshop:customer-session", listener);
+export const subscribeMerchantSession = (listener: () => void) =>
+  subscribeSession(MERCHANT_TOKEN_STORAGE_KEY, "finshop:merchant-session", listener);
+
+export class CommerceApiError extends Error {
+  readonly status: number | null;
+  readonly code: string | null;
+
+  constructor(message: string, status: number | null, code: string | null) {
+    super(message);
+    this.name = "CommerceApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export function mutationOutcomeUnknown(error: unknown): boolean {
+  return !(error instanceof CommerceApiError) || error.status === null ||
+    error.status === 408 || error.status >= 500;
+}
+
+export function customerSessionRequired(): CommerceApiError {
+  return new CommerceApiError(
+    "Hãy mở bằng phiên mua hàng ban đầu. Bạn có thể quản lý phiên trong Hồ sơ.",
+    401,
+    "CUSTOMER_SESSION_REQUIRED",
+  );
+}
+
+type CommerceOptions = RequestInit & { customerToken?: string | null; merchantToken?: string | null };
+
+export async function commerceFetch<T>(path: string, options: CommerceOptions = {}): Promise<T> {
+  const { customerToken, merchantToken, ...init } = options;
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const cTok =
-    options.customerToken !== undefined ? options.customerToken : getStoredCustomerToken();
-  if (cTok && !headers.has("X-Customer-Token")) {
-    headers.set("X-Customer-Token", cTok);
-  }
-  const mTok =
-    options.merchantToken !== undefined ? options.merchantToken : getStoredMerchantToken();
-  if (mTok && !headers.has("X-Merchant-Token")) {
-    headers.set("X-Merchant-Token", mTok);
+  const merchantRoute = path.startsWith("/api/v1/merchant/");
+  const customer = customerToken === undefined && !merchantRoute ? getStoredCustomerToken() : customerToken;
+  const merchant = merchantToken === undefined && merchantRoute ? getStoredMerchantToken() : merchantToken;
+  if (customer && !headers.has("X-Customer-Token")) headers.set("X-Customer-Token", customer);
+  if (merchant && !headers.has("X-Merchant-Token")) headers.set("X-Merchant-Token", merchant);
+
+  const deadline = AbortSignal.timeout(15_000);
+  const signal = init.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+  let response: Response;
+  try {
+    response = await fetch(COMMERCE_API_BASE + path, {
+      ...init,
+      headers,
+      signal,
+      credentials: "include",
+      cache: "no-store",
+    });
+  } catch {
+    if (init.signal?.aborted) throw new CommerceApiError("Yêu cầu đã dừng.", null, "ABORTED");
+    if (deadline.aborted) throw new CommerceApiError("Hết thời gian chờ. Hãy kiểm tra lại trạng thái.", null, "TIMEOUT");
+    throw new CommerceApiError("Không kết nối được. Hãy kiểm tra mạng và thử đọc lại.", null, "NETWORK_ERROR");
   }
 
-  const res = await fetch(`${COMMERCE_API_BASE}${path}`, {
-    ...options,
-    headers,
-    credentials: "include",
-    cache: "no-store",
-  });
-
-  if (!res.ok) {
-    let msg = `Lỗi HTTP ${res.status}`;
+  if (!response.ok) {
+    const status = response.status;
+    let message = status >= 500 ? "Dịch vụ tạm thời không phản hồi. Hãy thử đọc lại." : "Lỗi HTTP " + status;
+    let code: string | null = null;
     try {
-      const errBody = (await res.json()) as { error?: { message?: string }; detail?: string };
-      msg = errBody.error?.message || errBody.detail || msg;
+      const body = (await response.json()) as { error?: { code?: unknown; message?: unknown } };
+      if (typeof body.error?.code === "string" && /^[A-Z_0-9]{1,80}$/.test(body.error.code)) {
+        code = body.error.code;
+      }
+      if (status < 500 && typeof body.error?.message === "string") {
+        message = body.error.message.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 260);
+      }
     } catch {
-      // ignore json parse error
+      // A proxy or interrupted response may not include an error envelope.
     }
-    throw new Error(msg);
+    throw new CommerceApiError(message, status, code);
   }
-  return (await res.json()) as T;
+  if (response.status === 204) return undefined as T;
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new CommerceApiError("Phản hồi chưa đầy đủ. Hãy kiểm tra lại trạng thái.", null, "RESPONSE_LOST");
+  }
 }
 
-/** Load public storefront bootstrap and ensure an isolated guest customer session exists. */
-export async function ensureCustomerBootstrap(): Promise<{
-  bootstrap: StoreBootstrapDTO;
-  activeCustomer: CustomerIdentityDTO;
-}> {
-  const bootstrap = await commerceFetch<StoreBootstrapDTO>("/api/v1/store/bootstrap", {
-    customerToken: null,
-  });
+type CustomerBootstrap = { bootstrap: StoreBootstrapDTO; activeCustomer: CustomerIdentityDTO };
+let bootstrapFlight: { token: string | null; promise: Promise<CustomerBootstrap> } | undefined;
 
-  const existingTok = getStoredCustomerToken();
-  if (existingTok) {
-    try {
-      const me = await commerceFetch<CustomerIdentityDTO>("/api/v1/store/customers/me", {
-        customerToken: existingTok,
+export function ensureCustomerBootstrap({ existingOnly = false } = {}): Promise<CustomerBootstrap> {
+  const token = getStoredCustomerToken();
+  if (!token && existingOnly) return Promise.reject(customerSessionRequired());
+  if (bootstrapFlight?.token === token) return bootstrapFlight.promise;
+  async function load(): Promise<CustomerBootstrap> {
+    const bootstrap = await commerceFetch<StoreBootstrapDTO>("/api/v1/store/bootstrap", { customerToken: null });
+    if (getStoredCustomerToken() !== token) throw customerSessionRequired();
+    if (token) {
+      const activeCustomer = await commerceFetch<CustomerIdentityDTO>("/api/v1/store/customers/me", {
+        customerToken: token,
       });
-      return { bootstrap, activeCustomer: me };
-    } catch {
-      clearStoredCustomerToken();
+      if (getStoredCustomerToken() !== token) throw customerSessionRequired();
+      return { bootstrap, activeCustomer };
     }
-  }
 
-  // Provision a fresh isolated guest customer session for this browser only
-  const guest = await commerceFetch<CustomerIdentityDTO>("/api/v1/store/customers/guest", {
-    method: "POST",
-    customerToken: null,
-    body: JSON.stringify({
-      display_name: "Khách FinShop",
-      phone: "0901234567",
-      default_address: "123 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh",
-    }),
+    const activeCustomer = await commerceFetch<CustomerIdentityDTO>("/api/v1/store/customers/guest", {
+      method: "POST",
+      customerToken: null,
+      body: JSON.stringify({ display_name: "Khách FinShop" }),
+    });
+    if (getStoredCustomerToken() !== token) throw customerSessionRequired();
+    setStoredCustomerToken(activeCustomer.session_token);
+    return { bootstrap, activeCustomer };
+  }
+  const promise = load().finally(() => {
+    if (bootstrapFlight?.promise === promise) bootstrapFlight = undefined;
   });
-  setStoredCustomerToken(guest.session_token);
-  return { bootstrap, activeCustomer: guest };
+  bootstrapFlight = { token, promise };
+  return promise;
 }
 
 export async function loginMerchant(
@@ -480,17 +543,20 @@ export async function loginMerchant(
   return res;
 }
 
-export async function logoutMerchant(): Promise<void> {
+export async function logoutMerchant(): Promise<boolean> {
   const tok = getStoredMerchantToken();
+  let confirmed = false;
   if (tok) {
     try {
       await commerceFetch("/api/v1/merchant/auth/logout", {
         method: "POST",
         merchantToken: tok,
       });
+      confirmed = true;
     } catch {
-      // ignore if already expired
+      // Local sign-out can finish even when server revocation is unconfirmed.
     }
   }
-  clearStoredMerchantToken();
+  if (getStoredMerchantToken() === tok) clearStoredMerchantToken();
+  return confirmed;
 }

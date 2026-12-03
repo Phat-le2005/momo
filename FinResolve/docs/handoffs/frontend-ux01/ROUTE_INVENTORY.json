@@ -1,0 +1,2178 @@
+{
+  "base": "e4679590c10e0604c480add1c035c7cd1ffe9ffb",
+  "note": "Route patterns verified from exact Git tree, not runtime. Fill concrete fixture URL, scope, screenshot/receipt and outcome. Preserve dynamic/query contracts; restricted views can be tested for denial, do not fake data. Hosted provider pattern covers Stripe and ZaloPay separately.",
+  "route_count": {
+    "FinResolve": 25,
+    "MiniStore": 10
+  },
+  "routes": [
+    {
+      "app": "FinResolve",
+      "pattern": "/",
+      "mode": "public",
+      "job": "Landing",
+      "source_file": "FinResolve/frontend/src/app/page.tsx",
+      "concrete_urls": [
+        "/"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Your business never sleeps. Neither does FinResolve."
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Your business never sleeps. Neither does FinResolve."
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Doanh nghiệp không ngừng vận hành."
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Doanh nghiệp không ngừng vận hành."
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/landing-1440.png",
+        "baseline/landing-390.png",
+        "candidate/landing-1440.png",
+        "candidate/landing-390.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/experience",
+      "mode": "operate",
+      "job": "Overview",
+      "source_file": "FinResolve/frontend/src/app/experience/page.tsx",
+      "concrete_urls": [
+        "/experience"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Tổng quan điều hành"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Tổng quan điều hành"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            1280,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Tổng quan điều hành"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Tổng quan điều hành"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Tổng quan điều hành"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            1280,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Tổng quan điều hành"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/overview-1440.png",
+        "baseline/overview-390.png",
+        "baseline/overview-1280.png",
+        "candidate/overview-1440.png",
+        "candidate/overview-390.png",
+        "candidate/overview-1280.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/experience/approvals",
+      "mode": "operate",
+      "job": "Work inbox / approvals",
+      "source_file": "FinResolve/frontend/src/app/experience/approvals/page.tsx",
+      "concrete_urls": [
+        "/experience/approvals"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Rủi ro & Phê duyệt"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Rủi ro & Phê duyệt"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            1280,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Rủi ro & Phê duyệt"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Việc cần xử lý"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Việc cần xử lý"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            1280,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Việc cần xử lý"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/work-1440.png",
+        "baseline/work-390.png",
+        "baseline/work-1280.png",
+        "candidate/work-1440.png",
+        "candidate/work-390.png",
+        "candidate/work-1280.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/experience/business",
+      "mode": "operate",
+      "job": "Business tabs",
+      "source_file": "FinResolve/frontend/src/app/experience/business/page.tsx",
+      "concrete_urls": [
+        "/experience/business?tab=orders"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Quản lý kinh doanh"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Giao dịch & đối soát"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/business-1440.png",
+        "candidate/business-1440.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/experience/business/caro",
+      "mode": "operate",
+      "job": "CARO work, health, settlement",
+      "source_file": "FinResolve/frontend/src/app/experience/business/caro/page.tsx",
+      "concrete_urls": [
+        "/experience/business/caro"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Quản lý kinh doanh",
+            "Công việc và đối soát"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Quản lý kinh doanh",
+            "Công việc và đối soát"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Công việc và đối soát"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Công việc và đối soát"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/caro-1440.png",
+        "baseline/caro-390.png",
+        "candidate/caro-1440.png",
+        "candidate/caro-390.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/experience/business/orders/[orderId]",
+      "mode": "operate",
+      "job": "Exact order detail",
+      "source_file": "FinResolve/frontend/src/app/experience/business/orders/[orderId]/page.tsx",
+      "concrete_urls": [
+        "/experience/business/orders/ORD-EB156EA21E"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Quản lý kinh doanh",
+            "ORD-EB156EA21E"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "ORD-EB156EA21E"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/business-order-1440.png",
+        "candidate/business-order-1440.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/experience/guardian",
+      "mode": "operate",
+      "job": "Guardian and Focus",
+      "source_file": "FinResolve/frontend/src/app/experience/guardian/page.tsx",
+      "concrete_urls": [
+        "/experience/guardian"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "AI Guardian"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "AI Guardian"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/guardian-1440.png",
+        "candidate/guardian-1440.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/experience/incidents",
+      "mode": "operate",
+      "job": "Incidents",
+      "source_file": "FinResolve/frontend/src/app/experience/incidents/page.tsx",
+      "concrete_urls": [
+        "/experience/incidents"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Quản lý sự cố"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Quản lý sự cố"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Sự cố"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Sự cố"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/incidents-1440.png",
+        "baseline/incidents-390.png",
+        "candidate/incidents-1440.png",
+        "candidate/incidents-390.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/experience/incidents/[incidentId]",
+      "mode": "operate",
+      "job": "Incident dossier",
+      "source_file": "FinResolve/frontend/src/app/experience/incidents/[incidentId]/page.tsx",
+      "concrete_urls": [
+        "/experience/incidents/ANOM-3591E3411B"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Chi tiết sự cố"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Chi tiết sự cố"
+          ],
+          "overflow_px": 38
+        },
+        {
+          "viewport": [
+            1280,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Chi tiết sự cố"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Chưa xác định kết quả giao dịch từ cổng thanh toán"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Chưa xác định kết quả giao dịch từ cổng thanh toán"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            1280,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Chưa xác định kết quả giao dịch từ cổng thanh toán"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/incident-1440.png",
+        "baseline/incident-390.png",
+        "baseline/incident-1280.png",
+        "candidate/incident-1440.png",
+        "candidate/incident-390.png",
+        "candidate/incident-1280.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/experience/monitoring",
+      "mode": "operate",
+      "job": "Monitoring",
+      "source_file": "FinResolve/frontend/src/app/experience/monitoring/page.tsx",
+      "concrete_urls": [
+        "/experience/monitoring"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Giám sát vận hành"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Giám sát vận hành"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Giám sát"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Giám sát"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/monitoring-1440.png",
+        "baseline/monitoring-390.png",
+        "candidate/monitoring-1440.png",
+        "candidate/monitoring-390.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/experience/reports",
+      "mode": "operate",
+      "job": "Reports",
+      "source_file": "FinResolve/frontend/src/app/experience/reports/page.tsx",
+      "concrete_urls": [
+        "/experience/reports"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Báo cáo hiệu quả"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Báo cáo hiệu quả"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Báo cáo"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Báo cáo"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/reports-1440.png",
+        "baseline/reports-390.png",
+        "candidate/reports-1440.png",
+        "candidate/reports-390.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/experience/sandbox",
+      "mode": "demo",
+      "job": "Sandbox / six-step entry",
+      "source_file": "FinResolve/frontend/src/app/experience/sandbox/page.tsx",
+      "concrete_urls": [
+        "/experience/sandbox"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Phòng thử nghiệm",
+            "Phòng thử nghiệm AI tương tác tự do theo đối tượng"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Phòng thử nghiệm",
+            "Phòng thử nghiệm AI tương tác tự do theo đối tượng"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Phòng thử nghiệm AI tương tác tự do theo đối tượng"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Phòng thử nghiệm AI tương tác tự do theo đối tượng"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/sandbox-1440.png",
+        "baseline/sandbox-390.png",
+        "candidate/sandbox-1440.png",
+        "candidate/sandbox-390.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/cases",
+      "mode": "technical",
+      "job": "Case Center",
+      "source_file": "FinResolve/frontend/src/app/cases/page.tsx",
+      "concrete_urls": [
+        "/cases"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Case Center"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Case Center"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/cases-1440.png",
+        "candidate/cases-1440.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/demo",
+      "mode": "technical",
+      "job": "Mission Control",
+      "source_file": "FinResolve/frontend/src/app/demo/page.tsx",
+      "concrete_urls": [
+        "/demo"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Trung tâm Điều hành & Giám sát Agent Tự hành"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Trung tâm Điều hành & Giám sát Agent Tự hành"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/mission-control-1440.png",
+        "candidate/mission-control-1440.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/live",
+      "mode": "technical",
+      "job": "Taskforce",
+      "source_file": "FinResolve/frontend/src/app/live/page.tsx",
+      "concrete_urls": [
+        "/live"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Mega Live & Incident Taskforce"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Mega Live & Incident Taskforce"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/taskforce-1440.png",
+        "candidate/taskforce-1440.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/risks",
+      "mode": "technical",
+      "job": "Risk Center",
+      "source_file": "FinResolve/frontend/src/app/risks/page.tsx",
+      "concrete_urls": [
+        "/risks"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Risk Center"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Risk Center"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/risks-1440.png",
+        "candidate/risks-1440.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/judge",
+      "mode": "technical",
+      "job": "Judge Lab",
+      "source_file": "FinResolve/frontend/src/app/judge/page.tsx",
+      "concrete_urls": [
+        "/judge"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/judge-1440.png",
+        "candidate/judge-1440.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/agent-console",
+      "mode": "technical",
+      "job": "Agent Console",
+      "source_file": "FinResolve/frontend/src/app/agent-console/page.tsx",
+      "concrete_urls": [
+        "/agent-console?source=guardian"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Không gian quan sát Agent."
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Không gian quan sát Agent."
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            1280,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Không gian quan sát Agent."
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Không gian quan sát Agent."
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Không gian quan sát Agent."
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            1280,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Không gian quan sát Agent."
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/agent-console-1440.png",
+        "baseline/agent-console-390.png",
+        "baseline/agent-console-1280.png",
+        "candidate/agent-console-1440.png",
+        "candidate/agent-console-390.png",
+        "candidate/agent-console-1280.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/admin/gemini-gateway",
+      "mode": "admin",
+      "job": "Gemini administration",
+      "source_file": "FinResolve/frontend/src/app/admin/gemini-gateway/page.tsx",
+      "concrete_urls": [
+        "/admin/gemini-gateway"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Gemini Gateway"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Gemini Gateway"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/admin-1440.png",
+        "candidate/admin-1440.png"
+      ],
+      "limitations": [
+        "Login screen and 401 without token on actual API. Authorized interactions exercised by the existing HTTP fixture in Runtime Acceptance."
+      ]
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/shared-sandbox",
+      "mode": "public",
+      "job": "Shared sandbox proof",
+      "source_file": "FinResolve/frontend/src/app/shared-sandbox/page.tsx",
+      "concrete_urls": [
+        "/shared-sandbox"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 404,
+          "heading": [
+            "Không tìm thấy trang"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 404,
+          "heading": [
+            "Không tìm thấy trang"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "ACCESS_GATE_VERIFIED",
+      "evidence": [
+        "baseline/shared-sandbox-1440.png",
+        "candidate/shared-sandbox-1440.png"
+      ],
+      "limitations": [
+        "404 is the existing boundary without the optional reader configuration. No live provider credential loaded."
+      ]
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/policies",
+      "mode": "public",
+      "job": "Policy library",
+      "source_file": "FinResolve/frontend/src/app/policies/page.tsx",
+      "concrete_urls": [
+        "/policies"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Chính sách & tri thức"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Chính sách & tri thức"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/policies-1440.png",
+        "candidate/policies-1440.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/policies/[policyId]/[version]",
+      "mode": "public",
+      "job": "Versioned policy",
+      "source_file": "FinResolve/frontend/src/app/policies/[policyId]/[version]/page.tsx",
+      "concrete_urls": [
+        "/policies/MOMO-AUTH-CAPTURE/research-2026-11-29"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Phân biệt authorized và captured"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Phân biệt authorized và captured"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/policy-1440.png",
+        "candidate/policy-1440.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/policies/sources",
+      "mode": "public",
+      "job": "Policy sources",
+      "source_file": "FinResolve/frontend/src/app/policies/sources/page.tsx",
+      "concrete_urls": [
+        "/policies/sources"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Danh mục nguồn"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Danh mục nguồn"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/sources-1440.png",
+        "candidate/sources-1440.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/policies/sources/[sourceId]",
+      "mode": "public",
+      "job": "Source detail",
+      "source_file": "FinResolve/frontend/src/app/policies/sources/[sourceId]/page.tsx",
+      "concrete_urls": [
+        "/policies/sources/C01"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Shopify return rules"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Shopify return rules"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/source-1440.png",
+        "candidate/source-1440.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "FinResolve",
+      "pattern": "/policies/playground",
+      "mode": "public",
+      "job": "Policy playground",
+      "source_file": "FinResolve/frontend/src/app/policies/playground/page.tsx",
+      "concrete_urls": [
+        "/policies/playground"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Mô phỏng tra cứu chính sách"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Mô phỏng tra cứu chính sách"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/playground-1440.png",
+        "candidate/playground-1440.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "MiniStore",
+      "pattern": "/",
+      "mode": "customer",
+      "job": "Storefront",
+      "source_file": "MiniStore/frontend/src/app/page.tsx",
+      "concrete_urls": [
+        "/"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Siêu Hội Săn Deal FinShop LIVE — Flash Sale Giờ Vàng"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Siêu Hội Săn Deal FinShop LIVE — Flash Sale Giờ Vàng"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Cửa hàng FinShop"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Cửa hàng FinShop"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/shop-1440.png",
+        "baseline/shop-390.png",
+        "candidate/shop-1440.png",
+        "candidate/shop-390.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "MiniStore",
+      "pattern": "/live",
+      "mode": "customer",
+      "job": "LIVE shopping",
+      "source_file": "MiniStore/frontend/src/app/live/page.tsx",
+      "concrete_urls": [
+        "/live"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "FinShop LIVE"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "FinShop LIVE"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/live-1440.png",
+        "baseline/live-390.png",
+        "candidate/live-1440.png",
+        "candidate/live-390.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "MiniStore",
+      "pattern": "/products/[id]",
+      "mode": "customer",
+      "job": "Product",
+      "source_file": "MiniStore/frontend/src/app/products/[id]/page.tsx",
+      "concrete_urls": [
+        "/products/PROD-FASH-01"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Áo khoác gió chống nắng UV 50+ siêu nhẹ FinShop"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Áo khoác gió chống nắng UV 50+ siêu nhẹ FinShop"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Áo khoác gió chống nắng UV 50+ siêu nhẹ FinShop"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Áo khoác gió chống nắng UV 50+ siêu nhẹ FinShop"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/product-1440.png",
+        "baseline/product-390.png",
+        "candidate/product-1440.png",
+        "candidate/product-390.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "MiniStore",
+      "pattern": "/cart",
+      "mode": "customer",
+      "job": "Cart",
+      "source_file": "MiniStore/frontend/src/app/cart/page.tsx",
+      "concrete_urls": [
+        "/cart"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Giỏ hàng của bạn"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Giỏ hàng của bạn"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            360,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Giỏ hàng của bạn"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Giỏ hàng của bạn"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Giỏ hàng của bạn"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            360,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Giỏ hàng của bạn"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/cart-1440.png",
+        "baseline/cart-390.png",
+        "baseline/cart-360.png",
+        "candidate/cart-1440.png",
+        "candidate/cart-390.png",
+        "candidate/cart-360.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "MiniStore",
+      "pattern": "/checkout",
+      "mode": "customer",
+      "job": "Checkout",
+      "source_file": "MiniStore/frontend/src/app/checkout/page.tsx",
+      "concrete_urls": [
+        "/checkout"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Thanh toán đơn hàng"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Thanh toán đơn hàng"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            1280,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Thanh toán đơn hàng"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            360,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Thanh toán đơn hàng"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Thanh toán đơn hàng"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Thanh toán đơn hàng"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            1280,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Thanh toán đơn hàng"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            360,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Thanh toán đơn hàng"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/checkout-1440.png",
+        "baseline/checkout-390.png",
+        "baseline/checkout-1280.png",
+        "baseline/checkout-360.png",
+        "candidate/checkout-1440.png",
+        "candidate/checkout-390.png",
+        "candidate/checkout-1280.png",
+        "candidate/checkout-360.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "MiniStore",
+      "pattern": "/orders",
+      "mode": "customer",
+      "job": "Orders and support",
+      "source_file": "MiniStore/frontend/src/app/orders/page.tsx",
+      "concrete_urls": [
+        "/orders?order_id=ORD-EB156EA21E"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Lịch sử đơn hàng"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Lịch sử đơn hàng"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            360,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Lịch sử đơn hàng"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Lịch sử đơn hàng"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Lịch sử đơn hàng"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            360,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Lịch sử đơn hàng"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/orders-1440.png",
+        "baseline/orders-390.png",
+        "baseline/orders-360.png",
+        "candidate/orders-1440.png",
+        "candidate/orders-390.png",
+        "candidate/orders-360.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "MiniStore",
+      "pattern": "/profile",
+      "mode": "customer",
+      "job": "Profile",
+      "source_file": "MiniStore/frontend/src/app/profile/page.tsx",
+      "concrete_urls": [
+        "/profile"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Khách demo UX01"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Khách demo UX01"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Khách demo UX01"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Khách demo UX01"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/profile-1440.png",
+        "baseline/profile-390.png",
+        "candidate/profile-1440.png",
+        "candidate/profile-390.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "MiniStore",
+      "pattern": "/payment/[provider]/return",
+      "mode": "customer",
+      "job": "Hosted provider return",
+      "source_file": "MiniStore/frontend/src/app/payment/[provider]/return/page.tsx",
+      "concrete_urls": [
+        "/payment/stripe/return?order_id=UX01-HOSTED",
+        "/payment/zalopay/return?order_id=UX01-HOSTED"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Trạng thái thanh toán Sandbox"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Trạng thái thanh toán Sandbox"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Trạng thái thanh toán Sandbox"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Trạng thái thanh toán Sandbox"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Trạng thái thanh toán Sandbox"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Trạng thái thanh toán Sandbox"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/provider-return-1440.png",
+        "baseline/provider-return-390.png",
+        "baseline/stripe-return-1440.png",
+        "candidate/provider-return-1440.png",
+        "candidate/provider-return-390.png",
+        "candidate/stripe-return-1440.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "MiniStore",
+      "pattern": "/payment/vnpay/return",
+      "mode": "customer",
+      "job": "VNPAY return",
+      "source_file": "MiniStore/frontend/src/app/payment/vnpay/return/page.tsx",
+      "concrete_urls": [
+        "/payment/vnpay/return?order_id=ORD-EB156EA21E"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Trạng thái xác minh thanh toán"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Trạng thái xác minh thanh toán"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/vnpay-return-1440.png",
+        "candidate/vnpay-return-1440.png"
+      ],
+      "limitations": []
+    },
+    {
+      "app": "MiniStore",
+      "pattern": "/merchant",
+      "mode": "merchant",
+      "job": "Merchant Center",
+      "source_file": "MiniStore/frontend/src/app/merchant/page.tsx",
+      "concrete_urls": [
+        "/merchant"
+      ],
+      "baseline_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "FinShop LIVE — Kênh Người Bán (Merchant Center)"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "FinShop LIVE — Kênh Người Bán (Merchant Center)"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            1280,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "FinShop LIVE — Kênh Người Bán (Merchant Center)"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "candidate_audit": [
+        {
+          "viewport": [
+            1440,
+            900
+          ],
+          "http": 200,
+          "heading": [
+            "Tổng quan"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            390,
+            844
+          ],
+          "http": 200,
+          "heading": [
+            "Tổng quan"
+          ],
+          "overflow_px": 0
+        },
+        {
+          "viewport": [
+            1280,
+            800
+          ],
+          "http": 200,
+          "heading": [
+            "Tổng quan"
+          ],
+          "overflow_px": 0
+        }
+      ],
+      "status": "PASS",
+      "evidence": [
+        "baseline/merchant-1440.png",
+        "baseline/merchant-390.png",
+        "baseline/merchant-1280.png",
+        "candidate/merchant-1440.png",
+        "candidate/merchant-390.png",
+        "candidate/merchant-1280.png"
+      ],
+      "limitations": []
+    }
+  ]
+}

@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { StoreShell } from "@/components/StoreShell";
 import {
   type CartDTO,
+  CommerceApiError,
   type CustomerIdentityDTO,
   type OrderDTO,
   type PaymentDTO,
@@ -13,172 +14,245 @@ import {
   type PaymentMethodDTO,
   commerceFetch,
   ensureCustomerBootstrap,
+  getStoredCustomerToken,
   hostedPaymentReturnPath,
+  mutationOutcomeUnknown,
+  subscribeCustomerSession,
 } from "@/lib/commerce-api";
 import { formatVnd, orderStatusLabelVi, paymentStatusLabelVi } from "@/lib/commerce-utils";
 
+import { checkoutScope, clearPendingCheckout, getPendingCheckout, paymentAffordances, retainPendingCheckout, validQuantity } from "@/lib/user-workflow";
+
+
 function CheckoutContent() {
   const searchParams = useSearchParams();
-  const directVariantId = searchParams.get("variant_id");
-  const directQty = Number(searchParams.get("qty") || "1");
-  const existingOrderId = searchParams.get("order_id");
+  const token = useSyncExternalStore(subscribeCustomerSession, getStoredCustomerToken, () => null);
+  return <CheckoutWorkspace key={JSON.stringify([token, searchParams.toString()])}
+    directVariantId={searchParams.get("variant_id")}
+    directQty={Number(searchParams.get("qty") ?? "1")}
+    liveSessionId={searchParams.get("live_session_id")}
+    existingOrderId={searchParams.get("order_id")} />;
+}
 
+type CheckoutSnapshot = { order: OrderDTO; payment: PaymentDTO; idempotent_replay: boolean };
+type CheckoutPrice = Omit<CartDTO, "cart_id">;
+const checkoutEndpoint = "/api/v1/store/checkout";
+
+function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existingOrderId }: {
+  directVariantId: string | null;
+  directQty: number;
+  liveSessionId: string | null;
+  existingOrderId: string | null;
+}) {
   const [customer, setCustomer] = useState<CustomerIdentityDTO | null>(null);
-  const [cart, setCart] = useState<CartDTO | null>(null);
+  const [cart, setCart] = useState<CheckoutPrice | null>(null);
   const [recipientName, setRecipientName] = useState("");
   const [recipientPhone, setRecipientPhone] = useState("");
   const [shippingAddress, setShippingAddress] = useState("");
   const [customerNote, setCustomerNote] = useState("");
-  const [voucherCode, setVoucherCode] = useState("");
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodDTO[]>([]);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState("");
   const paymentMethod = paymentMethods.find((method) =>
     method.available && method.id === selectedPaymentMethod,
-  )?.id ?? paymentMethods.find((method) => method.available)?.id;
+  )?.id;
+  const [scope, setScope] = useState<string | null>(null);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refresh, setRefresh] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [paymentUncertain, setPaymentUncertain] = useState(false);
   const [createdOrder, setCreatedOrder] = useState<OrderDTO | null>(null);
   const [createdPayment, setCreatedPayment] = useState<PaymentDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [payNotice, setPayNotice] = useState<string | null>(null);
-
-  // Persisted idempotency key in sessionStorage survives page refresh / network drop (Section 5.4)
-  const idempKeyRef = useRef<string>("");
-  const idempStorageKey = `finshop_checkout_idemp_${directVariantId || "cart"}_${directQty}`;
-
-  function getOrCreateIdempKey(): string {
-    if (!idempKeyRef.current) {
-      const saved =
-        typeof window !== "undefined" ? window.sessionStorage.getItem(idempStorageKey) : null;
-      if (saved) {
-        idempKeyRef.current = saved;
-      } else {
-        const fresh = `IDEMP-WEB-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        idempKeyRef.current = fresh;
-        if (typeof window !== "undefined") {
-          window.sessionStorage.setItem(idempStorageKey, fresh);
-        }
-      }
-    }
-    return idempKeyRef.current;
-  }
+  const busy = useRef(false);
+  const invalidDirect = Boolean(directVariantId &&
+    (!validQuantity(directQty) || directVariantId.length < 2 || directVariantId.length > 64 ||
+      (liveSessionId && liveSessionId.length > 64)));
 
   useEffect(() => {
-    let mounted = true;
+    const controller = new AbortController();
     async function init() {
+      setLoading(true);
+      setError(null);
+      setCart(null);
       try {
-        const { bootstrap, activeCustomer } = await ensureCustomerBootstrap();
-        if (!mounted) return;
-        setPaymentMethods(bootstrap.payment_methods || []);
+        const { bootstrap, activeCustomer } = await ensureCustomerBootstrap({ existingOnly: existingOrderId !== null });
+        const token = activeCustomer.session_token;
+        const current = () => !controller.signal.aborted && getStoredCustomerToken() === token;
+        if (!current()) return;
+        const options = { customerToken: token, signal: controller.signal };
         setCustomer(activeCustomer);
-        setRecipientName(activeCustomer.display_name);
-        setRecipientPhone(activeCustomer.phone || "0901234567");
-        setShippingAddress(activeCustomer.default_address || "123 Nguyễn Huệ, Q1, TP.HCM");
-
-        if (existingOrderId) {
+        setPaymentMethods(bootstrap.payment_methods);
+        setSelectedPaymentMethod((value) => value || bootstrap.payment_methods.find((m) => m.available)?.id || "");
+        if (existingOrderId !== null) {
           const detail = await commerceFetch<{ order: OrderDTO }>(
-            `/api/v1/store/orders/${existingOrderId}`,
+            "/api/v1/store/orders/" + encodeURIComponent(existingOrderId), options,
           );
-          if (mounted) {
-            setCreatedOrder(detail.order);
-            setCreatedPayment(detail.order.payment);
+          if (!current()) return;
+          setCreatedOrder(detail.order);
+          setCreatedPayment(detail.order.payment);
+          if (detail.order.payment?.status !== "INITIATED") setPaymentUncertain(false);
+          return;
+        }
+
+        const context = checkoutScope(activeCustomer, bootstrap.commerce_session.world_epoch);
+        setScope(context);
+        const savedKey = getPendingCheckout(context);
+        setPendingKey(savedKey);
+        if (savedKey) {
+          try {
+            const result = await commerceFetch<CheckoutSnapshot>(checkoutEndpoint + "/lookup", {
+              ...options, headers: { "X-Idempotency-Key": savedKey },
+            });
+            if (!current()) return;
+            window.history.replaceState(null, "", "/checkout?order_id=" + encodeURIComponent(result.order.id));
+            clearPendingCheckout(context, savedKey);
+            setPendingKey(null);
+            setCreatedOrder(result.order);
+            setCreatedPayment(result.payment);
+          } catch (err) {
+            if (current()) setError(err instanceof CommerceApiError && err.status === 404
+              ? "Chưa thấy đơn đã ghi nhận. Yêu cầu trước vẫn có thể đang xử lý. Hãy kiểm tra lại trước khi đặt đơn khác."
+              : "Chưa thể xác minh yêu cầu đặt hàng. Hãy kiểm tra lại.");
           }
           return;
         }
-        const cdata = await commerceFetch<CartDTO>("/api/v1/store/cart");
-        if (mounted) {
-          setCart(cdata);
-          if (cdata.applied_voucher_code) setVoucherCode(cdata.applied_voucher_code);
+        if (invalidDirect) {
+          setError("Phân loại hoặc số lượng mua nhanh không hợp lệ (1–50).");
+          return;
         }
+        const price = directVariantId
+          ? await commerceFetch<CheckoutPrice>(checkoutEndpoint + "/quote", {
+              ...options, method: "POST",
+              body: JSON.stringify({ direct_items: [{
+                variant_id: directVariantId, quantity: directQty, live_session_id: liveSessionId,
+              }] }),
+            })
+          : await commerceFetch<CartDTO>("/api/v1/store/cart", options);
+        if (current()) setCart(price);
       } catch (err) {
-        if (mounted) setError(err instanceof Error ? err.message : "Không tải được trang thanh toán");
+        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Không tải được trang thanh toán");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
     void init();
-    return () => {
-      mounted = false;
-    };
-  }, [existingOrderId]);
+    return () => controller.abort();
+  }, [directVariantId, directQty, existingOrderId, invalidDirect, liveSessionId, refresh]);
+
+  const canSubmit = !loading && !submitting && !!paymentMethod && !!scope && !!customer &&
+    !pendingKey && !!cart?.items.length && !cart.voucher_error &&
+    cart.items.every((line) => validQuantity(line.quantity, line.available_qty));
+  const paymentView = createdOrder ? paymentAffordances(createdOrder, createdPayment) : null;
+  const resumeHref = createdOrder && createdPayment
+    ? hostedPaymentReturnPath(createdPayment.provider, createdOrder.id) : null;
+  const localPaymentEnabled = paymentMethods.some((method) => method.available && method.id === "LOCAL_MOCK");
 
   async function handleCreateOrder(e: React.FormEvent) {
     e.preventDefault();
-    if (!paymentMethod) return;
-    setError(null);
-    setSubmitting(true);
-    try {
-      const body: Record<string, unknown> = {
-        recipient_name: recipientName,
-        recipient_phone: recipientPhone,
-        shipping_address: shippingAddress,
-        customer_note: customerNote,
-        voucher_code: voucherCode.trim() || null,
-        payment_method: paymentMethod,
-      };
-      if (directVariantId) {
-        body.direct_items = [{ variant_id: directVariantId, quantity: Math.max(1, directQty) }];
-      } else if (cart) {
-        body.expected_total_vnd = cart.total_vnd;
-      }
+    if (!canSubmit || !cart || !scope || busy.current || !customer ||
+      getStoredCustomerToken() !== customer.session_token) return;
+    if (getPendingCheckout(scope)) {
+      setRefresh((value) => value + 1);
+      return;
+    }
+    const recipient = recipientName.trim();
+    const phone = recipientPhone.trim();
+    const address = shippingAddress.trim();
+    if (recipient.length < 2 || phone.length < 6 || address.length < 5) {
+      setError("Kiểm tra họ tên, số điện thoại và địa chỉ trước khi đặt hàng.");
+      return;
+    }
 
-      const res = await commerceFetch<{
-        order: OrderDTO;
-        payment: PaymentDTO;
-        idempotent_replay: boolean;
-      }>("/api/v1/store/checkout", {
+    busy.current = true;
+    setSubmitting(true);
+    setError(null);
+    let key: string | null = null;
+    const token = customer.session_token;
+    try {
+      key = retainPendingCheckout(scope);
+      const result = await commerceFetch<CheckoutSnapshot>(checkoutEndpoint, {
         method: "POST",
-        headers: { "X-Idempotency-Key": getOrCreateIdempKey() },
-        body: JSON.stringify(body),
+        customerToken: token,
+        headers: { "X-Idempotency-Key": key },
+        body: JSON.stringify({
+          recipient_name: recipient,
+          recipient_phone: phone,
+          shipping_address: address,
+          customer_note: customerNote.trim(),
+          voucher_code: cart.applied_voucher_code,
+          payment_method: paymentMethod,
+          expected_total_vnd: cart.total_vnd,
+          ...(cart.cart_fingerprint && { expected_cart_fingerprint: cart.cart_fingerprint }),
+          ...(directVariantId && { direct_items: [{
+            variant_id: directVariantId, quantity: directQty, live_session_id: liveSessionId,
+          }] }),
+        }),
       });
-      if (typeof window !== "undefined") {
-        window.sessionStorage.removeItem(idempStorageKey);
-      }
-      idempKeyRef.current = "";
-      setCreatedOrder(res.order);
-      setCreatedPayment(res.payment);
-      const returnPath = hostedPaymentReturnPath(res.payment.provider, res.order.id);
-      const redirect = paymentCheckoutUrl(res.payment);
-      if ((res.payment.provider === "VNPAY_SANDBOX" || returnPath) && redirect) {
-        window.location.assign(redirect);
-      } else if (returnPath) {
-        window.location.assign(returnPath);
-      }
+      if (getStoredCustomerToken() !== token) return;
+      const href = "/checkout?order_id=" + encodeURIComponent(result.order.id);
+      const redirect = paymentAffordances(result.order, result.payment).canOpenCheckout
+        ? paymentCheckoutUrl(result.payment) : null;
+      window.history.replaceState(null, "", href);
+      clearPendingCheckout(scope, key);
+      setCreatedOrder(result.order);
+      setCreatedPayment(result.payment);
+      if (redirect) window.location.assign(redirect);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tạo đơn hàng");
+      if (getStoredCustomerToken() !== token) return;
+      if (key && (mutationOutcomeUnknown(err) ||
+        (err instanceof CommerceApiError && err.status === 409 && err.message.includes("CHECKOUT_IDEMPOTENCY_CONFLICT")))) {
+        setPendingKey(key);
+        setError("Chưa xác định kết quả đặt hàng. Hãy kiểm tra yêu cầu hiện tại, tránh tạo đơn trùng.");
+      } else {
+        if (key) clearPendingCheckout(scope, key);
+        setCart(null);
+        setError(err instanceof Error ? err.message : "Không thể tạo đơn hàng");
+      }
     } finally {
+      busy.current = false;
       setSubmitting(false);
     }
   }
 
   async function handleSimulateMockPayment(outcome: "SUCCEEDED" | "FAILED" | "PENDING" | "UNKNOWN") {
-    if (!createdOrder || !createdPayment) return;
+    if (!createdOrder || !customer || busy.current || paymentUncertain ||
+      !localPaymentEnabled || !paymentView?.canSimulate) return;
+    const token = customer.session_token;
+    if (getStoredCustomerToken() !== token) return;
+    busy.current = true;
     setPaying(true);
     setError(null);
+    const path = "/api/v1/store/orders/" + encodeURIComponent(createdOrder.id);
+    let acknowledged = false;
     try {
-      // Customer-authenticated endpoint: backend verifies ownership & constructs provider callback server-side.
-      // Browser NEVER holds X-Mock-Provider-Secret.
-      const res = await commerceFetch<{ payment: PaymentDTO; orders_synced: number }>(
-        `/api/v1/store/orders/${encodeURIComponent(createdOrder.id)}/mock-pay`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            outcome,
-            auto_sync_order: true,
-          }),
-        },
-      );
-      setCreatedPayment(res.payment);
-      const detail = await commerceFetch<{ order: OrderDTO }>(
-        `/api/v1/store/orders/${createdOrder.id}`,
-      );
+      const result = await commerceFetch<{ payment: PaymentDTO }>(path + "/mock-pay", {
+        method: "POST", customerToken: token,
+        body: JSON.stringify({ outcome, auto_sync_order: true }),
+      });
+      if (getStoredCustomerToken() !== token) return;
+      acknowledged = true;
+      setCreatedPayment(result.payment);
+      setPayNotice("Kết quả thử nghiệm: " +
+        paymentStatusLabelVi(result.payment.status, result.payment.provider, result.payment.credential_scope));
+      const detail = await commerceFetch<{ order: OrderDTO }>(path, { customerToken: token });
+      if (getStoredCustomerToken() !== token) return;
       setCreatedOrder(detail.order);
-      setPayNotice(
-        outcome === "SUCCEEDED"
-          ? "Thanh toán thử nghiệm (LOCAL_MOCK) thành công & đã đồng bộ trạng thái đơn hàng!"
-          : `Đã ghi nhận kết quả thanh toán thử nghiệm: ${outcome}.`,
-      );
+      setCreatedPayment(detail.order.payment);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Lỗi xử lý thanh toán thử nghiệm");
+      if (getStoredCustomerToken() !== token) return;
+      if (acknowledged || mutationOutcomeUnknown(err)) {
+        setPaymentUncertain(true);
+        setError(acknowledged
+          ? "Đã nhận kết quả thử nghiệm. Chưa tải lại được trạng thái đơn."
+          : "Chưa xác định kết quả thanh toán. Hãy đọc lại trạng thái đơn.");
+      } else {
+        setError(err instanceof Error ? err.message : "Lỗi xử lý thanh toán thử nghiệm");
+      }
     } finally {
+      busy.current = false;
       setPaying(false);
     }
   }
@@ -190,15 +264,21 @@ function CheckoutContent() {
         method.available && ["STRIPE_SANDBOX", "ZALOPAY_SANDBOX"].includes(method.id)
       )}
     >
-      <h1 className="mb-4 text-lg font-extrabold text-slate-900">Thanh toán đơn hàng</h1>
+      <h1 className="fs-heading mb-4">Thanh toán đơn hàng</h1>
 
       {error && (
-        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+        <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
           {error}
         </div>
       )}
 
-      {createdOrder && createdPayment ? (
+      {(error || pendingKey || createdOrder) && (
+        <button type="button" disabled={loading || paying || submitting} onClick={() => setRefresh(value => value + 1)}
+          className="mb-4 rounded-xl border px-3 py-2 text-xs font-bold disabled:opacity-50">
+          {pendingKey ? "Kiểm tra yêu cầu đặt hàng" : "Đọc lại trạng thái"}
+        </button>
+      )}
+      {loading ? <p role="status" className="py-4 text-sm">Đang đọc dữ liệu thanh toán…</p> : createdOrder && createdPayment ? (
         <div className="mx-auto max-w-2xl space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
@@ -207,7 +287,7 @@ function CheckoutContent() {
             </div>
             <div className="text-right">
               <p className="text-xs text-slate-500">Tổng thanh toán xác thực</p>
-              <p className="text-xl font-black text-[#fe2c55]">
+              <p className="text-xl font-black text-[var(--fs-action)]">
                 {formatVnd(createdOrder.total_vnd)}
               </p>
             </div>
@@ -221,7 +301,9 @@ function CheckoutContent() {
             <div>
               <span className="text-slate-500">Trạng thái thanh toán: </span>
               <strong className="text-slate-900">
-                {paymentStatusLabelVi(createdPayment.status, createdPayment.provider, createdPayment.credential_scope)}
+                {paymentView?.uncertain ? "Chưa xác định · cần đối soát"
+                  : paymentView?.awaitingSync ? "Đã ghi nhận thanh toán · đang đồng bộ đơn"
+                  : paymentStatusLabelVi(createdPayment.status, createdPayment.provider, createdPayment.credential_scope)}
               </strong>
             </div>
             <div>
@@ -240,30 +322,17 @@ function CheckoutContent() {
             </div>
           )}
 
-          {createdPayment.provider === "VNPAY_SANDBOX" &&
-            createdPayment.redirect_url &&
-            createdPayment.status !== "SUCCEEDED" &&
-            createdPayment.status !== "FAILED" && (
-              <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4">
-                <p className="text-xs font-extrabold text-blue-900">
-                  Cổng Thanh Toán VNPAY Sandbox (Môi trường thử nghiệm chính thức)
-                </p>
-                <p className="mt-1 text-[11px] text-blue-800">
-                  Trạng thái đơn sẽ được xác nhận tự động sau khi VNPAY gửi IPN có chữ ký hợp lệ về
-                  hệ thống.
-                </p>
-                <a
-                  href={createdPayment.redirect_url}
-                  className="mt-3 inline-block rounded-xl bg-blue-700 px-4 py-2 text-xs font-extrabold text-white hover:bg-blue-800"
-                >
-                  Chuyển tới cổng VNPAY Sandbox →
-                </a>
-              </div>
-            )}
+          {paymentView?.canOpenCheckout && paymentCheckoutUrl(createdPayment) && !paymentUncertain && (
+            <a href={paymentCheckoutUrl(createdPayment) ?? undefined}
+              className="inline-block rounded-xl bg-blue-700 px-4 py-2 text-xs font-bold text-white">
+              Mở phiên thanh toán hiện tại
+            </a>
+          )}
+          {resumeHref && createdOrder.status === "PENDING_PAYMENT" && (
+            <Link href={resumeHref} className="block text-xs font-bold text-blue-700">Kiểm tra thanh toán Sandbox →</Link>
+          )}
 
-          {createdPayment.provider === "LOCAL_MOCK" &&
-            createdPayment.status !== "SUCCEEDED" &&
-            createdPayment.status !== "FAILED" && (
+          {localPaymentEnabled && paymentView?.canSimulate && !paymentUncertain && (
             <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
               <p className="text-xs font-extrabold text-amber-900">
                 Cổng Thanh Toán Thử Nghiệm (LOCAL_MOCK — Không phải tiền thật hay VNPAY)
@@ -276,7 +345,7 @@ function CheckoutContent() {
                   type="button"
                   disabled={paying}
                   onClick={() => void handleSimulateMockPayment("SUCCEEDED")}
-                  className="rounded-xl bg-[#fe2c55] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#e02047] disabled:bg-slate-300"
+                  className="rounded-xl bg-[var(--fs-action)] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#e02047] disabled:bg-slate-300"
                 >
                   ✓ Thanh toán thành công (SUCCEEDED)
                 </button>
@@ -313,22 +382,34 @@ function CheckoutContent() {
               ← Tiếp tục mua sắm
             </Link>
             <Link
-              href="/orders"
+              href={"/orders?order_id=" + encodeURIComponent(createdOrder.id)}
               className="rounded-xl bg-[#161823] px-4 py-2 text-xs font-bold text-white"
             >
               Xem lịch sử đơn hàng →
             </Link>
           </div>
         </div>
+      ) : existingOrderId !== null || pendingKey ? (
+        <Link href="/orders" className="text-sm font-bold text-blue-700">Mở lịch sử đơn hàng</Link>
       ) : (
-        <form onSubmit={handleCreateOrder} className="grid gap-4 lg:grid-cols-3">
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-2">
-            <h2 className="text-sm font-extrabold text-slate-900">Thông tin nhận hàng</h2>
+        <form onSubmit={handleCreateOrder} className="fs-order-grid">
+          <div className="fs-card fs-checkout-form space-y-4 p-5">
+            <h2 className="text-base font-bold text-slate-900">Thông tin nhận hàng</h2>
+            {customer && (
+              <button type="button" className="text-xs font-bold text-blue-700" onClick={() => {
+                setRecipientName(customer.display_name);
+                setRecipientPhone(customer.phone);
+                setShippingAddress(customer.default_address);
+              }}>
+                Dùng thông tin trong hồ sơ{customer.is_test_identity ? " (khách thử nghiệm)" : ""}
+              </button>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-xs font-semibold text-slate-700">
                 Họ tên người nhận
                 <input
                   required
+                  minLength={2} maxLength={120}
                   value={recipientName}
                   onChange={(e) => setRecipientName(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#fe2c55]"
@@ -338,6 +419,7 @@ function CheckoutContent() {
                 Số điện thoại
                 <input
                   required
+                  minLength={6} maxLength={32}
                   value={recipientPhone}
                   onChange={(e) => setRecipientPhone(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#fe2c55]"
@@ -348,7 +430,8 @@ function CheckoutContent() {
               Địa chỉ giao hàng
               <input
                 required
-                value={shippingAddress}
+                  minLength={5} maxLength={300}
+                  value={shippingAddress}
                 onChange={(e) => setShippingAddress(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#fe2c55]"
               />
@@ -356,6 +439,7 @@ function CheckoutContent() {
             <label className="block text-xs font-semibold text-slate-700">
               Ghi chú giao hàng (tùy chọn)
               <input
+                maxLength={500}
                 value={customerNote}
                 onChange={(e) => setCustomerNote(e.target.value)}
                 placeholder="VD: Giao giờ hành chính"
@@ -364,7 +448,7 @@ function CheckoutContent() {
             </label>
 
             <div className="border-t border-slate-100 pt-4">
-              <h2 className="text-sm font-extrabold text-slate-900">Phương thức thanh toán</h2>
+              <h2 className="text-base font-bold text-slate-900">Phương thức thanh toán</h2>
               <div className="mt-2.5 space-y-2">
                 {paymentMethods.map((pm) => {
                   const selected = paymentMethod === pm.id;
@@ -414,14 +498,11 @@ function CheckoutContent() {
             </div>
           </div>
 
-          <aside className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
-            <h2 className="text-sm font-extrabold text-slate-900">Tóm tắt đơn hàng</h2>
-            {directVariantId ? (
-              <p className="text-xs text-slate-600">
-                Mua nhanh phân loại <code>{directVariantId}</code> × {directQty}. Giá cuối cùng sẽ
-                được tính xác thực bởi backend.
-              </p>
-            ) : cart ? (
+          <aside className="fs-card fs-order-summary space-y-3 p-5">
+            <h2 className="text-base font-bold text-slate-900">Tóm tắt đơn hàng</h2>
+            {liveSessionId && <p className="text-xs text-slate-600">Mua từ phiên LIVE</p>}
+            {cart?.voucher_error && <p role="alert" className="text-xs text-rose-700">{cart.voucher_error}</p>}
+            {cart ? (
               <div className="space-y-2 text-xs">
                 {cart.items.map((it) => (
                   <div key={it.variant_id} className="flex justify-between gap-2">
@@ -431,6 +512,7 @@ function CheckoutContent() {
                     <span className="shrink-0 font-semibold">{formatVnd(it.line_total_vnd)}</span>
                   </div>
                 ))}
+                {cart.items.length === 0 && <p>Giỏ hàng đang trống.</p>}
                 <div className="space-y-1.5 border-t border-slate-200 pt-2">
                   <div className="flex justify-between text-slate-600">
                     <span>Tạm tính</span>
@@ -446,7 +528,7 @@ function CheckoutContent() {
                   </div>
                   <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-black text-slate-900">
                     <span>Tổng cộng</span>
-                    <span className="text-[#fe2c55]">{formatVnd(cart.total_vnd)}</span>
+                    <span className="text-[var(--fs-action)]">{formatVnd(cart.total_vnd)}</span>
                   </div>
                 </div>
               </div>
@@ -454,8 +536,8 @@ function CheckoutContent() {
 
             <button
               type="submit"
-              disabled={submitting || !paymentMethod}
-              className="w-full rounded-xl bg-[#fe2c55] py-3 text-sm font-extrabold text-white hover:bg-[#e02047] disabled:bg-slate-300"
+              disabled={!canSubmit}
+              className="w-full rounded-xl bg-[var(--fs-action)] py-3 text-sm font-extrabold text-white hover:bg-[#e02047] disabled:bg-slate-300"
             >
               {submitting ? "Đang tạo đơn..." : "Đặt hàng ngay"}
             </button>

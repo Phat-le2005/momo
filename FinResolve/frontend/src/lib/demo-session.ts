@@ -33,6 +33,8 @@ export function syncExperienceSessionToLegacyStorage(session: {
   token: string;
   status: string;
   expires_at: string;
+  workspace_role?: string;
+  world_epoch?: number;
 }): void {
   if (typeof window === "undefined") return;
   if (!session.session_id || !session.token) return;
@@ -43,6 +45,8 @@ export function syncExperienceSessionToLegacyStorage(session: {
     expires_at: session.expires_at,
     max_cases: 40,
     case_count: 0,
+    workspace_role: session.workspace_role,
+    world_epoch: session.world_epoch,
   };
   window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(payload));
 }
