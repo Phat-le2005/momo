@@ -574,15 +574,37 @@ def trigger_live_commerce_test(
             status_code=502,
         ) from exc
 
-    summaries = run_monitor_tick(
-        db,
-        worker_id="live-demo-trigger",
-        session_id=current_session.id,
-    )
+    import time
+
+    summaries = []
+    for _ in range(4):
+        summaries = run_monitor_tick(
+            db,
+            worker_id="live-demo-trigger",
+            session_id=current_session.id,
+        )
+        if summaries:
+            break
+        time.sleep(0.5)
+
     anomalies_found = sum(s.anomalies_detected for s in summaries)
     cases_created = sum(s.cases_created for s in summaries)
     affected_order = injected.get("affected_order_id") if isinstance(injected, dict) else None
     affected_payment = injected.get("affected_payment_id") if isinstance(injected, dict) else None
+
+    if affected_order and anomalies_found == 0:
+        sup_state = ensure_supervisor_state(db, current_session.id)
+        matched = list(
+            db.scalars(
+                select(AnomalyObservation).where(
+                    AnomalyObservation.session_id == current_session.id,
+                    AnomalyObservation.world_epoch == sup_state.world_epoch,
+                    AnomalyObservation.affected_order_id == affected_order,
+                )
+            ).all()
+        )
+        anomalies_found = len(matched)
+        cases_created = sum(1 for m in matched if m.linked_case_id)
 
     if family == "RESTORE":
         msg = "Đã khôi phục FinShop LIVE về trạng thái sạch và quét đối soát lại tức thì."

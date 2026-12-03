@@ -176,10 +176,12 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
   const [anomalies, setAnomalies] = useState<AnomalyItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [testingFamily, setTestingFamily] = useState<string | null>(null);
+  const [lastTriggeredOrderId, setLastTriggeredOrderId] = useState<string | null>(null);
   const [liveNotice, setLiveNotice] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [showLiveEmbed, setShowLiveEmbed] = useState(false);
   const [showAllAnomalies, setShowAllAnomalies] = useState(false);
+  const [showRecovered, setShowRecovered] = useState(false);
 
   const loadData = useCallback(async (sess: DemoSession, signal?: AbortSignal) => {
     const [st, list] = await Promise.all([
@@ -239,12 +241,16 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
     setErr(null);
     setLiveNotice(null);
     try {
-      const res = await apiRequest<{ message_vi: string }>("/api/v1/monitoring/live-test", {
-        session,
-        method: "POST",
-        body: { family },
-      });
+      const res = await apiRequest<{ message_vi: string; affected_order_id?: string | null }>(
+        "/api/v1/monitoring/live-test",
+        {
+          session,
+          method: "POST",
+          body: { family },
+        },
+      );
       setLiveNotice(res.message_vi);
+      setLastTriggeredOrderId(res.affected_order_id ?? null);
       const { st, list } = await loadData(session);
       setStatus(st);
       setAnomalies(list);
@@ -255,18 +261,27 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
     }
   };
 
-  // Prioritize non-stalled & AI-investigated anomalies first so judges immediately see the most meaningful items.
+  // Prioritize newly triggered order, then active (unrecovered) anomalies, then AI-investigated items.
   const sortedAnomalies = useMemo(() => {
-    return [...anomalies].sort((a, b) => {
+    const base = showRecovered
+      ? anomalies
+      : anomalies.filter((a) => a.lifecycle_state !== "RECOVERED");
+    return [...base].sort((a, b) => {
       const score = (item: AnomalyItem) =>
-        (item.linked_case_id ? 4 : 0) +
-        (item.anomaly_type !== "ORDER_STALLED" ? 3 : 0) +
-        (item.lifecycle_state === "INVESTIGATING" ? 2 : 0);
+        (lastTriggeredOrderId && item.affected_order_id === lastTriggeredOrderId ? 100 : 0) +
+        (item.lifecycle_state !== "RECOVERED" ? 20 : 0) +
+        (item.linked_case_id ? 6 : 0) +
+        (item.anomaly_type !== "ORDER_STALLED" ? 4 : 0) +
+        (item.lifecycle_state === "INVESTIGATING" ? 3 : 0);
       return score(b) - score(a);
     });
-  }, [anomalies]);
+  }, [anomalies, lastTriggeredOrderId, showRecovered]);
 
-  const visibleAnomalies = showAllAnomalies ? sortedAnomalies : sortedAnomalies.slice(0, 4);
+  const activeCount = useMemo(
+    () => anomalies.filter((a) => a.lifecycle_state !== "RECOVERED").length,
+    [anomalies],
+  );
+  const visibleAnomalies = showAllAnomalies ? sortedAnomalies : sortedAnomalies.slice(0, 5);
 
   const stateMeta =
     MONITOR_STATE_VI[status?.monitor_state ?? "UNCONFIGURED"] ?? MONITOR_STATE_VI.UNCONFIGURED;
@@ -504,10 +519,32 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
         ) : (
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-bold text-slate-800">
-                Bất thường phát hiện trực tiếp từ FinShop LIVE ({sortedAnomalies.length})
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="text-xs font-bold text-slate-800">
+                  Bất thường phát hiện trực tiếp từ FinShop LIVE ({sortedAnomalies.length})
+                </div>
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setShowRecovered(false)}
+                    className={`rounded-md px-2 py-0.5 transition ${
+                      !showRecovered ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600"
+                    }`}
+                  >
+                    Đang mở ({activeCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowRecovered(true)}
+                    className={`rounded-md px-2 py-0.5 transition ${
+                      showRecovered ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600"
+                    }`}
+                  >
+                    Tất cả ({anomalies.length})
+                  </button>
+                </div>
               </div>
-              {sortedAnomalies.length > 4 && (
+              {sortedAnomalies.length > 5 && (
                 <button
                   type="button"
                   onClick={() => setShowAllAnomalies((v) => !v)}
@@ -515,7 +552,7 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
                 >
                   {showAllAnomalies
                     ? "Thu gọn danh sách"
-                    : `Xem thêm ${sortedAnomalies.length - 4} cảnh báo khác`}
+                    : `Xem thêm ${sortedAnomalies.length - 5} cảnh báo khác`}
                 </button>
               )}
             </div>
