@@ -1,0 +1,487 @@
+{
+  "task_id": "PRPE-01",
+  "template": false,
+  "decision": "PRPE01_PARTIAL",
+  "product_acceptance": "NOT_RUN",
+  "entry": {
+    "baseline_main": "d2e0665d4a6ed5839766c5de66a8018fa621c52e",
+    "riec_head": "3814d699726143db7257a46a4ead8d23b7c09719",
+    "actual_base": "d2e0665d4a6ed5839766c5de66a8018fa621c52e",
+    "riec_in_main": true,
+    "baseline_merge_pending": false,
+    "branch": "feat/product-realization-payment-prpe01",
+    "implementation_sha": "4ef204b251c66cb43927cca45af479e80baba46e",
+    "candidate_sha": null,
+    "tree_sha": "13593fd45bc4ba6cf30a48b6468486880e6f4cf0",
+    "main_recheck_sha": null,
+    "pr_url": null,
+    "source_integrity": "SOURCE_INTEGRITY.json"
+  },
+  "groups": {
+    "A": {
+      "name": "Payment readiness",
+      "status": "PARTIAL",
+      "checks": {
+        "A01": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "279afa17de4fa7f409f4431cd47e371ec2326e96",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "Product API and worker share isolated SANDBOX configuration with no external credentials. P has no available method without a valid binding.",
+          "notes": null
+        },
+        "A02": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "279afa17de4fa7f409f4431cd47e371ec2326e96",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "PostgreSQL tests cover omitted/LOCAL_MOCK method, disabled method, merchant mismatch and exact replay, with unchanged mutation counts.",
+          "notes": null
+        },
+        "A03": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "279afa17de4fa7f409f4431cd47e371ec2326e96",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "Product excludes outcome controls and denies direct mock payment. Legacy profile and gateway scope tests pass.",
+          "notes": null
+        },
+        "A04": {
+          "required_for_code_ready": true,
+          "status": "PARTIAL",
+          "tested_sha": "279afa17de4fa7f409f4431cd47e371ec2326e96",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "Stripe adapter and signed callback passed PostgreSQL tests. Independent product browser fixture tracked in the final PR receipt.",
+          "notes": null
+        },
+        "A05": {
+          "required_for_code_ready": true,
+          "status": "PARTIAL",
+          "tested_sha": "279afa17de4fa7f409f4431cd47e371ec2326e96",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "Shared isolation, Query trust, unauthenticated and spoofed return paths passed targeted tests. Owned product browser proof is tracked separately.",
+          "notes": null
+        },
+        "A06": {
+          "required_for_code_ready": false,
+          "status": "NOT_RUN",
+          "tested_sha": null,
+          "tested_tree": null,
+          "profile": null,
+          "mode": null,
+          "evidence": [],
+          "actual": "Provider egress and bounded Stripe Sandbox test have no PRPE authorization.",
+          "notes": null
+        },
+        "A07": {
+          "required_for_code_ready": false,
+          "status": "BLOCKED",
+          "tested_sha": null,
+          "tested_tree": null,
+          "profile": null,
+          "mode": null,
+          "evidence": [],
+          "actual": "No separate authorized ZaloPay Owned credentials were verified. Shared provider calls were not run.",
+          "notes": null
+        },
+        "A08": {
+          "required_for_code_ready": false,
+          "status": "NOT_RUN",
+          "tested_sha": null,
+          "tested_tree": null,
+          "profile": null,
+          "mode": null,
+          "evidence": [],
+          "actual": "No deployment or public tunnel.",
+          "notes": null
+        }
+      }
+    },
+    "B": {
+      "name": "Product-first language",
+      "status": "PASS",
+      "checks": {
+        "B01": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "4ef204b251c66cb43927cca45af479e80baba46e",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "Product checkout uses provider vocabulary, disclosures and no simulation branding in storefront header.",
+          "notes": null
+        },
+        "B02": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "279afa17de4fa7f409f4431cd47e371ec2326e96",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "Unavailable profile checked at 360/390/1440. J04 covers pending, unknown, wrong scope and resumed intent.",
+          "notes": null
+        },
+        "B03": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "279afa17de4fa7f409f4431cd47e371ec2326e96",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "Merchant labels distinguish refunds already paid from requests. Waiting evidence, review and unknown command remain separate.",
+          "notes": null
+        }
+      }
+    },
+    "C": {
+      "name": "Operational experience",
+      "status": "PASS",
+      "checks": {
+        "C01": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "4ef204b251c66cb43927cca45af479e80baba46e",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "Scoped Inbox and overview counts match across grouped/ungrouped queries. The final seeded queue spans 20 and 3 entries, with 503 and refreshed source verified.",
+          "notes": null
+        },
+        "C02": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "4ef204b251c66cb43927cca45af479e80baba46e",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "Contextual read link resolves to exact incident. Browser role, mobile keyboard and stale-selection protection verified.",
+          "notes": null
+        },
+        "C03": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "279afa17de4fa7f409f4431cd47e371ec2326e96",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "Dossier uses observed facts and next action. D3 checked narrow view, exact links and no clipping.",
+          "notes": null
+        },
+        "C04": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "279afa17de4fa7f409f4431cd47e371ec2326e96",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "J03/J05/J06 preserve live-cart isolation, request versus payout, source readback, limited post-write requests and 503 recovery.",
+          "notes": null
+        }
+      }
+    },
+    "D": {
+      "name": "AI observability",
+      "status": "PARTIAL",
+      "checks": {
+        "D01": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "279afa17de4fa7f409f4431cd47e371ec2326e96",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "Case and console select exact session, run and world. Preview rejection verified.",
+          "notes": null
+        },
+        "D02": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "279afa17de4fa7f409f4431cd47e371ec2326e96",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "Receipts distinguish physical/charged logical/model attempts and missing usage. D2 error yielded COUNT and GENERATE, no proposal or execution.",
+          "notes": null
+        },
+        "D03": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "279afa17de4fa7f409f4431cd47e371ec2326e96",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "D3 verified separate JOB/SHADOW/ADP views and marked missing chronology as partial.",
+          "notes": null
+        },
+        "D04": {
+          "required_for_code_ready": true,
+          "status": "PARTIAL",
+          "tested_sha": "279afa17de4fa7f409f4431cd47e371ec2326e96",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "D2 and D3 browser+API evidence recorded. J07 verified source and command; full order-history traversal receipt tracked separately.",
+          "notes": null
+        }
+      }
+    },
+    "E": {
+      "name": "Product acceptance",
+      "status": "PARTIAL",
+      "checks": {
+        "E01": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "4ef204b251c66cb43927cca45af479e80baba46e",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "Exact tree delta limited to allowlisted presentation, payment admission, test, isolated profile and docs.",
+          "notes": null
+        },
+        "E02": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "4ef204b251c66cb43927cca45af479e80baba46e",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "J01–J08, N1–N5; 35 normal route smoke checks with additional Shared reader absence control.",
+          "notes": null
+        },
+        "E03": {
+          "required_for_code_ready": true,
+          "status": "NOT_RUN",
+          "tested_sha": null,
+          "tested_tree": null,
+          "profile": null,
+          "mode": null,
+          "evidence": [],
+          "actual": "Pre-CI snapshot. Exact checkout SHA and statuses recorded separately after PR creation.",
+          "notes": null
+        },
+        "E04": {
+          "required_for_code_ready": true,
+          "status": "PASS",
+          "tested_sha": "4ef204b251c66cb43927cca45af479e80baba46e",
+          "tested_tree": null,
+          "profile": null,
+          "mode": "LOCAL_MOCK / HTTP_FIXTURE",
+          "evidence": [
+            "HANDOFF.md",
+            "VISUAL_REVIEW.md"
+          ],
+          "actual": "Matched images on seven product screens, browser reflow and keyboard proof, selected nonempty and negative states.",
+          "notes": null
+        },
+        "E05": {
+          "required_for_code_ready": true,
+          "status": "PARTIAL",
+          "tested_sha": null,
+          "tested_tree": null,
+          "profile": null,
+          "mode": null,
+          "evidence": [],
+          "actual": "Handoff snapshot prepared. Final zip hash, CI receipt and PR link are added to the review evidence.",
+          "notes": null
+        }
+      }
+    }
+  },
+  "provider_lanes": {
+    "stripe": {
+      "code": "PARTIAL",
+      "provider_observed": "NOT_RUN",
+      "deployment": "NOT_RUN",
+      "credential_scope": "OWNED_SANDBOX",
+      "evidence": [],
+      "blocker": "No authorized provider-observed test on PRPE-01."
+    },
+    "zalopay_owned": {
+      "code": "PARTIAL",
+      "provider_observed": "BLOCKED",
+      "deployment": "NOT_RUN",
+      "credential_scope": "OWNED_SANDBOX",
+      "evidence": [],
+      "blocker": "Separate authorized ZaloPay Owned credential set has not been verified."
+    },
+    "zalopay_shared": {
+      "code": "PASS",
+      "provider_observed": "NOT_RUN",
+      "deployment": "NOT_RUN",
+      "credential_scope": "SHARED_SANDBOX",
+      "evidence": [],
+      "blocker": "Shared Query fixture verified in isolation. No new provider-observed test."
+    }
+  },
+  "dual_provider_ready": false,
+  "ci": [
+    {
+      "workflow": "FinResolve CI",
+      "expected_jobs": 5,
+      "actual_jobs": null,
+      "checkout_sha": null,
+      "tree_sha": null,
+      "run_url": null,
+      "status": "NOT_RUN"
+    },
+    {
+      "workflow": "Runtime Acceptance",
+      "expected_jobs": 2,
+      "actual_jobs": null,
+      "checkout_sha": null,
+      "tree_sha": null,
+      "run_url": null,
+      "status": "NOT_RUN"
+    },
+    {
+      "workflow": "Benchmark CI",
+      "expected_jobs": 1,
+      "actual_jobs": null,
+      "checkout_sha": null,
+      "tree_sha": null,
+      "run_url": null,
+      "status": "NOT_RUN"
+    }
+  ],
+  "regressions": {
+    "UW01": {
+      "J01": "PASS",
+      "J02": "PASS",
+      "J03": "PASS",
+      "J04": "PASS",
+      "J05": "PASS",
+      "J06": "PASS",
+      "J07": "PASS",
+      "J08": "PASS"
+    },
+    "UX01": {
+      "N1": "PASS",
+      "N2": "PASS",
+      "N3": "PASS",
+      "N4": "PASS",
+      "N5": "PASS"
+    },
+    "demos": {
+      "D1": "PARTIAL",
+      "D2": "PASS",
+      "D3": "PASS"
+    },
+    "route_patterns": null,
+    "test_counts": {
+      "commerce_postgresql": 46,
+      "finresolve_frontend_unit": 55,
+      "finshop_frontend_unit": 11,
+      "user_journeys": 8,
+      "navigation_checks": 5,
+      "product_route_patterns": 35
+    }
+  },
+  "issue_disposition": {
+    "PAY-02": "ZaloPay Owned provider validation is blocked until the team has separate authorized Sandbox credentials."
+  },
+  "trace_completeness": "PARTIAL",
+  "artifact_manifest": [],
+  "blockers": [],
+  "limitations": [
+    "Synthetic LOCAL_MOCK and HTTP fixture only. No third-party payment or model request.",
+    "Recorded JOB, SHADOW and ADP runs are separate; trace coverage is PARTIAL.",
+    "Final CI checkout verification and supplements are attached to the review PR."
+  ],
+  "external_calls": {
+    "stripe": 0,
+    "zalopay": 0,
+    "gemini": 0
+  },
+  "real_money": false,
+  "merged_main": false,
+  "deployed": false,
+  "authorization": {
+    "sandbox_provider_test": "NOT_GRANTED",
+    "deploy": "NOT_GRANTED",
+    "merge": "NOT_GRANTED"
+  },
+  "report_kind": "Pre-CI implementation snapshot"
+}
