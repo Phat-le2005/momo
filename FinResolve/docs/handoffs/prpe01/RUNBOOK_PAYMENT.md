@@ -36,7 +36,7 @@ print([(m["id"], m["available"], m["credential_scope"]) for m in list_payment_me
 done
 ```
 
-Project fixture dùng Docker network nội bộ và bỏ publish cổng, nên kể cả khi adapter HTTP fixture nhận yêu cầu thì container vẫn bị chặn egress. Lane Z dùng `docker-compose.zalopay-shared.yml` độc lập. Các khóa hoặc ID ràng buộc chỉ được nhập vào tệp private. [ZaloPay Shared local runbook](../zalopay-shared-integration/LOCAL_RUNBOOK.md)
+Project fixture dùng Docker network nội bộ và bỏ publish cổng, nên kể cả khi adapter HTTP fixture nhận yêu cầu thì container vẫn bị chặn egress. Lane Z dùng `docker-compose.zalopay-shared.yml` độc lập. Các khóa hoặc ID ràng buộc chỉ được nhập vào tệp private. ZaloPay Owned cần App ID và hai khóa Sandbox riêng được cấp cho nhóm. [ZaloPay Shared local runbook](../zalopay-shared-integration/LOCAL_RUNBOOK.md)
 
 ## Trước một lượt nghiệm thu được cấp quyền
 

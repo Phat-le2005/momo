@@ -5,14 +5,22 @@
   "riec_sha": "3814d699726143db7257a46a4ead8d23b7c09719",
   "riec_tree_equal": true,
   "implementation": {
-    "sha": "4ef204b251c66cb43927cca45af479e80baba46e",
-    "tree": "13593fd45bc4ba6cf30a48b6468486880e6f4cf0"
+    "sha": "d7fb9eff9a489b2a8202f7655392f8d391f45baf",
+    "tree": "1cfe1229bc6368c869e315b8e5b410825c1c05eb"
   },
   "changed_paths": [
+    "FinResolve/docs/handoffs/prpe01/ACCEPTANCE.json",
+    "FinResolve/docs/handoffs/prpe01/HANDOFF.md",
+    "FinResolve/docs/handoffs/prpe01/PRODUCT_LANGUAGE_AUDIT.md",
+    "FinResolve/docs/handoffs/prpe01/RUNBOOK_PAYMENT.md",
+    "FinResolve/docs/handoffs/prpe01/SOURCE_INTEGRITY.json",
+    "FinResolve/docs/handoffs/prpe01/VISUAL_REVIEW.md",
     "FinResolve/frontend/src/app/experience/approvals/page.tsx",
     "FinResolve/frontend/src/app/experience/incidents/[incidentId]/page.tsx",
     "FinResolve/frontend/src/app/experience/page.tsx",
     "FinResolve/frontend/src/components/AdaptiveReceipt.tsx",
+    "FinResolve/frontend/src/components/CasesWorkspace.tsx",
+    "FinResolve/frontend/src/components/StatusPill.tsx",
     "FinResolve/frontend/src/components/agent-console/AgentConsoleStudio.tsx",
     "FinResolve/frontend/src/lib/adaptive-receipt.ts",
     "FinResolve/infra/caro_acceptance.py",
