@@ -46,3 +46,56 @@ test("ignores completion events from a different case or world", () => {
   assert.equal(latestAdaptiveCaseReceipt(history, "CASE-1", 2)?.id, "first");
   assert.equal(latestAdaptiveCaseReceipt(history, "CASE-1", undefined), undefined);
 });
+
+test("extracts generalized_hypotheses and replanning_rounds from adaptive receipt", () => {
+  const result = describeAdaptiveReceipt({
+    stop_reason: "COMMERCE_RECOVERY_READY",
+    replanning_rounds: 2,
+    hypotheses_resolved: 2,
+    logical_reads: 3,
+    physical_reads: 2,
+    llm_calls: 1,
+    resources: {
+      logical_admissions: 3,
+      logical_charged: 3,
+      logical_refunded: 0,
+      count_tokens_attempts: 1,
+      generate_attempts: 1,
+      usage_tokens: 250,
+    },
+    generalized_hypotheses: [
+      {
+        code: "H1",
+        description: "Đơn chưa đồng bộ PAID",
+        status: "SUPPORTED",
+        supporting_evidence_refs: ["EV-1"],
+        contradicting_evidence_refs: [],
+        missing_facts: [],
+      },
+      {
+        code: "H2",
+        description: "Hoàn tiền lặp",
+        status: "CONTRADICTED",
+        supporting_evidence_refs: [],
+        contradicting_evidence_refs: ["EV-2"],
+        missing_facts: [],
+      },
+    ],
+  });
+  assert.deepEqual(
+    [result.logicalReads, result.physicalReads, result.modelCalls, result.replanningRounds],
+    [3, 2, 1, 2],
+  );
+  assert.deepEqual(
+    [result.admissions, result.charged, result.refunded, result.counted, result.generated, result.tokens],
+    [3, 3, 0, 1, 1, 250],
+  );
+  const legacy = describeAdaptiveReceipt({ stop_reason: "WAITING_EVIDENCE" });
+  assert.deepEqual([legacy.admissions, legacy.tokens, legacy.replanningRounds, legacy.hypotheses], [null, null, null, []]);
+  assert.equal(result.hypothesesResolved, 2);
+  assert.equal(result.hypotheses.length, 2);
+  assert.equal(result.hypotheses[0]?.statusLabel, "Được chấp nhận");
+  assert.deepEqual(result.hypotheses[0]?.supportingRefs, ["EV-1"]);
+  assert.equal(result.hypotheses[1]?.statusLabel, "Bị bác bỏ");
+  assert.deepEqual(result.hypotheses[1]?.contradictingRefs, ["EV-2"]);
+});
