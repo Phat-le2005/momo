@@ -60,14 +60,16 @@ Shop trả `404` cho webhook Stripe và callback ZaloPay. Routing callback riên
 | Trình duyệt Chromium | LIVE desktop 1440×900 không cuộn toàn trang, video phát ở 720×1280, chat và panel sản phẩm hiển thị, mở hộp mua nhanh. LIVE mobile 390 px không tràn ngang. Merchant đăng nhập qua UI, mở Vận hành FinResolve và giữ cookie tách khỏi Shop. |
 | Checkout và D01 Development | Checkout LOCAL_MOCK và callback giả lập có ký đã tạo case D01. Hai Supervisor dùng PostgreSQL chung. Quan sát một recovery command `VERIFIED` và đơn `CONFIRMED`. Bài acceptance Rules chạy **5 kịch bản**. |
 | Benchmark offline V2 | Cả `faefd6b` và `6924c61` qua **36 test và 20 subtest**. |
-| Benchmark offline V3 | Trong hai Git clone đầy đủ, `faefd6b` đạt **99 pass, 7 fail, 2 skip** và `255ba4f` đạt **100 pass, 6 fail, 2 skip**. Sáu lỗi có cùng test ID, gồm thiếu dữ liệu/evidence dùng bởi benchmark, CLI smoke và mẫu số. Combined catalog chỉ mở được **128/728 bản ghi** trong checkout kiểm thử. |
+| Benchmark offline V3 | Trong hai Git clone đầy đủ, `faefd6b` đạt **99 pass, 7 fail, 2 skip** và `255ba4f` đạt **100 pass, 6 fail, 2 skip**. Sáu lỗi có cùng test ID, gồm thiếu dữ liệu/evidence dùng bởi benchmark, CLI smoke và mẫu số. Combined catalog chỉ mở được **128/728 bản ghi** trong lượt local. Workflow GitHub chuẩn bị corpus rồi chạy **108/108 test V3**, **36/36 test V2** và live-pilot dry-run với **0 lời gọi provider**. [Benchmark CI](https://github.com/Phat-le2005/momo/actions/runs/47098400223) |
 | Tải nhẹ qua HTTPS QA | 30 request catalog với 8 luồng và 0 lỗi, p50 **515,2 ms**, p95 **607,9 ms**, **15,4 request/giây**. Chạy trên Docker Desktop x86_64, cùng máy đang chạy test. |
 | Backup và restore | Sao lưu hai PostgreSQL và volume biên lai. Backup cùng lượt khởi động lại mất **82 giây**. Restore vào project riêng mất **41 giây**, qua SHA256 và schema. Đối chiếu 1 workspace, 14 sản phẩm, 0 đơn trong production QA và SHA256 của biên lai thử. |
 | Rollback | `35ef11f` với schema cũ bị từ chối, release hiện hành khởi động lại và qua smoke. Chuyển qua một tag QA của cùng bốn image tương thích rồi quay về, cả hai chiều qua smoke 10/10. |
 
 Healthcheck Development cũ nhập toàn bộ Supervisor service, có lúc vượt timeout 5 giây và dùng trạng thái tổng hợp của hai worker. Compose base dùng lại probe SQL của Production để xác minh heartbeat của từng replica. Hai profile dùng chung một kiểm tra.
 
-Lượt CI đầu trên Compose 5.1.3 dừng ở preflight vì khai báo `!reset` trong YAML anchor để lại port của `commerce-db`. Overlay khai báo `ports: !override []` trực tiếp cho từng database. Preflight kiểm tra cả hai database ở mỗi bản release.
+Lượt CI đầu trên Compose 5.1.3 dừng ở preflight vì khai báo `!reset` trong YAML anchor để lại port của `commerce-db`. Overlay khai báo `ports: !override []` trực tiếp cho từng database. Lượt kế tiếp build đủ bốn image và smoke **10/10 healthy**. [Production images CI](https://github.com/Phat-le2005/momo/actions/runs/47098400289)
+
+Runtime Acceptance đã qua HTTP, OCR và kiểm tra biên lai còn trên volume sau khi tạo lại Commerce API. Hai bài browser còn dùng nút và nội dung landing cũ. Bài E2E hiện kiểm tra root chuyển vào Experience và mở Policy qua `/policies`, giữ các kiểm tra version, bộ lọc, phiên và responsive. Sau cập nhật, Chromium local qua **5/5 bài** của bộ Guardian/Policy.
 
 Phép đo `speedup > 1,5×` của B1 dao động theo lượt chạy. Lượt archive đầu ghi lỗi ở nhánh tích hợp. Lượt Git clone đầy đủ ghi lỗi ở baseline. Khi chạy luân phiên với cùng CPU affinity, cả hai revision đều qua 3/3 lần. Vì vậy kết quả này chưa dùng để xác nhận hiệu năng B1 trên EC2. Không có thay đổi scheduler, Oracle, dataset hoặc ngưỡng giữa hai nhánh. Các lượt benchmark đều tắt mạng.
 
