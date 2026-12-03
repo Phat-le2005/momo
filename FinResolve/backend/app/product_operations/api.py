@@ -234,7 +234,7 @@ def merchant_projection(
     settings = get_settings()
     if not settings.merchant_operations_enabled:
         raise HTTPException(404, "OPERATIONS_DISABLED")
-    if settings.autonomous_recovery_enabled or settings.commerce_write_key.get_secret_value():
+    if not settings.merchant_operations_read_only:
         raise HTTPException(503, "READ_ONLY_PROFILE_REQUIRED")
     secret = settings.merchant_delegation_secret.get_secret_value()
     if not valid(secret, body, x_uoi_signature):

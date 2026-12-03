@@ -147,7 +147,11 @@ def _assert_binding_lease_in_txn(
     if (
         partition
         and partition.managed_workspace
-        and (not partition.is_active or not locked.is_enabled)
+        and (
+            not get_settings().merchant_operations_read_only
+            or not partition.is_active
+            or not locked.is_enabled
+        )
     ):
         raise StaleLeaseError(f"Managed workspace is no longer active for binding '{binding_id}'")
     if expected_world_epoch is not None and locked.world_epoch != expected_world_epoch:

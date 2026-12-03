@@ -543,6 +543,14 @@ class Settings(BaseSettings):
         return self
 
     @property
+    def merchant_operations_read_only(self) -> bool:
+        return (
+            self.merchant_operations_enabled
+            and not self.autonomous_recovery_enabled
+            and not self.commerce_write_key.get_secret_value()
+        )
+
+    @property
     def cors_origins(self) -> list[str]:
         return [o.strip().rstrip("/") for o in self.web_origin.split(",") if o.strip()]
 

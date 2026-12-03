@@ -42,14 +42,7 @@ def provision(
     db: Session, merchant: str, commerce_session: str, epoch: int, days: int, max_cases: int
 ) -> MerchantWorkspace:
     settings = get_settings()
-    if (
-        not settings.merchant_operations_enabled
-        or settings.autonomous_recovery_enabled
-        or (
-            settings.commerce_write_key.get_secret_value()
-            or not settings.commerce_service_base_url.strip()
-        )
-    ):
+    if not settings.merchant_operations_read_only or not settings.commerce_service_base_url.strip():
         raise ValueError("Enable the read-only product profile before provisioning")
     if not 1 <= days <= 90 or not 1 <= max_cases <= 1000 or epoch < 1:
         raise ValueError("Invalid finite lease or case quota")

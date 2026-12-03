@@ -67,6 +67,8 @@ def run_monitor_tick(
         .with_for_update(of=CommerceSourceBinding, skip_locked=True)
         .limit(limit)
     )
+    if not settings.merchant_operations_read_only:
+        claim_stmt = claim_stmt.where(DemoSession.managed_workspace.is_(False))
     if session_id is not None:
         claim_stmt = claim_stmt.where(CommerceSourceBinding.session_id == session_id)
 
