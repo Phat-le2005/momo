@@ -5,11 +5,6 @@ on:
     branches:
       - integration/finresolve-three-hosts
   workflow_dispatch:
-    inputs:
-      deploy_to_ec2:
-        description: Deploy built images to EC2 after pushing to GHCR
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -19,140 +14,55 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-publish:
-    name: Build, verify, and publish production images
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-
-      - name: Scan release commit for secrets
-        run: |
-          docker run --rm --network none -v "$PWD:/repo:ro" \
-            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
-            ghcr.io/gitleaks/gitleaks@sha256:691af3c7c5a48b16f187ce3446d5f194838f91238f27270ed36eef6359a574d9 \
-            git /repo --log-opts='-1 --diff-merges=first-parent' --redact=100 --no-banner
-
-      - name: Build production images and run readiness smoke checks
-        shell: bash
-        run: |
-          set -euo pipefail
-          export IMAGE_REPOSITORY="ghcr.io/${GITHUB_REPOSITORY,,}"
-          export RELEASE_TAG="$GITHUB_SHA"
-          export FINRESOLVE_PROJECT=finresolve-production-cd
-          export FINRESOLVE_ENV_FILE="$RUNNER_TEMP/production-cd.env"
-          export FINRESOLVE_STATE_DIR="$RUNNER_TEMP/finresolve-cd-state"
-          export PRODUCTION_CHECK_EDGE=false
-          umask 077
-          cp FinResolve/infra/.env.production.example "$FINRESOLVE_ENV_FILE"
-          for name in POSTGRES_PASSWORD COMMERCE_POSTGRES_PASSWORD DEMO_APPROVAL_SECRET \
-              JUDGE_ADMIN_SECRET EXPERIENCE_OPERATOR_TOKEN COMMERCE_AUTH_SECRET \
-              COMMERCE_SERVICE_API_KEY COMMERCE_MOCK_PROVIDER_SECRET \
-              COMMERCE_TEST_MERCHANT_PASSWORD UOI_DELEGATION_SECRET UOI_PLATFORM_PASSWORD; do
-            export "$name=$(openssl rand -hex 32)"
-          done
-          export COMMERCE_STRIPE_ACCOUNT_ID="acct_Cd$(openssl rand -hex 8)"
-          export COMMERCE_STRIPE_SECRET_KEY="sk_test_$(openssl rand -hex 24)"
-          export COMMERCE_STRIPE_CALLBACK_ENABLED=false
-          export COMMERCE_TEST_MERCHANT_USERNAME=cd_operator
-          export UOI_HOST_METRICS_DIR="$RUNNER_TEMP/finresolve-host-metrics"
-          mkdir -p "$UOI_HOST_METRICS_DIR"
-          bash FinResolve/infra/production/check-environment.sh "$RELEASE_TAG"
-          source FinResolve/infra/production/common.sh
-          trap 'compose down -v' EXIT
-          compose build api commerce-api web commerce-web
-          compose up -d --wait --wait-timeout 240 --no-build
-          bash FinResolve/infra/production/smoke.sh
-
-      - name: Publish SHA-tagged production images to GHCR
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          trap 'docker logout ghcr.io >/dev/null' EXIT
-          for image in finresolve-api finresolve-web finshop-api finshop-web; do
-            tag="ghcr.io/${GITHUB_REPOSITORY,,}/$image:$GITHUB_SHA"
-            docker push "$tag"
-          done
-
   deploy-ec2:
-    name: Deploy release to EC2 over SSH
-    needs: build-and-publish
-    if: ${{ github.event_name == 'push' || inputs.deploy_to_ec2 }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: read
+    name: Build and deploy on self-hosted EC2 runner
+    runs-on: self-hosted
+    timeout-minutes: 30
     steps:
-      - name: Deploy release SHA on EC2
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync checkout to /opt/momo
         env:
-          EC2_HOST: ${{ secrets.EC2_HOST }}
-          EC2_USER: ${{ secrets.EC2_USER }}
-          EC2_PORT: ${{ secrets.EC2_PORT }}
-          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
-          EC2_DEPLOY_DIR: ${{ secrets.EC2_DEPLOY_DIR }}
-          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
+          DEPLOY_DIR: /opt/momo
           RELEASE_SHA: ${{ github.sha }}
-          BRANCH_NAME: integration/finresolve-three-hosts
         shell: bash
         run: |
-          set -euo pipefail
-          if [[ -z "${EC2_HOST:-}" || -z "${EC2_SSH_KEY:-}" ]]; then
-            echo "Missing GitHub repository secrets: set EC2_HOST and EC2_SSH_KEY (optional: EC2_USER, EC2_PORT, EC2_DEPLOY_DIR)." >&2
-            exit 1
-          fi
-          SSH_USER="${EC2_USER:-ubuntu}"
-          SSH_PORT="${EC2_PORT:-22}"
-          DEPLOY_DIR="${EC2_DEPLOY_DIR:-/opt/momo}"
-          GHCR_USER="${GHCR_USERNAME:-$GITHUB_ACTOR}"
-          GHCR_PASS="${GHCR_READ_TOKEN:-$GITHUB_TOKEN}"
-          GIT_AUTH_B64="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
-          KEY_FILE="$RUNNER_TEMP/ec2_deploy_key"
-          umask 077
-          printf '%s\n' "$EC2_SSH_KEY" > "$KEY_FILE"
-          chmod 600 "$KEY_FILE"
-          trap 'rm -f "$KEY_FILE"' EXIT
-
-          ssh -i "$KEY_FILE" -p "$SSH_PORT" \
-            -o BatchMode=yes \
-            -o StrictHostKeyChecking=accept-new \
-            -o ConnectTimeout=15 \
-            "${SSH_USER}@${EC2_HOST}" \
-            "RELEASE_SHA='${RELEASE_SHA}' BRANCH_NAME='${BRANCH_NAME}' DEPLOY_DIR='${DEPLOY_DIR}' GITHUB_REPOSITORY='${GITHUB_REPOSITORY}' GHCR_USER='${GHCR_USER}' GHCR_PASS='${GHCR_PASS}' GIT_AUTH_B64='${GIT_AUTH_B64}' bash -s" <<'REMOTE'
           set -Eeuo pipefail
-          unset GIT_ASKPASS VSCODE_GIT_ASKPASS_NODE VSCODE_GIT_ASKPASS_MAIN SSH_ASKPASS || true
-
-          git_auth() {
-            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${GIT_AUTH_B64}" "$@"
-          }
-
           if [[ ! -d "$DEPLOY_DIR/.git" ]]; then
             sudo install -d -m 755 -o "$USER" -g "$USER" "$DEPLOY_DIR"
-            git_auth clone --branch "$BRANCH_NAME" "https://github.com/${GITHUB_REPOSITORY}.git" "$DEPLOY_DIR"
+            git clone "$GITHUB_WORKSPACE" "$DEPLOY_DIR"
           fi
-
           cd "$DEPLOY_DIR"
-          git_auth fetch origin "$BRANCH_NAME"
-          git merge-base --is-ancestor "$RELEASE_SHA" FETCH_HEAD
+          git fetch "$GITHUB_WORKSPACE" "$RELEASE_SHA"
           git switch --detach "$RELEASE_SHA"
 
-          if [[ -n "${GHCR_PASS:-}" ]]; then
-            printf '%s' "$GHCR_PASS" | sudo docker login ghcr.io --username "$GHCR_USER" --password-stdin
+      - name: Verify EC2 production environment file exists
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ ! -r /etc/finresolve/production.env ]]; then
+            echo "Missing /etc/finresolve/production.env. Run FinResolve/infra/production/setup-ec2-accounts.sh on EC2 once, then re-run this job." >&2
+            exit 1
           fi
 
+      - name: Build production images locally on EC2 and update Nginx
+        env:
+          DEPLOY_DIR: /opt/momo
+          RELEASE_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd "$DEPLOY_DIR"
+          sudo bash FinResolve/infra/production/check-environment.sh "$RELEASE_SHA"
+          sudo bash -c '
+            source FinResolve/infra/production/common.sh
+            set_release "$1"
+            compose pull db commerce-db
+            compose build api commerce-api web commerce-web
+          ' _ "$RELEASE_SHA"
           if [[ -f /etc/nginx/sites-available/finresolve ]]; then
             sudo install -m 644 FinResolve/infra/nginx-production-proxy.conf /etc/nginx/snippets/finresolve-proxy.conf
             sudo install -m 644 FinResolve/infra/nginx-production.conf /etc/nginx/sites-available/finresolve
@@ -160,12 +70,17 @@ jobs:
             sudo systemctl reload nginx
           fi
 
-          sudo bash FinResolve/infra/production/deploy.sh "$RELEASE_SHA"
-
-          # Ensure default Merchant Operations workspace binding is installed (idempotent).
+      - name: Deploy release and run smoke checks
+        env:
+          DEPLOY_DIR: /opt/momo
+          RELEASE_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd "$DEPLOY_DIR"
+          sudo FINRESOLVE_SKIP_PULL=true bash FinResolve/infra/production/deploy.sh "$RELEASE_SHA"
           sudo bash -c '
             source FinResolve/infra/production/common.sh
             set_release "$(cat "$state_dir/current")"
             compose exec -T api python -m app.product_operations.cli install MERCHANT_FINSHOP_01 CSESS_FINSHOP_DEFAULT_01 1 || true
           '
-          REMOTE

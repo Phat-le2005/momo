@@ -5,7 +5,9 @@ target=${1:?Usage: deploy.sh COMMIT_SHA}
 set_release "$target"
 prepare_state
 bash "$infra_dir/production/check-environment.sh" "$target"
-compose pull
+if [[ ${FINRESOLVE_SKIP_PULL:-false} != true ]]; then
+    compose pull
+fi
 
 previous=""
 if [[ -f $state_dir/current ]]; then
