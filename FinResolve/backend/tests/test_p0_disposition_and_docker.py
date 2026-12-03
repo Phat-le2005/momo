@@ -13,8 +13,22 @@ from app.ai_core.adaptive_integration import (
 
 
 def test_docker_compose_passes_all_ai_architecture_feature_flags() -> None:
+    class _StrictLoader(yaml.SafeLoader):
+        pass
+
+    def _no_dup_mapping(
+        loader: yaml.SafeLoader, node: yaml.MappingNode, deep: bool = False
+    ) -> dict:
+        mapping: dict = {}
+        for key_node, value_node in node.value:
+            key = loader.construct_object(key_node, deep=deep)
+            assert key not in mapping, f"Duplicate YAML key in docker-compose.yml: {key!r}"
+            mapping[key] = loader.construct_object(value_node, deep=deep)
+        return mapping
+
+    _StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_dup_mapping)
     compose_path = Path(__file__).resolve().parents[2] / "infra" / "docker-compose.yml"
-    compose = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+    compose = yaml.load(compose_path.read_text(encoding="utf-8"), Loader=_StrictLoader)
     required_flags = {
         "AGENT_SPECIALIST_B1_ENABLED",
         "AGENT_SHARED_READS_ENABLED",
