@@ -415,6 +415,7 @@ function ScopedCasesWorkspace({ state, linkedCase, incidentId }: {
       : null;
 
   const adaptiveReceipt = detail ? latestAdaptiveCaseReceipt(events, detail.id, session?.world_epoch) : undefined;
+  const hasAdaptiveOnly = adaptiveReceipt && aiMode && !aiMode.isInvestigated;
   const pauseExplanation: Record<string, string> = {
     INVESTIGATING: "Agent đang thu thập bằng chứng từ các công cụ đọc được phép.",
     WAITING_EVIDENCE:
@@ -544,13 +545,17 @@ function ScopedCasesWorkspace({ state, linkedCase, incidentId }: {
                 <div className="flex flex-wrap items-center gap-2">
                   <code className="break-all text-xs text-slate-500">{detail.id}</code>
                   <StatusPill value={detail.state} />
-                  <StatusPill value={aiMode.badge} />
+                  <StatusPill value={hasAdaptiveOnly ? "ĐIỀU PHỐI" : aiMode.badge} />
                 </div>
                 <p className="mt-3 text-sm font-medium">{detail.goal}</p>
                 <p className="mt-2 text-xs text-slate-500">
                   Phiên bản {detail.version} · Cập nhật: <Timestamp value={detail.updated_at} />
                 </p>
-                <p className="mt-3 text-xs text-indigo-700">{aiMode.note}</p>
+                <p className="mt-3 text-xs text-indigo-700">
+                  {hasAdaptiveOnly
+                    ? "Có bản ghi điều phối cho Case này. Lượt gọi mô hình được ghi riêng trong bản ghi."
+                    : aiMode.note}
+                </p>
                 {detail.latest_decision_summary && (
                   <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
                     {detail.latest_decision_summary}
