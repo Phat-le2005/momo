@@ -65,6 +65,10 @@ const STATUS_LABELS_VI: Record<string, string> = {
 
 const CASE_STATE_LABELS_VI: Readonly<Record<string, string>> = {
   NEW: "Chưa điều tra",
+  EXECUTING: "Đang xử lý",
+  VERIFYING: "Đang kiểm chứng",
+  NO_ACTION: "Không cần hành động",
+  FAILED: "Xử lý thất bại",
   UNKNOWN: "Chưa xác định trạng thái",
   UNKNOWN_OUTCOME: "Chưa xác định kết quả",
   REVIEW_REQUIRED: "Cần người có quyền xem xét",
