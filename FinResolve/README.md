@@ -97,6 +97,8 @@ Toàn bộ đơn hàng, giao dịch thanh toán, hoàn tiền và tồn kho tron
 ## Khởi chạy nhanh (API + Standalone Supervisor Worker + Frontend)
 
 ### 1. Docker Compose (khuyến nghị)
+
+Dùng [hướng dẫn cài đặt cho nhóm](infra/TEAM_SETUP.md) để chọn profile L nội bộ, P Payment Sandbox hoặc UOI HTTPS. Nguồn cấu hình Compose là `infra/.env` hoặc một file private chỉ định bằng `--env-file`.
 `infra/docker-compose.yml` khởi động PostgreSQL, FastAPI, Next.js, Supervisor Worker, Monitor Worker và FinShop LIVE. Cài Docker Compose v2 và Python 3 để tạo cấu hình local. Lệnh khởi tạo có thể chạy lại và giữ các secret hợp lệ đã có.
 
 ```powershell

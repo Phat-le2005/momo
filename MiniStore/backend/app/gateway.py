@@ -35,7 +35,8 @@ logger = logging.getLogger("uvicorn.error").getChild("finshop.gateway")
 logging.getLogger("httpx").setLevel(logging.WARNING)
 IPN_PATH = "/api/v1/payments/vnpay/ipn"
 STRIPE_WEBHOOK_PATH = "/api/v1/payments/stripe/webhook"
-HOSTED_CALLBACK_PATHS = {STRIPE_WEBHOOK_PATH, "/api/v1/payments/zalopay/callback"}
+ZALOPAY_CALLBACK_PATH = "/api/v1/payments/zalopay/callback"
+HOSTED_CALLBACK_PATHS = {STRIPE_WEBHOOK_PATH, ZALOPAY_CALLBACK_PATH}
 HOSTED_STOREFRONT_ROUTES = {
     "GET": re.compile(
         r"/(?:payment/(?:stripe|zalopay)/return|api/v1/store/orders/[^/]+/hosted-payment)"
@@ -241,9 +242,6 @@ def create_gateway_app(
         allowed, upstream_kind = is_route_allowed(request.method, path)
         is_ipn = path == IPN_PATH
         is_hosted_callback = path in HOSTED_CALLBACK_PATHS
-        hosted_routes_enabled = (
-            settings.hosted_callback_gateway_enabled and not settings.vnpay_only_checkout
-        )
         if settings.public_ipn_host:
             hosts = request.headers.getlist("host")
             shop_host = urlsplit(settings.public_base_url).hostname
@@ -261,20 +259,35 @@ def create_gateway_app(
         shop_host = urlsplit(settings.public_base_url).hostname
         if is_hosted_callback:
             allowed = bool(
-                hosted_routes_enabled
+                settings.hosted_callback_gateway_enabled
+                and not settings.vnpay_only_checkout
                 and hosted_host
                 and hosted_host not in {shop_host, settings.public_ipn_host}
                 and len(hosts) == 1
                 and hosts[0].lower() == hosted_host
                 and request.method == "POST"
+                and (
+                    settings.stripe_callback_enabled
+                    and settings.stripe_callback_transport == "SANDBOX_HTTPS"
+                    if path == STRIPE_WEBHOOK_PATH
+                    else settings.zalopay_callback_enabled
+                )
             )
             upstream_kind = "api"
-        elif hosted_routes_enabled and hosted_host and any(h.lower() == hosted_host for h in hosts):
+        elif hosted_host and any(h.lower() == hosted_host for h in hosts):
             allowed = False
-        elif hosted_routes_enabled:
+        elif not settings.vnpay_only_checkout:
             route = HOSTED_STOREFRONT_ROUTES.get(request.method)
             if route and route.fullmatch(path):
-                allowed = bool(shop_host and len(hosts) == 1 and hosts[0].lower() == shop_host)
+                stripe = settings.stripe_checkout_enabled or settings.stripe_query_enabled
+                zalopay = settings.zalopay_checkout_enabled or settings.zalopay_query_enabled
+                if path.startswith("/payment/"):
+                    enabled = stripe if path == "/payment/stripe/return" else zalopay
+                else:
+                    enabled = stripe or zalopay
+                allowed = bool(
+                    enabled and shop_host and len(hosts) == 1 and hosts[0].lower() == shop_host
+                )
                 upstream_kind = "api" if path.startswith("/api/") else "web"
         if not allowed or not _is_canonical_path(path, request.scope.get("raw_path", b"")):
             return JSONResponse(

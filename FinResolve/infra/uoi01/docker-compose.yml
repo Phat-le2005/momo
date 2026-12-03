@@ -6,7 +6,13 @@ x-uoi-finresolve: &finresolve
   COMMAND_AUTH_SIGNING_SECRET: ""
   WEB_ORIGIN: https://${UOI_ADMIN_HOST:?admin host required}
   COMMERCE_PUBLIC_STOREFRONT_URL: https://${UOI_SHOP_HOST:?shop host required}
+x-uoi-callback: &callback
+  COMMERCE_HOSTED_CALLBACK_GATEWAY_HOST: ${UOI_CALLBACK_HOST:-callback-disabled.invalid}
+  COMMERCE_HOSTED_CALLBACK_GATEWAY_ENABLED: ${UOI_CALLBACK_GATEWAY_ENABLED:-false}
+  # Stripe CLI sends to the loopback API in profile P. UOI accepts HTTPS delivery only.
+  COMMERCE_STRIPE_CALLBACK_TRANSPORT: SANDBOX_HTTPS
 x-uoi-commerce: &commerce
+  <<: *callback
   COMMERCE_MERCHANT_PORTAL_ORIGIN: https://${UOI_MERCHANT_HOST:?merchant host required}
   COMMERCE_WEB_ORIGIN: https://${UOI_SHOP_HOST:?shop host required}
   COMMERCE_RECOVERY_WRITE_ENABLED: "false"
@@ -77,8 +83,13 @@ services:
       COMMERCE_PUBLIC_BASE_URL: https://${UOI_SHOP_HOST:?shop host required}
       COMMERCE_GATEWAY_API_UPSTREAM: http://commerce-api:8100
       COMMERCE_GATEWAY_WEB_UPSTREAM: http://commerce-web:3100
-      COMMERCE_HOSTED_CALLBACK_GATEWAY_HOST: ${UOI_CALLBACK_HOST:-callback-disabled.invalid}
-      COMMERCE_HOSTED_CALLBACK_GATEWAY_ENABLED: ${UOI_CALLBACK_GATEWAY_ENABLED:-false}
+      <<: *callback
+      COMMERCE_STRIPE_CHECKOUT_ENABLED: ${COMMERCE_STRIPE_CHECKOUT_ENABLED:-false}
+      COMMERCE_STRIPE_QUERY_ENABLED: ${COMMERCE_STRIPE_QUERY_ENABLED:-false}
+      COMMERCE_STRIPE_CALLBACK_ENABLED: ${COMMERCE_STRIPE_CALLBACK_ENABLED:-false}
+      COMMERCE_ZALOPAY_CHECKOUT_ENABLED: ${COMMERCE_ZALOPAY_CHECKOUT_ENABLED:-false}
+      COMMERCE_ZALOPAY_QUERY_ENABLED: ${COMMERCE_ZALOPAY_QUERY_ENABLED:-false}
+      COMMERCE_ZALOPAY_CALLBACK_ENABLED: ${COMMERCE_ZALOPAY_CALLBACK_ENABLED:-false}
     depends_on:
       commerce-api:
         condition: service_healthy

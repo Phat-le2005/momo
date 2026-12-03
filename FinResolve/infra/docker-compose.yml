@@ -283,7 +283,7 @@ services:
       FINRESOLVE_POLICY_API_ORIGIN: ${FINRESOLVE_POLICY_API_ORIGIN:-http://api:8000}
     restart: unless-stopped
     ports:
-      - "${WEB_PORT:-3000}:3000"
+      - "${LOCAL_WEB_BIND_ADDRESS:-0.0.0.0}:${WEB_PORT:-3000}:3000"
     depends_on:
       api:
         condition: service_healthy
@@ -402,7 +402,7 @@ services:
         NEXT_PUBLIC_COMMERCE_API_BASE_URL: ${NEXT_PUBLIC_COMMERCE_API_BASE_URL:-http://localhost:8100}
     restart: unless-stopped
     ports:
-      - "${COMMERCE_WEB_PORT:-3100}:3100"
+      - "${LOCAL_WEB_BIND_ADDRESS:-0.0.0.0}:${COMMERCE_WEB_PORT:-3100}:3100"
     depends_on:
       commerce-api:
         condition: service_healthy
