@@ -325,7 +325,7 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
                     <Link href={hostedPaymentReturnPath(ord.payment?.provider ?? "", ord.id) ??
                         "/checkout?order_id=" + encodeURIComponent(ord.id)}
                       className="rounded-xl bg-[var(--fs-action)] px-3 py-1.5 text-xs font-bold text-white">
-                      {view.canSimulate ? "Thanh toán MOCK" : "Xem thanh toán"}
+                      {view.canSimulate ? "Mở thanh toán thử nghiệm" : "Xem thanh toán"}
                     </Link>
                   ) : null}
                   {view.canCancel && (

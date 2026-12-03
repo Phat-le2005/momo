@@ -62,12 +62,14 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
           incidentSummary?.executive_summary_vi ?? (loading ? "Đang đọc dữ liệu cửa hàng…" : "Chưa có kết quả giám sát từ nguồn hiện tại.")}</p>
         <p>{envName}{updatedAt && <> · <time dateTime={updatedAt}>Cập nhật lúc {new Date(updatedAt).toLocaleString("vi-VN")}</time></>}</p>
       </div>
-      <Link href="/experience/approvals" className="fr-button fr-primary">Mở danh sách việc</Link>
+      <Link href="/experience/approvals#can-ho-tro" className="fr-button fr-primary">Mở danh sách việc</Link>
     </header>
 
     <dl className="fr-panel fr-facts" aria-label="Chỉ số trong phiên hiện tại">
       {stats.map(([label, value]) => <div key={label}>
-        <dt>{label}</dt><dd className={label === "Cần bạn xử lý" && value ? "text-blue-800!" : undefined}>{value ?? "—"}</dd>
+        <dt>{label}</dt><dd className={label === "Cần bạn xử lý" && value ? "text-blue-800!" : undefined}>{label === "Cần bạn xử lý"
+          ? <Link className="fr-link" href="/experience/approvals#can-ho-tro">{value ?? "—"}</Link>
+          : value ?? "—"}</dd>
       </div>)}
     </dl>
 

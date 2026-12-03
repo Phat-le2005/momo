@@ -110,16 +110,17 @@ function HostedStatusPanel({ path, expectedProvider, token }: {
     ? paymentCheckoutUrl(details.payment) : null;
 
   return (
-    <StoreShell hostedSandbox>
+    <StoreShell>
     <section className="fs-card fs-payment-card space-y-4">
-      <h1 className="fs-heading">Trạng thái thanh toán Sandbox</h1>
+      <h1 className="fs-heading">Trạng thái thanh toán</h1>
       <p className="text-sm text-slate-600">
         {shared
-          ? "ZaloPay Shared Sandbox · chỉ dùng thẻ test. FinShop đối soát qua Query. Callback không được hỗ trợ."
-          : "FinShop chỉ xác nhận thanh toán khi có bằng chứng đã kiểm chứng từ nhà cung cấp."}
+          ? "Đơn thử nghiệm trên môi trường dùng chung của ZaloPay. FinShop sẽ đối chiếu kết quả với nhà cung cấp."
+          : "FinShop xác nhận thanh toán sau khi kiểm tra kết quả từ nhà cung cấp."}
       </p>
+      <p className="text-xs text-slate-600">Giao dịch kiểm thử. Không sử dụng tiền thật.</p>
       {(!path || !token || error) && <p role="alert">{error ?? (token
-        ? "Thiếu thông tin đơn hàng Sandbox." : "Hãy mở bằng phiên mua hàng ban đầu.")}</p>}
+        ? "Thiếu thông tin để đọc trạng thái đơn hàng." : "Hãy mở bằng phiên mua hàng ban đầu.")}</p>}
       {path && token && !details && !error && <p role="status">Đang đọc trạng thái…</p>}
       {expired && <p role="status">Đã hết thời gian chờ. Chưa thể kết luận giao dịch thất bại.</p>}
       {lastRead && <p className="text-xs text-slate-600">Đọc gần nhất: {lastRead.toLocaleTimeString("vi-VN")}</p>}
@@ -133,9 +134,8 @@ function HostedStatusPanel({ path, expectedProvider, token }: {
           <p>Thanh toán · {view?.uncertain ? "Chưa xác định · cần đối soát"
             : view?.awaitingSync ? "Đã ghi nhận · đang đồng bộ đơn"
             : paymentStatusLabelVi(details.payment.status, details.payment.provider, details.payment.credential_scope)}</p>
-          {shared && <p>Đơn thử nghiệm · không có thẩm quyền tài chính Owned Sandbox.</p>}
           {shared && details.payment.query_next_attempt_at && (
-            <p>Truy vấn từ {new Date(details.payment.query_next_attempt_at).toLocaleString("vi-VN")}</p>
+            <p>Đối soát từ {new Date(details.payment.query_next_attempt_at).toLocaleString("vi-VN")}</p>
           )}
           <p>Đơn hàng · {orderStatusLabelVi(details.order_status)}</p>
           {details.payment.reconciliation_required && <p>Cần đối soát trước khi xử lý tiếp.</p>}

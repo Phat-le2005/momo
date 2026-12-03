@@ -55,6 +55,16 @@ export function paymentStatusLabelVi(status: string, provider?: string, scope?: 
   return map[status] ?? status;
 }
 
+export function paymentProviderLabelVi(provider: string): string {
+  switch (provider) {
+    case "LOCAL_MOCK": return "Mô phỏng nội bộ";
+    case "VNPAY_SANDBOX": return "VNPAY";
+    case "STRIPE_SANDBOX": return "Stripe";
+    case "ZALOPAY_SANDBOX": return "ZaloPay";
+    default: return "Nhà cung cấp chưa xác định";
+  }
+}
+
 export function reconciliationLabelVi(status: string | null | undefined): string | null {
   if (!status || status === "NONE") return null;
   if (status === "RECONCILIATION_REQUIRED") return "Cần đối soát thanh toán";

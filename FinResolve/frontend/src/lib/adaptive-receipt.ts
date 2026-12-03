@@ -92,6 +92,7 @@ export function describeAdaptiveReceipt(payload: JsonObject) {
       return entry.status === step.status ? [{ key: entry.kind, ...step }] : [];
     })
     : [];
+  const resources = isRecord(payload.resources) ? payload.resources : {};
   const hypotheses: AdaptiveHypothesisSummary[] = Array.isArray(payload.generalized_hypotheses)
     ? payload.generalized_hypotheses.flatMap((entry, idx) => {
       if (!isRecord(entry)) return [];
@@ -110,6 +111,12 @@ export function describeAdaptiveReceipt(payload: JsonObject) {
     })
     : [];
   return {
+    admissions: count(resources.logical_admissions),
+    charged: count(resources.logical_charged),
+    refunded: count(resources.logical_refunded),
+    counted: count(resources.count_tokens_attempts),
+    generated: count(resources.generate_attempts),
+    tokens: count(resources.usage_tokens),
     stop: known(stopLabels, payload.stop_reason) ?? "Chưa xác định lý do dừng",
     reasoning: known(reasoningLabels, payload.reasoning_lifecycle),
     missingEvidence,

@@ -52,6 +52,17 @@ test("extracts generalized_hypotheses and replanning_rounds from adaptive receip
     stop_reason: "COMMERCE_RECOVERY_READY",
     replanning_rounds: 2,
     hypotheses_resolved: 2,
+    logical_reads: 3,
+    physical_reads: 2,
+    llm_calls: 1,
+    resources: {
+      logical_admissions: 3,
+      logical_charged: 3,
+      logical_refunded: 0,
+      count_tokens_attempts: 1,
+      generate_attempts: 1,
+      usage_tokens: 250,
+    },
     generalized_hypotheses: [
       {
         code: "H1",
@@ -71,7 +82,16 @@ test("extracts generalized_hypotheses and replanning_rounds from adaptive receip
       },
     ],
   });
-  assert.equal(result.replanningRounds, 2);
+  assert.deepEqual(
+    [result.logicalReads, result.physicalReads, result.modelCalls, result.replanningRounds],
+    [3, 2, 1, 2],
+  );
+  assert.deepEqual(
+    [result.admissions, result.charged, result.refunded, result.counted, result.generated, result.tokens],
+    [3, 3, 0, 1, 1, 250],
+  );
+  const legacy = describeAdaptiveReceipt({ stop_reason: "WAITING_EVIDENCE" });
+  assert.deepEqual([legacy.admissions, legacy.tokens, legacy.replanningRounds, legacy.hypotheses], [null, null, null, []]);
   assert.equal(result.hypothesesResolved, 2);
   assert.equal(result.hypotheses.length, 2);
   assert.equal(result.hypotheses[0]?.statusLabel, "Được chấp nhận");

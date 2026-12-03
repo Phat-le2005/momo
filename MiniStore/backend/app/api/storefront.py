@@ -64,7 +64,7 @@ from app.payments.hosted_protocol import (
     ProtocolError,
     shared_checkout_url,
 )
-from app.payments.registry import list_payment_methods
+from app.payments.registry import list_payment_methods, payment_context, require_checkout_method
 from app.payments.vnpay.adapter import VNPaySandboxAdapter
 from app.payments.vnpay.signing import verify_vnpay_params_signature
 from app.schemas.commerce import (
@@ -370,6 +370,7 @@ def store_bootstrap(db: Session = Depends(get_db)) -> dict[str, Any]:
         },
         "categories": categories,
         "payment_methods": list_payment_methods(DEFAULT_MERCHANT_ID),
+        "payment_context": payment_context(),
     }
 
 
@@ -1053,7 +1054,8 @@ def checkout_order(
     )
     if replay:
         response.status_code = status.HTTP_200_OK
-    if payment.provider in {STRIPE, ZALOPAY}:
+    may_dispatch = not (replay and get_settings().product_payment_profile)
+    if payment.provider in {STRIPE, ZALOPAY} and may_dispatch:
         payment = HostedSandboxAdapter(payment.provider).dispatch_create(db, payment_id=payment.id)
 
     loaded = db.scalar(
@@ -1114,6 +1116,8 @@ def hosted_payment_resume(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     order, payment = _owned_hosted_payment(db, order_id, principal)
+    if get_settings().product_payment_profile:
+        require_checkout_method(payment.provider, order.merchant_id)
     payment = HostedSandboxAdapter(payment.provider).dispatch_create(db, payment_id=payment.id)
     return {
         "order_status": order.status,
@@ -1736,7 +1740,7 @@ def customer_mock_pay_order(
     server-side. The browser NEVER receives provider secrets and NEVER modifies other users' orders.
     """
     settings = get_settings()
-    if settings.source_mode != "MOCK" or not settings.enable_mock_payment_test_api:
+    if not settings.customer_mock_payment_available:
         raise CommerceError(
             ErrorCode.FORBIDDEN,
             "LOCAL_MOCK test payment action is disabled",

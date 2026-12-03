@@ -44,6 +44,7 @@ class CommerceSettings(BaseSettings):
         "finshop-local-only-mock-provider-secret-2026-change-me"
     )
     enable_mock_payment_test_api: bool = True
+    product_payment_profile: bool = False
 
     # Configurable initial test merchant account (hashed with scrypt in DB)
     test_merchant_username: str = "merchant_owner"
@@ -227,6 +228,20 @@ class CommerceSettings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _validate_product_payment_profile(self) -> CommerceSettings:
+        if self.product_payment_profile and (
+            self.source_mode != "SANDBOX"
+            or self.enable_mock_payment_test_api
+            or self.chaos_enabled
+            or self.vnpay_only_checkout
+            or self.vnpay_refund_enabled
+        ):
+            raise ValueError(
+                "Product payments require Sandbox source mode without local test mutations"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _validate_shared_deployment(self) -> CommerceSettings:
         if (
             not self.zalopay_shared_demo_enabled
@@ -240,6 +255,7 @@ class CommerceSettings(BaseSettings):
         if (
             not self.zalopay_shared_demo_enabled
             or self.zalopay_credential_scope != "SHARED_SANDBOX"
+            or self.product_payment_profile
             or self.app_env not in {"local", "test"}
             or self.source_mode != "SANDBOX"
             or not isolated_database
@@ -282,6 +298,16 @@ class CommerceSettings(BaseSettings):
     @property
     def is_local_env(self) -> bool:
         return self.app_env.strip().lower() in LOCAL_ENVS
+
+    @property
+    def customer_mock_payment_available(self) -> bool:
+        return (
+            not self.product_payment_profile
+            and not self.vnpay_only_checkout
+            and not self.zalopay_shared_demo_enabled
+            and self.source_mode == "MOCK"
+            and self.enable_mock_payment_test_api
+        )
 
     @property
     def is_vnpay_configured(self) -> bool:

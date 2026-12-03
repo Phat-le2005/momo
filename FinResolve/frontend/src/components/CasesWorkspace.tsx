@@ -417,17 +417,17 @@ function ScopedCasesWorkspace({ state, linkedCase, incidentId }: {
   const adaptiveReceipt = detail ? latestAdaptiveCaseReceipt(events, detail.id, session?.world_epoch) : undefined;
   const hasAdaptiveOnly = adaptiveReceipt && aiMode && !aiMode.isInvestigated;
   const pauseExplanation: Record<string, string> = {
-    INVESTIGATING: "Agent đang thu thập bằng chứng từ các công cụ đọc được phép.",
+    INVESTIGATING: "Đang thu thập bằng chứng từ những nguồn được phép đọc.",
     WAITING_EVIDENCE:
-      "Workflow dừng ở WAITING_EVIDENCE vì thiếu bằng chứng xác thực từ nguồn dữ liệu gốc (không tự đoán đơn hàng hay thanh toán).",
+      "Cần bổ sung bằng chứng từ nguồn trước khi xác nhận đơn hàng hoặc thanh toán.",
     WAITING_APPROVAL:
-      "Workflow dừng ở WAITING_APPROVAL vì mọi hành động tài chính bắt buộc phải có xác nhận phê duyệt trước khi thực thi.",
+      "Cần phê duyệt đề xuất trong hồ sơ trước khi thực hiện.",
     UNKNOWN_OUTCOME:
-      "Workflow dừng ở UNKNOWN_OUTCOME do cổng thanh toán/công cụ phản hồi timeout hoặc trạng thái chưa xác định — không tự thử lại mù quáng.",
+      "Chưa xác định được kết quả. Cần đọc lại trạng thái từ nguồn trước khi thử lại.",
     ESCALATED:
-      "Workflow chuyển ESCALATED để vận hành/rủi ro xem xét thêm thay vì tự thực thi.",
+      "Nhân viên vận hành hoặc quản lý rủi ro cần xem xét hồ sơ này.",
     RESOLVED:
-      "Case đã được kiểm chứng độc lập (Verification PASSED) sau thực thi.",
+      "Kết quả xử lý đã qua kiểm chứng độc lập.",
   };
 
   return (
@@ -520,7 +520,7 @@ function ScopedCasesWorkspace({ state, linkedCase, incidentId }: {
                 <span className="block break-all font-mono text-xs text-slate-500">{c.id}</span>
                 <span className="mt-1 block line-clamp-2 text-sm font-medium">{c.goal}</span>
                 <span className="mt-2 inline-block">
-                  <StatusPill value={c.state} />
+                  <StatusPill value={c.state} showCode={false} />
                 </span>
               </button>
             ))}
@@ -544,7 +544,7 @@ function ScopedCasesWorkspace({ state, linkedCase, incidentId }: {
               <Panel title="Trạng thái và quyết định">
                 <div className="flex flex-wrap items-center gap-2">
                   <code className="break-all text-xs text-slate-500">{detail.id}</code>
-                  <StatusPill value={detail.state} />
+                  <StatusPill value={detail.state} showCode={false} />
                   <StatusPill value={hasAdaptiveOnly ? "ĐIỀU PHỐI" : aiMode.badge} />
                 </div>
                 <p className="mt-3 text-sm font-medium">{detail.goal}</p>
@@ -568,7 +568,7 @@ function ScopedCasesWorkspace({ state, linkedCase, incidentId }: {
                 )}
                 {pauseExplanation[detail.state] && (
                   <p className="mt-3 rounded-lg border border-indigo-100 bg-indigo-50/70 p-3 text-xs text-indigo-900">
-                    <strong>Trạng thái luồng Agentic:</strong> {pauseExplanation[detail.state]}
+                    <strong>Tiến độ xử lý.</strong> {pauseExplanation[detail.state]}
                   </p>
                 )}
                 {adaptiveReceipt && (
@@ -576,6 +576,10 @@ function ScopedCasesWorkspace({ state, linkedCase, incidentId }: {
                     <AdaptiveReceipt payload={adaptiveReceipt.payload_json} timestamp={adaptiveReceipt.created_at} />
                   </div>
                 )}
+                <details className="mt-2 text-xs text-slate-600">
+                  <summary>Chi tiết kỹ thuật</summary>
+                  <p>Mã trạng thái <code>{detail.state}</code></p>
+                </details>
                 {!adaptiveReceipt && detail.state === "WAITING_EVIDENCE" && (
                   <p className="mt-2 text-xs text-slate-600">Chưa có bản ghi điều phối chi tiết cho Case trong phiên này.</p>
                 )}

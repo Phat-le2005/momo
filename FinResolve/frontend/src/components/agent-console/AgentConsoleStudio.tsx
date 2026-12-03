@@ -161,7 +161,7 @@ export function AgentConsoleStudio() {
   };
 
   return <div className={s.studio}>
-    <header className={s.appHeader}><a className={s.brand} href={`/agent-console?source=${c.sessionSource}`}><span className={s.brandIcon}><Icon name="network" size={23}/></span><span>Agent Console<small>FINRESOLVE / OBSERVABILITY</small></span></a><div className={s.headerContext}><span className={s.workspaceLabel}>Workspace</span><span className={s.contextSlash}>/</span><span>Agent Console</span></div><div className={s.headerActions}><span className={s.readOnlyBadge}><Icon name="shield" size={14}/> Chỉ đọc</span><span className={s.sourceBadge}>MOCK</span><a href="/experience">Về Guardian</a></div></header>
+    <header className={s.appHeader}><a className={s.brand} href={`/agent-console?source=${c.sessionSource}`}><span className={s.brandIcon}><Icon name="network" size={23}/></span><span>Agent Console<small>FINRESOLVE / OBSERVABILITY</small></span></a><div className={s.headerContext}><span className={s.workspaceLabel}>Workspace</span><span className={s.contextSlash}>/</span><span>Agent Console</span></div><div className={s.headerActions}><span className={s.readOnlyBadge}><Icon name="shield" size={14}/> Chỉ đọc</span><span className={s.sourceBadge}>{c.sessionSource === "mission-control" ? "Phiên Mission Control" : "Phiên Guardian"}</span><a href="/experience">Về Guardian</a></div></header>
     <div className={s.body}>
       <aside className={s.sidebar} aria-label="Danh sách lượt chạy">
         <div className={s.sidebarTitle}><span><Icon name="layer" size={16}/> Lượt chạy</span><span className={s.count}>{c.totalRuns}</span></div>
@@ -175,9 +175,19 @@ export function AgentConsoleStudio() {
       <section className={s.workspace}>
         <AgentConsoleSessionSelector source={c.sessionSource} onChange={c.changeSessionSource} empty={!c.loading&&!c.totalRuns&&!c.searchTerm&&c.statusFilter==="ALL"}/>
         <div className={s.workspaceHeading}><div><h1>Không gian quan sát Agent<span className={s.titleDot}>.</span></h1><p className={s.workspaceDescription}>Theo dõi luồng dữ liệu. Thấu hiểu từng quyết định.</p><div className={s.runContext}><code>{c.selectedRunId||"Workspace / Chưa chọn lượt chạy"}</code>{summary&&!c.isReplayMode&&<span className={s.status} data-tone={logTone(summary.status)}>{statusLabels[summary.status]||summary.status_label_vi}</span>}</div></div><div className={s.toolbar}><button type="button" className={s.toolButton} aria-label={c.isPaused?"Tiếp tục cập nhật":"Tạm dừng cập nhật"} onClick={c.togglePause}><Icon name={c.isPaused?"play":"pause"} size={16}/><span>{c.isPaused?"Tiếp tục":"Tạm dừng"}</span></button><button type="button" className={`${s.toolButton} ${c.isReplayMode?s.activeTool:""}`} aria-label={c.isReplayMode?"Thoát Replay lịch sử":"Xem Replay lịch sử"} disabled={!c.totalReplaySteps} onClick={c.isReplayMode?c.exitReplay:c.enterReplay}><Icon name="clock" size={16}/><span>{c.isReplayMode?"Thoát Replay":"Xem Replay lịch sử"}</span></button><button type="button" className={s.toolButton} aria-label="Làm mới log" title="Làm mới log" onClick={c.refreshNow} disabled={c.isReplayMode}><Icon name="refresh" size={16}/></button><button type="button" className={s.exportButton} onClick={exportLogs} disabled={!c.events.length||c.isReplayMode}><Icon name="download" size={16}/> Xuất log</button></div></div>
-        {adaptiveReceipt && <AdaptiveReceipt payload={adaptiveReceipt.metadata} timestamp={adaptiveReceipt.timestamp} />}
+        {adaptiveReceipt && (
+          <section className={s.detailSection} aria-label="Điều phối trong lượt đã chọn">
+            <AdaptiveReceipt payload={adaptiveReceipt.metadata} timestamp={adaptiveReceipt.timestamp} />
+            <p><a href={`/cases?case=${encodeURIComponent(adaptiveReceipt.case_id ?? "")}`}>Mở hồ sơ liên kết</a></p>
+          </section>
+        )}
+        {summary && !c.isReplayMode && summary.trace_completeness !== "COMPLETE" && (
+          <p className={s.workspaceDescription}>
+            Lượt này chỉ hiển thị các sự kiện và liên kết đã ghi nhận. Chưa đủ dữ liệu để dựng toàn bộ quá trình điều tra.
+          </p>
+        )}
         <div className={s.metrics} aria-label="Tổng quan phiên quan sát">
-          <div className={s.metric}><span className={s.metricIcon} data-color="blue"><Icon name="layer" size={19}/></span><div><span>Lượt chạy trong phiên</span><strong>{c.totalRuns}<small>{c.overview?.active_runs_count??0} đang xử lý</small></strong></div></div>
+          <div className={s.metric}><span className={s.metricIcon} data-color="blue"><Icon name="layer" size={19}/></span><div><span>Lượt chạy trong phiên</span><strong>{c.totalRuns}<small>{c.overview?.active_runs_count??"—"} đang xử lý</small></strong></div></div>
           <div className={s.metric}><span className={s.metricIcon} data-color="mint"><Icon name="network" size={19}/></span><div><span>Vai trò đã ghi nhận</span><strong>{graph.nodes.length}<small>{reference?"Chờ trace đầu tiên":"trong lượt chạy này"}</small></strong></div></div>
           <div className={s.metric}><span className={s.metricIcon} data-color="violet"><Icon name="terminal" size={19}/></span><div><span>Sự kiện đã tải</span><strong>{c.events.length}<small>{graph.edges.filter(e=>e.kind==="recorded").length} liên kết có bản ghi</small></strong></div></div>
           <div className={s.metric}><span className={s.metricIcon} data-color="amber"><Icon name="activity" size={19}/></span><div><span>Kết nối nguồn dữ liệu</span><strong className={s.connectionValue}>{c.isPaused?"Tạm dừng":c.isReplayMode?"Replay":c.isConnected?"Đã kết nối":c.error?"Gián đoạn":"Đang kết nối"}<small>{c.isReplayMode?"Đang xem lịch sử":"Cập nhật từ API"}</small></strong></div></div>
