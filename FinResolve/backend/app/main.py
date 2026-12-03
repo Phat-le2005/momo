@@ -29,7 +29,9 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     refresh = None
     if settings.gemini_gateway_enabled and (
-        settings.env_gemini_projects or settings.gemini_gateway_discover_unmapped
+        settings.env_gemini_projects
+        or settings.gemini_gateway_discover_unmapped
+        or (settings.gemini_key_only_active and settings.app_env.strip().lower() != "test")
     ):
         from app.ai_core.gemini_env_pool import sync_if_due
 

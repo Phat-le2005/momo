@@ -315,7 +315,7 @@ class GeminiGateway:
             deadline_monotonic or float("inf"),
             get_investigation_deadline() or float("inf"),
         )
-        # Key-only failover has its own single backup attempt for a rejected credential.
+        # Key-only allows one retry on the same route or one replacement for a rejected credential.
         retries = 1 if key_only else self.settings.model_max_retries
         if max_retries_override is not None:
             retries = min(retries, max_retries_override)
@@ -331,13 +331,11 @@ class GeminiGateway:
             raw_max_retries = min(raw_max_retries, max_retries_override)
         max_transient_retries = min(2, max(0, raw_max_retries))
         client = self.client or pooled_client()
+        max_probes = min(profile.max_attempts, retries + 1) if allow_fallback else 1
         route_idx = 0
         while route_idx < len(routes):
             route = routes[route_idx]
-            if (
-                probes >= (min(profile.max_attempts, retries + 1) if allow_fallback else 1)
-                or time.monotonic() >= deadline
-            ):
+            if probes >= max_probes or time.monotonic() >= deadline:
                 break
             if (route.project, route.model) in unavailable or route.account_id in rejected_accounts:
                 route_idx += 1

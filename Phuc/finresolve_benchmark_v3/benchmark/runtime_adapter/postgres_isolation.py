@@ -216,6 +216,7 @@ def safe_truncate_benchmark_tables(
     expected_run_id: str,
     expected_dbname: str,
     expected_ownership_token: str,
+    preserve_gateway: bool = False,
 ) -> None:
     """Execute TRUNCATE ONLY after verifying static URL AND live DB identity/ownership on the SAME connection."""
     validate_benchmark_db_url(
@@ -228,7 +229,11 @@ def safe_truncate_benchmark_tables(
             expected_run_id=expected_run_id,
             expected_ownership_token=expected_ownership_token,
         )
-        conn.execute(text(f"TRUNCATE {SAFE_TRUNCATE_TABLES} CASCADE"))
+        tables = SAFE_TRUNCATE_TABLES
+        if preserve_gateway:
+            preserved = {"gemini_accounts", "gemini_limits", "gemini_attempts", "gemini_billing"}
+            tables = ", ".join(name for name in tables.split(", ") if name not in preserved)
+        conn.execute(text(f"TRUNCATE {tables} CASCADE"))
 
 
 @dataclass
@@ -242,13 +247,14 @@ class DisposablePostgresDB:
     postgres_version: str
     redacted_url: str
 
-    def safe_truncate(self, engine: Any) -> None:
+    def safe_truncate(self, engine: Any, *, preserve_gateway: bool = False) -> None:
         safe_truncate_benchmark_tables(
             engine,
             db_url=self.db_url,
             expected_run_id=self.run_id,
             expected_dbname=self.dbname,
             expected_ownership_token=self.ownership_token,
+            preserve_gateway=preserve_gateway,
         )
 
     def _verify_live_target_before_drop(self) -> dict[str, Any]:

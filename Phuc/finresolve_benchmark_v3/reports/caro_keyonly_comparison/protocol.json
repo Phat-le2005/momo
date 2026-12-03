@@ -1,0 +1,49 @@
+{
+  "task_ids": [
+    "V2-1ACB6C47911A244B",
+    "V2-9BD88EFF031D701F",
+    "V2-695CD479E46A169C",
+    "FRB3-B01AAFB3"
+  ],
+  "split": "validation",
+  "seed": 29112026,
+  "slot": 1,
+  "controlled_model": "gemini-3.5-flash-lite",
+  "arms": [
+    {
+      "name": "V1",
+      "supervisor_workers": 1,
+      "live": true
+    },
+    {
+      "name": "CARO_SEQUENTIAL",
+      "supervisor_workers": 1,
+      "live": true
+    },
+    {
+      "name": "CARO_PARALLEL",
+      "supervisor_workers": 2,
+      "live": true
+    },
+    {
+      "name": "V6",
+      "supervisor_workers": 2,
+      "live": true
+    },
+    {
+      "name": "V0",
+      "supervisor_workers": 1,
+      "live": false
+    },
+    {
+      "name": "CARO_NO_LLM",
+      "supervisor_workers": 2,
+      "live": false
+    }
+  ],
+  "local_limits": {
+    "rpm": 5,
+    "tpm": 20000,
+    "rpd": 30
+  }
+}

@@ -42,10 +42,81 @@ from benchmark.module_telemetry import compute_per_attempt_cost_accounting
 from benchmark.runtime_adapter.current_product_adapter import (
     CurrentProductRuntimeAdapter,
     _AuthorizedGatewayHttpTransport,
+    _ensure_backend_on_path,
+    generation_activity,
 )
 from benchmark.runtime_adapter.postgres_isolation import create_disposable_benchmark_db
 from benchmark.engine.datasets import UnifiedTaskRecord
 from benchmark.version import BENCHMARK_VERSION
+
+
+def test_gateway_activity_distinguishes_queue_timeout_from_provider_failure() -> None:
+    attempts = [
+        {"kind": "GENERATE", "status": "RELEASED_UNSENT", "started_at": None,
+         "error": "QUEUE_TIMEOUT"},
+        {"kind": "GENERATE", "status": "FAILED", "started_at": 1.0,
+         "provider_status": 503},
+        {"kind": "GENERATE", "status": "SUCCESS", "started_at": 2.0,
+         "provider_status": 200},
+        {"kind": "COUNT", "status": "SUCCESS", "started_at": 3.0,
+         "provider_status": 200},
+    ]
+    assert generation_activity(attempts) == {
+        "dispatched": 2, "released_unsent": 1, "provider_http_error": 1,
+        "provider_transport_error": 0, "structured_success": 1,
+    }
+
+
+def test_key_only_runner_uses_native_pool_without_campaign_request_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from run_benchmark import _build_live_auth
+
+    _ensure_backend_on_path()
+    from app.ai_core import gemini_gateway
+
+    env_path = tmp_path / ".env"
+    env_path.write_text("GEMINI_API_KEY_1=synthetic-test-key\nGEMINI_GATEWAY_ENV_RPM=4\n", encoding="utf-8")
+    auth = _build_live_auth(
+        {}, authorize_live=True, confirm_free_tier=True, gemini_env_path=env_path, key_only=True,
+        preflight={"dataset_readiness": {"v2_hash_verified": True, "v3_hash_verified": True}},
+    )
+    assert auth.validate() == []
+    assert (auth.model_id, auth.project_scope, auth.quota_rpm, auth.max_total_requests) == (
+        "dynamic-native-router", "env-shared", 4, None,
+    )
+    ledger = PersistentRequestLedger(tmp_path / "requests.jsonl", tmp_path / "quota.jsonl")
+    calls = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request.extensions["timeout"]["read"])
+        if len(calls) == 2:
+            return httpx.Response(
+                429, headers={"Retry-After": "60"}, json={"error": {"message": "daily quota"}}
+            )
+        return httpx.Response(200, json={"usageMetadata": {
+            "promptTokenCount": 1, "candidatesTokenCount": 2, "thoughtsTokenCount": 3,
+        }})
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as outbound:
+        monkeypatch.setattr(gemini_gateway, "pooled_client", lambda: outbound)
+        gateway = AuthorizedGeminiLiveGateway(auth_context=auth, ledger=ledger)
+        monkeypatch.setattr(gemini_gateway, "pooled_client", lambda: None)
+        transport = _AuthorizedGatewayHttpTransport(
+            gateway, campaign_id="test", task_id="task", trial_id="trial",
+        )
+        with httpx.Client(transport=transport) as client:
+            endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent"
+            headers = {"x-goog-api-key": "synthetic-test-key"}
+            response = client.post(endpoint, headers=headers, json={}, timeout=0.5)
+            daily_limit = client.post(endpoint, headers=headers, json={}, timeout=0.5)
+    assert response.status_code == 200
+    assert daily_limit.status_code == 429 and daily_limit.headers["Retry-After"] == "60"
+    assert gateway.quota_exhausted_reason == "PROVIDER_HTTP_429_DAILY_QUOTA_EXHAUSTED"
+    assert len(calls) == 2 and all(0 < timeout <= 0.5 for timeout in calls)
+    entries = ledger.load_entries()
+    assert entries[0]["thinking_tokens"] == 3
+    assert entries[1]["retry_reason"] == "DAILY_QUOTA_EXHAUSTED"
 
 
 def _pg_admin_url() -> str:
