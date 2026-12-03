@@ -26,16 +26,17 @@ check() {
 
 check 200 "http://127.0.0.1:$(port api 8000)/readyz"
 check 200 "http://127.0.0.1:$(port commerce-api 8100)/readyz"
-stripe_callback=$(compose config --format json | python3 -c "
+payment_mode=$(compose config --format json | python3 -c "
 import json, sys
 env = json.load(sys.stdin)['services']['commerce-api']['environment']
-print(env['COMMERCE_STRIPE_CALLBACK_ENABLED'])
+print(env['COMMERCE_STRIPE_CALLBACK_ENABLED'], env['COMMERCE_ZALOPAY_CHECKOUT_ENABLED'])
 ")
+read -r stripe_callback zalo_checkout <<<"$payment_mode"
 curl --silent --show-error --fail --max-time 15 \
     "http://127.0.0.1:$(port commerce-api 8100)/api/v1/store/bootstrap" | python3 -c '
 import json, sys
 bootstrap = json.load(sys.stdin)
-expected = {"STRIPE_SANDBOX"}
+expected = {"STRIPE_SANDBOX", "ZALOPAY_SANDBOX"} if sys.argv[1] == "true" else {"STRIPE_SANDBOX"}
 methods = [method for method in bootstrap["payment_methods"] if method["available"]]
 if (
     bootstrap["payment_context"]["data_source_mode"] != "SANDBOX"
@@ -44,7 +45,7 @@ if (
 ):
     sys.exit("Hosted Checkout methods do not match the selected payment profile")
 print("Expected Checkout capability is ready")
-'
+' "$zalo_checkout"
 check 200 "http://127.0.0.1:$(port web 3000)/demo"
 check 200 "http://127.0.0.1:$(port commerce-web 3100)/merchant"
 
@@ -78,7 +79,7 @@ if [[ ${PRODUCTION_CHECK_EDGE:-true} == true ]]; then
     edge 404 shop.finresolve.online /api/v1/payments/stripe/webhook
     edge 404 shop.finresolve.online /api/v1/payments/zalopay/callback
     edge 404 shop.finresolve.online /api/v1/payments/vnpay/ipn
-    edge 404 shop.finresolve.online /payment/zalopay/return
+    edge 200 shop.finresolve.online /payment/zalopay/return
     edge 404 shop.finresolve.online /payment/vnpay/return
     edge 200 merchant.finresolve.online /merchant
     edge 401 merchant.finresolve.online /api/v1/merchant/overview

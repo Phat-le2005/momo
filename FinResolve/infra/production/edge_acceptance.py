@@ -49,7 +49,13 @@ def assert_cookie_only(
     )
 
 
-def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -> None:
+def run(
+    port: int,
+    certificate: Path,
+    *,
+    stripe_webhook_enabled: bool = False,
+    zalopay_enabled: bool = False,
+) -> None:
     original_lookup = socket.getaddrinfo
     tls = ssl.create_default_context(cafile=str(certificate))
 
@@ -106,8 +112,19 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
         expect(platform.get("/experience/operations"), 200)
         status = expect(platform.get("/api/v1/platform/status"), 200)
         assert status.json()["finresolve_database"] == "READY"
-        for view in ("overview", "agents", "commerce", "gateway", "benchmark", "costs", "safety",
-                     "resources", "audit", "settings", "cases"):
+        for view in (
+            "overview",
+            "agents",
+            "commerce",
+            "gateway",
+            "benchmark",
+            "costs",
+            "safety",
+            "resources",
+            "audit",
+            "settings",
+            "cases",
+        ):
             expect(admin_public.get(f"/api/v1/platform/status?view={view}"), 401)
             expect(admin.get(f"/api/v1/platform/status?view={view}"), 401)
             expect(platform.get(f"/api/v1/platform/status?view={view}"), 200)
@@ -161,14 +178,16 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
                 payment.post("/api/v1/payments/zalopay/callback", content=b"{}"), 404
             )
         expect(shop.post("/api/v1/payments/zalopay/callback", content=b"{}"), 404)
-        for retired in ("/api/v1/payments/vnpay/ipn", "/payment/vnpay/return", "/payment/zalopay/return"):
+        for retired in ("/api/v1/payments/vnpay/ipn", "/payment/vnpay/return"):
             expect(shop.get(retired), 404)
+        expect(shop.get("/payment/zalopay/return"), 200)
         methods = expect(shop.get("/api/v1/store/bootstrap"), 200).json()[
             "payment_methods"
         ]
-        assert [method["id"] for method in methods if method["available"]] == [
-            "STRIPE_SANDBOX"
-        ]
+        expected = {"STRIPE_SANDBOX"}
+        if zalopay_enabled:
+            expected.add("ZALOPAY_SANDBOX")
+        assert {method["id"] for method in methods if method["available"]} == expected
 
         guest_path = "/api/v1/store/customers/guest"
         payload = {"display_name": "Synthetic HTTPS QA"}
@@ -228,7 +247,7 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
                     "roles": "pass",
                     "cookie_csrf": "pass",
                     "merchant_workspace": "pass",
-                    "stripe_checkout": "pass",
+                    "sandbox_checkout_methods": sorted(expected),
                     "platform_admin": "pass",
                     "prod_test_payment_denied": "pass",
                 }
@@ -241,5 +260,11 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--ca", type=Path, required=True)
     parser.add_argument("--stripe-webhook-enabled", action="store_true")
+    parser.add_argument("--zalopay-enabled", action="store_true")
     options = parser.parse_args()
-    run(options.port, options.ca, stripe_webhook_enabled=options.stripe_webhook_enabled)
+    run(
+        options.port,
+        options.ca,
+        stripe_webhook_enabled=options.stripe_webhook_enabled,
+        zalopay_enabled=options.zalopay_enabled,
+    )

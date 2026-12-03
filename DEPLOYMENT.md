@@ -38,6 +38,19 @@ sudo python3 FinResolve/infra/uoi01/collect_host.py \
   --output-dir /var/lib/finresolve-metrics
 ```
 
+### ZaloPay Sandbox
+
+L?y App ID v? Key1 ?? ???c c?p cho Sandbox t? ZIP n?i b?. Th?m c?c bi?n sau v?o ENV hi?n c? b?ng editor.
+
+```dotenv
+COMMERCE_ZALOPAY_CHECKOUT_ENABLED=true
+COMMERCE_ZALOPAY_QUERY_ENABLED=true
+COMMERCE_ZALOPAY_APP_ID=
+COMMERCE_ZALOPAY_KEY1=
+```
+
+Gi? Stripe ho?t ??ng v? d?ng Query cho ZaloPay. Hosted Checkout quay v? shop host hi?n c?. Ch?y production preflight v? ki?m tra c? hai ph??ng th?c trong payload bootstrap. V?i App 2554 c?ng khai, ledger gi? provenance c?a m?i tr??ng Shared Sandbox v? FinResolve ch? hi?n th? b?ng ch?ng demo.
+
 ### System Health
 
 Lệnh lấy mẫu phía trên có thể dùng để chẩn đoán. Cài timer sau khi triển khai code tại `/opt/momo`. Nếu dùng checkout, project Docker hoặc thư mục metrics khác, sửa `ExecStart`, `ReadWritePaths` và `UOI_HOST_METRICS_DIR` theo cùng cấu hình trước khi bật timer. Đặt `--mount` tại filesystem chứa Docker data nếu Docker dùng đĩa riêng.
