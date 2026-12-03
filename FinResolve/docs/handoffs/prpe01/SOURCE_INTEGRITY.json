@@ -5,8 +5,8 @@
   "riec_sha": "3814d699726143db7257a46a4ead8d23b7c09719",
   "riec_tree_equal": true,
   "implementation": {
-    "sha": "d7fb9eff9a489b2a8202f7655392f8d391f45baf",
-    "tree": "1cfe1229bc6368c869e315b8e5b410825c1c05eb"
+    "sha": "6ba734f80e86c0dd9d41a12372a56cbf6aa64df6",
+    "tree": "2b66582e0b9be65866eab1b72327f98772e0d586"
   },
   "changed_paths": [
     "FinResolve/docs/handoffs/prpe01/ACCEPTANCE.json",

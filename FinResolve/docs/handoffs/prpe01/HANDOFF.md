@@ -1,6 +1,6 @@
 # PRPE-01 · Candidate để review
 
-Baseline `d2e0665d4a6ed5839766c5de66a8018fa621c52e` đã chứa RIEC-01. Toàn bộ tree của RIEC khớp bản merge PR #13. Candidate triển khai `d7fb9eff9a489b2a8202f7655392f8d391f45baf`, tree `1cfe1229bc6368c869e315b8e5b410825c1c05eb`. [RIEC PR #13](https://github.com/Phat-le2005/momo/pull/13)
+Baseline `d2e0665d4a6ed5839766c5de66a8018fa621c52e` đã chứa RIEC-01. Toàn bộ tree của RIEC khớp bản merge PR #13. Candidate triển khai `6ba734f80e86c0dd9d41a12372a56cbf6aa64df6`, tree `2b66582e0b9be65866eab1b72327f98772e0d586`. [RIEC PR #13](https://github.com/Phat-le2005/momo/pull/13)
 
 - FinShop lấy khả dụng từ server, dùng cùng điều kiện khi tạo và tiếp tục checkout. P chỉ bật phương thức Sandbox sở hữu đủ cấu hình và đúng merchant. Khi nguồn chưa cấu hình, giỏ hàng được giữ. Hồ sơ ZaloPay Shared duy trì phạm vi riêng.
 - Work Inbox tách đề xuất, sự cố và việc MiniStore. Các hàng chờ có phân trang, trạng thái nguồn và đường vào đúng hồ sơ. Hồ sơ sự cố đọc lại tác động, bước xử lý và kết quả theo bản ghi hiện có.

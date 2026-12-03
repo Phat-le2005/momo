@@ -10,9 +10,9 @@
     "riec_in_main": true,
     "baseline_merge_pending": false,
     "branch": "feat/product-realization-payment-prpe01",
-    "implementation_sha": "d7fb9eff9a489b2a8202f7655392f8d391f45baf",
+    "implementation_sha": "6ba734f80e86c0dd9d41a12372a56cbf6aa64df6",
     "candidate_sha": null,
-    "tree_sha": "1cfe1229bc6368c869e315b8e5b410825c1c05eb",
+    "tree_sha": "2b66582e0b9be65866eab1b72327f98772e0d586",
     "main_recheck_sha": null,
     "pr_url": null,
     "source_integrity": "SOURCE_INTEGRITY.json"
@@ -162,7 +162,7 @@
         "B03": {
           "required_for_code_ready": true,
           "status": "PASS",
-          "tested_sha": "d7fb9eff9a489b2a8202f7655392f8d391f45baf",
+          "tested_sha": "6ba734f80e86c0dd9d41a12372a56cbf6aa64df6",
           "tested_tree": null,
           "profile": "L/A",
           "mode": "LOCAL_MOCK / HTTP_FIXTURE",
