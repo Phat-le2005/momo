@@ -13,7 +13,13 @@ from app.core.errors import CommerceError, ErrorCode
 from app.models.enums import HOSTED_SANDBOX_PROVIDERS, PaymentProvider
 from app.payments.adapter import PaymentAdapter
 from app.payments.hosted import HostedSandboxAdapter
-from app.payments.hosted_protocol import OWNED_SCOPE, STRIPE, ZALOPAY, configured_binding
+from app.payments.hosted_protocol import (
+    OWNED_SCOPE,
+    SHARED_SCOPE,
+    STRIPE,
+    ZALOPAY,
+    configured_binding,
+)
 from app.payments.mock import MockPaymentAdapter
 from app.payments.vnpay.adapter import VNPaySandboxAdapter
 from app.payments.vnpay.client import VNPayHttpClient
@@ -66,8 +72,7 @@ def payment_context() -> dict[str, str | bool]:
 def _checkout_disabled(provider: str) -> bool:
     settings = get_settings()
     return (
-        (settings.production_stripe_only and provider != STRIPE)
-        or (settings.vnpay_only_checkout and provider != PaymentProvider.VNPAY_SANDBOX.value)
+        (settings.vnpay_only_checkout and provider != PaymentProvider.VNPAY_SANDBOX.value)
         or (settings.zalopay_shared_demo_enabled and provider != ZALOPAY)
         or (settings.product_payment_profile and provider not in HOSTED_SANDBOX_PROVIDERS)
         or (
@@ -91,7 +96,14 @@ def _checkout_availability(provider: str, merchant_id: str | None) -> tuple[bool
         and binding.merchant_id == merchant_id
         and (
             not settings.product_payment_profile
-            or (binding.credential_scope == OWNED_SCOPE and binding.query)
+            or (
+                binding.query
+                and (
+                    binding.credential_scope == OWNED_SCOPE
+                    or provider == ZALOPAY
+                    and binding.credential_scope == SHARED_SCOPE
+                )
+            )
         )
     )
     return available and not _checkout_disabled(provider), binding.credential_scope
@@ -121,8 +133,6 @@ def list_payment_methods(merchant_id: str | None = None) -> list[dict[str, Any]]
     settings = get_settings()
     methods: list[dict[str, Any]] = []
     for provider, (label, kind) in _METHOD_LABELS.items():
-        if settings.production_stripe_only and provider != STRIPE:
-            continue
         if settings.vnpay_only_checkout and provider in HOSTED_SANDBOX_PROVIDERS:
             continue
         available, scope = _checkout_availability(provider, merchant_id)

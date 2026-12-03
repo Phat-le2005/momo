@@ -115,7 +115,7 @@ function HostedStatusPanel({ path, expectedProvider, token }: {
       <h1 className="fs-heading">Trạng thái thanh toán</h1>
       <p className="text-sm text-slate-600">
         {shared
-          ? "Đơn thử nghiệm trên môi trường dùng chung của ZaloPay. FinShop sẽ đối chiếu kết quả với nhà cung cấp."
+          ? "Đơn trình diễn. FinShop chỉ cập nhật kết quả sau khi đối chiếu với ZaloPay."
           : "FinShop xác nhận thanh toán sau khi kiểm tra kết quả từ nhà cung cấp."}
       </p>
       <p className="text-xs text-slate-600">Giao dịch kiểm thử. Không sử dụng tiền thật.</p>

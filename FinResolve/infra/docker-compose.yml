@@ -31,6 +31,7 @@ services:
       APP_ENV: docker
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-finresolve}:${POSTGRES_PASSWORD:-change-me-local-only}@db:5432/${POSTGRES_DB:-finresolve}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      PLATFORM_ADMIN_PASSWORD: ${UOI_PLATFORM_PASSWORD:-}
       SOURCE_MODE: MOCK
       DEMO_APPROVAL_SECRET: ${DEMO_APPROVAL_SECRET:?DEMO_APPROVAL_SECRET must be set to a strong random >=32-char secret via environment or infra/.env}
       MODEL_PROVIDER: ${MODEL_PROVIDER:-}

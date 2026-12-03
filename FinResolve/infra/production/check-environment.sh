@@ -64,9 +64,10 @@ for name in ("commerce-api", "commerce-worker"):
         sys.exit(f"{name}: production requires the Sandbox payment profile")
     if any(env.get(f"COMMERCE_{flag}") != "false" for flag in (
         "VNPAY_ENABLED", "VNPAY_QUERYDR_ENABLED", "VNPAY_REFUND_ENABLED",
-        "ZALOPAY_CHECKOUT_ENABLED", "ZALOPAY_QUERY_ENABLED", "ZALOPAY_CALLBACK_ENABLED",
+        "ZALOPAY_CHECKOUT_ENABLED", "ZALOPAY_QUERY_ENABLED",
+        "ZALOPAY_CALLBACK_ENABLED", "ZALOPAY_SHARED_DEMO_ENABLED",
     )):
-        sys.exit(f"{name}: only Stripe Sandbox is supported")
+        sys.exit(f"{name}: only Stripe Sandbox is supported in production")
     if (
         env.get("COMMERCE_STRIPE_CHECKOUT_ENABLED") != "true"
         or env.get("COMMERCE_STRIPE_QUERY_ENABLED") != "true"
@@ -76,9 +77,20 @@ for name in ("commerce-api", "commerce-worker"):
         sys.exit(f"{name}: configure Stripe Sandbox Checkout and Query credentials")
     if env.get("COMMERCE_STRIPE_CALLBACK_ENABLED") == "true" and (
         env.get("COMMERCE_STRIPE_CALLBACK_TRANSPORT") != "SANDBOX_HTTPS"
+        or env.get("COMMERCE_HOSTED_CALLBACK_GATEWAY_HOST") != "payment.finresolve.online"
         or not re.fullmatch(r"whsec_[A-Za-z0-9_]{20,}", env.get("COMMERCE_STRIPE_WEBHOOK_SECRET", ""))
     ):
         sys.exit(f"{name}: provide the signing secret for the Stripe HTTPS endpoint")
+worker = services["commerce-worker"]["environment"]
+prefixes = ("COMMERCE_STRIPE_", "COMMERCE_ZALOPAY_", "COMMERCE_HOSTED_")
+if any(shop.get(k) != worker.get(k) for k in shop.keys() | worker.keys() if k.startswith(prefixes)):
+    sys.exit("Commerce API and worker payment configuration differs")
+if shop["COMMERCE_STRIPE_CALLBACK_ENABLED"] == "true" and (
+    shop["COMMERCE_HOSTED_CALLBACK_GATEWAY_HOST"] != "payment.finresolve.online"
+    or shop["COMMERCE_STRIPE_CALLBACK_TRANSPORT"] != "SANDBOX_HTTPS"
+    or not shop["COMMERCE_STRIPE_WEBHOOK_SECRET"].startswith("whsec_")
+):
+    sys.exit("Stripe HTTPS needs the selected payment host and destination-specific signing secret")
 if not shop["COMMERCE_TEST_MERCHANT_USERNAME"].strip() or shop["COMMERCE_TEST_MERCHANT_USERNAME"] == "merchant_owner":
     sys.exit("Set a non-default merchant login")
 if api.get("MODEL_PROVIDER") and api.get("GEMINI_GATEWAY_ENABLED", "").lower() != "true":

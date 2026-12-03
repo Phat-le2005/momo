@@ -1,0 +1,13 @@
+[Unit]
+Description=Collect FinResolve EC2 and project container metrics
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/momo/FinResolve/infra/uoi01/collect_host.py --mount / --output-dir /var/lib/finresolve-metrics --project finresolve-production
+TimeoutStartSec=25
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/finresolve-metrics

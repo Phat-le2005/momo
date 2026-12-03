@@ -138,13 +138,12 @@ def test_production_product_profile_requires_stripe_test_credentials_and_https_s
     settings = CommerceSettings.model_validate(config)
     monkeypatch.setattr("app.payments.registry.get_settings", lambda: settings)
     methods = list_payment_methods(DEFAULT_MERCHANT_ID)
-    assert [(method["id"], method["available"]) for method in methods] == [(STRIPE, True)]
+    assert [method["id"] for method in methods if method["available"]] == [STRIPE]
 
     for override in (
         {"stripe_secret_key": "sk_" + "live_" + "e" * 32},
         {"vnpay_enabled": True},
         {"vnpay_querydr_enabled": True},
-        {"zalopay_query_enabled": True},
         {"stripe_query_enabled": False},
         {"stripe_callback_enabled": True},
         {"stripe_callback_enabled": True, "stripe_webhook_secret": "whsec_fixture"},

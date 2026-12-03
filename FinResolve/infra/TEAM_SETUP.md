@@ -1,11 +1,11 @@
 # Cài đặt FinResolve và FinShop cho thành viên nhóm
 
-Chạy trong WSL 2 trên Windows hoặc trên Linux. Cần Git, Docker Engine, Docker Compose v2.24.4 trở lên để đọc `!override`, Python 3.10 trở lên và curl. Lượt build đầu cần tải image, dependency và font của frontend. Với Windows Docker Desktop, bật WSL integration trước. Nếu chỉ có PowerShell, mở Ubuntu bằng `wsl` rồi chạy các lệnh Bash bên dưới. Dùng một Compose project và volume riêng cho mỗi profile.
+Chạy trong WSL 2 trên Windows hoặc trên Linux. Cần Git, Docker Engine, Docker Compose v2.24.4 trở lên để đọc `!override`, Python 3.10 trở lên và curl. Lượt build đầu cần tải image, dependency và font của frontend. Với Windows Docker Desktop, bật WSL integration trước. Nếu chỉ có PowerShell, mở Ubuntu bằng `wsl` rồi chạy các lệnh Bash bên dưới. Khi cập nhật một môi trường đang chạy, giữ nguyên Compose project, ENV và volumes của môi trường đó.
 
 ## Clone và tạo cấu hình
 
 ```bash
-git clone --branch feat/env-handoff-01 https://github.com/Phat-le2005/momo.git
+git clone --branch feat/payment-product-finalization https://github.com/Phat-le2005/momo.git
 cd momo/FinResolve/infra
 test -e .env || cp .env.example .env
 ENV_FILE="$PWD/.env"
@@ -40,11 +40,11 @@ curl -fsS http://localhost:8000/readyz
 curl -fsS http://localhost:8100/api/v1/store/bootstrap | python3 -c 'import json,sys; print(json.load(sys.stdin)["payment_context"])'
 ```
 
-FinResolve ở `http://localhost:3000`. FinShop ở `http://localhost:3100`. Mặc định dùng LOCAL_MOCK và DEMO_RULES, dữ liệu synthetic. Hai frontend trong template bind loopback. Đổi port nếu xung đột và cập nhật URL/CORS tương ứng ở cùng file. Profile L dành cho máy phát triển.
+FinResolve ở `http://localhost:3000`. FinShop ở `http://localhost:3100`. Mặc định dùng LOCAL_MOCK và DEMO_RULES, dữ liệu synthetic. Hai frontend trong template bind loopback. Đổi port nếu xung đột và cập nhật URL/CORS tương ứng ở cùng file. Profile L dành cho máy phát triển. Mở mục **Quản trị hệ thống** từ `/experience`. Để đọc bảng quản trị trong Docker local, đặt `UOI_PLATFORM_PASSWORD` (ít nhất 32 ký tự) trong ENV và dùng tài khoản `platform`.
 
 ### P — Product Payment Sandbox trên loopback
 
-Stripe cần `COMMERCE_STRIPE_ACCOUNT_ID`, `COMMERCE_STRIPE_SECRET_KEY` và hai cờ Checkout/Query của Stripe. Nếu có ZaloPay **Owned Sandbox**, đặt `COMMERCE_ZALOPAY_CREDENTIAL_SCOPE=OWNED_SANDBOX`, điền App ID, Key1, Key2 và bật hai cờ Checkout/Query của ZaloPay. Dùng merchant seed mặc định hoặc cấu hình cùng ID cho liên kết FinResolve, checkout và dữ liệu Commerce thực tế. Shared 2554 chỉ chạy theo [runbook cô lập](../docs/handoffs/zalopay-shared-integration/LOCAL_RUNBOOK.md).
+Stripe cần Account ID, Secret Key và hai cờ Checkout/Query. ZaloPay cần App ID, Key1 và hai cờ Checkout/Query. Dùng cùng cấu hình trong Commerce API và Worker. Giữ các cờ callback tắt để chạy bằng Query. Bộ trial 2554 chỉ xác nhận đơn thử và không cấp thẩm quyền tài chính cho FinResolve. Có thể cập nhật credentials trong ENV rồi recreate API/worker. Cấu hình Merchant ID khớp với cửa hàng đang dùng.
 
 ```bash
 python3 preflight_env.py p --env-file "$ENV_FILE"
@@ -78,7 +78,7 @@ uoi exec -T api python -m app.product_operations.cli install MERCHANT_FINSHOP_01
 python3 uoi01/collect_host.py --mount "$(docker info --format '{{.DockerRootDir}}')" --output-dir "$UOI_METRICS_DIR"
 ```
 
-Trước lệnh collector, đặt `UOI_METRICS_DIR` bằng đường dẫn thư mục metrics đã nhập trong env. Lệnh install ví dụ áp dụng đúng ba giá trị seed. Với môi trường đã có dữ liệu, dùng merchant, session và epoch hiện hành đã xác thực. Mở `https://<shop-host>/edge-healthz` (204) và `/api/v1/store/bootstrap` (200). Mở `https://<merchant-host>/merchant` để dùng tài khoản Merchant đã cấp. Admin ở `https://<admin-host>/platform`, tên đăng nhập `platform`, mật khẩu là giá trị riêng từ `UOI_PLATFORM_PASSWORD`. [Runbook UOI](../docs/handoffs/uoi01/DEPLOY_RUNBOOK.md)
+Trước lệnh collector, đặt `UOI_METRICS_DIR` bằng đường dẫn thư mục metrics đã nhập trong env. Lệnh install ví dụ áp dụng đúng ba giá trị seed. Với môi trường đã có dữ liệu, dùng merchant, session và epoch hiện hành đã xác thực. Mở `https://<shop-host>/edge-healthz` (204) và `/api/v1/store/bootstrap` (200). Mở `https://<merchant-host>/merchant` để dùng tài khoản Merchant đã cấp. Admin ở `https://<admin-host>/experience/operations`, tên đăng nhập `platform`, mật khẩu là giá trị riêng từ `UOI_PLATFORM_PASSWORD`. [Runbook UOI](../docs/handoffs/uoi01/DEPLOY_RUNBOOK.md)
 
 ## Dừng và rollback
 

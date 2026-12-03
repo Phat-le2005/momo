@@ -27,6 +27,7 @@ from app.models.entities import (
     Inventory,
     InventoryReservation,
     LiveSession,
+    MerchantAccount,
     Order,
     Payment,
     PaymentQueryAttempt,
@@ -143,6 +144,68 @@ def service_payment_capabilities(
         "vnpay_querydr_available": settings.is_vnpay_configured and settings.vnpay_querydr_enabled,
         "vnpay_evidence_sources": sources,
         "hosted_sandbox": hosted,
+    }
+
+
+@router.get("/operations-register")
+def operations_register(
+    days: Literal["1", "7", "30"] = "7",
+    principal: ServicePrincipal = Depends(get_service_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Minimal Stripe register for the authenticated commerce scope."""
+    if not {"payments:read", "refunds:read", "metrics:read"} <= principal.allowed_scopes:
+        raise CommerceError(ErrorCode.FORBIDDEN, "Insufficient service scope", status_code=403)
+    since = datetime.now(UTC) - timedelta(days=int(days))
+    scope = (
+        Order.world_epoch == principal.world_epoch,
+        Order.merchant_id == principal.merchant_id,
+        Order.commerce_session_id == principal.commerce_session_id,
+        Payment.merchant_id == principal.merchant_id,
+        Payment.commerce_session_id == principal.commerce_session_id,
+        Payment.provider == PaymentProvider.STRIPE_SANDBOX.value,
+    )
+    payments = (
+        select(
+            Payment.id,
+            Payment.status,
+            Payment.amount_vnd,
+            Payment.refunded_amount_vnd,
+            Order.reconciliation_status,
+            Payment.created_at,
+        )
+        .join(Order, Payment.order_id == Order.id)
+        .where(*scope, Payment.created_at >= since)
+        .order_by(Payment.created_at.desc())
+        .limit(50)
+    )
+    refunds = (
+        select(
+            RefundRequest.id,
+            RefundRequest.status,
+            RefundRequest.requested_amount_vnd,
+            RefundRequest.created_at,
+        )
+        .join(Order, RefundRequest.order_id == Order.id)
+        .join(Payment, RefundRequest.payment_id == Payment.id)
+        .where(
+            *scope,
+            Payment.order_id == Order.id,
+            RefundRequest.merchant_id == principal.merchant_id,
+            RefundRequest.commerce_session_id == principal.commerce_session_id,
+            RefundRequest.created_at >= since,
+        )
+        .order_by(RefundRequest.created_at.desc())
+        .limit(50)
+    )
+    roles = (
+        select(MerchantAccount.role, MerchantAccount.is_active, func.count().label("count"))
+        .where(MerchantAccount.merchant_id == principal.merchant_id)
+        .group_by(MerchantAccount.role, MerchantAccount.is_active)
+    )
+    return {
+        name: [dict(r) for r in db.execute(query).mappings()]
+        for name, query in (("payments", payments), ("refunds", refunds), ("roles", roles))
     }
 
 

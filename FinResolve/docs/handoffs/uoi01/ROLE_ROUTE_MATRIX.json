@@ -18,7 +18,7 @@
     "POST /api/v1/merchant/operations/work/{item}/acknowledge"
   ],
   "admin": [
-    "GET /platform",
+    "GET /experience/operations",
     "GET /api/v1/platform/status"
   ],
   "store": [

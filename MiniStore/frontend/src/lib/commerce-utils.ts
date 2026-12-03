@@ -41,7 +41,8 @@ export function paymentStatusLabelVi(status: string, provider?: string, scope?: 
   if (status === "SUCCEEDED") {
     if (provider === "LOCAL_MOCK") return "Đã thanh toán (MOCK)";
     if (provider === "VNPAY_SANDBOX") return "Đã thanh toán VNPAY Sandbox";
-    if (provider === "STRIPE_SANDBOX" || provider === "ZALOPAY_SANDBOX") return "Đã thanh toán Sandbox";
+    if (provider === "STRIPE_SANDBOX") return "Đã thanh toán qua Stripe";
+    if (provider === "ZALOPAY_SANDBOX") return "Đã thanh toán qua ZaloPay";
     return "Đã ghi nhận thanh toán";
   }
   const map: Record<string, string> = {

@@ -91,7 +91,10 @@ def record_commerce_event(
             finresolve_session_id = csess.finresolve_session_id
 
     settings = get_settings()
-    shared = settings.zalopay_shared_demo_enabled
+    shared = (
+        settings.zalopay_shared_demo_enabled
+        or (provenance or {}).get("source_mode") == SHARED_SCOPE
+    )
     if not shared and (order_id or payment_id):
         shared = bool(
             db.scalar(

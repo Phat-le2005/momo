@@ -10,7 +10,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     return <><a className="fr-skip" href="#main">Đến nội dung chính</a>
       <main id="main" tabIndex={-1} className="min-h-screen min-w-0">{children}</main></>;
   }
-  if (path === "/platform" || path.startsWith("/experience") || path.startsWith("/policies")) {
+  if (path.startsWith("/experience") || path.startsWith("/policies")) {
     return <div className="min-h-screen min-w-0">{children}</div>;
   }
   if (path === "/agent-console") {

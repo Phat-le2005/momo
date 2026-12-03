@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -10,7 +9,6 @@ from unittest.mock import patch
 
 import httpx
 import pytest
-from pydantic import ValidationError
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from test_commerce_acceptance import _create_guest_headers, _merchant_headers, _service_headers
@@ -65,16 +63,13 @@ SETTINGS = {
 
 @pytest.fixture
 def shared_settings(monkeypatch, clean_commerce_db):
-    monkeypatch.setattr(
-        "app.payments.hosted_protocol.SHARED_KEY1_SHA256", hashlib.sha256(K1.encode()).hexdigest()
-    )
     for key, value in SETTINGS.items():
         monkeypatch.setenv(f"COMMERCE_{key}", value)
     get_settings.cache_clear()
     return get_settings()
 
 
-def test_shared_configuration_gate(shared_settings, monkeypatch):
+def test_public_app_cannot_offer_signed_callback(shared_settings):
     binding = configured_binding(shared_settings, ZALOPAY)
     assert binding and binding.credential_scope == SHARED_SCOPE and not binding.callback
     assert (
@@ -92,30 +87,19 @@ def test_shared_configuration_gate(shared_settings, monkeypatch):
             credential_scope=OWNED_SCOPE,
         ).identity
     )
-    assert configured_binding(CommerceSettings(zalopay_app_id=2553), ZALOPAY) is None
-    assert configured_binding(CommerceSettings(zalopay_key1="other"), ZALOPAY) is None
-    for conf in (
-        {"zalopay_shared_demo_enabled": False},
-        {"app_env": "production"},
-        {"public_gateway_enabled": True},
-        {"zalopay_callback_enabled": True},
-        {"database_url": "postgresql+psycopg://example/finshop_commerce"},
-        {"finresolve_api_base_url": "http://ordinary-finresolve"},
-        {"recovery_write_enabled": True},
-    ):
-        with pytest.raises(ValidationError):
-            CommerceSettings(**conf)
-    monkeypatch.setattr(
-        "app.payments.hosted_protocol.PUBLIC_ZALOPAY_KEY_DIGESTS",
-        {hashlib.sha256(K1.encode()).hexdigest()},
-    )
-    owned = CommerceSettings(
-        zalopay_shared_demo_enabled=False,
+    assert configured_binding(CommerceSettings(zalopay_key1=""), ZALOPAY) is None
+    rotated = CommerceSettings(
+        database_url="postgresql+psycopg://fixture@localhost/existing_shop",
+        hosted_sandbox_merchant_id="ANY_CONFIGURED_MERCHANT",
+        zalopay_app_id=2554,
+        zalopay_key1="rotated-fixture",
+        zalopay_key2="callback-fixture",
+        zalopay_callback_enabled=True,
         zalopay_credential_scope=OWNED_SCOPE,
-        zalopay_app_id=456789,
-        zalopay_key2="other",
     )
-    assert configured_binding(owned, ZALOPAY) is None
+    binding = configured_binding(rotated, ZALOPAY)
+    assert binding and binding.credential_scope == SHARED_SCOPE and not binding.callback
+    assert binding.merchant_id == "ANY_CONFIGURED_MERCHANT"
 
 
 @pytest.mark.parametrize(
@@ -322,8 +306,7 @@ def test_shared_durable_race_authority_and_inventory(
         == 403
     )
     with monkeypatch.context() as disabled, get_sessionmaker()() as db:
-        disabled.setenv("COMMERCE_ZALOPAY_SHARED_DEMO_ENABLED", "false")
-        disabled.setenv("COMMERCE_ZALOPAY_CREDENTIAL_SCOPE", "NONE")
+        disabled.setenv("COMMERCE_ZALOPAY_KEY1", "")
         get_settings.cache_clear()
         assert worker_query() == 0
         assert sync_confirmed_payments_to_orders(db) == 0
