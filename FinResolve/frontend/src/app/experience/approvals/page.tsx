@@ -74,26 +74,12 @@ function WorkQueues({ state }: { state: ReturnType<typeof useExperienceSession> 
 
       <section className="fr-panel fr-panel-pad" aria-labelledby="cho-phe-duyet">
         <h2 id="cho-phe-duyet" className="fr-section-heading">Đề xuất đang chờ bạn phê duyệt</h2>
-        {overview && <p className="fr-explainer">Đang hiển thị {approvals.length} đề xuất trong Tổng quan.</p>}
+        {approvals.length > 0 && <p className="fr-explainer">Đang hiển thị {approvals.length} đề xuất trong Tổng quan.</p>}
         {error && <p role="alert" className="mt-2 text-sm text-rose-700">
           Chưa đọc lại được đề xuất. {overview && "Đang hiển thị lần đọc trước."}
         </p>}
         {!overview && !error && <p role="status" className="fr-explainer">Đang tải đề xuất…</p>}
         {overview && !error && approvals.length === 0 && <p className="fr-explainer">Phiên này chưa có đề xuất chờ phê duyệt.</p>}
-        {approvals.length > 0 && <ul className="fr-inbox-list">
-          {approvals.map((item) => (
-            <li key={item.proposal_id}>
-              <Link
-                aria-current={item.proposal_id === selectedProposal ? "true" : undefined}
-                className="fr-inbox-row"
-                href={`${workPath}?${new URLSearchParams({ proposal: item.proposal_id })}#cho-phe-duyet`}
-              >
-                <span className="text-sm font-semibold">Xem đề xuất của hồ sơ {item.case_id}</span>
-                <span className="text-xs font-semibold">Chờ phê duyệt</span>
-              </Link>
-            </li>
-          ))}
-        </ul>}
         {selectedProposal && (
           <div className="mt-3 rounded-lg border border-slate-200 p-3">
             {error || !proposal ? <p role="status">Hiện chưa xác nhận được đề xuất đã chọn trong phiên.</p> : (
@@ -111,6 +97,20 @@ function WorkQueues({ state }: { state: ReturnType<typeof useExperienceSession> 
             <Link className="fr-button mt-2" href={`${workPath}#cho-phe-duyet`}>Bỏ chọn đề xuất</Link>
           </div>
         )}
+        {approvals.length > 0 && <ul className="fr-inbox-list">
+          {approvals.map((item) => (
+            <li key={item.proposal_id}>
+              <Link
+                aria-current={item.proposal_id === selectedProposal ? "true" : undefined}
+                className="fr-inbox-row"
+                href={`${workPath}?${new URLSearchParams({ proposal: item.proposal_id })}#cho-phe-duyet`}
+              >
+                <span className="text-sm font-semibold">Xem đề xuất của hồ sơ {item.case_id}</span>
+                <span className="text-xs font-semibold">Chờ phê duyệt</span>
+              </Link>
+            </li>
+          ))}
+        </ul>}
       </section>
 
       <section className="fr-panel fr-panel-pad" aria-labelledby="can-ho-tro">
@@ -132,20 +132,6 @@ function WorkQueues({ state }: { state: ReturnType<typeof useExperienceSession> 
           {incidents.total > 0 ? "Trang này không còn sự cố. Hãy quay lại trang trước."
             : incidents.source_available ? "Phiên này chưa có sự cố cần bạn xử lý." : "Chưa đủ dữ liệu nguồn để kết luận về hàng đợi."}
         </p>}
-        {incidents && <ul className="fr-inbox-list">
-          {incidents.items.map((item) => (
-            <li key={item.incident_id}>
-              <Link href={incidentHref(page, item.incident_id)} className="fr-inbox-row"
-                aria-current={item.incident_id === selectedIncident ? "true" : undefined}>
-                <span className="min-w-0">
-                  <strong className="block text-sm text-[#0B1739]">{item.title_vi}</strong>
-                  <span className="fr-explainer mt-1 block">{item.recommended_action.action_vi}</span>
-                </span>
-                <span className="text-xs font-semibold">{item.execution_state_vi ?? item.lifecycle_state_vi}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>}
         {selectedIncident && (
           <div className="mt-3 rounded-lg border border-slate-200 p-3">
             {incidentError || !incident ? <p role="status">Hiện chưa xác nhận được sự cố đã chọn trên trang này.</p> : (
@@ -160,6 +146,24 @@ function WorkQueues({ state }: { state: ReturnType<typeof useExperienceSession> 
             <Link className="fr-button mt-2" href={incidentHref(page)}>Bỏ chọn sự cố</Link>
           </div>
         )}
+        {incidents && <ul className="fr-inbox-list">
+          {incidents.items.map((item) => (
+            <li key={item.incident_id}>
+              <Link href={incidentHref(page, item.incident_id)} className="fr-inbox-row"
+                aria-current={item.incident_id === selectedIncident ? "true" : undefined}>
+                <span className="min-w-0">
+                  <strong className="block text-sm text-[#0B1739]">{item.title_vi}</strong>
+                  <span className="fr-explainer mt-1 block">{item.recommended_action.action_vi}</span>
+                  <span className="mt-1 block text-xs text-slate-600">
+                    {item.affected_order_id && <>Đơn {item.affected_order_id} · </>}
+                    <time dateTime={item.last_observed_at}>{new Date(item.last_observed_at).toLocaleString("vi-VN")}</time>
+                  </span>
+                </span>
+                <span className="text-xs font-semibold">{item.execution_state_vi ?? item.lifecycle_state_vi}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>}
         {(page > 1 || incidents?.has_more) && (
           <nav className="mt-3 flex flex-wrap gap-2" aria-label="Trang sự cố cần xử lý">
             {page > 1 && <Link href={incidentHref(page - 1)} className="fr-button">Trang trước</Link>}
