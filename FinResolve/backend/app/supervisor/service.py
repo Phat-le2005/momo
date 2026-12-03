@@ -356,7 +356,7 @@ def ensure_supervisor_state(db: Session, session_id: str) -> SupervisorState:
         llm_fallback_count=0,
         llm_tokens_unknown_count=0,
         llm_tokens_used=0,
-        llm_budget_calls=30,
+        llm_budget_calls=max(30, get_settings().gemini_budget_subject_generations),
         llm_budget_tokens=max(20000, get_settings().model_budget_tokens * 2),
         jobs_processed_count=0,
         created_at=now,

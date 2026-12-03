@@ -230,7 +230,7 @@ body {
 .fr-inbox-list > li + li { border-top: 1px solid var(--fr-line); }
 .fr-inbox-row { min-height: 64px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem; padding: .75rem .15rem; }
 .fr-inbox-row:hover { background: #f5f8fd; }
-.fr-site-header { border-bottom: 1px solid var(--fr-line); background: white; color: var(--fr-ink); }
+.fr-site-header { position: sticky; top: 0; z-index: 40; border-bottom: 1px solid var(--fr-line); background: white; color: var(--fr-ink); }
 .fr-site-header-inner { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .75rem 1rem; width: min(100%,1280px); margin-inline: auto; padding: .75rem 1rem; }
 .fr-site-header nav { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
 .fr-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(112px,1fr)); gap: 1px; overflow: hidden; background: var(--fr-line); }
@@ -273,4 +273,134 @@ body {
 @media (max-width: 560px) {
   .fr-trace-header .fr-brand-extension { display: none; }
   .fr-trace-header nav .fr-button { padding-inline: .55rem; white-space: nowrap; }
+}
+
+/* Mission Control — Executive Presentation & Motion */
+@keyframes mc-shimmer-x {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes mc-pulse-ring {
+  0% { transform: scale(0.95); opacity: 0.75; }
+  70% { transform: scale(1.9); opacity: 0; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+
+@keyframes mc-slide-in {
+  0% { opacity: 0; transform: translateY(8px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes mc-dash-flow {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes mc-soft-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.25); }
+  50% { box-shadow: 0 0 0 8px rgba(245, 158, 11, 0); }
+}
+
+.mc-hero-surface {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 8% 12%, rgba(37, 99, 235, 0.10), transparent 42%),
+    radial-gradient(circle at 92% 16%, rgba(16, 185, 129, 0.09), transparent 38%),
+    radial-gradient(circle at 55% 100%, rgba(99, 102, 241, 0.07), transparent 46%),
+    #ffffff;
+}
+
+.mc-shimmer-bar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, #1d4ed8 0%, #38bdf8 30%, #10b981 60%, #6366f1 85%, #1d4ed8 100%);
+  background-size: 200% 100%;
+  animation: mc-shimmer-x 6s linear infinite;
+}
+
+.mc-card-lift {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    background-color 200ms ease;
+}
+
+.mc-card-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -10px rgba(15, 23, 42, 0.14);
+}
+
+.mc-card-lift:active {
+  transform: translateY(0);
+}
+
+.mc-pulse-dot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mc-pulse-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: mc-pulse-ring 2.1s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+}
+
+.mc-activity-enter {
+  animation: mc-slide-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mc-cta-shine {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 50%, #4338ca 100%);
+  transition: transform 180ms ease, box-shadow 180ms ease, filter 180ms ease;
+}
+
+.mc-cta-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.28) 50%, transparent 75%);
+  background-size: 220% 100%;
+  animation: mc-shimmer-x 3.4s linear infinite;
+  pointer-events: none;
+}
+
+.mc-cta-shine:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px -8px rgba(29, 78, 216, 0.55);
+  filter: brightness(1.04);
+}
+
+.mc-approval-glow {
+  animation: mc-soft-glow 2.4s ease-in-out infinite;
+}
+
+.mc-flow-connector {
+  stroke-dasharray: 5 4;
+  animation: mc-dash-flow 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-shimmer-bar,
+  .mc-pulse-dot::after,
+  .mc-activity-enter,
+  .mc-cta-shine::after,
+  .mc-approval-glow,
+  .mc-flow-connector {
+    animation: none !important;
+  }
+  .mc-card-lift,
+  .mc-cta-shine {
+    transition: none !important;
+    transform: none !important;
+  }
 }

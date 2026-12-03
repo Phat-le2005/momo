@@ -14,7 +14,18 @@ export function AppShell({ children }: { children: ReactNode }) {
     return <div className="min-h-screen min-w-0">{children}</div>;
   }
   if (path === "/agent-console") {
-    return <div className="min-h-screen min-w-0"><SiteHeader technicalTrace />{children}</div>;
+    return <div className="min-h-screen min-w-0"><SiteHeader />{children}</div>;
+  }
+  if (path === "/demo") {
+    return (
+      <div className="flex min-h-screen min-w-0 flex-col bg-[#F5F7FB]">
+        <a className="fr-skip" href="#main">Đến nội dung chính</a>
+        <SiteHeader />
+        <main id="main" tabIndex={-1} className="min-w-0 flex-1 w-full">
+          {children}
+        </main>
+      </div>
+    );
   }
   const ownsMain = path === "/admin/gemini-gateway" || path === "/shared-sandbox";
   return <>

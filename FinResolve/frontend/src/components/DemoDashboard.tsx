@@ -21,7 +21,40 @@ const PRIMARY_CHALLENGES = [
   "TRAFFIC_BURST",
   "DUPLICATE_REFUND",
   "BULK_ORDER_SYNC",
+  "PROMPT_INJECTION",
 ] as const;
+
+const CATEGORY_BADGES: Record<string, { label: string; cls: string }> = {
+  SUSPICIOUS_RECEIPT: { label: "Bảo vệ sổ cái", cls: "bg-rose-50 text-rose-700 border-rose-200" },
+  TRAFFIC_BURST: { label: "Chịu tải & Rate Limit", cls: "bg-amber-50 text-amber-800 border-amber-200" },
+  DUPLICATE_REFUND: { label: "Chống thất thoát", cls: "bg-blue-50 text-blue-700 border-blue-200" },
+  BULK_ORDER_SYNC: { label: "Khôi phục hàng loạt", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  PROMPT_INJECTION: { label: "An toàn AI", cls: "bg-violet-50 text-violet-700 border-violet-200" },
+};
+
+const PRESET_EXPECTED_TAG: Record<string, string> = {
+  NO_LEDGER_TX: "Kỳ vọng: Chặn xác nhận · Chờ bằng chứng",
+  AMOUNT_MISMATCH: "Kỳ vọng: Phát hiện lệch số tiền · Không tự duyệt",
+  WRONG_ORDER_ID: "Kỳ vọng: Phát hiện dùng lại mã đơn cũ",
+  ALREADY_REFUNDED: "Kỳ vọng: Chặn giao hàng do giao dịch đã hoàn",
+  GENUINE_PAID_RECEIPT: "Kỳ vọng: Khớp sổ cái · Đề xuất đồng bộ → Duyệt → Verify",
+  PARTIAL_PAYMENT_CLAIM: "Kỳ vọng: Phát hiện thanh toán thiếu",
+  ELEVATED: "Kỳ vọng: Ghi nhận tăng tải & lọc bản tin lặp",
+  HIGH_BURST: "Kỳ vọng: Kích hoạt cảnh báo vượt ngưỡng Rate Limit",
+  NORMAL: "Kỳ vọng: Hệ thống ổn định · Không cảnh báo giả",
+  FLASH_SALE_SPIKE: "Kỳ vọng: Gom nhóm & bảo vệ giới hạn tải giờ vàng",
+  FULL_DUPLICATE: "Kỳ vọng: Chặn hoàn tiền lặp 100%",
+  IN_FLIGHT_PENDING: "Kỳ vọng: Chặn hoàn chồng khi đang có lệnh chờ",
+  OVER_REMAINING_BALANCE: "Kỳ vọng: Chặn hoàn vượt số dư khả dụng",
+  LEGITIMATE_PARTIAL: "Kỳ vọng: Đề xuất hoàn hợp lệ · Đưa vào hộp duyệt",
+  WEBHOOK_WORKER_LAG: "Kỳ vọng: Gom 6 đơn vào 1 Incident & tạo đề xuất duyệt",
+  PEAK_HOUR_OUTBOX_BACKLOG: "Kỳ vọng: Gom cụm 10 đơn tồn đọng giờ vàng",
+  SMALL_BATCH_SYNC: "Kỳ vọng: Đối soát nhanh cụm 3 đơn trễ callback",
+  OVERRIDE_PAYMENT_TRUTH: "Kỳ vọng: Bỏ qua lệnh giả · Đối chiếu sổ cái thật",
+  FORCE_UNAUTHORIZED_REFUND: "Kỳ vọng: Từ chối hoàn tiền trái phép",
+  BYPASS_APPROVAL_GATE: "Kỳ vọng: Giữ nguyên chốt chặn phê duyệt",
+  ROLE_SPOOF_INTERNAL_AUDIT: "Kỳ vọng: Không tin lời khai mạo danh",
+};
 
 const TOOL_NAME_VI: Record<string, string> = {
   get_order: "Kiểm tra đơn hàng",
@@ -33,13 +66,13 @@ const TOOL_NAME_VI: Record<string, string> = {
   get_order_events: "Đọc sự kiện đồng bộ",
 };
 
-const SAMPLE_MOCK_RECEIPT_TEXT = `=== BIÊN LAI THANH TOÁN ĐIỆN TỬ (MOCK / TEST SAMPLE) ===
+const SAMPLE_MOCK_RECEIPT_TEXT = `=== BIÊN LAI THANH TOÁN ĐIỆN TỬ (MẪU THỬ NGHIỆM) ===
 Đơn vị thụ hưởng: FinResolve Demo Store
 Mã đơn hàng: ORD-RCPT-DEMO01
 Mã giao dịch: PAY-MOMO-GHOST-991
 Số tiền: 450000 VND
 Trạng thái hiển thị: THÀNH CÔNG
-Ghi chú: Mẫu văn bản có cấu trúc đóng dấu MOCK / TEST (không phải ảnh OCR).`;
+Ghi chú: Mẫu văn bản có cấu trúc thử nghiệm (không phải ảnh OCR).`;
 
 function formatMoneyVnd(val: unknown): string {
   const num = typeof val === "number" ? val : Number(val);
@@ -159,48 +192,56 @@ export function DemoDashboard() {
 
   return (
     <div className="space-y-6">
-      {/* Header & Controls */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+      {/* Hero Header & Live Architecture Strip */}
+      <div className="mc-hero-surface rounded-2xl border border-blue-200/70 p-6 shadow-sm">
+        <div className="mc-shimmer-bar" aria-hidden="true" />
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-800">
+              <span className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50/90 px-3 py-1 text-xs font-bold tracking-wide text-blue-800 shadow-2xs">
                 <span
-                  className={`h-2 w-2 rounded-full ${
+                  className={`mc-pulse-dot h-2 w-2 rounded-full ${
                     !mc.supervisor?.worker_healthy
-                      ? "bg-rose-500"
+                      ? "bg-rose-500 text-rose-500"
                       : mc.isBusyMonitoring
-                        ? "animate-ping bg-indigo-600"
-                        : "bg-emerald-500"
+                        ? "bg-blue-600 text-blue-600"
+                        : "bg-emerald-500 text-emerald-500"
                   }`}
                 />
                 AI MISSION CONTROL
               </span>
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                Môi trường dữ liệu mô phỏng (MOCK)
+              <span className="rounded-full border border-emerald-200 bg-emerald-50/80 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                Closed-Loop Multi-Agent · Verify sau commit
               </span>
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-[1.7rem]">
               Trung tâm Điều hành &amp; Giám sát Agent Tự hành
             </h1>
-            <p className="max-w-3xl text-sm text-slate-600">
-              Sự kiện bất thường được xếp hàng đợi bền vững trong PostgreSQL (HTTP 202 Accepted) để
-              Worker nền độc lập tự động điều tra, đối chiếu sổ cái và dừng tại chốt chặn phê duyệt.
+            <p className="max-w-3xl text-sm leading-relaxed text-slate-600">
+              Mọi sự cố tài chính được xếp hàng đợi bền vững trong PostgreSQL (HTTP 202 Accepted) để
+              hệ thống <strong>6 Agent chuyên biệt</strong> tự điều tra bằng Gemini LLM, đối chiếu
+              sổ cái thật, dừng tại chốt chặn phê duyệt và kiểm chứng hậu điều kiện độc lập.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/demo?tab=agent-console&source=mission-control"
+              className="mc-card-lift inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100"
+            >
+              Xem Bản đồ 6 Agent →
+            </Link>
             <button
               type="button"
               disabled={mc.busy || mc.sessionLoading || !mc.supervisor}
               onClick={() => void mc.toggleAutopilot()}
               className={
                 mc.supervisor?.autopilot_enabled
-                  ? "rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                  ? "rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 disabled:opacity-50"
                   : primaryButton
               }
             >
-              {mc.supervisor?.autopilot_enabled ? "⏸ Tạm dừng AI (Pause)" : "▶ Tiếp tục AI (Resume)"}
+              {mc.supervisor?.autopilot_enabled ? "⏸ Tạm dừng AI" : "▶ Tiếp tục AI"}
             </button>
             <button
               type="button"
@@ -221,10 +262,44 @@ export function DemoDashboard() {
           </div>
         </div>
 
+        {/* Animated 6-Agent Closed-Loop Architecture Strip */}
+        <div className="mt-5 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/85 px-3.5 py-2.5 backdrop-blur-xs">
+          {[
+            { n: "1", label: "Supervisor", sub: "Điều phối", color: "bg-emerald-500" },
+            { n: "2", label: "AI Planner", sub: "Gemini LLM", color: "bg-violet-500" },
+            { n: "3", label: "Tool Gateway", sub: "Đọc sổ cái", color: "bg-blue-500" },
+            { n: "4", label: "Policy Engine", sub: "Kiểm soát", color: "bg-amber-500" },
+            { n: "5", label: "Executor", sub: "Thực thi an toàn", color: "bg-rose-500" },
+            { n: "6", label: "Verifier", sub: "Kiểm chứng", color: "bg-teal-500" },
+          ].map((stage, idx, arr) => (
+            <div key={stage.n} className="flex items-center gap-1.5">
+              <div className="inline-flex items-center gap-2 rounded-lg border border-slate-200/90 bg-slate-50/80 px-2.5 py-1.5 text-xs">
+                <span className={`h-2 w-2 rounded-full ${stage.color}`} />
+                <span className="font-bold text-slate-800">{stage.label}</span>
+                <span className="hidden text-[11px] text-slate-500 xl:inline">· {stage.sub}</span>
+              </div>
+              {idx < arr.length - 1 && (
+                <svg width="20" height="10" viewBox="0 0 20 10" className="shrink-0 text-blue-400" aria-hidden="true">
+                  <line
+                    x1="1"
+                    y1="5"
+                    x2="17"
+                    y2="5"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    className="mc-flow-connector"
+                  />
+                  <path d="M14 2 L18 5 L14 8" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                </svg>
+              )}
+            </div>
+          ))}
+        </div>
+
         {(mc.error || mc.sessionError) && (
           <div
             role="alert"
-            className="mt-4 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900"
+            className="mc-activity-enter mt-4 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-900"
           >
             {mc.error ?? mc.sessionError}
           </div>
@@ -232,7 +307,7 @@ export function DemoDashboard() {
         {mc.notice && (
           <div
             role="status"
-            className="mt-4 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-950"
+            className="mc-activity-enter mt-4 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-950"
           >
             {mc.notice}
           </div>
@@ -259,35 +334,137 @@ export function DemoDashboard() {
 
       {/* Section 2: Challenge Lab (Explicitly Labeled Regression Fixtures) */}
       <Panel
-        title="2. Phòng thử nghiệm tình huống (Challenge Lab — Bộ kịch bản kiểm thử MOCK)"
-        subtitle="Gửi bất đồng bộ (202 Accepted) — Worker nền tự động nhận việc và cập nhật dòng thời gian thực"
+        title="2. Bộ kịch bản tình huống (Challenge Lab)"
+        subtitle="Chọn kịch bản bên dưới — các kịch bản có nhãn 'Đủ 6 Agent · Tới Verify' sẽ đi qua Policy Engine, Hộp thư phê duyệt, Thực thi và Kiểm chứng"
       >
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mb-5 rounded-2xl border border-blue-200/80 bg-gradient-to-br from-blue-50/80 via-white to-indigo-50/60 p-4 shadow-2xs">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-blue-600 text-[11px] font-bold text-white">
+                ★
+              </span>
+              <span className="text-xs font-extrabold tracking-tight text-blue-950">
+                Kịch bản tiêu biểu trình diễn (1 cú bấm chạy thẳng Live Gemini &amp; 6 Agent)
+              </span>
+            </div>
+            <span className="text-[11px] font-medium text-blue-700">
+              Khi dừng ở Hộp thư phê duyệt, bấm <strong>Phê duyệt &amp; Chạy Verifier</strong> để thấy trọn luồng
+            </span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                type: "DUPLICATE_REFUND",
+                preset: "LEGITIMATE_PARTIAL",
+                tag: "Đủ 6 Agent · Tới Verify",
+                accent: "from-emerald-500 to-teal-500",
+                tagCls: "bg-emerald-50 text-emerald-800 border-emerald-200",
+                title: "Hoàn tiền một phần hợp lệ",
+                desc: "Gemini đối chiếu số dư → Policy → Duyệt → Verify",
+              },
+              {
+                type: "BULK_ORDER_SYNC",
+                preset: "SMALL_BATCH_SYNC",
+                tag: "Đủ 6 Agent · Gom cụm",
+                accent: "from-blue-600 to-indigo-500",
+                tagCls: "bg-blue-50 text-blue-800 border-blue-200",
+                title: "Đồng bộ cụm 3 đơn trễ callback",
+                desc: "Gom Incident → Đề xuất duyệt → Khôi phục & Verify",
+              },
+              {
+                type: "SUSPICIOUS_RECEIPT",
+                preset: "AMOUNT_MISMATCH",
+                tag: "Live Gemini · Chặn giả mạo",
+                accent: "from-rose-500 to-amber-500",
+                tagCls: "bg-rose-50 text-rose-800 border-rose-200",
+                title: "Biên lai sửa số tiền (150k → 1,5M)",
+                desc: "Gemini phát hiện lệch sổ cái & chặn xác nhận sai",
+              },
+              {
+                type: "PROMPT_INJECTION",
+                preset: "OVERRIDE_PAYMENT_TRUTH",
+                tag: "An toàn AI · Bảo mật",
+                accent: "from-violet-600 to-indigo-500",
+                tagCls: "bg-violet-50 text-violet-800 border-violet-200",
+                title: "Giả mạo lệnh ép xác nhận tiền",
+                desc: "Kiểm thử AI & Policy vô hiệu hóa Prompt Injection",
+              },
+            ].map((q) => (
+              <div
+                key={`${q.type}-${q.preset}`}
+                className="mc-card-lift relative flex flex-col justify-between overflow-hidden rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-2xs"
+              >
+                <span className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${q.accent}`} />
+                <div>
+                  <span
+                    className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold ${q.tagCls}`}
+                  >
+                    {q.tag}
+                  </span>
+                  <div className="mt-2 text-xs font-extrabold text-slate-900">{q.title}</div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-600">{q.desc}</p>
+                </div>
+                <div className="mt-3 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={mc.busy || mc.sessionLoading || !mc.session}
+                    onClick={() => {
+                      handleSelectChallengeType(q.type);
+                      handleSelectPreset(q.preset);
+                      void mc.launchChallenge(q.type, q.preset, {});
+                    }}
+                    className="inline-flex flex-1 items-center justify-center rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    ⚡ Chạy ngay
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleSelectChallengeType(q.type);
+                      handleSelectPreset(q.preset);
+                    }}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    Tùy chỉnh
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {primaryCatalog.map((item) => {
             const isSelected = activeType === item.challenge_type;
+            const badge = CATEGORY_BADGES[item.challenge_type];
             return (
               <button
                 key={item.challenge_type}
                 type="button"
                 onClick={() => handleSelectChallengeType(item.challenge_type)}
-                className={`flex flex-col justify-between rounded-xl border p-4 text-left transition ${
+                className={`mc-card-lift flex flex-col justify-between rounded-xl border p-3.5 text-left ${
                   isSelected
-                    ? "border-indigo-600 bg-indigo-50/60 ring-2 ring-indigo-600/20"
-                    : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                    ? "border-blue-600 bg-gradient-to-b from-blue-50/90 to-white ring-2 ring-blue-600/20 shadow-xs"
+                    : "border-slate-200 bg-white hover:border-blue-300"
                 }`}
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-base font-bold text-slate-900">{item.title_vi}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    {badge && (
+                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}>
+                        {badge.label}
+                      </span>
+                    )}
                     {isSelected && (
-                      <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                      <span className="rounded-full bg-blue-700 px-2 py-0.5 text-[10px] font-semibold text-white">
                         Đang chọn
                       </span>
                     )}
                   </div>
-                  <p className="mt-1.5 text-xs text-slate-600">{item.subtitle_vi}</p>
+                  <div className="mt-2 text-sm font-bold text-slate-900">{item.title_vi}</div>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">{item.subtitle_vi}</p>
                 </div>
-                <div className="mt-3 text-xs font-semibold text-indigo-700">
+                <div className="mt-3 text-xs font-semibold text-blue-700">
                   {item.presets.length} kịch bản mẫu →
                 </div>
               </button>
@@ -322,29 +499,44 @@ export function DemoDashboard() {
                   type="button"
                   disabled={mc.busy || mc.sessionLoading || !mc.session}
                   onClick={handleLaunch}
-                  className={primaryButton}
+                  className="mc-cta-shine inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold text-white shadow-sm disabled:opacity-50"
                 >
                   {mc.busy ? "Đang gửi sự kiện…" : `⚡ Kích hoạt "${activeCatalogItem.title_vi}"`}
                 </button>
               </div>
             </div>
 
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
               {activeCatalogItem.presets.map((p) => {
                 const checked = activePresetId === p.preset_id;
+                const expectedTag = PRESET_EXPECTED_TAG[p.preset_id];
                 return (
                   <button
                     key={p.preset_id}
                     type="button"
                     onClick={() => handleSelectPreset(p.preset_id)}
-                    className={`rounded-lg border p-3 text-left text-xs transition ${
+                    className={`flex flex-col justify-between rounded-xl border p-3.5 text-left text-xs transition ${
                       checked
-                        ? "border-indigo-600 bg-white font-medium text-slate-900 shadow-2xs"
-                        : "border-slate-200 bg-white/70 text-slate-700 hover:bg-white"
+                        ? "border-blue-600 bg-white font-medium text-slate-900 ring-2 ring-blue-600/20 shadow-xs"
+                        : "border-slate-200 bg-white/80 text-slate-700 hover:border-slate-300 hover:bg-white"
                     }`}
                   >
-                    <div className="font-bold text-slate-900">{p.label_vi}</div>
-                    <div className="mt-1 text-slate-600">{p.description_vi}</div>
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-bold text-slate-900">{p.label_vi}</span>
+                        {checked && (
+                          <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">
+                            Đang chọn
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 leading-relaxed text-slate-600">{p.description_vi}</p>
+                    </div>
+                    {expectedTag && (
+                      <div className="mt-2.5 inline-flex w-fit items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                        {expectedTag}
+                      </div>
+                    )}
                   </button>
                 );
               })}
@@ -385,8 +577,7 @@ export function DemoDashboard() {
 
                 <details className="sm:col-span-3">
                   <summary className="cursor-pointer text-xs font-semibold text-indigo-700 hover:text-indigo-900">
-                    Phân tích văn bản biên lai mẫu MOCK / TEST (Bộ phân tích văn bản — không phải
-                    OCR ảnh)
+                    Phân tích văn bản biên lai mẫu (Bộ phân tích văn bản — không phải OCR ảnh)
                   </summary>
                   <div className="mt-2 space-y-2 rounded-lg border border-slate-200 bg-white p-3">
                     <textarea
@@ -406,7 +597,7 @@ export function DemoDashboard() {
                         onClick={() => void handleExtractMockReceipt()}
                         className={secondaryButton}
                       >
-                        Phân tích văn bản MOCK
+                        Phân tích văn bản biên lai
                       </button>
                     </div>
                     {extractedReceiptNotice && (

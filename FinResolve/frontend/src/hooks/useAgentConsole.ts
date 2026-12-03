@@ -1,17 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError } from "@/lib/api";
 import { deduplicateTraceEvents, getAgentRunDetail, getConsoleOverview, getRunEventsPage, listAgentRuns,
   type AgentConsoleOverviewResponse, type AgentRunDetail, type AgentRunSummary, type TraceEventEnvelope } from "@/lib/agent-console-api";
 import { bootstrapExperience, EXPERIENCE_TOKEN_STORAGE_KEY } from "@/lib/experience-api";
-import { existingSession, getOrCreateSession } from "@/lib/demo-session";
+import { existingSession, forgetSession, getOrCreateSession } from "@/lib/demo-session";
 import { selectConsoleSession, type ConsoleSessionSource } from "@/lib/agent-console-session";
 
 type InspectorTab = "inspector" | "technical_json" | "evidence" | "tools";
 
-export function useAgentConsole(initialRunId?: string | null) {
+export function useAgentConsole(initialRunId?: string | null, forcedSource?: ConsoleSessionSource) {
   const [token, setToken] = useState<string | null>(null);
-  const [sessionSource, setSessionSource] = useState<ConsoleSessionSource>("guardian");
+  const [sessionSource, setSessionSource] = useState<ConsoleSessionSource>(forcedSource ?? "guardian");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [overview, setOverview] = useState<AgentConsoleOverviewResponse | null>(null);
@@ -55,12 +56,18 @@ export function useAgentConsole(initialRunId?: string | null) {
     let active = true;
     void Promise.resolve().then(async () => {
       if (!active) return;
-      const linked = new URL(window.location.href).searchParams.get("run");
+      const currentUrl = new URL(window.location.href);
+      const linked = currentUrl.searchParams.get("run");
       if (linked) selectRun(linked);
-      const linkedCase = new URL(window.location.href).searchParams.get("case");
+      const linkedCase = currentUrl.searchParams.get("case");
       if (linkedCase) updateSearch(linkedCase);
+      const requestedSource = forcedSource ?? currentUrl.searchParams.get("source");
+      if (forcedSource && currentUrl.searchParams.get("source") !== forcedSource) {
+        currentUrl.searchParams.set("source", forcedSource);
+        window.history.replaceState(null, "", currentUrl);
+      }
       const chosen = selectConsoleSession(
-        new URL(window.location.href).searchParams.get("source"),
+        requestedSource,
         window.sessionStorage.getItem(EXPERIENCE_TOKEN_STORAGE_KEY),
         existingSession()?.token ?? null,
       );
@@ -80,7 +87,7 @@ export function useAgentConsole(initialRunId?: string | null) {
     const onPop = () => selectRun(new URL(window.location.href).searchParams.get("run"));
     window.addEventListener("popstate", onPop);
     return () => { active = false; window.removeEventListener("popstate", onPop); };
-  }, [selectRun]);
+  }, [selectRun, forcedSource]);
 
   useEffect(() => {
     if (!token || isPaused || isReplayMode) return;
@@ -102,7 +109,16 @@ export function useAgentConsole(initialRunId?: string | null) {
         setOverview(ov); setRuns(list.runs); setTotalRuns(list.total_count); setHasMoreRuns(list.has_more);
         if (!selectedRunId && list.runs.length) { selectRun(list.runs[0].run_id); return; }
         if (selectedRunId) {
-          const detail = await getAgentRunDetail(token!, selectedRunId, signal);
+          let detail: AgentRunDetail;
+          try {
+            detail = await getAgentRunDetail(token!, selectedRunId, signal);
+          } catch (detailErr) {
+            if (detailErr instanceof ApiError && detailErr.status === 404) {
+              selectRun(list.runs[0]?.run_id ?? null);
+              return;
+            }
+            throw detailErr;
+          }
           if (!active) return;
           let merged = deduplicateTraceEvents(eventsRef.current, detail.events);
           let next = Math.max(cursor.current, ...detail.events.map(e => e.seq), 0);
@@ -123,8 +139,29 @@ export function useAgentConsole(initialRunId?: string | null) {
         setIsConnected(true); setError(null);
       } catch (e) {
         if (!active) return;
+        if (e instanceof ApiError && e.status === 401) {
+          try {
+            selectRun(null);
+            if (sessionSource === "mission-control") {
+              forgetSession();
+              const fresh = await getOrCreateSession();
+              if (active) { setError(null); setToken(fresh.token); }
+            } else {
+              window.sessionStorage.removeItem(EXPERIENCE_TOKEN_STORAGE_KEY);
+              const boot = await bootstrapExperience(null);
+              if (active) {
+                window.sessionStorage.setItem(EXPERIENCE_TOKEN_STORAGE_KEY, boot.session.token);
+                setError(null);
+                setToken(boot.session.token);
+              }
+            }
+            return;
+          } catch {
+            // Fall through to surface the original error if session recovery fails.
+          }
+        }
         setIsConnected(false);
-        setError(e instanceof Error ? e.message : "Không đọc được dữ liệu. Nếu phiên hết hạn, hãy mở Guardian để khởi tạo lại.");
+        setError(e instanceof Error ? e.message : "Không đọc được dữ liệu. Nếu phiên hết hạn, hãy khởi tạo lại phiên.");
         delay = 6000;
       } finally {
         if (active) { setLoading(false); timer = setTimeout(tick, delay); }
@@ -132,7 +169,7 @@ export function useAgentConsole(initialRunId?: string | null) {
     }
     void tick();
     return () => { active = false; controller.abort(); if (timer) clearTimeout(timer); };
-  }, [token, selectedRunId, statusFilter, searchTerm, page, isPaused, isReplayMode, refresh, selectRun]);
+  }, [token, sessionSource, selectedRunId, statusFilter, searchTerm, page, isPaused, isReplayMode, refresh, selectRun]);
 
   useEffect(() => {
     if (!isReplayMode || !isReplayPlaying) return;

@@ -14,18 +14,15 @@ export function activeRoute(pathname: string, href: string) {
   return path === "/experience" ? pathname === path : pathname === path || pathname.startsWith(path + "/");
 }
 
-export function TechnicalLinks({ pathname, guardian = false, admin = false, onNavigate }: {
+export function TechnicalLinks({ pathname, onNavigate }: {
   pathname: string; guardian?: boolean; admin?: boolean; onNavigate?: () => void;
 }) {
   const routes = [
-    { href: guardian ? "/agent-console?source=guardian" : "/agent-console?source=mission-control", label: "Agent Console" },
-    { href: "/cases", label: "Case Center" },
-    { href: "/demo", label: "Mission Control" },
-    { href: "/live", label: "Taskforce" },
-    { href: "/risks", label: "Rủi ro & chính sách" },
-    { href: "/judge", label: "Judge Lab" },
-    { href: "/shared-sandbox", label: "Shared Sandbox" },
-    ...(admin ? [{ href: "/admin/gemini-gateway", label: "Gemini Gateway" }] : []),
+    {
+      href: "/demo?tab=agent-console&source=mission-control",
+      label: "Agent Console",
+    },
+    { href: "/demo?tab=mission-control", label: "Mission Control" },
   ];
   return <ul className="fr-nav-list">{routes.map(item =>
     <li key={item.href}>

@@ -99,17 +99,45 @@ export function ActivityTimelinePanel({
           tra theo từng bước.
         </p>
       ) : (
-        <ol className="max-h-[480px] space-y-2.5 overflow-y-auto pr-1">
-          {activities.map((act) => {
+        <ol className="relative max-h-[500px] space-y-2.5 overflow-y-auto pl-5 pr-1 before:absolute before:bottom-3 before:left-[7px] before:top-3 before:w-[2px] before:bg-gradient-to-b before:from-blue-400 before:via-slate-200 before:to-slate-100">
+          {activities.map((act, idx) => {
             const badge = ACTIVITY_KIND_BADGE[act.kind] ?? {
               label: act.kind,
               color: "bg-slate-100 text-slate-800 border-slate-300",
             };
+            const isNewest = idx === 0;
+            const isLlmOk = act.kind === "LLM_CALL_SUCCEEDED";
+            const isVerified =
+              act.kind === "VERIFICATION_COMPLETED" || act.kind === "ACTION_EXECUTED";
+            const isError =
+              act.kind === "LLM_CALL_FAILED" ||
+              act.kind === "INVESTIGATION_FAILED" ||
+              act.kind === "BUDGET_EXHAUSTED";
+            const dotClass = isError
+              ? "bg-rose-500 text-rose-500"
+              : isVerified || isLlmOk
+                ? "bg-emerald-500 text-emerald-500"
+                : act.kind === "LLM_CALL_STARTED"
+                  ? "bg-violet-500 text-violet-500"
+                  : "bg-blue-500 text-blue-500";
             return (
               <li
                 key={act.id}
-                className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs"
+                className={`mc-activity-enter relative rounded-xl border p-3 text-xs transition-colors ${
+                  isVerified
+                    ? "border-emerald-200 bg-emerald-50/50"
+                    : isLlmOk
+                      ? "border-emerald-200/80 bg-white shadow-2xs"
+                      : isError
+                        ? "border-rose-200 bg-rose-50/50"
+                        : "border-slate-200/90 bg-white hover:border-blue-200"
+                }`}
               >
+                <span
+                  className={`absolute -left-[21px] top-3.5 h-3 w-3 rounded-full border-2 border-white shadow-2xs ${dotClass} ${
+                    isNewest ? "mc-pulse-dot" : ""
+                  }`}
+                />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono text-[11px] font-semibold text-slate-500">
                     #{act.seq} • {formatTimeVi(act.created_at)}

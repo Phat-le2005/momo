@@ -253,6 +253,12 @@ def get_monitoring_status(
             .order_by(CommerceSourceBinding.created_at.asc())
         ).all()
     )
+    if (
+        not bindings
+        and settings.continuous_monitor_enabled
+        and settings.commerce_service_base_url.strip()
+    ):
+        bindings = [ensure_commerce_binding(db, session_id=current_session.id, is_enabled=True)]
 
     events_count = int(
         db.scalar(
@@ -479,4 +485,120 @@ def verify_single_anomaly_recovery(
         "recovery_source": obs.recovery_source,
         "detail": detail,
         "verification": obs.verification_json,
+    }
+
+
+class LiveTestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    family: str = Field(..., pattern="^(C01|C03|C04|C05|C06|C07|RESTORE)$")
+
+
+_LIVE_TEST_LABELS: dict[str, str] = {
+    "C01": "Thanh toán thành công nhưng đơn Livestream chưa đồng bộ",
+    "C03": "Tiền về trễ sau khi đơn Livestream đã hủy",
+    "C04": "Sai lệch hạch toán hoàn tiền Livestream",
+    "C05": "Nghẽn hàng đợi đồng bộ sự kiện Livestream",
+    "C06": "Lệch tồn kho Flash Sale Livestream",
+    "C07": "Biên lai thanh toán giả mạo trên đơn đang chờ",
+    "RESTORE": "Khôi phục FinShop LIVE về trạng thái sạch",
+}
+
+
+@router.post("/live-test")
+def trigger_live_commerce_test(
+    payload: LiveTestRequest,
+    current_session: DemoSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Bounded local-demo trigger: inject a real fault into FinShop LIVE and scan immediately."""
+    import random
+
+    import httpx
+
+    from app.core.config import SourceMode
+
+    settings = get_settings()
+    base_url = settings.commerce_service_base_url.strip().rstrip("/")
+    chaos_key = settings.commerce_chaos_admin_key.get_secret_value().strip()
+    if (
+        settings.source_mode != SourceMode.MOCK
+        or not settings.continuous_monitor_enabled
+        or not base_url
+        or not chaos_key
+    ):
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "LIVE_TEST_UNAVAILABLE: Chế độ thử nghiệm FinShop LIVE chưa được bật trên server.",
+            status_code=403,
+        )
+
+    binding = ensure_commerce_binding(db, session_id=current_session.id, is_enabled=True)
+    headers = {"X-Chaos-Admin-Key": chaos_key}
+    family = payload.family
+
+    try:
+        with httpx.Client(timeout=12.0) as client:
+            if family == "RESTORE":
+                resp = client.post(
+                    f"{base_url}/api/v1/chaos/restore",
+                    params={"merchant_id": binding.merchant_id},
+                    headers=headers,
+                )
+            else:
+                resp = client.post(
+                    f"{base_url}/api/v1/chaos/inject",
+                    json={
+                        "family": family,
+                        "seed": random.randint(100, 999_999),  # noqa: S311
+                        "merchant_id": binding.merchant_id,
+                        "commerce_session_id": binding.commerce_session_id,
+                        "world_epoch": binding.commerce_world_epoch,
+                        "background_orders": 0,
+                    },
+                    headers=headers,
+                )
+        if resp.status_code >= 400:
+            raise AppError(
+                ErrorCode.BAD_REQUEST,
+                f"FinShop LIVE từ chối yêu cầu thử nghiệm (HTTP {resp.status_code}).",
+                status_code=502,
+            )
+        injected = resp.json() if resp.content else {}
+    except AppError:
+        raise
+    except Exception as exc:
+        raise AppError(
+            ErrorCode.BAD_REQUEST,
+            f"Không thể kết nối FinShop LIVE để kích hoạt tình huống: {exc}",
+            status_code=502,
+        ) from exc
+
+    summaries = run_monitor_tick(
+        db,
+        worker_id="live-demo-trigger",
+        session_id=current_session.id,
+    )
+    anomalies_found = sum(s.anomalies_detected for s in summaries)
+    cases_created = sum(s.cases_created for s in summaries)
+    affected_order = injected.get("affected_order_id") if isinstance(injected, dict) else None
+    affected_payment = injected.get("affected_payment_id") if isinstance(injected, dict) else None
+
+    if family == "RESTORE":
+        msg = "Đã khôi phục FinShop LIVE về trạng thái sạch và quét đối soát lại tức thì."
+    else:
+        order_part = f" trên đơn {affected_order}" if affected_order else ""
+        msg = (
+            f"Đã bơm sự cố thật '{_LIVE_TEST_LABELS[family]}'{order_part} vào FinShop LIVE "
+            f"→ FinResolve phát hiện {anomalies_found} bất thường & mở {cases_created} hồ sơ AI."
+        )
+
+    return {
+        "family": family,
+        "label_vi": _LIVE_TEST_LABELS[family],
+        "affected_order_id": affected_order,
+        "affected_payment_id": affected_payment,
+        "anomalies_detected": anomalies_found,
+        "cases_created": cases_created,
+        "message_vi": msg,
     }
