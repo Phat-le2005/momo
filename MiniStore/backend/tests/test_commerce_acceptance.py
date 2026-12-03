@@ -75,6 +75,29 @@ def _service_headers(
     }
 
 
+def test_operations_register_requires_service_scope(client: TestClient) -> None:
+    path = "/api/v1/service/operations-register"
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=_service_headers(world_epoch="999")).status_code != 200
+    result = client.get(path, headers=_service_headers())
+    assert result.status_code == 200
+    assert result.json()["payments"] == []
+    assert result.json()["refunds"] == []
+    assert set(result.json()["roles"][0]) == {"role", "is_active", "count"}
+    from app.models.entities import ServiceCredential
+
+    with get_sessionmaker()() as db:
+        credential = db.scalar(
+            select(ServiceCredential).where(
+                ServiceCredential.service_name == "FINRESOLVE_READ_CONNECTOR"
+            )
+        )
+        assert credential is not None
+        credential.allowed_scopes_json = ["payments:read"]
+        db.commit()
+    assert client.get(path, headers=_service_headers()).status_code == 403
+
+
 def test_merchant_session_loses_access_after_role_change(client: TestClient) -> None:
     headers = _merchant_headers(client)
     settings = get_settings()

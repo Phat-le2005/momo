@@ -64,9 +64,10 @@ for name in ("commerce-api", "commerce-worker"):
         sys.exit(f"{name}: production requires the Sandbox payment profile")
     if any(env.get(f"COMMERCE_{flag}") != "false" for flag in (
         "VNPAY_ENABLED", "VNPAY_QUERYDR_ENABLED", "VNPAY_REFUND_ENABLED",
+        "ZALOPAY_CHECKOUT_ENABLED", "ZALOPAY_QUERY_ENABLED",
         "ZALOPAY_CALLBACK_ENABLED", "ZALOPAY_SHARED_DEMO_ENABLED",
     )):
-        sys.exit(f"{name}: VNPAY and ZaloPay callbacks must stay closed")
+        sys.exit(f"{name}: only Stripe Sandbox is supported in production")
     if (
         env.get("COMMERCE_STRIPE_CHECKOUT_ENABLED") != "true"
         or env.get("COMMERCE_STRIPE_QUERY_ENABLED") != "true"
@@ -90,12 +91,6 @@ if shop["COMMERCE_STRIPE_CALLBACK_ENABLED"] == "true" and (
     or not shop["COMMERCE_STRIPE_WEBHOOK_SECRET"].startswith("whsec_")
 ):
     sys.exit("Stripe HTTPS needs the selected payment host and destination-specific signing secret")
-if any(shop.get(k) == "true" for k in ("COMMERCE_ZALOPAY_CHECKOUT_ENABLED", "COMMERCE_ZALOPAY_QUERY_ENABLED")) and (
-    shop.get("COMMERCE_ZALOPAY_QUERY_ENABLED") != "true"
-    or not re.fullmatch(r"[1-9][0-9]*", shop.get("COMMERCE_ZALOPAY_APP_ID", ""))
-    or not shop.get("COMMERCE_ZALOPAY_KEY1")
-):
-    sys.exit("ZaloPay requires enabled Query, an App ID and Key1")
 if not shop["COMMERCE_TEST_MERCHANT_USERNAME"].strip() or shop["COMMERCE_TEST_MERCHANT_USERNAME"] == "merchant_owner":
     sys.exit("Set a non-default merchant login")
 if api.get("MODEL_PROVIDER") and api.get("GEMINI_GATEWAY_ENABLED", "").lower() != "true":
