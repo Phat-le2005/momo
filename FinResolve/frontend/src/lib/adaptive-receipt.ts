@@ -6,6 +6,7 @@ const stopLabels: Readonly<Record<string, string>> = {
   WAITING_APPROVAL: "Chờ phê duyệt",
   UNKNOWN: "Chưa xác định kết quả",
   UNKNOWN_OUTCOME: "Chưa xác định kết quả",
+  DISPATCH_UNKNOWN: "Chưa xác định kết quả gửi yêu cầu suy luận",
   VERIFIED: "Lượt điều tra báo đã kiểm chứng",
   NO_ACTION: "Không cần hành động",
   NOT_ADMITTED: "Suy luận không được cấp phép",

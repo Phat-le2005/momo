@@ -20,6 +20,9 @@ test("review and provider error do not become an evidence gap or success", () =>
   assert.equal(review.missingEvidence, false);
   assert.deepEqual(review.missingFacts, []);
   assert.equal(review.logicalReads, null);
+  const dispatched = describeAdaptiveReceipt({ stop_reason: "DISPATCH_UNKNOWN", reasoning_lifecycle: "PROVIDER_FAILED" });
+  assert.equal(dispatched.stop, "Chưa xác định kết quả gửi yêu cầu suy luận");
+  assert.equal(dispatched.missingEvidence, false);
 });
 
 test("plan projects only descriptor stages and leaves postcondition pending", () => {
