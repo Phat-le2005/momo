@@ -597,7 +597,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
 
               {statuses.orders === "ready" && orders.length === 0 ? (
                 <div className="rounded-2xl bg-white p-6 text-center text-xs text-slate-500">
-                  {orderQuery.current ? "Không có đơn khớp từ khóa. Thử mã đơn khác hoặc bỏ từ khóa." : "Cửa hàng chưa có đơn phát sinh trong phạm vi này."}
+                  Không có đơn trong kết quả hiện tại. Nếu đang tìm kiếm, hãy thử mã đơn khác hoặc bỏ từ khóa.
                 </div>
               ) : (
                 orders.map((o) => (
