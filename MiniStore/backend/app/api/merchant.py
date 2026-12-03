@@ -852,7 +852,9 @@ def merchant_update_order_status(
         )
 
     if target in (OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.DELIVERED):
-        if any(p.credential_scope == SHARED_SCOPE for p in order.payments):
+        if get_settings().payment_product_demo_enabled or any(
+            p.credential_scope == SHARED_SCOPE for p in order.payments
+        ):
             raise CommerceError(
                 ErrorCode.FORBIDDEN, "Shared demo cannot fulfill orders", status_code=403
             )

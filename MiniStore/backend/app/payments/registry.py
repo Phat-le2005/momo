@@ -13,7 +13,13 @@ from app.core.errors import CommerceError, ErrorCode
 from app.models.enums import HOSTED_SANDBOX_PROVIDERS, PaymentProvider
 from app.payments.adapter import PaymentAdapter
 from app.payments.hosted import HostedSandboxAdapter
-from app.payments.hosted_protocol import OWNED_SCOPE, STRIPE, ZALOPAY, configured_binding
+from app.payments.hosted_protocol import (
+    OWNED_SCOPE,
+    SHARED_SCOPE,
+    STRIPE,
+    ZALOPAY,
+    configured_binding,
+)
 from app.payments.mock import MockPaymentAdapter
 from app.payments.vnpay.adapter import VNPaySandboxAdapter
 from app.payments.vnpay.client import VNPayHttpClient
@@ -60,6 +66,7 @@ def payment_context() -> dict[str, str | bool]:
         "profile": profile,
         "data_source_mode": settings.source_mode,
         "customer_test_controls": settings.customer_mock_payment_available,
+        **({"controlled_demo": True} if settings.payment_product_demo_enabled else {}),
     }
 
 
@@ -90,7 +97,14 @@ def _checkout_availability(provider: str, merchant_id: str | None) -> tuple[bool
         and binding.merchant_id == merchant_id
         and (
             not settings.product_payment_profile
-            or (binding.credential_scope == OWNED_SCOPE and binding.query)
+            or (
+                binding.query
+                and (
+                    binding.credential_scope == OWNED_SCOPE
+                    or settings.payment_product_demo_enabled
+                    and binding.credential_scope == SHARED_SCOPE
+                )
+            )
         )
     )
     return available and not _checkout_disabled(provider), binding.credential_scope

@@ -51,6 +51,7 @@ MANAGED_HEX_SECRETS: tuple[str, ...] = (
     "EXPERIENCE_OPERATOR_TOKEN",
     "UOI_DELEGATION_SECRET",
     "UOI_PLATFORM_PASSWORD",
+    "COMMERCE_PAYMENT_PRODUCT_DEMO_PASSWORD",
 )
 
 # Passwords for a database that already exists must be changed in PostgreSQL first.

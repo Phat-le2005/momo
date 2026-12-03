@@ -33,7 +33,7 @@ from app.models.enums import (
     ReservationStatus,
 )
 from app.payments.hosted import hosted_payment_verified, shared_query_verified
-from app.payments.hosted_protocol import SHARED_SCOPE, SHARED_SESSION_ID, configured_binding
+from app.payments.hosted_protocol import SHARED_SCOPE, configured_binding, shared_world_matches
 from app.services.checkout import release_order_reservations_and_voucher
 from app.services.events import record_commerce_event
 
@@ -318,7 +318,11 @@ def sync_confirmed_payments_to_orders(db: Session, *, limit: int = 25) -> int:
                     and binding.credential_scope == SHARED_SCOPE
                     and binding.identity == pay.provider_binding_id
                     and binding.merchant_id == pay.merchant_id
-                    and pay.commerce_session_id == SHARED_SESSION_ID
+                    and world is not None
+                    and world.is_active
+                    and shared_world_matches(
+                        get_settings(), pay.commerce_session_id, world.world_epoch
+                    )
                 )
                 if not verified:
                     continue

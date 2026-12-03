@@ -32,10 +32,11 @@ SHARED_APP_ID = 2554
 SHARED_SESSION_ID = "CSESS_FINSHOP_DEFAULT_01"
 # Fingerprints of the published trial keys (v2 Start, A.VI).
 SHARED_KEY1_SHA256 = "ba3a99a11b045643dfbda90bb5fd8e5ed71e508b3f4b81229175201dc9bb7b94"
+SHARED_KEY2_SHA256 = "5055cb27326dea2d6e18cff5afdfcceee489b8dd27a472d4bcd54ee04b19acc2"
 PUBLIC_ZALOPAY_KEY_DIGESTS = frozenset(
     {
         SHARED_KEY1_SHA256,
-        "5055cb27326dea2d6e18cff5afdfcceee489b8dd27a472d4bcd54ee04b19acc2",
+        SHARED_KEY2_SHA256,
     }
 )
 SOURCES = {
@@ -154,6 +155,20 @@ def _url(value: str, *, hosts: set[str] | None = None, loopback: bool = False) -
         return False
 
 
+def shared_trial_keys_match(settings: CommerceSettings) -> bool:
+    key1 = settings.zalopay_key1.get_secret_value()
+    key2 = settings.zalopay_key2.get_secret_value()
+    return hashlib.sha256(key1.encode()).hexdigest() == SHARED_KEY1_SHA256 and (
+        not key2 or hashlib.sha256(key2.encode()).hexdigest() == SHARED_KEY2_SHA256
+    )
+
+
+def shared_world_matches(settings: CommerceSettings, session: str, epoch: int) -> bool:
+    return session == SHARED_SESSION_ID and (
+        not settings.payment_product_demo_enabled or epoch == settings.payment_product_demo_epoch
+    )
+
+
 def configured_binding(settings: CommerceSettings, provider: str) -> HostedBinding | None:
     merchant = settings.hosted_sandbox_merchant_id.strip()
     origin = settings.hosted_sandbox_return_origin.rstrip("/")
@@ -161,13 +176,17 @@ def configured_binding(settings: CommerceSettings, provider: str) -> HostedBindi
         return None
     if urlsplit(origin).path or urlsplit(origin).query:
         return None
-    if settings.zalopay_shared_demo_enabled:
+    if settings.zalopay_shared_demo_enabled or (
+        settings.payment_product_demo_enabled
+        and provider == ZALOPAY
+        and settings.zalopay_credential_scope == SHARED_SCOPE
+    ):
         key = settings.zalopay_key1.get_secret_value()
         if (
             provider != ZALOPAY
             or settings.zalopay_credential_scope != SHARED_SCOPE
             or settings.zalopay_app_id != SHARED_APP_ID
-            or hashlib.sha256(key.encode()).hexdigest() != SHARED_KEY1_SHA256
+            or not shared_trial_keys_match(settings)
         ):
             return None
         return HostedBinding(

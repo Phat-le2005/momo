@@ -427,6 +427,23 @@ def create_order_from_items(
     elif clear_cart is not None:
         raw_items = [(ci.variant_id, ci.quantity, ci.live_session_id) for ci in clear_cart.items]
 
+    settings = get_settings()
+    if settings.payment_product_demo_enabled:
+        from app.payments.hosted_protocol import shared_world_matches
+
+        world = db.get(
+            CommerceSession, session_obj.id, with_for_update=True, populate_existing=True
+        )
+        if (
+            world is None
+            or not world.is_active
+            or world.merchant_id != settings.hosted_sandbox_merchant_id
+            or world.merchant_id != customer.merchant_id
+            or not customer.is_test_identity
+            or not shared_world_matches(settings, world.id, world.world_epoch)
+        ):
+            raise CommerceError(ErrorCode.FORBIDDEN, "Phiên demo không khả dụng", status_code=403)
+
     # 1. Check idempotency key BEFORE rejecting empty cart (supports retry after cart cleared)
     existing_order = db.scalar(
         select(Order)
@@ -450,6 +467,23 @@ def create_order_from_items(
         )
 
     require_checkout_method(norm_pm, customer.merchant_id)
+    if settings.payment_product_demo_enabled:
+        scope = (
+            Order.merchant_id == customer.merchant_id,
+            Order.commerce_session_id == session_obj.id,
+            Order.world_epoch == session_obj.world_epoch,
+        )
+        session_orders = db.scalar(select(func.count()).select_from(Order).where(*scope)) or 0
+        customer_orders = (
+            db.scalar(
+                select(func.count())
+                .select_from(Order)
+                .where(*scope, Order.customer_id == customer.id)
+            )
+            or 0
+        )
+        if session_orders >= 40 or customer_orders >= 4:
+            raise CommerceError(ErrorCode.RATE_LIMITED, "Đã hết lượt đặt đơn demo", status_code=429)
 
     if not raw_items:
         raise CommerceError(
@@ -679,6 +713,13 @@ def create_order_from_items(
             world_epoch=session_obj.world_epoch,
             event_type="INVENTORY_RESERVED",
             order_id=order.id,
+            provenance=(
+                {"source_mode": "SHARED_SANDBOX"}
+                if settings.payment_product_demo_enabled
+                and norm_pm == "ZALOPAY_SANDBOX"
+                and settings.zalopay_credential_scope == "SHARED_SANDBOX"
+                else None
+            ),
             correlation_id=corr_id,
             payload={
                 "variant_id": inv.variant_id,

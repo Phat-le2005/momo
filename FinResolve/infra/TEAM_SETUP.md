@@ -83,3 +83,22 @@ Trước lệnh collector, đặt `UOI_METRICS_DIR` bằng đường dẫn thư 
 ## Dừng và rollback
 
 Dùng `l stop`, `p stop` hoặc `uoi stop` đúng project. Giữ volume và env tương ứng. Khi cần quay lui, chọn lại image/commit đã nghiệm thu và cấu hình tương thích của chính môi trường. Chỉ thử hạ schema trên bản sao đã kiểm chứng. Giữ hai database tách biệt, cùng các receipt private và lịch sử xử lý.
+
+
+## Thanh toán demo Stripe và ZaloPay Shared
+
+Dùng profile UOI với project và volume mới cho dữ liệu mô phỏng. Đặt `COMMERCE_POSTGRES_DB=finshop_payment_demo` trước khi khởi động. Đặt
+`COMMERCE_PAYMENT_PRODUCT_DEMO_ENABLED=true`, sinh mật khẩu riêng bằng init,
+và cấp cho thành viên hoặc giám khảo đã được thông báo. Tên đăng nhập trình
+diễn là `demo`. Mật khẩu xác thực ở shop edge và Commerce API. Merchant và
+Admin vẫn dùng cơ chế riêng. Stripe callback không đi qua đăng nhập demo.
+
+Với ZaloPay 2554, đặt `COMMERCE_ZALOPAY_CREDENTIAL_SCOPE=SHARED_SANDBOX`,
+điền bộ trial vào App ID/Key1/Key2, bật Checkout và Query. Giữ Callback tắt,
+để trống callback URL. API xác minh bộ trial bằng fingerprint. Key2 chỉ là
+dữ liệu cấu hình. Giữ đúng merchant/session seed và epoch đã cấp cho profile.
+
+Target release EC2 có thể dùng cấu hình Nginx host từ PR #19 cộng delta trong
+handoff PPF. Giữ admin riêng, chỉ bật tuyến payment chính xác đã được phê duyệt
+và giữ database/Commerce API bind loopback. Chạy preflight và smoke của hạ
+tầng trên bản đã ghép trước khi kiểm tra Stripe Dashboard.

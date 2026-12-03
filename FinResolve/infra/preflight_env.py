@@ -51,8 +51,35 @@ def validate(profile: str, services: dict) -> list[str]:
     merchant = services["api"]["environment"]["COMMERCE_MERCHANT_ID"]
     if api["COMMERCE_HOSTED_SANDBOX_MERCHANT_ID"] != merchant:
         problems.append("Hosted merchant must match COMMERCE_MERCHANT_ID.")
-    if api["COMMERCE_ZALOPAY_CREDENTIAL_SCOPE"] not in {"NONE", "OWNED_SANDBOX"}:
-        problems.append("Use the dedicated loopback Compose file for Shared Sandbox.")
+    scope = api["COMMERCE_ZALOPAY_CREDENTIAL_SCOPE"]
+    demo = enabled(api, "COMMERCE_PAYMENT_PRODUCT_DEMO_ENABLED")
+    if scope not in {"NONE", "OWNED_SANDBOX"} and not (
+        profile == "uoi" and demo and scope == "SHARED_SANDBOX"
+    ):
+        problems.append(
+            "Shared credentials require an authorized UOI demo or the dedicated Z profile."
+        )
+    if demo and (
+        profile != "uoi"
+        or len(api.get("COMMERCE_PAYMENT_PRODUCT_DEMO_PASSWORD", "")) < 32
+        or any(
+            api.get(k) != worker.get(k)
+            for k in (
+                "COMMERCE_PAYMENT_PRODUCT_DEMO_ENABLED",
+                "COMMERCE_PAYMENT_PRODUCT_DEMO_PASSWORD",
+                "COMMERCE_PAYMENT_PRODUCT_DEMO_EPOCH",
+            )
+        )
+    ):
+        problems.append(
+            "The controlled demo requires matching private API/worker admission."
+        )
+    if scope == "SHARED_SANDBOX" and (
+        api["COMMERCE_ZALOPAY_APP_ID"] != "2554"
+        or enabled(api, "COMMERCE_ZALOPAY_CALLBACK_ENABLED")
+        or api["COMMERCE_ZALOPAY_CALLBACK_URL"]
+    ):
+        problems.append("ZaloPay Shared requires App 2554 and Query-only operation.")
     if enabled(api, "COMMERCE_STRIPE_CALLBACK_ENABLED") and not api[
         "COMMERCE_STRIPE_WEBHOOK_SECRET"
     ].startswith("whsec_"):

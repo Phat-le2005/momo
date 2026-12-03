@@ -15,6 +15,8 @@ Security Invariants (Prompt 10.1):
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import hmac
 import secrets
@@ -22,7 +24,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -37,6 +39,31 @@ from app.models.entities import (
     MerchantSession,
     ServiceCredential,
 )
+
+
+def require_payment_demo_access(request: Request) -> None:
+    settings = get_settings()
+    if not settings.payment_product_demo_enabled:
+        return
+    authorization = request.headers.getlist("authorization")
+    if len(authorization) == 1:
+        scheme, _, encoded = authorization[0].partition(" ")
+        if scheme.lower() == "basic" and len(encoded) <= 1024:
+            try:
+                supplied = base64.b64decode(encoded, validate=True)
+            except (ValueError, binascii.Error):
+                supplied = b""
+            expected = (
+                "demo:" + settings.payment_product_demo_password.get_secret_value()
+            ).encode()
+            if hmac.compare_digest(supplied, expected):
+                return
+    raise HTTPException(
+        status_code=401,
+        detail="Khu vực thanh toán demo. Vui lòng đăng nhập.",
+        headers={"WWW-Authenticate": 'Basic realm="FinShop Demo"'},
+    )
+
 
 CUSTOMER_TOKEN_HEADER = "X-Customer-Token"  # noqa: S105
 CUSTOMER_COOKIE_NAME = "finshop_customer_token"  # noqa: S105

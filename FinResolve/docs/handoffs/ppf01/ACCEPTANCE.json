@@ -1,0 +1,71 @@
+{
+  "issue": 18,
+  "baseline": "efedb90731972ccc300f7f42e3cd9c3c28ee4a84",
+  "ec2_patch_base": "6e3371ef69830ef8fd9a711bbd4913e88f04684f",
+  "status": "OFFLINE_REVIEW_READY_LIVE_BLOCKED",
+  "gates": {
+    "P01": [
+      "PASS",
+      "Fixture dual Checkout, Stripe-only and provider-off. Private demo admission and accepted runtime configs."
+    ],
+    "P02": [
+      "PASS",
+      "Timed Worker fixture: Create x1, direct Query x1 by virtual minute 2. Minimum interval, expiry, signed Stripe verification and replay fixtures."
+    ],
+    "P03": [
+      "PASS",
+      "PostgreSQL confirmed synthetic order, one stock effect and no trusted outbox or financial authority promotion."
+    ],
+    "P04": [
+      "PARTIAL",
+      "Merchant and service connector read-back fixture plus focused FinResolve provenance test. Integrated live Case receipt still open."
+    ],
+    "P05": [
+      "PASS",
+      "Chromium desktop/mobile for combined checkout, two methods, disclosure and no recipient inputs. L controls inherited."
+    ],
+    "P06": [
+      "PASS",
+      "Private ZIP tested with Stripe test credentials, verified public ZaloPay trial pair, templates and EC2 delta. Stripe destination secret absent."
+    ],
+    "W01": [
+      "BLOCKED",
+      "Payment hostname NXDOMAIN from local and Cloudflare authority. Public TLS and route cannot be verified. EC2 local TLS routed fixture passed."
+    ],
+    "W02": [
+      "BLOCKED",
+      "No destination-specific secret received and Dashboard event version/account not independently verified for this endpoint."
+    ],
+    "W03": [
+      "BLOCKED",
+      "No public endpoint delivery or Dashboard resend receipt for a matching order."
+    ],
+    "W04": [
+      "PARTIAL",
+      "Query fallback/restart-compatible persisted state and negative fixture checks, including signature and late payment. No live control."
+    ],
+    "Z01": [
+      "DEFERRED",
+      "No authorized provider Sandbox session on the isolated PPF candidate. Prior legacy probe is historical."
+    ],
+    "C01": [
+      "PARTIAL",
+      "Scoped fixture read-back and once-only Commerce effects. No combined EC2/provider live acceptance."
+    ],
+    "H01": [
+      "PASS",
+      "Portable worktree, template/init, redacted UOI preflight and isolated Compose with two databases. EC2 preflight validated separately."
+    ]
+  },
+  "tests": {
+    "commerce_postgresql": 44,
+    "finresolve_postgresql": 2,
+    "ec2_combined_commerce_postgresql": 46,
+    "ec2_nginx_route_checks": 11,
+    "chromium": [
+      "desktop",
+      "mobile"
+    ],
+    "external_provider_calls": 0
+  }
+}

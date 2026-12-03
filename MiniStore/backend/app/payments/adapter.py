@@ -47,10 +47,10 @@ from app.payments.hosted_protocol import (
     SHARED_METHOD,
     SHARED_QUERY_SOURCE,
     SHARED_SCOPE,
-    SHARED_SESSION_ID,
     SOURCES,
     configured_binding,
     hosted_credential_scope,
+    shared_world_matches,
 )
 from app.services.events import record_commerce_event
 
@@ -423,7 +423,8 @@ def apply_authoritative_payment_observation(
                 or binding.identity != expected_provider_binding
                 or order is None
                 or world is None
-                or world.id != SHARED_SESSION_ID
+                or not world.is_active
+                or not shared_world_matches(get_settings(), world.id, world.world_epoch)
                 or world.merchant_id != merchant_id
                 or world.world_epoch != order.world_epoch
                 or not (payment.hosted_create or {}).get("dispatches")

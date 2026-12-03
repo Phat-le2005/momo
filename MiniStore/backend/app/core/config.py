@@ -86,6 +86,9 @@ class CommerceSettings(BaseSettings):
     zalopay_query_enabled: bool = False
     zalopay_callback_enabled: bool = False
     zalopay_shared_demo_enabled: bool = False
+    payment_product_demo_enabled: bool = False
+    payment_product_demo_password: SecretStr = SecretStr("")
+    payment_product_demo_epoch: int = Field(default=1, ge=1)
     zalopay_credential_scope: str = "NONE"
     zalopay_app_id: int = 0
     zalopay_key1: SecretStr = SecretStr("")
@@ -267,12 +270,54 @@ class CommerceSettings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _validate_product_demo(self) -> CommerceSettings:
+        if not self.payment_product_demo_enabled:
+            return self
+        origin = urlparse(self.hosted_sandbox_return_origin)
+        if (
+            not self.product_payment_profile
+            or urlparse(self.database_url).path
+            != ("/finshop_commerce_test" if self.app_env == "test" else "/finshop_payment_demo")
+            or origin.scheme != "https"
+            or not origin.hostname
+            or self.hosted_sandbox_return_origin != f"https://{origin.netloc}"
+            or origin.username is not None
+            or origin.password is not None
+            or len(self.payment_product_demo_password.get_secret_value().strip()) < 32
+            or self.hosted_sandbox_merchant_id != "MERCHANT_FINSHOP_01"
+            or self.recovery_write_enabled
+            or self.service_write_api_key.get_secret_value()
+            or self.command_auth_signing_secret.get_secret_value()
+            or self.finresolve_api_base_url
+            or self.finresolve_service_token.get_secret_value()
+            or self.finresolve_session_token.get_secret_value()
+            or self.vnpay_enabled
+            or self.zalopay_shared_demo_enabled
+        ):
+            raise ValueError("Payment demo requires HTTPS, admission and read-only integration")
+        return self
+
+    @model_validator(mode="after")
     def _validate_shared_deployment(self) -> CommerceSettings:
         if (
             not self.zalopay_shared_demo_enabled
             and self.zalopay_credential_scope != "SHARED_SANDBOX"
         ):
             return self
+        if self.payment_product_demo_enabled:
+            from app.payments.hosted_protocol import SHARED_APP_ID, shared_trial_keys_match
+
+            if (
+                self.zalopay_app_id != SHARED_APP_ID
+                or not shared_trial_keys_match(self)
+                or self.zalopay_callback_enabled
+                or self.zalopay_callback_url
+            ):
+                raise ValueError(
+                    "Shared trial app and keys must match the documented Query-only binding"
+                )
+            return self
+
         database = urlparse(self.database_url).path
         isolated_database = database == "/finshop_zalopay_shared" or (
             self.app_env == "test" and database == "/finshop_commerce_test"
