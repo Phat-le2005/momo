@@ -6,12 +6,13 @@ import logging
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from app.api.chaos import router as chaos_router
 from app.api.merchant import router as merchant_router
@@ -24,6 +25,8 @@ from app.core.errors import CommerceError
 from app.core.telemetry import get_telemetry_collector
 from app.db.session import get_engine, get_sessionmaker
 from app.merchant_operations.api import install_product_portal
+from app.models.entities import PaymentQueryAttempt
+from app.models.enums import PaymentProvider
 from app.services.seed import seed_commerce_data
 
 logger = logging.getLogger("finshop.commerce.api")
@@ -131,6 +134,26 @@ def create_app() -> FastAPI:
         engine = get_engine()
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
+            stripe_observation = None
+            if settings.stripe_query_enabled:
+                query = PaymentQueryAttempt
+                recent = conn.execute(
+                    select(query.created_at, query.http_status, query.error_message.is_not(None))
+                    .where(
+                        query.provider == PaymentProvider.STRIPE_SANDBOX.value,
+                        query.command == "hosted-query",
+                        query.error_message.is_distinct_from("IN_FLIGHT"),
+                        query.created_at >= datetime.now(UTC) - timedelta(hours=1),
+                    )
+                    .order_by(query.created_at.desc())
+                    .limit(1)
+                ).first()
+                if recent:
+                    stamp, status, failed = recent
+                    stripe_observation = {
+                        "at": stamp.isoformat(),
+                        "state": "RESPONDED" if status == 200 and not failed else "FAILED",
+                    }
         ocr_info = get_ocr_readiness()
         storage_info = verify_receipt_storage_writable()
         body = {
@@ -139,6 +162,7 @@ def create_app() -> FastAPI:
             "stripe_checkout_enabled": settings.stripe_checkout_enabled,
             "stripe_query_enabled": settings.stripe_query_enabled,
             "stripe_callback_enabled": settings.stripe_callback_enabled,
+            "stripe_query_observation": stripe_observation,
             "source_mode": settings.source_mode,
             "ocr_ready": bool(ocr_info["ocr_ready"]),
             "ocr": ocr_info,

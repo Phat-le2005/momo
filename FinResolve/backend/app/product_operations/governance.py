@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.sql.selectable import GenerativeSelect
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.selectable import GenerativeSelect
 
 from app.connectors.commerce import CommerceConnectorError
 from app.core.config import get_settings

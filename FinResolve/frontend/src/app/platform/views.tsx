@@ -16,7 +16,10 @@ export type Health = {
   monitor_heartbeat_at: string | null;
   gateway_enabled: boolean;
   gateway_attempts_by_status_last_hour: Record<string, number>;
-  stripe: { checkout: boolean; query: boolean; callback: boolean } | null;
+  stripe: {
+    checkout: boolean; query: boolean; callback: boolean;
+    observation?: { state: "RESPONDED" | "FAILED"; at: string } | null;
+  } | null;
 };
 export type Resources = {
   host: {
@@ -65,19 +68,23 @@ export function ServiceList({ data }: { data?: Health }) {
   const state = (status?: string | boolean | null) => status === "READY" || status === true ? "Sẵn sàng" :
     status === "UNAVAILABLE" || status === false ? "Chưa sẵn sàng" : "N/A";
   const stripe = data?.stripe;
+  const observed = stripe?.observation;
+  const gateway = data?.gateway_attempts_by_status_last_hour ?? {};
+  const generations = Object.values(gateway).reduce((count, value) => count + value, 0);
   const lastHeartbeat = data?.monitor_heartbeat_at;
   const checks = [
     ["Frontend Admin", state(data?.frontend)], ["Backend API", state(data?.backend)],
     ["FinResolve PostgreSQL", state(data?.finresolve_database)],
     ["FinShop API và dữ liệu", state(data?.commerce_readiness)], ["Supervisor Workers", state(data?.supervisor_healthy)],
     ["Nhịp quét Commerce cuối", lastHeartbeat ? time(lastHeartbeat) : "N/A"],
-    ["Gemini Gateway", data == null ? "N/A" : data.gateway_enabled ? "Đã bật · " + Object.values(data.gateway_attempts_by_status_last_hour).reduce((a, b) => a + b, 0) + " lượt/giờ" : "Đã tắt"],
+    ["Gemini Gateway", data == null ? "N/A" : data.gateway_enabled ? `Đã bật · ${gateway.SUCCESS ?? 0}/${generations} lượt sinh thành công trong 1 giờ` : "Đã tắt"],
     ["Stripe Checkout / Query", stripe ? [stripe.checkout, stripe.query].map((flag) => flag ? "Bật" : "Tắt").join(" / ") : "N/A"],
+    ["Stripe Query gần nhất", observed ? (observed.state === "RESPONDED" ? "Đã phản hồi" : "Lỗi") + " · " + time(observed.at) : "N/A"],
     ["Stripe Webhook", stripe == null ? "N/A" : stripe.callback ? "Đã bật" : "Đã tắt"],
   ];
   return <section className={css.panel}><h2>Trạng thái dịch vụ</h2><dl className={css.statusList}>
     {checks.map(([label, value]) => <div key={label}><dt>{label}</dt><dd data-state={value}>{value}</dd></div>)}
-  </dl><p className={css.note}>Gemini và Stripe hiển thị cấu hình và quan sát sẵn có. Trang này không gọi thử nhà cung cấp.</p></section>;
+  </dl><p className={css.note}>Gemini dùng lượt sinh trong managed workspace. Stripe dùng lượt Query đã kết thúc trong 1 giờ qua.</p></section>;
 }
 
 type Overview = { series: { day: string; received: number; resolved: number }[]; start: string; days: number; p95: number | null; violations: number };

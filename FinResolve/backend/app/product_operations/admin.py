@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.session import get_db
-from app.models import CommerceSourceBinding, GeminiAttempt, SupervisorJob
+from app.models import CommerceSourceBinding, DemoSession, GeminiAttempt, SupervisorJob
 from app.product_operations.governance import operations
 from app.product_operations.resources import resources
 from app.supervisor.service import get_worker_health
@@ -84,7 +84,13 @@ def service_status(db: Session) -> dict[str, Any]:
             result["gateway_attempts_by_status_last_hour"] = dict(
                 db.execute(
                     select(GeminiAttempt.status, func.count())
-                    .where(GeminiAttempt.started_at >= (now - timedelta(hours=1)).timestamp())
+                    .where(
+                        GeminiAttempt.started_at >= (now - timedelta(hours=1)).timestamp(),
+                        GeminiAttempt.kind == "GENERATE",
+                        GeminiAttempt.budget_session_id.in_(
+                            select(DemoSession.id).where(DemoSession.managed_workspace.is_(True))
+                        ),
+                    )
                     .group_by(GeminiAttempt.status)
                 )
                 .tuples()
@@ -100,14 +106,14 @@ def service_status(db: Session) -> dict[str, Any]:
                 if response.status_code == 200:
                     result["commerce_readiness"] = "READY"
                     flags = response.json()
-                    if all(
+                    if isinstance(flags, dict) and all(
                         isinstance(flags.get("stripe_" + kind + "_enabled"), bool)
                         for kind in ("checkout", "query", "callback")
                     ):
                         result["stripe"] = {
                             kind: flags["stripe_" + kind + "_enabled"]
                             for kind in ("checkout", "query", "callback")
-                        }
+                        } | {"observation": flags.get("stripe_query_observation")}
             except (httpx.HTTPError, ValueError):
                 pass
             try:
