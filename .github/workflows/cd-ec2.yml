@@ -89,6 +89,9 @@ jobs:
     if: ${{ github.event_name == 'push' || inputs.deploy_to_ec2 }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
     steps:
       - name: Deploy release SHA on EC2
         env:
@@ -116,6 +119,7 @@ jobs:
           DEPLOY_DIR="${EC2_DEPLOY_DIR:-/opt/momo}"
           GHCR_USER="${GHCR_USERNAME:-$GITHUB_ACTOR}"
           GHCR_PASS="${GHCR_READ_TOKEN:-$GITHUB_TOKEN}"
+          GIT_AUTH_B64="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
           KEY_FILE="$RUNNER_TEMP/ec2_deploy_key"
           umask 077
           printf '%s\n' "$EC2_SSH_KEY" > "$KEY_FILE"
@@ -127,16 +131,21 @@ jobs:
             -o StrictHostKeyChecking=accept-new \
             -o ConnectTimeout=15 \
             "${SSH_USER}@${EC2_HOST}" \
-            "RELEASE_SHA='${RELEASE_SHA}' BRANCH_NAME='${BRANCH_NAME}' DEPLOY_DIR='${DEPLOY_DIR}' GITHUB_REPOSITORY='${GITHUB_REPOSITORY}' GHCR_USER='${GHCR_USER}' GHCR_PASS='${GHCR_PASS}' bash -s" <<'REMOTE'
+            "RELEASE_SHA='${RELEASE_SHA}' BRANCH_NAME='${BRANCH_NAME}' DEPLOY_DIR='${DEPLOY_DIR}' GITHUB_REPOSITORY='${GITHUB_REPOSITORY}' GHCR_USER='${GHCR_USER}' GHCR_PASS='${GHCR_PASS}' GIT_AUTH_B64='${GIT_AUTH_B64}' bash -s" <<'REMOTE'
           set -Eeuo pipefail
+          unset GIT_ASKPASS VSCODE_GIT_ASKPASS_NODE VSCODE_GIT_ASKPASS_MAIN SSH_ASKPASS || true
+
+          git_auth() {
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${GIT_AUTH_B64}" "$@"
+          }
 
           if [[ ! -d "$DEPLOY_DIR/.git" ]]; then
             sudo install -d -m 755 -o "$USER" -g "$USER" "$DEPLOY_DIR"
-            git clone --branch "$BRANCH_NAME" "https://github.com/${GITHUB_REPOSITORY}.git" "$DEPLOY_DIR"
+            git_auth clone --branch "$BRANCH_NAME" "https://github.com/${GITHUB_REPOSITORY}.git" "$DEPLOY_DIR"
           fi
 
           cd "$DEPLOY_DIR"
-          git fetch origin "$BRANCH_NAME"
+          git_auth fetch origin "$BRANCH_NAME"
           git merge-base --is-ancestor "$RELEASE_SHA" FETCH_HEAD
           git switch --detach "$RELEASE_SHA"
 
