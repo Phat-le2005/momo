@@ -63,18 +63,17 @@
       "name": "Migration/rollback",
       "required_for_code_ready": true,
       "condition": "Additive scoped mapping migration on fresh and populated PG; both DBs preserve existing data, migration head checks, restart and reversible feature-off route. No destructive reset/downgrade of real data.",
-      "status": "PARTIAL",
+      "status": "PASS",
       "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
       "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
       "profile": "PostgreSQL 17 / Compose",
       "mode": "OFFLINE_SYNTHETIC",
-      "actual": "Fresh upgrade to 0029, Alembic check clean, persisted work after restart.",
+      "actual": "Fresh and populated synthetic PostgreSQL 17 upgrade and alembic check. Test rollback and reupgrade preserve legacy session and quota. Compose Commerce remained on its existing migration.",
       "evidence": [
+        "migration-proof.json",
         "synced-backend-tests.log"
       ],
-      "limitations": [
-        "Populated-baseline migration and restore/rollback drill pending."
-      ]
+      "limitations": []
     },
     "U01-01": {
       "name": "Canonical workspace",
@@ -149,12 +148,13 @@
       "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
       "profile": "PostgreSQL",
       "mode": "OFFLINE_SYNTHETIC",
-      "actual": "Revocation clears lease, disables admission and preserves audit.",
+      "actual": "Browser requests after revoke returned 404 for operations while Commerce stayed 200. PostgreSQL regression verified lease removal and disabled admission.",
       "evidence": [
+        "revoke-proof.json",
         "synced-backend-tests.log"
       ],
       "limitations": [
-        "Pending status reconciliation and reconnect require separate evidence."
+        "Reconciliation of pre-existing UNKNOWN commands after disconnect not exercised."
       ]
     },
     "U02-01": {
@@ -417,12 +417,15 @@
       "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
       "profile": "L / Adaptive",
       "mode": "OFFLINE_SYNTHETIC",
-      "actual": "J01–J08, N1–N5 and selected PostgreSQL proofs. CARO and final CI results tracked separately.",
+      "actual": "J01–J08, N1–N5, CARO J-A/J-B/J-D/J-G (UNKNOWN and drift), plus PostgreSQL persistence.",
       "evidence": [
-        "legacy-pg.log"
+        "legacy-pg.log",
+        "adaptive-workflow-pg.log",
+        "adaptive-workflow-navigation.log",
+        "caro-summary.json"
       ],
       "limitations": [
-        "Full 35-route and D1–D3 proof not yet collected on UOI."
+        "Full 35 routes and D1–D3 presentation at product ingress are not covered."
       ]
     },
     "U06-02": {
@@ -451,12 +454,12 @@
       "tested_tree": null,
       "profile": "CI",
       "mode": "OFFLINE_SYNTHETIC",
-      "actual": "Pre-CI record. Baseline CI is separate evidence.",
+      "actual": "Initial PR backend job rejected one new test import block. Import grouping fixed and both backends checked with the CI Ruff version.",
       "evidence": [
         "SOURCE_INTEGRITY.json"
       ],
       "limitations": [
-        "Verify final PR checkout SHA and tree."
+        "Final exact-SHA PR workflow still in progress."
       ]
     },
     "U06-04": {

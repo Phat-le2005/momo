@@ -6,6 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import func, select
+
 from app.core.config import get_settings
 from app.db.session import get_sessionmaker
 from app.models import CommerceSourceBinding, DemoSession, MerchantWorkspace, MerchantWorkspaceAudit
@@ -13,7 +15,6 @@ from app.monitoring.service import StaleLeaseError, _assert_binding_lease_in_txn
 from app.monitoring.worker import run_monitor_tick
 from app.product_operations.wire import Delegation, sign
 from app.product_operations.workspace import provision, update_lifecycle
-from sqlalchemy import func, select
 
 
 def _configured(monkeypatch):

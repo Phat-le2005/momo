@@ -9,4 +9,6 @@
 - Hồi quy UW01 đạt J01–J08 và UX01 đạt N1–N5 trong lane test đã cô lập. J04 và J07 chạy lại với Commerce Worker dừng như fixture gốc để nó không tự đồng bộ đơn trước khi đọc precondition. PostgreSQL đối chiếu idempotency, refund chưa chi trả và recovery VERIFIED.
 - Đọc [kiến trúc](ARCHITECTURE_DECISION.md), [vòng đời workspace](WORKSPACE_LIFECYCLE.md), [runbook triển khai](DEPLOY_RUNBOOK.md) và [visual review](VISUAL_REVIEW.md). Tách riêng kết quả CI cuối khỏi ma trận pre-CI trong bằng chứng của PR. Chế độ hiện tại dùng dữ liệu synthetic, LOCAL_MOCK và HTTP fixture.
 
+CA riêng xác thực HTTPS của ba host. Migration PostgreSQL 17 nâng cấp được từ dữ liệu synthetic đã có và hạ cấp thử trên bản riêng mà vẫn giữ phiên/quota legacy. Năm lane CARO chạy thành công, gồm J-A, J-B, J-D và J-G với cả UNKNOWN sau dispatch và drift.
+
 Lane provider Sandbox và AWS chưa được nghiệm thu. Scope còn mở gồm các ca quota/lifetime đầy đủ, đối chứng tải PRPE–UOI, tổ hợp hình ảnh/bàn phím và một số ca deployment/role. Chỉ dùng candidate để review, giữ PR ở draft khi còn gate bắt buộc.
