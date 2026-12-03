@@ -14,6 +14,7 @@ export const COMMERCE_API_BASE =
     ? process.env.NEXT_PUBLIC_COMMERCE_API_BASE_URL
     : "http://localhost:8100";
 export const VNPAY_SANDBOX_STOREFRONT = process.env.NEXT_PUBLIC_FINSHOP_VNPAY_SANDBOX === "true";
+const COOKIE_ONLY = process.env.NEXT_PUBLIC_FINSHOP_COOKIE_ONLY === "true";
 
 const CUSTOMER_TOKEN_STORAGE_KEY = "finshop_customer_token_v2";
 const MERCHANT_TOKEN_STORAGE_KEY = "finshop_merchant_token_v2";
@@ -461,8 +462,8 @@ export async function commerceFetch<T>(path: string, options: CommerceOptions = 
   const merchantRoute = path.startsWith("/api/v1/merchant/");
   const customer = customerToken === undefined && !merchantRoute ? getStoredCustomerToken() : customerToken;
   const merchant = merchantToken === undefined && merchantRoute ? getStoredMerchantToken() : merchantToken;
-  if (customer && !headers.has("X-Customer-Token")) headers.set("X-Customer-Token", customer);
-  if (merchant && !headers.has("X-Merchant-Token")) headers.set("X-Merchant-Token", merchant);
+  if (!COOKIE_ONLY && customer && !headers.has("X-Customer-Token")) headers.set("X-Customer-Token", customer);
+  if (!COOKIE_ONLY && merchant && !headers.has("X-Merchant-Token")) headers.set("X-Merchant-Token", merchant);
 
   const deadline = AbortSignal.timeout(15_000);
   const signal = init.signal ? AbortSignal.any([init.signal, deadline]) : deadline;

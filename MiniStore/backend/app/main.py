@@ -18,6 +18,7 @@ from app.api.merchant import router as merchant_router
 from app.api.service_read import router as service_read_router
 from app.api.service_write import router as service_write_router
 from app.api.storefront import router as storefront_router
+from app.core.auth import CUSTOMER_COOKIE_NAME, MERCHANT_COOKIE_NAME
 from app.core.config import get_settings
 from app.core.errors import CommerceError
 from app.core.telemetry import get_telemetry_collector
@@ -34,6 +35,8 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
         with maker() as db:
             seed_commerce_data(db)
     except Exception as exc:  # noqa: BLE001
+        if get_settings().browser_cookie_only:
+            raise RuntimeError("FinShop production seed failed") from None
         logger.warning("Startup seed skipped (DB may not be migrated yet): %s", exc)
     yield
 
@@ -53,6 +56,28 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def _enforce_browser_origin(request: Request, call_next: Any) -> Any:
+        if settings.browser_cookie_only and request.url.path.startswith("/api/"):
+            origin = request.headers.get("origin")
+            has_session_cookie = any(
+                name in request.cookies for name in (CUSTOMER_COOKIE_NAME, MERCHANT_COOKIE_NAME)
+            )
+            changes_state = request.method not in {"GET", "HEAD", "OPTIONS"}
+            expected = f"https://{request.url.netloc.lower()}"
+            if (
+                origin is not None and (origin != expected or origin not in settings.cors_origins)
+            ) or (changes_state and has_session_cookie and origin is None):
+                return JSONResponse(
+                    status_code=403,
+                    content={"error": {"code": "ORIGIN_DENIED", "message": "Origin not allowed"}},
+                    headers={"Cache-Control": "no-store"},
+                )
+        response = await call_next(request)
+        if settings.browser_cookie_only and request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.middleware("http")
     async def _limit_request_body(request: Request, call_next: Any) -> Any:
@@ -99,7 +124,7 @@ def create_app() -> FastAPI:
         return {"status": "ok", "service": settings.app_name, "source_mode": settings.source_mode}
 
     @app.get("/readyz", tags=["health"])
-    def readyz() -> dict[str, Any]:
+    def readyz() -> JSONResponse:
         from app.core.ocr import get_ocr_readiness, verify_receipt_storage_writable
 
         engine = get_engine()
@@ -107,7 +132,7 @@ def create_app() -> FastAPI:
             conn.execute(text("SELECT 1"))
         ocr_info = get_ocr_readiness()
         storage_info = verify_receipt_storage_writable()
-        return {
+        body = {
             "status": "ready" if storage_info["writable"] else "degraded",
             "database": "connected",
             "source_mode": settings.source_mode,
@@ -115,6 +140,10 @@ def create_app() -> FastAPI:
             "ocr": ocr_info,
             "receipt_storage_writable": bool(storage_info["writable"]),
         }
+        unavailable = settings.browser_cookie_only and (
+            not body["receipt_storage_writable"] or not body["ocr_ready"]
+        )
+        return JSONResponse(body, status_code=503 if unavailable else 200)
 
     @app.get("/api/v1/health/ocr", tags=["health"])
     def health_ocr() -> dict[str, Any]:

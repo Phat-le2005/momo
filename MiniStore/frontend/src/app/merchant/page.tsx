@@ -411,8 +411,13 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {process.env.NEXT_PUBLIC_FINRESOLVE_WORKSPACE_URL && (
+              <Link href={process.env.NEXT_PUBLIC_FINRESOLVE_WORKSPACE_URL} className="fs-quiet-link">
+                FinResolve
+              </Link>
+            )}
             <Link
-              href="/"
+              href={process.env.NEXT_PUBLIC_FINSHOP_URL || "/"}
               className="rounded-xl border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-800 hover:border-[#fe2c55] hover:text-[#fe2c55]"
             >
               ← Về cửa hàng khách

@@ -23,11 +23,17 @@ def _connect_args(url: str, timeout: int) -> dict[str, Any]:
 @lru_cache
 def get_engine() -> Engine:
     settings = get_settings()
+    pool_options = (
+        {"pool_size": settings.db_pool_size, "max_overflow": settings.db_max_overflow}
+        if settings.database_url.startswith("postgresql")
+        else {}
+    )
     return create_engine(
         settings.database_url,
         pool_pre_ping=True,
         hide_parameters=True,
         connect_args=_connect_args(settings.database_url, settings.db_connect_timeout_seconds),
+        **pool_options,
     )
 
 

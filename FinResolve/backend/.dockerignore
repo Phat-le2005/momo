@@ -5,6 +5,9 @@ __pycache__
 .mypy_cache
 .ruff_cache
 .env
+.env.*
+**/*.pem
+**/*.key
 tests
 *.egg-info
 build

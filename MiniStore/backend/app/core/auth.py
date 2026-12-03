@@ -109,6 +109,12 @@ def hash_token(raw_token: str) -> str:
     return hmac.new(secret, raw_token.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+def customer_token_for_storage(raw_token: str) -> str:
+    if get_settings().browser_cookie_only:
+        return hash_token(raw_token)
+    return raw_token
+
+
 def generate_customer_token() -> str:
     return f"ctk_{secrets.token_urlsafe(32)}"
 
@@ -179,7 +185,10 @@ def get_current_customer(
             f"Missing required customer session token ({CUSTOMER_TOKEN_HEADER})",
             status_code=401,
         )
-    customer = db.scalar(select(Customer).where(Customer.session_token == token))
+    stored = customer_token_for_storage(token)
+    # Older guests use the ctk_ format; a stored digest is never accepted as a token.
+    valid_values = (stored, token) if token.startswith("ctk_") else (stored,)
+    customer = db.scalar(select(Customer).where(Customer.session_token.in_(valid_values)))
     if customer is None:
         raise CommerceError(
             ErrorCode.UNAUTHORIZED,
@@ -200,7 +209,7 @@ def get_current_customer(
             status_code=401,
         )
     csess = db.get(CommerceSession, customer.commerce_session_id)
-    if csess is None or not csess.is_active:
+    if csess is None or not csess.is_active or csess.merchant_id != customer.merchant_id:
         raise CommerceError(
             ErrorCode.FORBIDDEN,
             "Commerce session is inactive or expired",
@@ -276,6 +285,12 @@ def get_current_merchant(
         raise CommerceError(
             ErrorCode.FORBIDDEN,
             "Merchant/session ownership mismatch",
+            status_code=403,
+        )
+    if account.role != "MERCHANT_OWNER" or ms.role != account.role:
+        raise CommerceError(
+            ErrorCode.FORBIDDEN,
+            "The merchant workspace requires the active owner role",
             status_code=403,
         )
     return MerchantPrincipal(

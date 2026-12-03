@@ -1,0 +1,193 @@
+# Apply only after docker-compose.yml. Production runs immutable images from CI.
+name: finresolve-production
+
+x-runtime: &runtime
+  init: true
+  stop_grace_period: 60s
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-app: &app
+  <<: *runtime
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+x-postgres: &postgres
+  <<: *runtime
+  image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+  ports: !reset []
+  shm_size: 128m
+  healthcheck:
+    test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+
+x-resolve-env: &resolve-env
+  APP_ENV: production
+  WEB_ORIGIN: https://finresolve.online,https://admin.finresolve.online
+  COMMERCE_PUBLIC_STOREFRONT_URL: https://shop.finresolve.online
+  JUDGE_ADMIN_SECRET: ${JUDGE_ADMIN_SECRET:?set a dedicated judge secret}
+  DB_POOL_SIZE: "5"
+  DB_MAX_OVERFLOW: "3"
+  MAX_CONCURRENT_LLM_CALLS: "2"
+  AGENT_PARALLEL_TOOLS_ENABLED: ${AGENT_PARALLEL_TOOLS_ENABLED:-true}
+  AGENT_SHARED_READS_ENABLED: ${AGENT_SHARED_READS_ENABLED:-true}
+  ADAPTIVE_COORDINATOR_ENABLED: ${ADAPTIVE_COORDINATOR_ENABLED:-true}
+  AGENT_EGCR_ENABLED: ${AGENT_EGCR_ENABLED:-true}
+  AGENT_COMMERCE_ADAPTIVE_ENABLED: ${AGENT_COMMERCE_ADAPTIVE_ENABLED:-true}
+  GEMINI_GATEWAY_RESEARCH_ENABLED: "false"
+  GEMINI_GATEWAY_DISCOVER_UNMAPPED: "false"
+  COMMERCE_SERVICE_BASE_URL: http://commerce-api:8100
+
+x-provider-env: &provider-env
+  COMMERCE_APP_ENV: production
+  COMMERCE_WEB_ORIGIN: https://shop.finresolve.online,https://merchant.finresolve.online
+  COMMERCE_SOURCE_MODE: ${FINSHOP_SOURCE_MODE:-MOCK}
+  COMMERCE_DB_POOL_SIZE: "5"
+  COMMERCE_DB_MAX_OVERFLOW: "3"
+  COMMERCE_TEST_MERCHANT_USERNAME: ${COMMERCE_TEST_MERCHANT_USERNAME:?set a unique merchant username}
+  COMMERCE_ENABLE_MOCK_PAYMENT_TEST_API: ${COMMERCE_ENABLE_MOCK_PAYMENT_TEST_API:-true}
+  COMMERCE_CHAOS_ENABLED: "false"
+  COMMERCE_PRODUCT_PAYMENT_PROFILE: ${COMMERCE_PRODUCT_PAYMENT_PROFILE:-false}
+  COMMERCE_VNPAY_RETURN_URL: https://shop.finresolve.online/payment/vnpay/return
+  COMMERCE_VNPAY_IPN_PUBLIC_URL: https://shop.finresolve.online/api/v1/payments/vnpay/ipn
+  COMMERCE_VNPAY_REFUND_ENABLED: "false"
+  COMMERCE_HOSTED_SANDBOX_MERCHANT_ID: MERCHANT_FINSHOP_01
+  COMMERCE_HOSTED_SANDBOX_RETURN_ORIGIN: https://shop.finresolve.online
+  COMMERCE_STRIPE_CHECKOUT_ENABLED: ${COMMERCE_STRIPE_CHECKOUT_ENABLED:-false}
+  COMMERCE_STRIPE_QUERY_ENABLED: ${COMMERCE_STRIPE_QUERY_ENABLED:-false}
+  COMMERCE_STRIPE_CALLBACK_ENABLED: ${COMMERCE_STRIPE_CALLBACK_ENABLED:-false}
+  COMMERCE_STRIPE_ACCOUNT_ID: ${COMMERCE_STRIPE_ACCOUNT_ID:-}
+  COMMERCE_STRIPE_SECRET_KEY: ${COMMERCE_STRIPE_SECRET_KEY:-}
+  COMMERCE_STRIPE_WEBHOOK_SECRET: ${COMMERCE_STRIPE_WEBHOOK_SECRET:-}
+  COMMERCE_STRIPE_CALLBACK_TRANSPORT: SANDBOX_HTTPS
+  COMMERCE_ZALOPAY_CHECKOUT_ENABLED: ${COMMERCE_ZALOPAY_CHECKOUT_ENABLED:-false}
+  COMMERCE_ZALOPAY_QUERY_ENABLED: ${COMMERCE_ZALOPAY_QUERY_ENABLED:-false}
+  COMMERCE_ZALOPAY_CALLBACK_ENABLED: ${COMMERCE_ZALOPAY_CALLBACK_ENABLED:-false}
+  COMMERCE_ZALOPAY_CREDENTIAL_SCOPE: ${COMMERCE_ZALOPAY_CREDENTIAL_SCOPE:-NONE}
+  COMMERCE_ZALOPAY_APP_ID: ${COMMERCE_ZALOPAY_APP_ID:-0}
+  COMMERCE_ZALOPAY_KEY1: ${COMMERCE_ZALOPAY_KEY1:-}
+  COMMERCE_ZALOPAY_KEY2: ${COMMERCE_ZALOPAY_KEY2:-}
+  COMMERCE_ZALOPAY_CALLBACK_URL: ${COMMERCE_ZALOPAY_CALLBACK_URL:-}
+
+services:
+  db:
+    <<: *postgres
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set the FinResolve database password}
+    command: [postgres, -c, max_connections=60, -c, shared_buffers=128MB]
+  api:
+    <<: *app
+    image: ${IMAGE_REPOSITORY:?set the GHCR image repository}/finresolve-api:${RELEASE_TAG:?set release tag}
+    ports: !override ["127.0.0.1:${API_PORT:-8000}:8000"]
+    environment: *resolve-env
+    command:
+      - sh
+      - -ec
+      - >-
+        alembic upgrade head &&
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000
+        --forwarded-allow-ips=${APP_BRIDGE_GATEWAY:-172.30.98.1}
+        --no-access-log --timeout-graceful-shutdown 45
+  worker:
+    <<: *app
+    image: ${IMAGE_REPOSITORY}/finresolve-api:${RELEASE_TAG}
+    build: !reset null
+    init: false # PID 1 is the worker that owns the heartbeat
+    scale: ${SUPERVISOR_WORKER_REPLICAS:-2}
+    environment: *resolve-env
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import os,socket,sys,psycopg;
+          db = psycopg.connect(os.environ['DATABASE_URL'].replace('postgresql+psycopg:', 'postgresql:', 1), connect_timeout=3);
+          row = db.execute("SELECT 1 FROM supervisor_workers WHERE worker_id = %s AND status <> 'STOPPED' AND last_heartbeat_at >= now() - make_interval(secs => %s)",
+          (f'sup-wrk-{socket.gethostname()}-1', int(os.environ['WORKER_HEARTBEAT_TTL_SECONDS']))).fetchone();
+          db.close(); sys.exit(0 if row else 1)
+  monitor-worker:
+    <<: *app
+    image: ${IMAGE_REPOSITORY}/finresolve-api:${RELEASE_TAG}
+    build: !reset null
+    init: false # inherited probe verifies the worker command at PID 1
+    environment:
+      <<: *resolve-env
+      MODEL_PROVIDER: ""
+      GEMINI_GATEWAY_ENABLED: "false"
+      GEMINI_GATEWAY_ENV_POOL: "false"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import os,psycopg; from pathlib import Path;
+          assert 'app.monitoring.worker' in Path('/proc/1/cmdline').read_text();
+          db = psycopg.connect(os.environ['DATABASE_URL'].replace('postgresql+psycopg:', 'postgresql:', 1), connect_timeout=3);
+          db.execute('SELECT 1'); db.close()
+  web:
+    <<: *app
+    image: ${IMAGE_REPOSITORY}/finresolve-web:${RELEASE_TAG}
+    build:
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ""
+        NEXT_PUBLIC_FINSHOP_URL: https://shop.finresolve.online
+    ports: !override ["127.0.0.1:${WEB_PORT:-3000}:3000"]
+    environment:
+      FINRESOLVE_POLICY_API_ORIGIN: http://api:8000
+  commerce-db:
+    <<: *postgres
+    environment:
+      POSTGRES_PASSWORD: ${COMMERCE_POSTGRES_PASSWORD:?set the FinShop database password}
+    command: [postgres, -c, max_connections=40, -c, shared_buffers=128MB]
+  commerce-api:
+    <<: *app
+    image: ${IMAGE_REPOSITORY}/finshop-api:${RELEASE_TAG}
+    environment: *provider-env
+    ports: !override ["127.0.0.1:${COMMERCE_API_PORT:-8100}:8100"]
+    command:
+      - sh
+      - -ec
+      - >-
+        alembic upgrade head &&
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8100
+        --forwarded-allow-ips=${APP_BRIDGE_GATEWAY:-172.30.98.1}
+        --no-access-log --timeout-graceful-shutdown 45
+  commerce-worker:
+    <<: *app
+    image: ${IMAGE_REPOSITORY}/finshop-api:${RELEASE_TAG}
+    build: !reset null
+    init: false # inherited probe verifies the worker command at PID 1
+    environment: *provider-env
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import os,psycopg; from pathlib import Path;
+          assert 'app.worker' in Path('/proc/1/cmdline').read_text();
+          db = psycopg.connect(os.environ['COMMERCE_DATABASE_URL'].replace('postgresql+psycopg:', 'postgresql:', 1), connect_timeout=3);
+          db.execute('SELECT 1'); db.close()
+  commerce-web:
+    <<: *app
+    image: ${IMAGE_REPOSITORY}/finshop-web:${RELEASE_TAG}
+    build:
+      args:
+        NEXT_PUBLIC_COMMERCE_API_BASE_URL: ""
+        NEXT_PUBLIC_FINSHOP_VNPAY_SANDBOX: "false"
+        NEXT_PUBLIC_FINSHOP_COOKIE_ONLY: "true"
+        NEXT_PUBLIC_FINSHOP_MERCHANT_URL: https://merchant.finresolve.online
+        NEXT_PUBLIC_FINRESOLVE_WORKSPACE_URL: https://admin.finresolve.online/experience
+        NEXT_PUBLIC_FINSHOP_URL: https://shop.finresolve.online
+    ports: !override ["127.0.0.1:${COMMERCE_WEB_PORT:-3100}:3100"]
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${APP_BRIDGE_SUBNET:-172.30.98.0/24}
+          gateway: ${APP_BRIDGE_GATEWAY:-172.30.98.1}

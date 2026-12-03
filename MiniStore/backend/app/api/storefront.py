@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.auth import (
     CUSTOMER_COOKIE_NAME,
     CustomerPrincipal,
+    customer_token_for_storage,
     generate_customer_token,
     get_current_customer,
     verify_mock_provider_secret,
@@ -393,7 +394,7 @@ def _issue_guest_customer(
         phone=payload.phone.strip(),
         email=f"{cid.lower()}@finshop.test",
         default_address=payload.default_address.strip(),
-        session_token=tok,
+        session_token=customer_token_for_storage(tok),
         is_test_identity=True,
         token_expires_at=now + timedelta(seconds=settings.customer_session_ttl_seconds),
         revoked_at=None,
@@ -417,7 +418,7 @@ def _issue_guest_customer(
         phone=cust.phone,
         email=cust.email,
         default_address=cust.default_address,
-        session_token=cust.session_token,
+        session_token=cust.id if settings.browser_cookie_only else cust.session_token,
         is_test_identity=cust.is_test_identity,
     )
 
@@ -469,7 +470,7 @@ def get_my_customer_profile(
         phone=c.phone,
         email=c.email,
         default_address=c.default_address,
-        session_token=c.session_token,
+        session_token=c.id if get_settings().browser_cookie_only else c.session_token,
         is_test_identity=c.is_test_identity,
     )
 
@@ -482,7 +483,9 @@ def logout_customer_session(
 ) -> dict[str, Any]:
     principal.customer.revoked_at = datetime.now(UTC)
     db.commit()
-    response.delete_cookie(CUSTOMER_COOKIE_NAME)
+    response.delete_cookie(
+        CUSTOMER_COOKIE_NAME, secure=not get_settings().is_local_env, httponly=True
+    )
     return {"revoked": True, "customer_id": principal.customer.id}
 
 
@@ -1033,8 +1036,7 @@ def checkout_order(
         if not eff_voucher:
             eff_voucher = cart.applied_voucher_code
 
-    forwarded_for = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-    client_ip = forwarded_for or (request.client.host if request.client else "127.0.0.1")
+    client_ip = request.client.host if request.client else "127.0.0.1"
 
     order, payment, replay = create_order_from_items(
         db,

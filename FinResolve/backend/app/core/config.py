@@ -214,6 +214,8 @@ class Settings(BaseSettings):
         "postgresql+psycopg://finresolve:change-me-local-only@localhost:5432/finresolve"
     )
     db_connect_timeout_seconds: int = Field(default=3, ge=1, le=30)
+    db_pool_size: int = Field(default=5, ge=1, le=50)
+    db_max_overflow: int = Field(default=10, ge=0, le=50)
 
     # Comma-separated list of allowed browser origins. Never "*".
     web_origin: str = "http://localhost:3000"

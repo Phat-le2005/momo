@@ -21,12 +21,15 @@ class CommerceSettings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
+        hide_input_in_errors=True,
     )
 
     app_env: str = "local"
     app_name: str = "finshop-commerce-api"
     database_url: str = "postgresql+psycopg://finshop:finshop@localhost:5434/finshop_commerce"
     db_connect_timeout_seconds: int = Field(default=3, ge=1, le=30)
+    db_pool_size: int = Field(default=5, ge=1, le=50)
+    db_max_overflow: int = Field(default=10, ge=0, le=50)
     web_origin: str = "http://localhost:3100"
     source_mode: str = "MOCK"
 
@@ -298,6 +301,10 @@ class CommerceSettings(BaseSettings):
     @property
     def is_local_env(self) -> bool:
         return self.app_env.strip().lower() in LOCAL_ENVS
+
+    @property
+    def browser_cookie_only(self) -> bool:
+        return self.app_env.strip().lower() == "production"
 
     @property
     def customer_mock_payment_available(self) -> bool:

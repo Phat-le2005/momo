@@ -19,12 +19,19 @@ class Base(DeclarativeBase):
 def get_engine() -> Engine:
     settings = get_settings()
     connect_args: dict[str, object] = {}
+    pool_options: dict[str, int] = {}
     if settings.database_url.startswith("postgresql"):
         connect_args["connect_timeout"] = settings.db_connect_timeout_seconds
+        pool_options = {
+            "pool_size": settings.db_pool_size,
+            "max_overflow": settings.db_max_overflow,
+        }
     return create_engine(
         settings.database_url,
         pool_pre_ping=True,
+        hide_parameters=True,
         connect_args=connect_args,
+        **pool_options,
     )
 
 

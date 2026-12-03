@@ -1,0 +1,78 @@
+name: Production images
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the tested commit to GHCR
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-images-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Scan release commit for secrets
+        run: |
+          docker run --rm --network none -v "$PWD:/repo:ro" \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            ghcr.io/gitleaks/gitleaks@sha256:691af3c7c5a48b16f187ce3446d5f194838f91238f27270ed36eef6359a574d9 \
+            git /repo --log-opts='-1 --diff-merges=first-parent' --redact=100 --no-banner
+      - name: Build production images and run readiness checks
+        shell: bash
+        run: |
+          export IMAGE_REPOSITORY="ghcr.io/${GITHUB_REPOSITORY,,}"
+          export RELEASE_TAG="$GITHUB_SHA"
+          export FINRESOLVE_PROJECT=finresolve-production-ci
+          export FINRESOLVE_ENV_FILE="$RUNNER_TEMP/production-qa.env"
+          export FINRESOLVE_STATE_DIR="$RUNNER_TEMP/finresolve-qa-state"
+          export PRODUCTION_CHECK_EDGE=false
+          umask 077
+          cp FinResolve/infra/.env.production.example "$FINRESOLVE_ENV_FILE"
+          for name in POSTGRES_PASSWORD COMMERCE_POSTGRES_PASSWORD DEMO_APPROVAL_SECRET \
+              JUDGE_ADMIN_SECRET EXPERIENCE_OPERATOR_TOKEN COMMERCE_AUTH_SECRET \
+              COMMERCE_SERVICE_API_KEY COMMERCE_WRITE_KEY COMMAND_AUTH_SIGNING_SECRET \
+              COMMERCE_MOCK_PROVIDER_SECRET COMMERCE_TEST_MERCHANT_PASSWORD; do
+            export "$name=$(openssl rand -hex 32)"
+          done
+          export COMMERCE_TEST_MERCHANT_USERNAME=ci_operator
+          bash FinResolve/infra/production/check-environment.sh "$RELEASE_TAG"
+          source FinResolve/infra/production/common.sh
+          trap 'compose down' EXIT
+          compose build api commerce-api web commerce-web
+          compose up -d --wait --wait-timeout 240 --no-build
+          bash FinResolve/infra/production/smoke.sh
+      - name: Publish SHA-tagged images
+        if: inputs.publish && github.ref == 'refs/heads/main'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          for image in finresolve-api finresolve-web finshop-api finshop-web; do
+            tag="ghcr.io/${GITHUB_REPOSITORY,,}/$image:$GITHUB_SHA"
+            if docker manifest inspect "$tag" >/dev/null 2>&1; then
+              echo "Existing release image $image will be retained"
+            else
+              docker push "$tag"
+            fi
+          done
