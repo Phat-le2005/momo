@@ -36,6 +36,8 @@ function Workflow({ token, scope, epoch }: { token: string | null; scope: string
   const [role, setRole] = useState("ALL");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [audience, setAudience] = useState<"customer" | "merchant" | "engineer">("merchant");
+  const [highlightedEvidence, setHighlightedEvidence] = useState<string | null>(null);
   const [limit, setLimit] = useState(100);
   const inFlight = useRef(false);
   const lastCreateAt = useRef(0);
@@ -152,7 +154,107 @@ function Workflow({ token, scope, epoch }: { token: string | null; scope: string
       <ol className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" aria-label="Tiến độ sáu bước">
         {report.steps.map((step, i) => <li key={step.name} className={`rounded-2xl border p-4 ${step.status === "COMPLETE" || step.status === "NOT_NEEDED" ? "border-emerald-200 bg-emerald-50/40" : "border-slate-200"}`}><div className="flex flex-wrap justify-between gap-2"><h3 className="font-bold">{i + 1}. {step.name}</h3><span className="text-xs font-medium">{labels[step.status] ?? step.status}</span></div><p className="mt-2 text-sm leading-relaxed text-slate-600">{step.reason_vi}</p></li>)}
       </ol>
-      <details><summary className="cursor-pointer text-sm font-semibold">Bằng chứng nguồn, đề xuất và hậu điều kiện</summary><pre className="mt-2 max-h-96 overflow-auto rounded-xl bg-slate-950 p-3 text-xs whitespace-pre-wrap break-all text-slate-100">{JSON.stringify({ evidence: report.evidence, proposals: report.proposals, approvals: report.approvals, executions: report.executions, verifications: report.verifications }, null, 2)}</pre></details>
+      {report.explanation && (
+        <section aria-label="Giải thích quyết định và bằng chứng" className="space-y-4 rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-slate-900">Giải thích quyết định &amp; liên kết bằng chứng</h3>
+              <p className="text-xs text-slate-600">
+                Vòng lập lại kế hoạch: {report.explanation.replanning_rounds} · Lý do dừng: {report.explanation.stop_reason} · Lifecycle: {report.explanation.reasoning_lifecycle}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1" role="tablist" aria-label="Góc nhìn giải thích">
+              {([["customer", "Khách hàng"], ["merchant", "Merchant"], ["engineer", "Kỹ sư"]] as const).map(([key, tabLabel]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={audience === key}
+                  onClick={() => setAudience(key)}
+                  className={`rounded-lg px-3 py-1 text-xs font-semibold ${audience === key ? "bg-indigo-700 text-white" : "border border-slate-300 bg-white text-slate-700"}`}
+                >
+                  {tabLabel}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="rounded-xl border border-indigo-100 bg-white p-3 text-sm leading-relaxed text-slate-800">
+            {audience === "customer"
+              ? report.explanation.audience_views.customer_vi
+              : audience === "engineer"
+                ? report.explanation.audience_views.engineer_vi
+                : report.explanation.audience_views.merchant_vi}
+          </p>
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs space-y-1.5">
+              <h4 className="font-bold text-slate-900">Vì sao chọn hành động: {report.explanation.action_rationale.selected_action}</h4>
+              <p className="text-slate-700">{report.explanation.action_rationale.why_selected_vi}</p>
+              <p className="text-slate-500"><b>Phương án đã loại:</b> {report.explanation.action_rationale.alternatives_considered_vi}</p>
+              {report.explanation.action_rationale.verified_postconditions.length > 0 && (
+                <p className="text-emerald-700"><b>Hậu điều kiện đã kiểm chứng:</b> {report.explanation.action_rationale.verified_postconditions.join(", ")}</p>
+              )}
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs space-y-1.5">
+              <h4 className="font-bold text-slate-900">Giả thuyết đã đánh giá ({report.explanation.hypotheses.length})</h4>
+              {report.explanation.hypotheses.length > 0 ? (
+                <ul className="space-y-1.5">
+                  {report.explanation.hypotheses.map((h) => (
+                    <li key={`${h.code}-${h.status}`} className="rounded-lg border border-slate-100 bg-slate-50 p-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="font-semibold text-slate-900">{h.description}</span>
+                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${h.status === "SUPPORTED" ? "bg-emerald-100 text-emerald-800" : h.status === "CONTRADICTED" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>
+                          {h.status}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-slate-600">{h.rationale_vi}</p>
+                      {(h.supporting_evidence_refs.length > 0 || h.contradicting_evidence_refs.length > 0) && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {h.supporting_evidence_refs.map((ref) => (
+                            <button key={`sup-${ref}`} type="button" onClick={() => setHighlightedEvidence(ref)} className="rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] text-emerald-800 underline">
+                              +{ref}
+                            </button>
+                          ))}
+                          {h.contradicting_evidence_refs.map((ref) => (
+                            <button key={`con-${ref}`} type="button" onClick={() => setHighlightedEvidence(ref)} className="rounded bg-rose-50 px-1.5 py-0.5 font-mono text-[10px] text-rose-800 underline">
+                              -{ref}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-slate-500">Hồ sơ được xử lý trực tiếp qua đường tất định (không phát sinh giả thuyết xung đột cần kiểm chứng thêm).</p>
+              )}
+            </div>
+          </div>
+          {report.explanation.evidence_links.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs space-y-2">
+              <h4 className="font-bold text-slate-900">Liên kết bằng chứng → kết luận ({report.explanation.evidence_links.length})</h4>
+              <div className="flex flex-wrap gap-1.5">
+                {report.explanation.evidence_links.map((ev) => (
+                  <button
+                    key={ev.evidence_id}
+                    type="button"
+                    onClick={() => setHighlightedEvidence(highlightedEvidence === ev.evidence_id ? null : ev.evidence_id)}
+                    className={`rounded-lg border px-2 py-1 text-left ${highlightedEvidence === ev.evidence_id ? "border-indigo-600 bg-indigo-100 font-semibold" : "border-slate-200 bg-slate-50"}`}
+                  >
+                    <span className="font-mono">{ev.evidence_id}</span> · {ev.kind ?? "FACT"} ({ev.source ?? "SOURCE"})
+                    {ev.linked_hypotheses.length > 0 ? ` → ${ev.linked_hypotheses.join(", ")}` : ""}
+                  </button>
+                ))}
+              </div>
+              {highlightedEvidence && (
+                <pre className="max-h-48 overflow-auto rounded-lg bg-slate-950 p-2 text-[11px] text-slate-100">
+                  {JSON.stringify(report.evidence.find((e) => String(e.id) === highlightedEvidence) ?? { evidence_id: highlightedEvidence, note: "Tham chiếu từ giả thuyết suy luận" }, null, 2)}
+                </pre>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+      <details><summary className="cursor-pointer text-sm font-semibold">Bằng chứng nguồn, đề xuất và hậu điều kiện (JSON kỹ thuật)</summary><pre className="mt-2 max-h-96 overflow-auto rounded-xl bg-slate-950 p-3 text-xs whitespace-pre-wrap break-all text-slate-100">{JSON.stringify({ evidence: report.evidence, proposals: report.proposals, approvals: report.approvals, executions: report.executions, verifications: report.verifications }, null, 2)}</pre></details>
       {token && <CaseMemoryPanel key={report.case_id} token={token} caseId={report.case_id} />}
       <div id="case-workflow-log" className="min-w-0 scroll-mt-5 space-y-3">
         <h3 className="font-bold">Nhật ký toàn hồ sơ · {report.case_id}</h3>

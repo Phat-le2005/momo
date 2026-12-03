@@ -401,6 +401,22 @@ def status_for(run: Run) -> tuple[str, str]:
     return "UNKNOWN", "Chưa có kiểm chứng đạt hậu điều kiện"
 
 
+def _trace_completeness_for(run: Run) -> str:
+    terminal_kinds = {
+        "INVESTIGATION_COMPLETED",
+        "INVESTIGATION_FAILED",
+        "INVESTIGATION_ABORTED",
+        "ADAPTIVE_INVESTIGATION_FINISHED",
+        "VERIFICATION_RECORDED",
+        "EXECUTION_RECORDED",
+    }
+    has_terminal_event = any(e.kind in terminal_kinds for e in run.events)
+    has_completed_job = bool(run.job and run.job.completed_at is not None)
+    if (has_terminal_event and len(run.events) > 0) or has_completed_job or bool(run.verifications):
+        return "COMPLETE"
+    return "PARTIAL"
+
+
 def summary_for(run: Run) -> AgentRunSummary:
     status, label = status_for(run)
     start = next((e.at for e in run.events if e.kind == "INVESTIGATION_STARTED"), None)
@@ -464,7 +480,7 @@ def summary_for(run: Run) -> AgentRunSummary:
         tools_called_count=tool_count,
         evidence_count=len(run.evidence),
         verification_verdict=run.verifications[-1].verdict if run.verifications else None,
-        trace_completeness="PARTIAL",
+        trace_completeness=_trace_completeness_for(run),
         events_count=len(run.events),
     )
 
@@ -755,18 +771,24 @@ def detail_for(run: Run, events: list[TraceEventEnvelope]) -> AgentRunDetail:
         "payload_json",
         "payload",
     )
+    run_summary = summary_for(run)
     technical = {
         "proposals": proposals,
         "approvals": approvals,
         "executions": executions,
         "verifications": verifications,
         "cursor_order": "discovery; occurred_at is source time",
-        "trace_note_vi": "Trace một phần: chỉ liên kết theo ID đã lưu.",
+        "trace_note_vi": (
+            "Trace đầy đủ: đã ghi nhận đầy đủ chuỗi sự kiện đến điểm kết thúc."
+            if run_summary.trace_completeness == "COMPLETE"
+            else "Trace một phần: lượt chạy đang thực thi hoặc chưa có sự kiện kết thúc."
+        ),
         "job_error": run.job.error_message if run.job else None,
     }
     return AgentRunDetail(
         run_id=run.id,
-        summary=summary_for(run),
+        summary=run_summary,
+        trace_completeness=run_summary.trace_completeness,
         flow_steps=flow_for(run, events),
         events=events[:200],
         total_events_in_run=len(events),
