@@ -14,23 +14,27 @@ const sourceNames: Record<string, string> = {
   DISCONNECTED: "Nguồn mất kết nối",
 };
 
+const secondaryRoutes = [
+  { href: "/experience/monitoring", label: "Giám sát" },
+  { href: "/experience/guardian", label: "AI Guardian" },
+  { href: "/experience/sandbox", label: "Phòng thử nghiệm" },
+  { href: "/policies", label: "Kho chính sách" },
+] as const;
+
 function Modal({ label, drawer = false, onClose, children }: {
   label: string; drawer?: boolean; onClose: () => void; children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
-    dialog?.showModal();
-    return () => {
-      if (dialog?.open) dialog.close();
-    };
+    if (dialog && !dialog.open) dialog.showModal();
   }, []);
   return <dialog ref={ref} className={"fr-dialog" + (drawer ? " fr-drawer" : "")} aria-label={label} onClose={onClose}>
     {children}
   </dialog>;
 }
 
-export function ExperienceShell({ children }: { children: ReactNode }) {
+export function ExperienceShell({ children, platform }: { children: ReactNode; platform: boolean }) {
   const pathname = usePathname() || "/experience";
   const router = useRouter();
   const { loading, error, bootstrap, overview, scanning, resetting, toasts, dismissToast, scanNow,
@@ -44,13 +48,14 @@ export function ExperienceShell({ children }: { children: ReactNode }) {
   const [activatingOperator, setActivatingOperator] = useState(false);
   const sessionMenu = useRef<HTMLDetailsElement>(null);
   const role = bootstrap?.session.workspace_role ?? overview?.workspace_role;
-  const canOperate = role === "CONTROLLER" && !isReadOnlyPreview;
+  const canOperate = !platform && role === "CONTROLLER" && !isReadOnlyPreview;
   const preview = role === "READ_ONLY_PREVIEW" || isReadOnlyPreview;
   const source = overview?.guardian.connectivity_status ?? bootstrap?.sandbox.connectivity_status;
-  const title = pathname.startsWith("/experience/sandbox") ? "Phòng thử nghiệm"
-    : pathname.startsWith("/experience/guardian") ? "AI Guardian"
-    : workspaceRoutes.find(item => activeRoute(pathname, item.href))?.label ?? "Không gian vận hành";
-  const pageOwnHeading = pathname === "/experience" || pathname.startsWith("/experience/sandbox") ||
+  const title = platform ? "Quản trị hệ thống"
+    : pathname.startsWith("/experience/incidents") ? "Sự cố"
+    : [...workspaceRoutes, ...secondaryRoutes].find(item => activeRoute(pathname, item.href))?.label ?? "Không gian vận hành";
+  const secondaryActive = secondaryRoutes.some(item => activeRoute(pathname, item.href));
+  const pageOwnHeading = platform || pathname === "/experience" || pathname.startsWith("/experience/sandbox") ||
     pathname.startsWith("/experience/business/orders/") || pathname.startsWith("/experience/incidents/") || pathname === "/experience/business/caro";
 
   function nav(onNavigate?: () => void) {
@@ -63,20 +68,18 @@ export function ExperienceShell({ children }: { children: ReactNode }) {
         </Link></li>
       ))}</ul>
       <div className="fr-nav-sub">
-        <ul className="fr-nav-list">
-          <li><Link onClick={onNavigate} href="/experience/guardian" aria-current={activeRoute(pathname,"/experience/guardian") ? "page" : undefined}>AI Guardian</Link></li>
-          <li><Link onClick={onNavigate} href="/experience/sandbox" aria-current={activeRoute(pathname,"/experience/sandbox") ? "page" : undefined}>Phòng thử nghiệm</Link></li>
-          <li><Link onClick={onNavigate} href="/policies">Kho chính sách</Link></li>
-          <li>
-            {/* A full navigation lets the browser challenge for the platform role. */}
-            <a href="/experience/operations" onClick={onNavigate}>Quản trị hệ thống</a>
-          </li>
-          <li><a href={storefrontUrl} target="_blank" rel="noreferrer">Mở cửa hàng FinShop <span aria-hidden="true">↗</span></a></li>
-        </ul>
-        <details>
-          <summary>Công cụ kỹ thuật</summary>
+        <details key={secondaryActive ? "secondary" : "primary"} open={secondaryActive}>
+          <summary>Thêm công cụ</summary>
+          <ul className="fr-nav-list">{secondaryRoutes.map(item => (
+            <li key={item.href}><Link href={item.href} onClick={onNavigate}
+              aria-current={activeRoute(pathname, item.href) ? "page" : undefined}>{item.label}</Link></li>
+          ))}</ul>
           <TechnicalLinks pathname={pathname} guardian admin={canOperate} onNavigate={onNavigate} />
         </details>
+        <ul className="fr-nav-list mt-1">
+          <li><Link href="/experience/operations" onClick={onNavigate}
+            aria-current={platform ? "page" : undefined}>Quản trị hệ thống</Link></li>
+        </ul>
       </div>
     </nav>;
   }
@@ -88,14 +91,14 @@ export function ExperienceShell({ children }: { children: ReactNode }) {
 
   return <div className="fr-workspace">
     <a className="fr-skip" href="#main">Đến nội dung chính</a>
-    {focusMode && <GuardianFocusMode overview={overview} snapshot={visualSnapshot} storefrontUrl={storefrontUrl}
+    {!platform && focusMode && <GuardianFocusMode overview={overview} snapshot={visualSnapshot} storefrontUrl={storefrontUrl}
       isReadOnlyPreview={!canOperate} scanning={scanning} onScanNow={scanNow}
       onOpenOperatorModal={() => { setFocusMode(false); setOperatorModalOpen(true); }}
       onExit={() => setFocusMode(false)} onSelectAnomaly={item => {
         setFocusMode(false);
         router.push("/experience/incidents/" + encodeURIComponent(item.id));
       }} />}
-    {toasts.length > 0 && <div aria-live="polite" className="fixed bottom-4 right-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
+    {!platform && toasts.length > 0 && <div aria-live="polite" className="fixed bottom-4 right-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
       {toasts.map(toast => <div key={toast.id} className="fr-panel fr-panel-pad flex items-start justify-between gap-3 shadow-lg">
         <div><p className="font-semibold">{toast.title}</p>{toast.detail && <p className="fr-explainer">{toast.detail}</p>}</div>
         <button type="button" aria-label="Đóng thông báo" className="fr-button" onClick={() => dismissToast(toast.id)}>Đóng</button>
@@ -107,9 +110,10 @@ export function ExperienceShell({ children }: { children: ReactNode }) {
         <button type="button" className="fr-button" onClick={() => setMobileMenuOpen(false)}>Đóng menu</button>
       </div>
       <p className="mb-5 text-sm text-slate-600">
-        {envName} · {source ? sourceNames[source] ?? "Cần kiểm tra nguồn" : "Đang kiểm tra nguồn"}
+        {platform ? "Quản trị nền tảng" : `${envName} · ${source ? sourceNames[source] ?? "Cần kiểm tra nguồn" : "Đang kiểm tra nguồn"}`}
       </p>
       {nav(() => setMobileMenuOpen(false))}
+      <a className="fr-button mt-4" href={storefrontUrl} target="_blank" rel="noreferrer">Mở FinShop <span aria-hidden="true">↗</span></a>
     </Modal>}
     {confirmResetOpen && canOperate && <Modal label="Xác nhận reset phiên" onClose={() => setConfirmResetOpen(false)}>
       <h2 className="fr-section-heading">Reset phiên trải nghiệm?</h2>
@@ -123,7 +127,7 @@ export function ExperienceShell({ children }: { children: ReactNode }) {
         }}>{resetting ? "Đang reset..." : "Xác nhận reset"}</button>
       </div>
     </Modal>}
-    {operatorModalOpen && <Modal label="Kích hoạt quyền điều khiển Operator" onClose={closeOperator}>
+    {!platform && operatorModalOpen && <Modal label="Kích hoạt quyền điều khiển Operator" onClose={closeOperator}>
       <h2 className="fr-section-heading">Kích hoạt quyền Operator</h2>
       <form className="mt-3" onSubmit={async event => {
         event.preventDefault();
@@ -148,11 +152,9 @@ export function ExperienceShell({ children }: { children: ReactNode }) {
       <aside className="fr-rail">
         <FinResolveBrand work />
         {nav()}
-        <div className="fr-rail-context">
-          <div>{envName}</div>
-          <p className="fr-connection mt-1" data-state={source}>
-            {source ? sourceNames[source] ?? "Cần kiểm tra nguồn" : "Đang kiểm tra nguồn"}
-          </p>
+        <div className="fr-rail-context space-y-2">
+          {!platform && <div>{envName}</div>}
+          <a className="fr-link inline-block" href={storefrontUrl} target="_blank" rel="noreferrer">Mở FinShop <span aria-hidden="true">↗</span></a>
         </div>
       </aside>
       <div className="fr-content">
@@ -162,7 +164,7 @@ export function ExperienceShell({ children }: { children: ReactNode }) {
               aria-haspopup="dialog" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen(true)}>Menu</button>
             <span>{title}</span>
           </div>
-          <div className="fr-toolbar-actions">
+          {!platform && <div className="fr-toolbar-actions">
             {preview && <button type="button" className="fr-button" onClick={() => setOperatorModalOpen(true)}>Kích hoạt Operator</button>}
             {canOperate && <button type="button" className="fr-button" disabled={scanning || loading} onClick={() => void scanNow()}>
               {scanning ? "Đang quét..." : "Quét ngay"}
@@ -178,9 +180,9 @@ export function ExperienceShell({ children }: { children: ReactNode }) {
                   onClick={() => setConfirmResetOpen(true)}>Reset phiên</button>}
               </div>
             </details>
-          </div>
+          </div>}
         </header>
-        {error && <div role="alert" className="fr-panel mx-4 mt-4 flex flex-wrap items-center justify-between gap-3 border-red-200! bg-red-50! px-4 py-3 text-sm text-red-900 sm:mx-6">
+        {!platform && error && pathname !== "/experience" && <div role="alert" className="fr-panel mx-4 mt-4 flex flex-wrap items-center justify-between gap-3 border-red-200! bg-red-50! px-4 py-3 text-sm text-red-900 sm:mx-6">
           <span>{error}</span>
           <button type="button" className="fr-button" onClick={() => void retryBootstrap()}>Kết nối lại</button>
         </div>}

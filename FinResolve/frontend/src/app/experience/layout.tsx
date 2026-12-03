@@ -6,13 +6,11 @@ import { ExperienceShell } from "@/components/experience/ExperienceShell";
 import { ExperienceSessionProvider } from "@/providers/ExperienceSessionProvider";
 
 export default function ExperienceLayout({ children }: { children: ReactNode }) {
-  // Operations uses platform access and has no guest experience session.
-  const path = usePathname();
-  if (path === "/experience/operations") return children;
+  const platform = usePathname() === "/experience/operations";
 
   return (
-    <ExperienceSessionProvider>
-      <ExperienceShell>{children}</ExperienceShell>
+    <ExperienceSessionProvider active={!platform}>
+      <ExperienceShell platform={platform}>{children}</ExperienceShell>
     </ExperienceSessionProvider>
   );
 }
