@@ -33,6 +33,8 @@ test("plan projects only descriptor stages and leaves postcondition pending", ()
   ] });
   assert.deepEqual(plan.map((step) => step.status), ["COMPLETED", "PENDING_EXECUTION"]);
   assert.deepEqual(describeAdaptiveReceipt({ recovery_plan: { steps: [] } }).plan, []);
+  const ready = describeAdaptiveReceipt({ stop_reason: "COMMERCE_RECOVERY_READY" });
+  assert.equal(ready.stop, "Đủ bằng chứng để đề xuất khắc phục");
 });
 
 test("ignores completion events from a different case or world", () => {
