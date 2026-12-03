@@ -1,0 +1,587 @@
+{
+  "task_id": "UOI-01",
+  "template": false,
+  "decision": "UOI01_PARTIAL",
+  "offline_required_total": 27,
+  "conditional_total": 4,
+  "entry": {
+    "reviewed_prpe_sha": "ca157879dd6d9e677eda0dc1877a03313d51cf87",
+    "reviewed_prpe_tree": "5cd83e6b7984e4f7d6bd5cf1dab3efbddc2857f4",
+    "actual_base": "35ef11fe45b1af932d2849143eeb957c3bcf296b",
+    "latest_main": "35ef11fe45b1af932d2849143eeb957c3bcf296b",
+    "prpe_merged": true,
+    "branch": "feat/unified-operations-integration-uoi01",
+    "candidate_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+    "candidate_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+    "pr_url": null,
+    "merge_ref_sha": null,
+    "merge_ref_tree": null
+  },
+  "target": {
+    "vcpu": 4,
+    "ram_gib": 8,
+    "ssd_gib": 80,
+    "frontend_apps": 2,
+    "backend_apis": 2,
+    "databases": 2,
+    "core_services": 9,
+    "primary_role_surfaces": 3
+  },
+  "observed_host": null,
+  "gates": {
+    "U00-01": {
+      "name": "Baseline/ancestry",
+      "required_for_code_ready": true,
+      "condition": "Actual latest main, PRPE reviewed head included; no competing contributor overwritten; tree/diff proof, dependency if unmerged.",
+      "status": "PASS",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "Git",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "PR #14 merged after exact-tree verification. All checkpoint paths preserved.",
+      "evidence": [
+        "SOURCE_INTEGRITY.json"
+      ],
+      "limitations": []
+    },
+    "U00-02": {
+      "name": "Scope/integrity",
+      "required_for_code_ready": true,
+      "condition": "Exact recursive tree/file diff vs baseline; protected AI, benchmark, payment adapter/protocol and legacy policy unchanged (any justified narrow lifecycle/auth integration hook explicitly reviewed); no new framework/app/service/DB. No secret/artifact leak.",
+      "status": "PASS",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "Git",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Exact scope diff. Protected research, benchmark, policy, payment and migrations checked.",
+      "evidence": [
+        "SOURCE_INTEGRITY.json"
+      ],
+      "limitations": []
+    },
+    "U00-03": {
+      "name": "Migration/rollback",
+      "required_for_code_ready": true,
+      "condition": "Additive scoped mapping migration on fresh and populated PG; both DBs preserve existing data, migration head checks, restart and reversible feature-off route. No destructive reset/downgrade of real data.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "PostgreSQL 17 / Compose",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Fresh upgrade to 0029, Alembic check clean, persisted work after restart.",
+      "evidence": [
+        "synced-backend-tests.log"
+      ],
+      "limitations": [
+        "Populated-baseline migration and restore/rollback drill pending."
+      ]
+    },
+    "U01-01": {
+      "name": "Canonical workspace",
+      "required_for_code_ready": true,
+      "condition": "Trusted provision of one approved connection; simultaneous first access from two authenticated sessions gets identical workspace/binding, no duplicate Case/monitor. Separate second store fixture.",
+      "status": "PASS",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "PostgreSQL / P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Two concurrent grants serialized into one mapping. Forced rollback leaves no partition or binding. Separate scope served independently.",
+      "evidence": [
+        "synced-backend-tests.log"
+      ],
+      "limitations": []
+    },
+    "U01-02": {
+      "name": "Session independence",
+      "required_for_code_ready": true,
+      "condition": "Login A, open persisted record, logout/expire, login B authorized for same store sees same record/history; revoked A denied. Restart persists; monitoring with no browser records an actual event/scan.",
+      "status": "PASS",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Two browser sessions share work. Logout affects one session. Source Monitor was active before browser and acknowledged work survived restart.",
+      "evidence": [
+        "browser-proof.json"
+      ],
+      "limitations": []
+    },
+    "U01-03": {
+      "name": "Lifetime/quota",
+      "required_for_code_ready": true,
+      "condition": "Explicit service-owned lifetime/finite resource limits; test near TTL and quota, active connection behavior and safe exhaustion. No unlimited bypass, hidden new workspace or history deletion. Legacy demo TTL/quota still enforced.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "PostgreSQL / P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Finite lease and quota verified. Expiry blocks a claimed monitor read.",
+      "evidence": [
+        "synced-backend-tests.log"
+      ],
+      "limitations": [
+        "Full quota-exhausted journey and planned renewal not yet covered."
+      ]
+    },
+    "U01-04": {
+      "name": "Scope revision and epoch",
+      "required_for_code_ready": true,
+      "condition": "Wrong/stale Commerce and FinResolve epochs, inactive binding, wrong grant revision rejected or stale clearly marked; no automatic rebind/reset. Existing historical links remain.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "PostgreSQL / P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Changed Commerce epoch and grant revision denied. Expiry and revoke checks present.",
+      "evidence": [
+        "synced-backend-tests.log"
+      ],
+      "limitations": [
+        "No full FinResolve epoch and history drill."
+      ]
+    },
+    "U01-05": {
+      "name": "Disconnect/revoke",
+      "required_for_code_ready": true,
+      "condition": "Authorized connection change audited, old/new requests denied after revoke, monitor/admission fenced, UNKNOWN/previously dispatched guards preserved; safe reconnect/reconcile procedure documented and tested where supported.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "PostgreSQL",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Revocation clears lease, disables admission and preserves audit.",
+      "evidence": [
+        "synced-backend-tests.log"
+      ],
+      "limitations": [
+        "Pending status reconciliation and reconnect require separate evidence."
+      ]
+    },
+    "U02-01": {
+      "name": "Merchant session",
+      "required_for_code_ready": true,
+      "condition": "Product login uses protected cookie and no raw token in JS/storage/URL, same-origin CSRF and expiry/logout checks; old isolated lane compatible.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Secure HttpOnly SameSite Strict cookie, no token in body, CSRF and logout negative controls.",
+      "evidence": [
+        "browser-proof.json"
+      ],
+      "limitations": [
+        "HTTP actor expiry and direct storage coverage incomplete."
+      ]
+    },
+    "U02-02": {
+      "name": "Internal delegation",
+      "required_for_code_ready": true,
+      "condition": "Dedicated authenticated internal service identity, verified scope and actor context, bounded freshness, explicit endpoint allowlist, forged/missing/expired context denied; no raw service token in browser, no arbitrary proxy.",
+      "status": "PASS",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "P / PostgreSQL",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Narrow delegated route. Missing/invalid/expired signature is denied. Independent Commerce actor confirmation precedes acknowledgement.",
+      "evidence": [
+        "synced-backend-tests.log"
+      ],
+      "limitations": []
+    },
+    "U02-03": {
+      "name": "Object isolation",
+      "required_for_code_ready": true,
+      "condition": "Two stores/accounts and concurrent sessions: foreign order, incident, case, work ID and stale scope rejected, no leakage in list/count/detail or cache; server-derived identity; direct calls included.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Two scoped actors. Foreign incident, work and order denied. Legacy unauthorized Case link negative passed.",
+      "evidence": [
+        "browser-proof.json"
+      ],
+      "limitations": [
+        "Foreign count and cache controls lack a mixed-store populated case."
+      ]
+    },
+    "U02-04": {
+      "name": "Role/financial guard",
+      "required_for_code_ready": true,
+      "condition": "Customer and Merchant cannot reach admin/service/demo reset/chaos/finance approve or execute through new profile; no MOCK manager minting; legacy approval/recovery safety regression.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "P / L",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Ingress excludes admin/demo/service writes. Merchant finance action denied. Legacy J07 mock approval independently verified.",
+      "evidence": [
+        "browser-proof.json"
+      ],
+      "limitations": [
+        "Full direct-endpoint privilege matrix not executed."
+      ]
+    },
+    "U02-05": {
+      "name": "Privacy/audit",
+      "required_for_code_ready": true,
+      "condition": "Synthetic secret/PII canaries absent from response, trace, logs, screenshots; authorized actor/operation/revision/audit persisted; raw provider/LLM data not broadly exposed.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "P / PostgreSQL",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Dossier did not return synthetic contact canary. PostgreSQL recorded one audit with actor and correct version.",
+      "evidence": [
+        "ack-postgres.json"
+      ],
+      "limitations": [
+        "Full log and trace canary scan pending."
+      ]
+    },
+    "U03-01": {
+      "name": "Merchant overview/work",
+      "required_for_code_ready": true,
+      "condition": "Actual connected store, real paged source groups, KPI count definition matches list under same scope/freshness; stale/unavailable vs empty; no duplicate bootstrap/LLM/render business mutation.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "MiniStore HTTP produced D03 work. Real count matched single open item. Merchant UI read-only list did not create a Case.",
+      "evidence": [
+        "browser-proof.json"
+      ],
+      "limitations": [
+        "Multi-page product run and stale/empty profile incomplete."
+      ]
+    },
+    "U03-02": {
+      "name": "Contextual action",
+      "required_for_code_ready": true,
+      "condition": "At least one allowed real persisted non-financial action; correct actor, expected version, duplicate/replay/stale version/foreign case/revocation denied; no duplicate effect, audit and readback. L1 only = PARTIAL.",
+      "status": "PASS",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "P / PostgreSQL",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Chromium ACKNOWLEDGE. Exact replay returned stored result, stale version and foreign store rejected. One work event, one audit, zero commands.",
+      "evidence": [
+        "ack-postgres.json"
+      ],
+      "limitations": []
+    },
+    "U03-03": {
+      "name": "Order/incident detail",
+      "required_for_code_ready": true,
+      "condition": "Exact authoritative order linked to actual persisted incident/case and back; proposal vs execution vs verification distinct; missing evidence/UNKNOWN/PARTIAL honest; no guessed latest payment.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Exact order and D03 dossier linked. Dossier shows missing Case and verification honestly. Legacy linked Case flow correct.",
+      "evidence": [
+        "browser-proof.json"
+      ],
+      "limitations": [
+        "Product dossier fixture has no persisted Case."
+      ]
+    },
+    "U03-04": {
+      "name": "Degraded experience",
+      "required_for_code_ready": true,
+      "condition": "FinResolve API stopped/503: storefront + ordinary Merchant operations continue; explicit AI unavailable and recovery on retry. Commerce source down: no false verification; no mutation replay/implicit LLM.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "FinResolve stopped. Ordinary Commerce and storefront stayed 200. Work 503 then 200 after restart with matching prior result.",
+      "evidence": [
+        "degraded-proof.json"
+      ],
+      "limitations": [
+        "Commerce-source failure with active FinResolve projection still needs a fixture."
+      ]
+    },
+    "U03-05": {
+      "name": "UX/a11y",
+      "required_for_code_ready": true,
+      "condition": "Before/after screenshots 1440/1280/390/360 for populated, empty, error, unavailable, stale, reconnect; keyboard/focus/mobile back, no overflow; product language/disclosure correct.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Actual dossier renders at 1440/1280/390/360 without page overflow. Visual evidence bundle is separate.",
+      "evidence": [
+        "VISUAL_REVIEW.md"
+      ],
+      "limitations": [
+        "Full before/after and keyboard matrix pending."
+      ]
+    },
+    "U04-01": {
+      "name": "Role ingress",
+      "required_for_code_ready": true,
+      "condition": "Local host-based routes for shop/merchant/admin to existing 2 frontends/2 APIs. HTTPS/cookie behavior tested or specific TLS limitation documented; host/path/method/encoded route/spoof and direct backend bypass denied. No public deployment.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "HTTPS and cookies checked on three isolated hostnames. Direct binds absent. Wrong role routes rejected.",
+      "evidence": [
+        "ROLE_ROUTE_MATRIX.json"
+      ],
+      "limitations": [
+        "Extended path/method case matrix pending."
+      ]
+    },
+    "U04-02": {
+      "name": "Legacy & payment profiles",
+      "required_for_code_ready": true,
+      "condition": "L/P/Z preserved; P omits/rejects LOCAL_MOCK, cart retained if unavailable, Owned Stripe/ZaloPay fixtures; Z isolated. Return/callback host + method + signature rules maintained; no provider egress.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "L / P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Legacy, Stripe UI and ZaloPay Shared UI J04 fixtures. Cash flags remain scoped.",
+      "evidence": [
+        "legacy-browser.log"
+      ],
+      "limitations": [
+        "Owned ZaloPay and all callback paths need separate fixture coverage."
+      ]
+    },
+    "U04-03": {
+      "name": "Runtime deployment contract",
+      "required_for_code_ready": true,
+      "condition": "9 core services, separate DBs, one initial replica each; config/health/migrations/private ports/backup/rollback/80 GiB runbook; no cloud writes. Demonstrate isolated ingress restart and persistence.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Nine core services plus gateway and ingress. Two private PostgreSQL services. Compose health and operator procedure documented.",
+      "evidence": [
+        "DEPLOY_RUNBOOK.md"
+      ],
+      "limitations": [
+        "No target-host validation. Isolated backup/restore and ingress restart gate need remaining evidence."
+      ]
+    },
+    "U05-01": {
+      "name": "Admin auth/scope",
+      "required_for_code_ready": true,
+      "condition": "Dedicated authenticated admin surface; Merchant/customer/forged identity denied at API and route; no inherited tenant data/admin secrets/shell/socket. Existing Gateway admin remains authorized.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Admin route and status require separate credentials. Merchant and customer denied on admin routes. Admin page returned aggregate data.",
+      "evidence": [
+        "browser-proof.json"
+      ],
+      "limitations": [
+        "Gateway admin positive flow still needs a focused check."
+      ]
+    },
+    "U05-02": {
+      "name": "Actual local telemetry",
+      "required_for_code_ready": true,
+      "condition": "Actual local host/collector or authorized real metric path with timestamp/source, service and worker status; explicit missing/stale/error, GPU absent/unknown, no fake host metrics. Fixture UI test alone is PARTIAL. Resource source failure does not break product.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Linux procfs snapshot delivered CURRENT to browser. FinResolve and Commerce DB ready and Supervisor heartbeat observed.",
+      "evidence": [
+        "browser-proof.json"
+      ],
+      "limitations": [
+        "Stale and missing collector failure modes pending."
+      ]
+    },
+    "U06-01": {
+      "name": "Regression",
+      "required_for_code_ready": true,
+      "condition": "J01-J08, N1-N5, 35 route patterns plus new role routes, PRPE focused Commerce/checkout/Work C02, D1-D3, finance binding/UNKNOWN/approval, CARO; no benchmark/Oracle regression. Run existing V2/V3 focused offline tests, not 728 campaign.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "L / Adaptive",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "J01–J08, N1–N5 and selected PostgreSQL proofs. CARO and final CI results tracked separately.",
+      "evidence": [
+        "legacy-pg.log"
+      ],
+      "limitations": [
+        "Full 35-route and D1–D3 proof not yet collected on UOI."
+      ]
+    },
+    "U06-02": {
+      "name": "Controlled local load",
+      "required_for_code_ready": true,
+      "condition": "PRPE vs UOI comparable workload, sample counts/p95/errors/read fanout/queue/RAM/CPU/DB connections/disk/OOM; justified deviations; no unsafe effects, unexplained material regression recorded and resolved or partial.",
+      "status": "NOT_RUN",
+      "tested_sha": null,
+      "tested_tree": null,
+      "profile": "P",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "No matched PRPE–UOI load comparison at this snapshot.",
+      "evidence": [
+        "LOAD_RESULTS.md"
+      ],
+      "limitations": [
+        "Measure p95, fanout and resource observations for both under equivalent workload."
+      ]
+    },
+    "U06-03": {
+      "name": "Final CI",
+      "required_for_code_ready": true,
+      "condition": "Product CI 5/5, Runtime 2/2, Benchmark 1/1 (8/8); actual checkout logs, final merge tree matching candidate or integrated tree. Preserve attempts and OCR flake if any. No skipped workflow reported as PASS.",
+      "status": "NOT_RUN",
+      "tested_sha": null,
+      "tested_tree": null,
+      "profile": "CI",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Pre-CI record. Baseline CI is separate evidence.",
+      "evidence": [
+        "SOURCE_INTEGRITY.json"
+      ],
+      "limitations": [
+        "Verify final PR checkout SHA and tree."
+      ]
+    },
+    "U06-04": {
+      "name": "Handoff",
+      "required_for_code_ready": true,
+      "condition": "Final acceptance JSON, source/route/profile receipts, sanitized test evidence, load table, image manifest SHA256, migration/deployment/rollback docs, PR and exact tested SHA/tree, honest external and trace limitations.",
+      "status": "PARTIAL",
+      "tested_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
+      "tested_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+      "profile": "Git / local",
+      "mode": "OFFLINE_SYNTHETIC",
+      "actual": "Handoff, integrity, architecture, runbook, matrix, role routes and visual review drafted. Final receipts maintained separately.",
+      "evidence": [
+        "HANDOFF.md"
+      ],
+      "limitations": [
+        "Final CI and visual bundle manifest require post-run receipt."
+      ]
+    },
+    "X01": {
+      "name": "Stripe Sandbox provider-observed",
+      "required_for_code_ready": false,
+      "condition": "Explicit authorized bounded real provider test on candidate, account owned, hosted checkout + authoritative query/callback, ledger and stock once, no real money. Historical or HTTP fixture not sufficient.",
+      "status": "NOT_RUN",
+      "tested_sha": null,
+      "tested_tree": null,
+      "profile": null,
+      "mode": null,
+      "actual": "No authorized Stripe test call in UOI.",
+      "evidence": [],
+      "limitations": []
+    },
+    "X02": {
+      "name": "ZaloPay Owned Sandbox provider-observed",
+      "required_for_code_ready": false,
+      "condition": "Separate authorized App ID/keys, same safety evidence. BLOCKED until obtained. Shared profile not substitute or second provider in P.",
+      "status": "NOT_RUN",
+      "tested_sha": null,
+      "tested_tree": null,
+      "profile": null,
+      "mode": null,
+      "actual": "Owned ZaloPay Sandbox was not enabled or tested.",
+      "evidence": [],
+      "limitations": []
+    },
+    "X03": {
+      "name": "EC2 deployment",
+      "required_for_code_ready": false,
+      "condition": "Explicit owner authorization; actual 4 vCPU/8 GiB/80 GiB target confirmed (actual fs capacity recorded), correct HTTPS role routing, admin auth, metrics/resource/load and rollback, actual configured providers/flags and data classification. No public deploy in this code task.",
+      "status": "NOT_RUN",
+      "tested_sha": null,
+      "tested_tree": null,
+      "profile": null,
+      "mode": null,
+      "actual": "No EC2 changes or deployment authorized.",
+      "evidence": [],
+      "limitations": []
+    },
+    "X04": {
+      "name": "Specialist deep workspace SSO",
+      "required_for_code_ready": false,
+      "condition": "Optional cross-frontend exact scoped deep link, short-lived purpose-bound exchange, logout/revoke/replay/foreign/open redirect checks; no exposed legacy token. Not required when full merchant L2 dossier delivered.",
+      "status": "NOT_RUN",
+      "tested_sha": null,
+      "tested_tree": null,
+      "profile": null,
+      "mode": null,
+      "actual": "The optional scoped cross-app SSO exchange was not implemented.",
+      "evidence": [],
+      "limitations": []
+    }
+  },
+  "ci": [
+    {
+      "name": "FinResolve CI",
+      "expected_jobs": 5,
+      "actual_jobs": null,
+      "status": "NOT_RUN",
+      "run_url": null,
+      "attempts": [],
+      "checkout_sha": null,
+      "tree_sha": null
+    },
+    {
+      "name": "Runtime Acceptance",
+      "expected_jobs": 2,
+      "actual_jobs": null,
+      "status": "NOT_RUN",
+      "run_url": null,
+      "attempts": [],
+      "checkout_sha": null,
+      "tree_sha": null
+    },
+    {
+      "name": "Benchmark CI",
+      "expected_jobs": 1,
+      "actual_jobs": null,
+      "status": "NOT_RUN",
+      "run_url": null,
+      "attempts": [],
+      "checkout_sha": null,
+      "tree_sha": null
+    }
+  ],
+  "readiness": {
+    "code": "UOI01_PARTIAL",
+    "deployment": "NOT_RUN",
+    "stripe_provider_observed": "NOT_RUN",
+    "zalopay_owned_provider_observed": "NOT_RUN",
+    "dual_provider_observed": false,
+    "specialist_sso": "NOT_RUN",
+    "trace_completeness": "PARTIAL"
+  },
+  "authorization": {
+    "merge": false,
+    "deploy": false,
+    "external_provider_calls": false,
+    "cloud_changes": false
+  },
+  "external_calls": {
+    "stripe": 0,
+    "zalopay": 0,
+    "gemini": 0,
+    "vnpay": 0
+  },
+  "blockers": [],
+  "artifact_manifest": []
+}
