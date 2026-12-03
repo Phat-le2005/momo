@@ -399,6 +399,11 @@ class GeminiGateway:
                         time.sleep(min(backoff, 1.0))
                         continue
                 if key_only:
+                    if exc.status == 503 and probes < max_probes:
+                        delay = max(0.25, exc.retry_after or 0)
+                        if time.monotonic() + delay < deadline:
+                            time.sleep(delay)
+                            continue
                     if not exc.invalid_credential:
                         raise
                     rejected_accounts.add(route.account_id)
