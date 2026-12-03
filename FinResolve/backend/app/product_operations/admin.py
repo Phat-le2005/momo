@@ -117,7 +117,7 @@ def service_status(db: Session) -> dict[str, Any]:
             except (httpx.HTTPError, ValueError):
                 pass
             try:
-                if http.head("http://web:3000/platform").status_code == 200:
+                if http.head("http://web:3000/experience/operations").status_code == 200:
                     result["frontend"] = "READY"
             except httpx.HTTPError:
                 pass

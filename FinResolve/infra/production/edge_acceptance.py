@@ -95,13 +95,15 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
         expect(merchant.get("/api/v1/service/orders"), 404)
         expect(merchant.get("/api/v1/merchant/overview"), 401)
         expect(admin_public.get("/experience"), 401)
-        expect(admin_public.get("/platform"), 401)
+        legacy = expect(admin_public.get("/platform"), 308)
+        assert legacy.headers["location"].endswith("/experience/operations")
+        expect(admin_public.get("/experience/operations"), 401)
         expect(admin_public.get("/api/v1/experience/overview"), 401)
         expect(admin.get("/experience"), 200)
         expect(admin.get("/api/v1/public/policies/meta"), 200)
-        expect(admin.get("/platform"), 401)
+        expect(admin.get("/experience/operations"), 401)
         expect(platform.get("/experience"), 401)
-        expect(platform.get("/platform"), 200)
+        expect(platform.get("/experience/operations"), 200)
         status = expect(platform.get("/api/v1/platform/status"), 200)
         assert status.json()["finresolve_database"] == "READY"
         for view in ("overview", "agents", "commerce", "gateway", "benchmark", "costs", "safety",

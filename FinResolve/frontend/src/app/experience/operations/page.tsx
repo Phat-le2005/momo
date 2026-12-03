@@ -103,7 +103,10 @@ export default function PlatformOperations() {
         <button type="button" onClick={() => setCollapsed((v) => !v)} aria-expanded={!collapsed}
           aria-label={collapsed ? "Mở thanh điều hướng" : "Thu gọn thanh điều hướng"} className={css.toggle}>☰</button>
       </div>
-      <nav aria-label="Điều hướng Admin">
+      <nav aria-label="Điều hướng quản trị">
+        <div className={css.navGroup}>
+          <a href="/experience" aria-label="Không gian vận hành" title="Không gian vận hành"><i aria-hidden="true">←</i><span>Không gian vận hành</span></a>
+        </div>
         {sections.map((section) => <div className={css.navGroup} key={section.label}>
           <h2>{section.label}</h2>
           {section.items.map(([id, label, icon]) => <a href={"#" + id} onClick={() => setView(id)} key={id}

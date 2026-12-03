@@ -5,10 +5,8 @@ const nextConfig: NextConfig = {
   output: process.env.NEXT_STANDALONE === "1" ? "standalone" : undefined,
   poweredByHeader: false,
   reactStrictMode: true,
-  async rewrites() {
-    if (process.env.NODE_ENV !== "development") return [];
-    const origin = process.env.FINRESOLVE_POLICY_API_ORIGIN || "http://127.0.0.1:8000";
-    return [{ source: "/api/v1/platform/status", destination: `${origin}/api/v1/platform/status` }];
+  async redirects() {
+    return [{ source: "/platform", destination: "/experience/operations", permanent: true }];
   },
 };
 
