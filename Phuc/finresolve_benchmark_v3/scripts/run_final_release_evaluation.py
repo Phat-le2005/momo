@@ -521,9 +521,10 @@ def main() -> None:
     parser.add_argument("--out-dir", required=True)
     parser.add_argument(
         "--stage",
-        choices=["gate", "suite_b_c_d_e", "ablation_var", "suite_a", "caro", "all"],
+        choices=["gate", "suite_b_c_d_e", "ablation_var", "suite_a", "caro", "concurrency_stress", "all"],
         default="all",
     )
+    parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -824,6 +825,41 @@ def main() -> None:
             replanning_enabled=True,
             gemini_enabled=True,
             out_dir=out_dir,
+        )
+
+    if args.stage == "concurrency_stress":
+        from concurrent.futures import ThreadPoolExecutor
+
+        stress_records = suite_c_24[:8]
+        t_s0 = time.perf_counter()
+
+        def _run_one(pair: tuple[Any, dict[str, Any]], idx: int) -> dict[str, Any]:
+            return _run_suite(
+                suite_name=f"ConcurrencyStress_w{idx}",
+                config_id="E0",
+                records=[pair],
+                provider_mode="OFFLINE_MOCK_SMOKE",
+                evaluation_mode="MODE_A_KNOWN_INCIDENT",
+                replanning_enabled=True,
+                gemini_enabled=False,
+                out_dir=out_dir,
+                rep_tag=f"w{idx}",
+            )
+
+        with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+            futs = [pool.submit(_run_one, pair, i) for i, pair in enumerate(stress_records, 1)]
+            results = [f.result() for f in futs]
+        (out_dir / "CONCURRENCY_STRESS_SUMMARY.json").write_text(
+            json.dumps(
+                {
+                    "workers": args.workers,
+                    "tasks": len(stress_records),
+                    "wall_seconds": round(time.perf_counter() - t_s0, 2),
+                    "runs": [r["summary"] for r in results],
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
         )
 
 

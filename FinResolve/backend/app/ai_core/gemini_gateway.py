@@ -388,19 +388,18 @@ class GeminiGateway:
                     is_transient
                     and transient_retries < max_transient_retries
                     and remaining_sec > 2.0
+                    and (key_only or route_idx + 1 >= len(routes))
                 ):
                     jitter = 0.05 + (int(logical_turn_id[:4], 16) % 200) / 1000.0
                     backoff = (
                         float(exc.retry_after)
                         if exc.retry_after is not None and exc.retry_after > 0
-                        else (0.5 * (2**transient_retries) + jitter)
+                        else (0.35 * (2**transient_retries) + jitter)
                     )
                     if backoff < remaining_sec - 1.5:
                         transient_retries += 1
-                        time.sleep(min(backoff, 3.0))
-                        # Retry same route if key_only or no alternative route remains.
-                        if key_only or route_idx + 1 >= len(routes):
-                            continue
+                        time.sleep(min(backoff, 1.0))
+                        continue
                 if key_only:
                     if not exc.invalid_credential:
                         raise

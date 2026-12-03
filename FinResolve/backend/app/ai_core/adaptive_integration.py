@@ -102,6 +102,74 @@ from app.policy.engine import PolicyEngine
 from app.policy.recovery_skills import RecoverySkill
 
 
+def _build_recovery_plan(
+    *,
+    action_type: str,
+    proposal_id: str | None,
+    has_missing_delivery: bool = False,
+) -> list[dict[str, Any]]:
+    """Build an explicit multi-step recovery plan descriptor while preserving PolicyEngine."""
+    steps: list[dict[str, Any]] = [
+        {
+            "step": 1,
+            "kind": "PRECONDITION_VERIFY",
+            "status": "COMPLETED",
+            "detail": "Verified authoritative order, payment, and refund facts",
+        },
+        {
+            "step": 2,
+            "kind": "PROPOSE_PRIMARY_ACTION",
+            "action_type": action_type,
+            "proposal_id": proposal_id,
+            "status": "WAITING_APPROVAL",
+            "requires_approval": True,
+        },
+        {
+            "step": 3,
+            "kind": "POSTCONDITION_VERIFY",
+            "status": "PENDING_EXECUTION",
+            "detail": f"Verify post-execution ledger invariant for {action_type}",
+        },
+    ]
+    if action_type == "ORDER_SYNC" and has_missing_delivery:
+        steps.append(
+            {
+                "step": 4,
+                "kind": "FOLLOWUP_DELIVERY_RECONCILIATION",
+                "status": "ADVISORY",
+                "detail": "Verify webhook/outbox delivery state after order sync completes",
+            }
+        )
+    return steps
+
+
+def _resolve_evidence_gap_disposition(
+    *,
+    stop: str,
+    generalized_enabled: bool,
+    has_accepted_deltas: bool,
+    gen_hyps: list[dict[str, Any]],
+    hyp_status_counts: dict[str, int],
+) -> tuple[str, str | None, list[str]]:
+    """Distinguish missing evidence (WAITING_EVIDENCE) from confirmed review (REVIEW_REQUIRED)."""
+    missing_facts: list[str] = []
+    for gh in gen_hyps:
+        for mf in gh.get("missing_facts") or []:
+            if isinstance(mf, str) and mf.strip() and mf.strip() not in missing_facts:
+                missing_facts.append(mf.strip())
+    if (
+        generalized_enabled
+        and stop == "REVIEW_REQUIRED"
+        and has_accepted_deltas
+        and gen_hyps
+        and hyp_status_counts.get("SUPPORTED", 0) == 0
+        and hyp_status_counts.get("INCONCLUSIVE", 0) > 0
+        and missing_facts
+    ):
+        return "WAITING_EVIDENCE", "INCONCLUSIVE_HYPOTHESES_MISSING_EVIDENCE", missing_facts
+    return stop, None, missing_facts
+
+
 def _resolve_safe_payment_candidate(
     db: Session,
     session_id: str,
@@ -1671,6 +1739,7 @@ def _advance_obligations(
             reasoning=_can_reason(children),
         )
     proposed = None
+    recovery_plan: list[dict[str, Any]] = []
     stop = (
         "REVIEW_REQUIRED"
         if resolution and resolution.mode in {ResolutionMode.REVIEW, ResolutionMode.REUSE}
@@ -1719,6 +1788,11 @@ def _advance_obligations(
                 stop = "WAITING_EVIDENCE"
             else:
                 stop = "WAITING_APPROVAL"
+                recovery_plan = _build_recovery_plan(
+                    action_type=action_type,
+                    proposal_id=proposed,
+                    has_missing_delivery=bool(delivery is None or not delivery.data.get("webhook")),
+                )
     elif candidates and len(children) + len(candidates) <= graph_limit(root):
         append_tasks(db, root, candidates)
         stop = "TASKS_QUEUED"
@@ -1756,24 +1830,31 @@ def _advance_obligations(
         }
     )
     root.evidence_refs = refs
+    physical_reads_total = sum(
+        int((task.adaptive_receipt or {}).get("physical_reads", 0)) for task in children.values()
+    )
+    logical_reads_total = sum(
+        max(
+            int((task.adaptive_receipt or {}).get("logical_reads", 0)),
+            int((task.adaptive_receipt or {}).get("physical_reads", 0)),
+            len((task.adaptive_receipt or {}).get("observations") or ()),
+        )
+        for task in children.values()
+    )
     root.adaptive_receipt = {
         **step,
         "stop_reason": stop,
         "run_id": root.id,
         "proposal_id": proposed,
         "world_epoch": contract.world_epoch,
-        "physical_reads": sum(
-            int((task.adaptive_receipt or {}).get("physical_reads", 0))
-            for task in children.values()
-        ),
-        "logical_reads": sum(
-            int((task.adaptive_receipt or {}).get("physical_reads", 0))
-            for task in children.values()
-        ),
+        "physical_reads": physical_reads_total,
+        "logical_reads": logical_reads_total,
+        "shared_reads_reused": max(0, logical_reads_total - physical_reads_total),
         "llm_calls": sum(
             int((task.adaptive_receipt or {}).get("model_calls", 0)) for task in children.values()
         ),
         "selection_trace": trace[-8:],
+        **({"recovery_plan": recovery_plan} if recovery_plan else {}),
         **({"knowledge": state} if knowledge is not None else {}),
     }
     if resolution:
@@ -1875,8 +1956,19 @@ def _advance_obligations(
             "hypotheses_by_status": hyp_status_counts,
         }
 
+        stop, evidence_gap_reason, missing_facts = _resolve_evidence_gap_disposition(
+            stop=stop,
+            generalized_enabled=settings.agent_generalized_reasoning_enabled,
+            has_accepted_deltas=bool(accepted_deltas),
+            gen_hyps=gen_hyps,
+            hyp_status_counts=hyp_status_counts,
+        )
+        if evidence_gap_reason:
+            case.state = CaseState.WAITING_EVIDENCE
+
         root.adaptive_receipt = {
             **root.adaptive_receipt,
+            "stop_reason": stop,
             "strategy": contract.reasoning_strategy,
             "resolution": resolution.trace(),
             "reasoning_lifecycle": lifecycle,
@@ -1889,6 +1981,14 @@ def _advance_obligations(
             "reasoning_suppressed_tasks": sum(
                 (task.adaptive_receipt or {}).get("stop_reason") == "REASONING_SUPPRESSED"
                 for task in children.values()
+            ),
+            **(
+                {
+                    "evidence_gap_reason": evidence_gap_reason,
+                    "missing_facts": missing_facts,
+                }
+                if evidence_gap_reason
+                else {}
             ),
         }
         _retain_vara_resources(db, root, children)

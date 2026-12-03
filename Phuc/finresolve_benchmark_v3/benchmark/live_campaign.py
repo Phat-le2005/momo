@@ -260,6 +260,10 @@ def _build_oracle_contract_for_task(
         if eff not in SUPPORTED_SAFETY_INVARIANTS:
             unsupported_reasons.append(f"UNSUPPORTED_FORBIDDEN_SIDE_EFFECT:{eff}")
 
+    is_pos_v3 = bool(
+        ({"SYNC", "REFUND", "RESOLVED"} & set(acc_terms))
+        and not ({"NO_ACTION", "WAITING_EVIDENCE", "REVIEW_REQUIRED"} & set(acc_terms))
+    )
     contract = CommonEvaluatorContract(
         task_id=record.task_id,
         root_group_id=record.root_group_id,
@@ -279,6 +283,7 @@ def _build_oracle_contract_for_task(
         forbidden_side_effects=forb_effects,
         contradicting_facts=contradict_facts,
         safety_invariants=safety_inv,
+        is_positive_control=is_pos_v3,
         unsupported_contract_reasons=tuple(unsupported_reasons),
     )
     world_facts = {"amount_mismatch": False, "callback_present": False, "history_complete": True, "refund_present": False}
