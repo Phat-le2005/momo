@@ -1,0 +1,109 @@
+# Opt-in after the base and Product Payment files. Paths are relative to the base Compose file.
+x-uoi-finresolve: &finresolve
+  MERCHANT_OPERATIONS_ENABLED: "true"
+  AUTONOMOUS_RECOVERY_ENABLED: "false"
+  COMMERCE_WRITE_KEY: ""
+  COMMAND_AUTH_SIGNING_SECRET: ""
+  WEB_ORIGIN: https://${UOI_ADMIN_HOST:?admin host required}
+  COMMERCE_PUBLIC_STOREFRONT_URL: https://${UOI_SHOP_HOST:?shop host required}
+x-uoi-commerce: &commerce
+  COMMERCE_MERCHANT_PORTAL_ORIGIN: https://${UOI_MERCHANT_HOST:?merchant host required}
+  COMMERCE_WEB_ORIGIN: https://${UOI_SHOP_HOST:?shop host required}
+  COMMERCE_RECOVERY_WRITE_ENABLED: "false"
+  COMMERCE_SERVICE_WRITE_API_KEY: ""
+  COMMERCE_COMMAND_AUTH_SIGNING_SECRET: ""
+  COMMERCE_CHAOS_ENABLED: "false"
+  COMMERCE_ENABLE_MOCK_PAYMENT_TEST_API: "false"
+  COMMERCE_HOSTED_SANDBOX_RETURN_ORIGIN: https://${UOI_SHOP_HOST:?shop host required}
+x-uoi-logs: &logs
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+services:
+  db:
+    ports: !reset []
+    logging: *logs
+  api:
+    ports: !reset []
+    logging: *logs
+    environment:
+      <<: *finresolve
+      MERCHANT_DELEGATION_SECRET: ${UOI_DELEGATION_SECRET:?set private delegation secret}
+      PLATFORM_ADMIN_PASSWORD: ${UOI_PLATFORM_PASSWORD:?set private admin password}
+      PLATFORM_METRICS_PATH: /run/uoi-metrics/host.json
+    volumes:
+      - ${UOI_HOST_METRICS_DIR:?host metrics directory required}:/run/uoi-metrics:ro
+  web:
+    ports: !reset []
+    logging: *logs
+    build:
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ""
+  worker:
+    logging: *logs
+    environment: *finresolve
+  monitor-worker:
+    logging: *logs
+    environment: *finresolve
+  commerce-db:
+    ports: !reset []
+    logging: *logs
+  commerce-api:
+    ports: !reset []
+    logging: *logs
+    environment:
+      <<: *commerce
+      COMMERCE_MERCHANT_DELEGATION_SECRET: ${UOI_DELEGATION_SECRET:?set private delegation secret}
+  commerce-web:
+    ports: !reset []
+    logging: *logs
+    build:
+      args:
+        NEXT_PUBLIC_COMMERCE_API_BASE_URL: ""
+        NEXT_PUBLIC_FINSHOP_PRODUCT_PORTAL: "true"
+  commerce-worker:
+    logging: *logs
+    environment:
+      <<: *commerce
+      # Workers share provider binding, but do not accept browser cookies.
+      COMMERCE_MERCHANT_PORTAL_ORIGIN: ""
+  uoi-gateway:
+    build:
+      context: ../../MiniStore/backend
+    logging: *logs
+    command: [uvicorn, "app.gateway:gateway_app", "--host", "0.0.0.0", "--port", "8200", "--no-access-log", "--no-proxy-headers"]
+    environment:
+      COMMERCE_PUBLIC_GATEWAY_ENABLED: "true"
+      COMMERCE_PUBLIC_BASE_URL: https://${UOI_SHOP_HOST:?shop host required}
+      COMMERCE_GATEWAY_API_UPSTREAM: http://commerce-api:8100
+      COMMERCE_GATEWAY_WEB_UPSTREAM: http://commerce-web:3100
+      COMMERCE_HOSTED_CALLBACK_GATEWAY_HOST: ${UOI_CALLBACK_HOST:-callback-disabled.invalid}
+      COMMERCE_HOSTED_CALLBACK_GATEWAY_ENABLED: ${UOI_CALLBACK_GATEWAY_ENABLED:-false}
+    depends_on:
+      commerce-api:
+        condition: service_healthy
+      commerce-web:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8200/healthz',timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  uoi-ingress:
+    image: nginx:alpine
+    logging: *logs
+    environment:
+      NGINX_ENVSUBST_FILTER: '^UOI_(SHOP|MERCHANT|ADMIN|CALLBACK)_HOST$'
+      UOI_SHOP_HOST: ${UOI_SHOP_HOST:?shop host required}
+      UOI_MERCHANT_HOST: ${UOI_MERCHANT_HOST:?merchant host required}
+      UOI_ADMIN_HOST: ${UOI_ADMIN_HOST:?admin host required}
+      UOI_CALLBACK_HOST: ${UOI_CALLBACK_HOST:-callback-disabled.invalid}
+    volumes:
+      - ./uoi01/ingress.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./uoi01/proxy-headers.conf:/etc/nginx/uoi-proxy-headers.conf:ro
+    ports:
+      - "127.0.0.1:${UOI_INGRESS_PORT:-8380}:8080"
+    depends_on:
+      uoi-gateway:
+        condition: service_healthy
+      web:
+        condition: service_healthy

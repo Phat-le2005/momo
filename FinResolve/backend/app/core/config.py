@@ -334,6 +334,10 @@ class Settings(BaseSettings):
     sandbox_dedicated_mode: bool = False
     enable_independent_agent_runtime: bool = False
     autonomous_recovery_enabled: bool = True
+    merchant_operations_enabled: bool = False
+    merchant_delegation_secret: SecretStr = SecretStr("")
+    platform_admin_password: SecretStr = SecretStr("")
+    platform_metrics_path: str = ""
     commerce_write_key: SecretStr = SecretStr("")
     command_auth_signing_secret: SecretStr = SecretStr("")
     command_auth_key_id: str = "finresolve-policy-hmac-v1"

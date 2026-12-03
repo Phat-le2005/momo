@@ -124,6 +124,9 @@ def create_app() -> FastAPI:
 
     app.include_router(storefront_router, prefix="/api/v1")
     app.include_router(merchant_router, prefix="/api/v1")
+    from app.merchant_operations.api import install_product_portal
+
+    install_product_portal(app)
     app.include_router(service_read_router, prefix="/api/v1")
     app.include_router(service_write_router, prefix="/api/v1")
     app.include_router(chaos_router, prefix="/api/v1")

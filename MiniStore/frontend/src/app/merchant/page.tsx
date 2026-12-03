@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { MerchantOperations } from "@/components/merchant-operations/MerchantOperations";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   CommerceApiError,
+  PRODUCT_MERCHANT_PORTAL,
   type CommerceEventDTO,
   type ComplaintDTO,
   type LiveSessionDTO,
@@ -37,7 +39,8 @@ type TabKey =
   | "refunds"
   | "vouchers"
   | "live"
-  | "events";
+  | "events"
+  | "operations";
 
 const SIDEBAR_TABS: Array<{ key: TabKey; label: string }> = [
   { key: "overview", label: "Tổng quan" },
@@ -49,22 +52,25 @@ const SIDEBAR_TABS: Array<{ key: TabKey; label: string }> = [
   { key: "vouchers", label: "Voucher" },
   { key: "live", label: "Phiên LIVE" },
   { key: "events", label: "Nhật ký & Outbox" },
+  { key: "operations", label: "Vận hành FinResolve" },
 ];
 const MERCHANT_GROUPS: { label: string; tabs: TabKey[] }[] = [
   { label: "Theo dõi", tabs: ["overview"] },
   { label: "Bán hàng", tabs: ["orders", "products", "inventory"] },
   { label: "LIVE và ưu đãi", tabs: ["live", "vouchers"] },
   { label: "Tài chính và hỗ trợ", tabs: ["payments", "refunds"] },
-  { label: "Hệ thống", tabs: ["events"] },
+  ...(PRODUCT_MERCHANT_PORTAL
+    ? [{ label: "Vận hành", tabs: ["operations" as const] }]
+    : [{ label: "Hệ thống", tabs: ["events" as const] }]),
 ];
 
 
-type DataKey = Exclude<TabKey, "inventory"> | "complaints";
+type DataKey = Exclude<TabKey, "inventory" | "operations"> | "complaints";
 type DataStatus = "loading" | "refreshing" | "ready" | "stale" | "error";
 const sectionKeys: Record<TabKey, DataKey[]> = {
   overview: ["overview"], products: ["products"], inventory: ["products"],
   orders: ["orders"], payments: ["payments"], refunds: ["refunds", "complaints"],
-  vouchers: ["vouchers"], live: ["live"], events: ["events"],
+  vouchers: ["vouchers"], live: ["live"], events: ["events"], operations: [],
 };
 const writeReads: Record<TabKey, DataKey[]> = {
   ...sectionKeys, orders: ["orders", "overview"], payments: ["payments", "orders", "overview"],
@@ -98,6 +104,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
   const [products, setProducts] = useState<ProductDTO[]>([]);
   const [orders, setOrders] = useState<OrderDTO[]>([]);
   const [orderSearch, setOrderSearch] = useState("");
+  const [operationsOrder, setOperationsOrder] = useState("");
   const [payments, setPayments] = useState<PaymentDTO[]>([]);
   const [sharedHistory, setSharedHistory] = useState<{
     id: string;
@@ -303,7 +310,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
 
   const activeSections = sectionKeys[tab];
   const partialRead = activeSections.some((key) => statuses[key] === "stale" || statuses[key] === "error");
-  const showPanel = activeSections.some((key) => visible(statuses[key]));
+  const showPanel = tab === "operations" || activeSections.some((key) => visible(statuses[key]));
 
   if (authChecking) {
     return (
@@ -448,10 +455,10 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
         <main className="fs-merchant-content space-y-4">
           <header className="fs-merchant-page-heading">
             <h1 className="fs-heading">{SIDEBAR_TABS.find(item => item.key === tab)?.label}</h1>
-            <button type="button" className="fs-quiet-link"
+            {tab !== "operations" && <button type="button" className="fs-quiet-link"
               onClick={() => void Promise.all(activeSections.map((key) => loadSection(key, merchantToken)))}>
               Tải lại mục này
-            </button>
+            </button>}
           </header>
           {partialRead && <p role="alert" className="text-xs text-rose-700">
             Chưa tải lại được một phần dữ liệu. Nếu thấy dữ liệu cũ, hãy tải lại trước khi thao tác.
@@ -463,6 +470,13 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
             </div>
           )}
 
+          {PRODUCT_MERCHANT_PORTAL && tab === "overview" && <MerchantOperations summary />}
+          {PRODUCT_MERCHANT_PORTAL && tab === "operations" && <MerchantOperations onOrder={(id) => {
+            setOperationsOrder(id);
+            orderQuery.current = id;
+            setOrderSearch(id);
+            setTab("orders");
+          }} />}
           {tab === "overview" && overview && (
             <div className="space-y-4">
               <p className="fs-caption">{overview.metrics_note_vi}</p>
@@ -570,6 +584,17 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
             </div>
           )}
 
+          {PRODUCT_MERCHANT_PORTAL && tab === "orders" && operationsOrder && (
+            <div className="space-y-2">
+              <button type="button" className="fs-quiet-link" onClick={() => {
+                setOperationsOrder("");
+                orderQuery.current = "";
+                setOrderSearch("");
+                void loadSection("orders", merchantToken);
+              }}>Bỏ chọn đơn</button>
+              <MerchantOperations key={operationsOrder} order={operationsOrder} />
+            </div>
+          )}
           {showPanel && tab === "orders" && (
             <div className="space-y-3">
               <form
@@ -634,7 +659,9 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                       )}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {o.reconciliation_status === "RECONCILIATION_REQUIRED" && (
+                      {PRODUCT_MERCHANT_PORTAL && <button type="button" className="fs-quiet-link"
+                        onClick={() => setOperationsOrder(o.id)}>Xem sự cố của đơn</button>}
+                      {!PRODUCT_MERCHANT_PORTAL && o.reconciliation_status === "RECONCILIATION_REQUIRED" && (
                         <button
                           type="button"
                           onClick={() =>
@@ -798,7 +825,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                     </button>
                   ))}
                 </div>
-                <button
+                {!PRODUCT_MERCHANT_PORTAL && <button
                   type="button"
                   onClick={() =>
                     void runAction(
@@ -813,7 +840,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                   className="rounded-xl bg-[#161823] px-4 py-2 text-xs font-bold text-white"
                 >
                   Đồng bộ thanh toán chưa khớp ngay
-                </button>
+                </button>}
               </div>
               <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
                 <table className="fs-merchant-table w-full text-left">
@@ -882,7 +909,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                                 "Chưa đồng bộ"
                               )}
                             </div>
-                            {p.provider === "VNPAY_SANDBOX" && (
+                            {!PRODUCT_MERCHANT_PORTAL && p.provider === "VNPAY_SANDBOX" && (
                               <button
                                 type="button"
                                 onClick={() =>
@@ -966,14 +993,14 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                       <p className="text-slate-600">Đơn {r.order_id} · Thanh toán {r.payment_id}</p>
                       <p className="text-slate-600">Lý do: {r.reason}</p>
                       {r.merchant_note && <p>Phản hồi: {r.merchant_note}</p>}
-                      {r.status === "REQUESTED" && <textarea
+                      {!PRODUCT_MERCHANT_PORTAL && r.status === "REQUESTED" && <textarea
                         aria-label={"Phản hồi yêu cầu " + r.id} maxLength={500}
                         className="mt-2 w-full rounded-lg border p-2"
                         value={refundDraft[r.id] ?? r.merchant_note}
                         onChange={(event) => setRefundDraft((draft) => ({ ...draft, [r.id]: event.target.value }))}
                       />}
                     </div>
-                    {r.status === "REQUESTED" && (
+                    {!PRODUCT_MERCHANT_PORTAL && r.status === "REQUESTED" && (
                       <div className="flex gap-2">
                         <button
                           type="button"

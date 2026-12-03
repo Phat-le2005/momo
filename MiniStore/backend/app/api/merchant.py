@@ -89,6 +89,7 @@ router = APIRouter(prefix="/merchant", tags=["merchant"])
 @router.post(
     "/auth/login",
     response_model=MerchantLoginResponse,
+    response_model_exclude_none=True,
     summary="Authenticate merchant operator with username/password and issue revocable session",
 )
 def merchant_login(
@@ -97,6 +98,8 @@ def merchant_login(
     _rl: None = Depends(enforce_auth_rate_limit),
     db: Session = Depends(get_db),
 ) -> MerchantLoginResponse:
+    settings = get_settings()
+    product_portal = bool(settings.merchant_portal_origin)
     username = payload.username.strip()
     account = db.scalar(select(MerchantAccount).where(MerchantAccount.username == username))
     if (
@@ -116,7 +119,7 @@ def merchant_login(
             CommerceSession.is_active.is_(True),
         )
     )
-    if csess is None:
+    if csess is None and not product_portal:
         seed_commerce_data(db)
         csess = db.get(CommerceSession, DEFAULT_SESSION_ID)
     if csess is None:
@@ -127,13 +130,12 @@ def merchant_login(
     ms, raw_token = create_merchant_session(db, account=account, commerce_session=csess)
     db.commit()
 
-    settings = get_settings()
     response.set_cookie(
-        key=MERCHANT_COOKIE_NAME,
+        key="__Host-finshop_merchant" if product_portal else MERCHANT_COOKIE_NAME,
         value=raw_token,
         httponly=True,
-        samesite="lax",
-        secure=not settings.is_local_env,
+        samesite="strict" if product_portal else "lax",
+        secure=product_portal or not settings.is_local_env,
         max_age=settings.merchant_session_ttl_seconds,
     )
     return MerchantLoginResponse(
@@ -142,7 +144,7 @@ def merchant_login(
         commerce_session_id=ms.commerce_session_id,
         role=ms.role,
         operator_id=ms.operator_id,
-        merchant_token=raw_token,
+        merchant_token=None if product_portal else raw_token,
         expires_at=ms.expires_at,
         source_mode=settings.source_mode,
     )
@@ -155,12 +157,17 @@ def merchant_logout(
     principal: MerchantPrincipal = Depends(get_current_merchant),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    raw = (
-        request.headers.get(MERCHANT_TOKEN_HEADER, "").strip()
-        or request.cookies.get(MERCHANT_COOKIE_NAME, "").strip()
-    )
+    if get_settings().merchant_portal_origin:
+        key = "__Host-finshop_merchant"
+        raw = request.cookies.get(key, "")
+        response.delete_cookie(key, secure=True, httponly=True, samesite="strict")
+    else:
+        raw = (
+            request.headers.get(MERCHANT_TOKEN_HEADER, "").strip()
+            or request.cookies.get(MERCHANT_COOKIE_NAME, "").strip()
+        )
+        response.delete_cookie(MERCHANT_COOKIE_NAME)
     revoked = revoke_merchant_session(db, raw_token=raw) if raw else False
-    response.delete_cookie(MERCHANT_COOKIE_NAME)
     return {"revoked": revoked, "session_id": principal.session_id}
 
 
@@ -556,6 +563,7 @@ def merchant_list_orders(
         pattern = f"%{q.strip()}%"
         stmt = stmt.where(
             or_(
+                Order.id == q.strip(),
                 Order.order_code.ilike(pattern),
                 Order.recipient_name.ilike(pattern),
                 Order.recipient_phone.ilike(pattern),

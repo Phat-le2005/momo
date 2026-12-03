@@ -385,7 +385,7 @@ class MerchantLoginResponse(BaseModel):
     commerce_session_id: str
     role: str
     operator_id: str
-    merchant_token: str
+    merchant_token: str | None = None
     expires_at: datetime
     source_mode: str
 

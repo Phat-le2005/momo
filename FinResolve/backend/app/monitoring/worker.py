@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.session import get_sessionmaker
 from app.models.monitoring import CommerceSourceBinding
+from app.models.session import DemoSession
 from app.models.supervisor import SupervisorState
 from app.monitoring.service import ScanSummary, run_binding_scan
 
@@ -48,7 +49,12 @@ def run_monitor_tick(
     # Phase 1: short transaction to claim unlocked/expired bindings via FOR UPDATE SKIP LOCKED
     claim_stmt = (
         select(CommerceSourceBinding)
+        .join(DemoSession, DemoSession.id == CommerceSourceBinding.session_id)
         .where(
+            or_(
+                DemoSession.managed_workspace.is_(False),
+                (DemoSession.status == "ACTIVE") & (DemoSession.expires_at > now),
+            ),
             CommerceSourceBinding.is_enabled.is_(True),
             CommerceSourceBinding.world_reset_required.is_(False),
             CommerceSourceBinding.base_url != "",
@@ -58,7 +64,7 @@ def run_monitor_tick(
             ),
         )
         .order_by(CommerceSourceBinding.last_successful_scan_at.asc().nullsfirst())
-        .with_for_update(skip_locked=True)
+        .with_for_update(of=CommerceSourceBinding, skip_locked=True)
         .limit(limit)
     )
     if session_id is not None:

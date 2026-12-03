@@ -1,0 +1,1 @@
+"""FinShop merchant integration boundary."""
