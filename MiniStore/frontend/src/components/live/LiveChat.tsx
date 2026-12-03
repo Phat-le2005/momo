@@ -15,13 +15,32 @@ function initials(name: string): string {
   return cleaned.slice(0, 2).toUpperCase();
 }
 
+const AVATAR_TONES = [
+  "bg-blue-50 text-[#2563EB]",
+  "bg-emerald-50 text-[#168269]",
+  "bg-rose-50 text-[#E11D48]",
+  "bg-amber-50 text-amber-700",
+  "bg-indigo-50 text-indigo-700",
+  "bg-cyan-50 text-cyan-700",
+];
+
+function avatarTone(name: string): string {
+  let h = 0;
+  for (let i = 0; i < name.length; i += 1) h = (h * 31 + name.charCodeAt(i)) % AVATAR_TONES.length;
+  return AVATAR_TONES[Math.abs(h) % AVATAR_TONES.length];
+}
+
+export type LiveChatItem = LiveCommentDTO & {
+  isSimulated?: boolean;
+};
+
 export function LiveChat({
   comments,
   sending,
   disabled,
   onSend,
 }: {
-  comments: LiveCommentDTO[];
+  comments: LiveChatItem[];
   sending: boolean;
   disabled: boolean;
   onSend: (message: string) => Promise<boolean>;
@@ -75,14 +94,14 @@ export function LiveChat({
   return (
     <section
       aria-label="Bình luận phiên LIVE"
-      className="flex h-full min-h-[320px] flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white lg:min-h-0"
+      className="flex h-full min-h-[320px] flex-col overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-[0_2px_10px_rgba(15,23,42,0.04)] lg:min-h-0"
     >
       <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2.5">
         <div className="flex items-center gap-2">
-          <MessageSquareIcon size={16} className="text-[#2563EB]" />
+          <MessageSquareIcon size={15} className="text-[#2563EB]" />
           <h2 className="text-sm font-bold text-[#172033]">Bình luận trực tiếp</h2>
         </div>
-        <span className="rounded-md bg-[#F5F6F9] px-2 py-0.5 text-[11px] font-semibold text-[#64748B]">
+        <span className="rounded-full bg-[#F5F6F9] px-2 py-0.5 text-[11px] font-semibold text-[#64748B]">
           {comments.length}
         </span>
       </div>
@@ -91,7 +110,7 @@ export function LiveChat({
         <div
           ref={listRef}
           onScroll={handleScroll}
-          className="h-full space-y-2.5 overflow-y-auto px-3.5 py-3"
+          className="fs-thin-scroll h-full space-y-2 overflow-y-auto px-3 py-2.5"
         >
           {comments.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center py-8 text-center">
@@ -107,16 +126,16 @@ export function LiveChat({
             </div>
           ) : (
             comments.map((c) => (
-              <div key={c.id} className="flex items-start gap-2.5">
+              <div key={c.id} className="flex items-start gap-2">
                 <div
                   aria-hidden="true"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#2563EB]/10 text-[11px] font-bold text-[#2563EB]"
+                  className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${avatarTone(c.author_name)}`}
                 >
                   {initials(c.author_name)}
                 </div>
-                <div className="min-w-0 flex-1 rounded-xl bg-[#F5F6F9] px-3 py-2">
+                <div className="min-w-0 flex-1 rounded-xl bg-[#F5F6F9]/85 px-2.5 py-1.5">
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="truncate text-xs font-semibold text-[#172033]">
+                    <span className="truncate text-[11px] font-semibold text-[#172033]">
                       {c.author_name}
                     </span>
                     <time
@@ -126,7 +145,7 @@ export function LiveChat({
                       {formatCommentTimeVi(c.created_at)}
                     </time>
                   </div>
-                  <p className="mt-0.5 break-words text-xs leading-relaxed text-[#172033]/90">
+                  <p className="mt-0.5 break-words text-xs leading-snug text-[#172033]/90">
                     {c.message}
                   </p>
                 </div>

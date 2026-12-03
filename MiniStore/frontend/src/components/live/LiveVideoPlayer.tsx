@@ -121,7 +121,7 @@ export const LiveVideoPlayer = memo(function LiveVideoPlayer({
         </div>
       </div>
 
-      {/* Main Immersive Media Stage (pointer-events-none prevents hover chrome or accidental pause) */}
+      {/* Main Immersive Media Stage: full-bleed object-cover for zero gray sidebars */}
       <div className="relative z-10 flex flex-1 items-center justify-center overflow-hidden">
         {!videoFailed ? (
           <video
@@ -136,7 +136,7 @@ export const LiveVideoPlayer = memo(function LiveVideoPlayer({
             disablePictureInPicture
             controlsList="nodownload nofullscreen noremoteplayback"
             onError={() => setVideoFailed(true)}
-            className="pointer-events-none h-full w-full select-none object-contain"
+            className="pointer-events-none h-full w-full select-none object-cover"
             aria-label={`Trình chiếu phiên LIVE ${sessionTitle}`}
           />
         ) : (

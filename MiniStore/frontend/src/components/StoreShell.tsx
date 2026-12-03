@@ -88,7 +88,7 @@ export function StoreShell({
     </Link>
   ));
 
-  return <div className="fs-store">
+  return <div className={wide ? "fs-store fs-store-live" : "fs-store"}>
     <a className="fs-skip" href="#store-content">Đến nội dung chính</a>
     <header className="fs-header">
       <div className={wide ? "fs-header-inner fs-header-wide" : "fs-header-inner"}>

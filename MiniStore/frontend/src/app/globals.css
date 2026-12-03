@@ -119,8 +119,31 @@ body { background: var(--fs-paper); color: var(--fs-ink); }
 .fs-dialog { width: min(92vw,30rem); margin: auto; max-height: calc(100dvh - 2rem); overflow-y: auto; border: 1px solid var(--fs-line); border-radius: var(--fs-radius); color: var(--fs-ink); background: white; padding: 1.15rem; }
 .fs-dialog::backdrop { background: #181b3080; }
 .fs-header-wide { width: min(100%, 1440px); }
-.fs-main-wide { width: min(100%, 1440px); padding: .85rem clamp(.75rem, 1.5vw, 1.25rem); }
+.fs-main-wide { width: min(100%, 1440px); padding: .75rem clamp(.75rem, 1.5vw, 1.25rem); }
 .fs-live-shell { max-width: 100%; overflow-x: clip; }
+.fs-thin-scroll { scrollbar-width: thin; scrollbar-color: rgba(148, 163, 184, 0.45) transparent; }
+.fs-thin-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+.fs-thin-scroll::-webkit-scrollbar-track { background: transparent; }
+.fs-thin-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.45); border-radius: 9999px; }
+.fs-thin-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.7); }
+@media (min-width: 1024px) {
+  .fs-store-live {
+    height: 100dvh;
+    max-height: 100dvh;
+    min-height: 0;
+    padding-bottom: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .fs-store-live .fs-main-wide {
+    flex: 1 1 0%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .fs-live-shell *, .fs-live-shell *::before, .fs-live-shell *::after {
     animation-duration: 0.01ms !important;

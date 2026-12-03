@@ -44,19 +44,19 @@ export function LiveProductPanel({
   return (
     <section
       aria-label="Danh sách sản phẩm trong phiên LIVE"
-      className="flex h-full min-h-[340px] flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white lg:min-h-0"
+      className="flex h-full min-h-[340px] flex-col overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-[0_2px_10px_rgba(15,23,42,0.04)] lg:min-h-0"
     >
-      <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2.5">
+      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
         <div className="flex items-center gap-2">
-          <ShoppingBagIcon size={16} className="text-[#2563EB]" />
+          <ShoppingBagIcon size={15} className="text-[#2563EB]" />
           <h2 className="text-sm font-bold text-[#172033]">Sản phẩm phiên LIVE</h2>
         </div>
-        <span className="rounded-md bg-[#F5F6F9] px-2 py-0.5 text-[11px] font-semibold text-[#64748B]">
+        <span className="rounded-full bg-[#F5F6F9] px-2.5 py-0.5 text-[11px] font-semibold text-[#64748B]">
           {products.length} sản phẩm
         </span>
       </div>
 
-      <div className="flex-1 space-y-3 overflow-y-auto p-3">
+      <div className="fs-thin-scroll flex-1 space-y-3 overflow-y-auto p-3.5">
         {pinnedProduct && (
           <PinnedProduct
             item={pinnedProduct}
