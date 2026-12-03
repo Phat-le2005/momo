@@ -30,9 +30,13 @@ SHARED_METHOD = "SHARED_PROVIDER_API"
 SHARED_QUERY_SOURCE = "ZALOPAY_SHARED_QUERY"
 SHARED_APP_ID = 2554
 SHARED_SESSION_ID = "CSESS_FINSHOP_DEFAULT_01"
-# Fingerprints of the published trial keys (v2 Start, A.VI).
-SHARED_KEY1_SHA256 = "ba3a99a11b045643dfbda90bb5fd8e5ed71e508b3f4b81229175201dc9bb7b94"
-SHARED_KEY2_SHA256 = "5055cb27326dea2d6e18cff5afdfcceee489b8dd27a472d4bcd54ee04b19acc2"
+# Public SHA-256 fingerprints, not credentials (ZaloPay v2 Start, A.VI).
+SHARED_KEY1_SHA256 = (
+    "ba3a99a11b045643dfbda90bb5fd8e5ed71e508b3f4b81229175201dc9bb7b94"  # gitleaks:allow
+)
+SHARED_KEY2_SHA256 = (
+    "5055cb27326dea2d6e18cff5afdfcceee489b8dd27a472d4bcd54ee04b19acc2"  # gitleaks:allow
+)
 PUBLIC_ZALOPAY_KEY_DIGESTS = frozenset(
     {
         SHARED_KEY1_SHA256,
