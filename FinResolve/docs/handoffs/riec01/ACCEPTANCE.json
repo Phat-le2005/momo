@@ -1,0 +1,1013 @@
+{
+  "task_id": "RIEC-01",
+  "template": false,
+  "decision": "RIEC01_PARTIAL",
+  "observed_baseline": {
+    "main": "8c0d1b1cb4df1b82e8f86b504a1d95b7e28d7faa",
+    "uw": "e4679590c10e0604c480add1c035c7cd1ffe9ffb",
+    "ux": "32d28fc401f91a3ffbe3910841c7a803ecf933b9",
+    "common_ancestor": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+    "main_delta_paths": 519,
+    "ux_delta_paths": 58,
+    "overlap_paths": 0
+  },
+  "actual": {
+    "main_parent_sha": "8c0d1b1cb4df1b82e8f86b504a1d95b7e28d7faa",
+    "uw_sha": "e4679590c10e0604c480add1c035c7cd1ffe9ffb",
+    "ux_sha": "32d28fc401f91a3ffbe3910841c7a803ecf933b9",
+    "merge_base": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+    "pure_merge_sha": "a8f6389d5ef2d648de41a20ffabeb9ed357fdf1e",
+    "pure_merge_tree": "5c05d7e883a2140241de6932fa4255adf6f31174",
+    "candidate_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+    "candidate_tree": "3eb55f2080e558d167ff940a78f672a74cedfe3f",
+    "pr_url": null,
+    "main_recheck_sha": "8c0d1b1cb4df1b82e8f86b504a1d95b7e28d7faa",
+    "checked_at_utc": "2026-12-03T06:02:22.048530+00:00",
+    "source_integrity_receipts": [
+      "SOURCE_INTEGRITY.json"
+    ],
+    "changed_paths_allowlist": [
+      ".github/workflows/benchmark-ci.yml",
+      ".github/workflows/ci.yml",
+      "FinResolve/frontend/src/app/experience/incidents/[incidentId]/page.tsx",
+      "FinResolve/frontend/src/app/experience/page.tsx",
+      "FinResolve/frontend/src/components/AdaptiveReceipt.tsx",
+      "FinResolve/frontend/src/components/CasesWorkspace.tsx",
+      "FinResolve/frontend/src/components/agent-console/AgentConsoleStudio.tsx",
+      "FinResolve/frontend/src/components/experience/ExperienceShell.tsx",
+      "FinResolve/frontend/src/lib/adaptive-receipt.test.mts",
+      "FinResolve/frontend/src/lib/adaptive-receipt.ts",
+      "FinResolve/infra/caro_acceptance.py",
+      "FinResolve/infra/caro_batch_acceptance.py",
+      "FinResolve/infra/caro_recovery_acceptance.py",
+      "FinResolve/infra/user_workflow_acceptance.py",
+      "FinResolve/infra/user_workflow_browser.cjs",
+      "FinResolve/infra/ux01_navigation.cjs",
+      "MiniStore/frontend/package.json",
+      "MiniStore/frontend/src/app/checkout/page.tsx",
+      "MiniStore/frontend/src/app/merchant/page.tsx"
+    ]
+  },
+  "groups": {
+    "I01": {
+      "status": "NOT_RUN",
+      "checks": {
+        "I01a": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "SOURCE_INTEGRITY.json"
+          ],
+          "actual": null,
+          "notes": null
+        },
+        "I01b": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "SOURCE_INTEGRITY.json"
+          ],
+          "actual": null,
+          "notes": null
+        },
+        "I01c": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "SOURCE_INTEGRITY.json"
+          ],
+          "actual": null,
+          "notes": null
+        },
+        "I01d": {
+          "status": "NOT_RUN",
+          "tested_sha": null,
+          "mode": null,
+          "evidence": [],
+          "actual": null,
+          "notes": null
+        }
+      }
+    },
+    "I02": {
+      "status": "NOT_RUN",
+      "checks": {
+        "I02a": {
+          "status": "NOT_RUN",
+          "tested_sha": null,
+          "mode": null,
+          "evidence": [],
+          "actual": null,
+          "notes": null
+        },
+        "I02b": {
+          "status": "NOT_RUN",
+          "tested_sha": null,
+          "mode": null,
+          "evidence": [],
+          "actual": null,
+          "notes": null
+        },
+        "I02c": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": null,
+          "notes": "Internal Docker networks. Separate PostgreSQL services. Models and hosted credentials absent."
+        },
+        "I02d": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": null,
+          "notes": "Verified unchanged production defaults and no public tooling."
+        }
+      }
+    },
+    "I03": {
+      "status": "NOT_RUN",
+      "checks": {
+        "I03a": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "SOURCE_INTEGRITY.json"
+          ],
+          "actual": null,
+          "notes": null
+        },
+        "I03b": {
+          "status": "NOT_RUN",
+          "tested_sha": null,
+          "mode": null,
+          "evidence": [],
+          "actual": null,
+          "notes": null
+        },
+        "I03c": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "distinct_backend_assertions_passed": 27
+          },
+          "notes": "P0 disposition/plan, payment binding and prompt222 focus. Supplemental runtime test results tracked separately."
+        }
+      }
+    },
+    "I04": {
+      "status": "PASS",
+      "checks": {
+        "J01": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "journey": "J01",
+            "status": "PASS",
+            "transientGuestPosts": 0,
+            "newGuestPosts": 1,
+            "cart": "CART-CA7738DDA8",
+            "order": "ORD-569D6AD1AC",
+            "sameCustomer": true,
+            "foreignOrderStatus": 404,
+            "staleCartHidden": true
+          },
+          "notes": null
+        },
+        "J02": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "journey": "J02",
+            "status": "PASS",
+            "order": "ORD-1B55B742FF",
+            "payment": "PAY-5676F6B09B",
+            "orders": 1,
+            "postDispatches": 1,
+            "amount": 950000,
+            "voucherDiscount": 30000,
+            "sameOrderOnLookup": true
+          },
+          "notes": null
+        },
+        "J03": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "journey": "J03",
+            "status": "PASS",
+            "order": "ORD-6764090411",
+            "payment": "PAY-6FE748AC7C",
+            "orders": 1,
+            "live": "LIVE_FINSHOP_01",
+            "cartUnchanged": true,
+            "staleQuoteRejected": true,
+            "oldTotal": 399000,
+            "newTotal": 394000
+          },
+          "notes": null
+        },
+        "J04": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "journey": "J04",
+            "status": "PASS",
+            "sourceUnknown": "ORD-319D3FA0A8",
+            "sourceUnsynced": "ORD-0F2EACC4D1",
+            "actualStates": 5,
+            "wrongOrderHadNoCheckout": true,
+            "hostedMockPolls": 2,
+            "hostedMockResumes": 1,
+            "sharedIntentResumes": 1,
+            "sharedInFlightBlocked": true,
+            "sharedUnknownBlocked": true
+          },
+          "notes": null
+        },
+        "J05": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "journey": "J05",
+            "status": "PASS",
+            "order": "ORD-939CFEB2BD",
+            "complaint": "CMP-0CBEF5AC43",
+            "refund": "RREQ-58A4F2015A",
+            "complaintCount": 2,
+            "refundCount": 1,
+            "exactSupplement": true,
+            "customerReadback": true,
+            "actualRefundVnd": 0
+          },
+          "notes": null
+        },
+        "J06": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "journey": "J06",
+            "status": "PASS",
+            "order": "ORD-EEBB9F0468",
+            "writes": 1,
+            "postWriteReads": [
+              "/api/v1/merchant/orders",
+              "/api/v1/merchant/overview"
+            ],
+            "wrongQueryOverwrote": false,
+            "payment503KeptSession": true,
+            "sourceOrderStatus": "PROCESSING"
+          },
+          "notes": null
+        },
+        "J07": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "journey": "J07",
+            "status": "PASS",
+            "case": "CASE-MON-7D49879852",
+            "anomaly": "ANOM-28FADE1D09",
+            "execution": "RCMD-3DB4B94E13",
+            "order": "ORD-818436B4D6",
+            "world": 1,
+            "openedThroughBusiness": false,
+            "sourceOrderStatus": "CONFIRMED",
+            "customerReadback": true,
+            "separateMockApproval": {
+              "proposal": "PROP-BFECA76B1D",
+              "executions": 1,
+              "verification": "VERIFIED",
+              "providerCalls": 0
+            }
+          },
+          "notes": null
+        },
+        "J08": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "journey": "J08",
+            "status": "PASS",
+            "work": "62f79373023b4a9edd928c329526711704853a4a688f6ecc57fe166d19751633",
+            "staleRejected": true,
+            "state": "ACKNOWLEDGED",
+            "previewForbidden": true,
+            "foreignCaseChecked": true,
+            "missingCaseDidNotFallBack": true
+          },
+          "notes": null
+        },
+        "N1": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "mobileDestinations": 6,
+            "workNavigation": true,
+            "caroDirectTab": true
+          },
+          "notes": null
+        },
+        "N2": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "http503Explicit": true,
+            "noUnknownAsZero": true,
+            "retryReturnsSource": true
+          },
+          "notes": null
+        },
+        "N3": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "focusTrap": true,
+            "escape": true,
+            "restored": true,
+            "mobileWidth": 390
+          },
+          "notes": null
+        },
+        "N4": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "sixStepExactCase": "CASE-996ADBCBFF",
+            "noAutomaticCreate": true,
+            "consoleSource": "mission-control",
+            "recordedRun": "RUN-996ADBCBFF",
+            "pauseReplayExport": true,
+            "adminDenied": 401
+          },
+          "notes": null
+        },
+        "N5": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "bootstrapPosts": 1,
+            "caroWorkReads": 1,
+            "businessWrites": 0
+          },
+          "notes": null
+        }
+      }
+    },
+    "I05": {
+      "status": "PASS",
+      "checks": {
+        "I05a": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "state": "CONFIRMED",
+            "version": 4,
+            "stop": "VERIFIED_RECOVERY",
+            "reads": {
+              "count_tokens_attempts": 0,
+              "gateway_statuses": {},
+              "generate_attempts": 0,
+              "logical_admissions": 3,
+              "logical_charged": 3,
+              "logical_denials": 0,
+              "logical_refunded": 0,
+              "physical_reads": 3,
+              "usage_tokens": 0
+            }
+          },
+          "notes": null
+        },
+        "I05b": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": [
+            {
+              "journey": "J-B",
+              "gateway": [
+                "countTokens",
+                "generateContent"
+              ],
+              "read_count": 2,
+              "receipts": [
+                "OBS-cfc412c806594dda8d43b13cd9133a7b",
+                "OBS-63abf8d7c27a49cb8ac71c67d8955ce6"
+              ],
+              "outcome": "WAIT_INFORMATION",
+              "mock_tokens": 150
+            },
+            {
+              "resumed": "AUTHENTICATED_EXACT_SOURCE",
+              "work": "DONE",
+              "additional_model_calls": 0
+            }
+          ],
+          "notes": null
+        },
+        "I05c": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "physical": 1,
+            "logical": 3,
+            "verified": 2,
+            "review": 1,
+            "controls": 2
+          },
+          "notes": null
+        },
+        "I05d": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "unknown": {
+              "certainty": "COMMAND_EXECUTION_VERIFIED",
+              "journey": "J-G",
+              "order_revision_delta": 1,
+              "order_status": "CONFIRMED",
+              "receiver_status_reads": 1,
+              "refund_requests": 0,
+              "scenario": "unknown",
+              "send_count": 1,
+              "state": "VERIFIED"
+            },
+            "drift": {
+              "certainty": "CONFIRMED_REJECTED",
+              "journey": "J-G",
+              "order_revision_delta": 0,
+              "order_status": "PENDING_PAYMENT",
+              "receiver_status_reads": 0,
+              "refund_requests": 1,
+              "scenario": "drift",
+              "send_count": 1,
+              "state": "FAILED"
+            }
+          },
+          "notes": null
+        },
+        "I05e": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": {
+            "provider_error": {
+              "experiment": "provider_error",
+              "record_source": "POSTGRESQL_CASE_EVENTS_API",
+              "case_state": "NEW",
+              "stop_reason": "DISPATCH_UNKNOWN",
+              "gap_reason": null,
+              "facts": null,
+              "lifecycle": "PROVIDER_FAILED",
+              "calls": [
+                "COUNT",
+                "GENERATE"
+              ],
+              "proposals": 0,
+              "executions": 0
+            },
+            "missing": {
+              "experiment": "missing",
+              "record_source": "POSTGRESQL_CASE_EVENTS_API",
+              "case_state": "WAITING_EVIDENCE",
+              "stop_reason": "WAITING_EVIDENCE",
+              "gap_reason": "INCONCLUSIVE_HYPOTHESES_MISSING_EVIDENCE",
+              "facts": [
+                "refund_status"
+              ],
+              "lifecycle": "REASONING_EFFECT_VERIFIED",
+              "calls": [
+                "COUNT",
+                "GENERATE"
+              ],
+              "proposals": 0,
+              "executions": 0
+            }
+          },
+          "notes": "Scoped CaseEvent accepted by runtime and HTTP read-back. Browser proof separately required."
+        },
+        "I05f": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": null,
+          "notes": "Existing P0 plan and binding tests, synthetic approval, and independently verified MiniStore command."
+        },
+        "I05g": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": null,
+          "notes": "See local receipt and demo runbook."
+        }
+      }
+    },
+    "I06": {
+      "status": "PASS",
+      "checks": {
+        "I06a": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": null,
+          "notes": "Browser loaded all 35 route patterns. Shared Sandbox 404 is expected."
+        },
+        "I06b": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": null,
+          "notes": "Desktop/mobile and keyboard; 360px details subject to extra audit."
+        },
+        "I06c": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": null,
+          "notes": "P0 presentation tied to scoped API, P1 changes in VISUAL_REVIEW.md."
+        },
+        "I06d": {
+          "status": "PASS",
+          "tested_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
+          "mode": null,
+          "evidence": [
+            "LOCAL_RECEIPTS.json"
+          ],
+          "actual": null,
+          "notes": "Screenshots and independent receipts in visual bundle."
+        }
+      }
+    }
+  },
+  "ci": [
+    {
+      "workflow": "FinResolve CI",
+      "expected_jobs": 5,
+      "actual_jobs": null,
+      "checkout_sha": null,
+      "tree_sha": null,
+      "run_url": null,
+      "status": "NOT_RUN"
+    },
+    {
+      "workflow": "Runtime Acceptance",
+      "expected_jobs": 2,
+      "actual_jobs": null,
+      "checkout_sha": null,
+      "tree_sha": null,
+      "run_url": null,
+      "status": "NOT_RUN"
+    },
+    {
+      "workflow": "FinResolve Benchmark CI",
+      "expected_jobs": 1,
+      "actual_jobs": null,
+      "checkout_sha": null,
+      "tree_sha": null,
+      "run_url": null,
+      "status": "NOT_RUN"
+    }
+  ],
+  "profiles": {
+    "L": {
+      "status": "PASS",
+      "effective_settings": [
+        {
+          "source_mode": "MOCK",
+          "model_mode": "DEMO_RULES",
+          "adaptive_coordinator_enabled": false,
+          "agent_parallel_tools_enabled": false,
+          "agent_specialist_b1_enabled": false,
+          "agent_shared_reads_enabled": false,
+          "agent_egcr_enabled": false,
+          "agent_reasoning_admission_enabled": false,
+          "agent_commerce_adaptive_enabled": false,
+          "agent_generalized_reasoning_enabled": false,
+          "gemini_gateway_enabled": false,
+          "gemini_dynamic_routing_enabled": false,
+          "autonomous_recovery_enabled": false,
+          "configured_external_credentials": [],
+          "database_host": "db",
+          "test_net_egress": "UNREACHABLE"
+        },
+        {
+          "source_mode": "MOCK",
+          "model_mode": "DEMO_RULES",
+          "adaptive_coordinator_enabled": false,
+          "agent_parallel_tools_enabled": false,
+          "agent_specialist_b1_enabled": false,
+          "agent_shared_reads_enabled": false,
+          "agent_egcr_enabled": false,
+          "agent_reasoning_admission_enabled": false,
+          "agent_commerce_adaptive_enabled": false,
+          "agent_generalized_reasoning_enabled": false,
+          "gemini_gateway_enabled": false,
+          "gemini_dynamic_routing_enabled": false,
+          "autonomous_recovery_enabled": true,
+          "configured_external_credentials": [],
+          "database_host": "db",
+          "test_net_egress": "UNREACHABLE"
+        },
+        {
+          "source_mode": "MOCK",
+          "model_mode": "DEMO_RULES",
+          "adaptive_coordinator_enabled": false,
+          "agent_parallel_tools_enabled": false,
+          "agent_specialist_b1_enabled": false,
+          "agent_shared_reads_enabled": false,
+          "agent_egcr_enabled": false,
+          "agent_reasoning_admission_enabled": false,
+          "agent_commerce_adaptive_enabled": false,
+          "agent_generalized_reasoning_enabled": false,
+          "gemini_gateway_enabled": false,
+          "gemini_dynamic_routing_enabled": false,
+          "autonomous_recovery_enabled": false,
+          "configured_external_credentials": [],
+          "database_host": "db",
+          "test_net_egress": "UNREACHABLE"
+        },
+        {
+          "source_mode": "MOCK",
+          "vnpay_enabled": false,
+          "vnpay_refund_enabled": false,
+          "configured_external_credentials": [],
+          "database_host": "commerce-db",
+          "test_net_egress": "UNREACHABLE"
+        },
+        {
+          "source_mode": "MOCK",
+          "vnpay_enabled": false,
+          "vnpay_refund_enabled": false,
+          "configured_external_credentials": [],
+          "database_host": "commerce-db",
+          "test_net_egress": "UNREACHABLE"
+        }
+      ],
+      "evidence": [
+        "LOCAL_RECEIPTS.json"
+      ]
+    },
+    "A": {
+      "status": "PASS",
+      "effective_settings": [
+        {
+          "source_mode": "MOCK",
+          "model_mode": "DEMO_RULES",
+          "adaptive_coordinator_enabled": true,
+          "agent_parallel_tools_enabled": true,
+          "agent_specialist_b1_enabled": true,
+          "agent_shared_reads_enabled": true,
+          "agent_egcr_enabled": true,
+          "agent_reasoning_admission_enabled": true,
+          "agent_commerce_adaptive_enabled": true,
+          "agent_generalized_reasoning_enabled": true,
+          "gemini_gateway_enabled": false,
+          "gemini_dynamic_routing_enabled": false,
+          "autonomous_recovery_enabled": false,
+          "configured_external_credentials": [],
+          "database_host": "db",
+          "test_net_egress": "UNREACHABLE"
+        },
+        {
+          "source_mode": "MOCK",
+          "model_mode": "DEMO_RULES",
+          "adaptive_coordinator_enabled": true,
+          "agent_parallel_tools_enabled": true,
+          "agent_specialist_b1_enabled": true,
+          "agent_shared_reads_enabled": true,
+          "agent_egcr_enabled": true,
+          "agent_reasoning_admission_enabled": true,
+          "agent_commerce_adaptive_enabled": true,
+          "agent_generalized_reasoning_enabled": true,
+          "gemini_gateway_enabled": false,
+          "gemini_dynamic_routing_enabled": false,
+          "autonomous_recovery_enabled": true,
+          "configured_external_credentials": [],
+          "database_host": "db",
+          "test_net_egress": "UNREACHABLE"
+        },
+        {
+          "source_mode": "MOCK",
+          "model_mode": "DEMO_RULES",
+          "adaptive_coordinator_enabled": false,
+          "agent_parallel_tools_enabled": false,
+          "agent_specialist_b1_enabled": false,
+          "agent_shared_reads_enabled": false,
+          "agent_egcr_enabled": false,
+          "agent_reasoning_admission_enabled": false,
+          "agent_commerce_adaptive_enabled": true,
+          "agent_generalized_reasoning_enabled": false,
+          "gemini_gateway_enabled": false,
+          "gemini_dynamic_routing_enabled": false,
+          "autonomous_recovery_enabled": false,
+          "configured_external_credentials": [],
+          "database_host": "db",
+          "test_net_egress": "UNREACHABLE"
+        },
+        {
+          "source_mode": "MOCK",
+          "vnpay_enabled": false,
+          "vnpay_refund_enabled": false,
+          "configured_external_credentials": [],
+          "database_host": "commerce-db",
+          "test_net_egress": "UNREACHABLE"
+        }
+      ],
+      "evidence": [
+        "LOCAL_RECEIPTS.json"
+      ]
+    }
+  },
+  "demos": {
+    "D1": {
+      "status": "PASS",
+      "mode": "LOCAL_MOCK / DEMO_RULES",
+      "object_ids": null,
+      "source_readback": {
+        "journey": "J07_HISTORY",
+        "status": "PASS",
+        "order": "ORD-818436B4D6",
+        "incident": "ANOM-28FADE1D09",
+        "case": "CASE-MON-7D49879852",
+        "openedThroughBusiness": true,
+        "correctScope": true
+      },
+      "verification": null,
+      "artifact_links": []
+    },
+    "D2": {
+      "status": "PASS",
+      "mode": "HTTP_MOCK / MOCK",
+      "object_ids": null,
+      "source_readback": {
+        "provider_error": {
+          "experiment": "provider_error",
+          "record_source": "POSTGRESQL_CASE_EVENTS_API",
+          "case_state": "NEW",
+          "stop_reason": "DISPATCH_UNKNOWN",
+          "gap_reason": null,
+          "facts": null,
+          "lifecycle": "PROVIDER_FAILED",
+          "calls": [
+            "COUNT",
+            "GENERATE"
+          ],
+          "proposals": 0,
+          "executions": 0
+        },
+        "missing": {
+          "experiment": "missing",
+          "record_source": "POSTGRESQL_CASE_EVENTS_API",
+          "case_state": "WAITING_EVIDENCE",
+          "stop_reason": "WAITING_EVIDENCE",
+          "gap_reason": "INCONCLUSIVE_HYPOTHESES_MISSING_EVIDENCE",
+          "facts": [
+            "refund_status"
+          ],
+          "lifecycle": "REASONING_EFFECT_VERIFIED",
+          "calls": [
+            "COUNT",
+            "GENERATE"
+          ],
+          "proposals": 0,
+          "executions": 0
+        }
+      },
+      "verification": null,
+      "artifact_links": [
+        "LOCAL_RECEIPTS.json"
+      ]
+    },
+    "D3": {
+      "status": "PASS",
+      "mode": "LOCAL_MOCK / DEMO_RULES",
+      "object_ids": null,
+      "source_readback": {
+        "batch": "CEVT-B4AE3017AE5A4D",
+        "status": "PARTIAL",
+        "delivery": "CONFIRMED",
+        "members": [
+          {
+            "case_id": "CASE-MON-6DB82DE875",
+            "order_ref": "ORD-32029C267F",
+            "state": "VERIFIED"
+          },
+          {
+            "case_id": "CASE-MON-A2440647D9",
+            "order_ref": "ORD-336E145B45",
+            "state": "VERIFIED"
+          },
+          {
+            "case_id": "CASE-MON-CA2F0547EC",
+            "order_ref": "ORD-B03A8004E7",
+            "state": "REVIEW"
+          }
+        ],
+        "receipt": "OBS-f3ea1f41351f448eba790c1bb41aeac7",
+        "traces": [],
+        "visual": {
+          "path": "d3-batch.png",
+          "sha256": "c83d0a6acefdfb9d2fe7ee6d788eaa594acc2e8b8593dd930af80c95bb6e722f",
+          "width": 1440,
+          "height": 900
+        }
+      },
+      "verification": null,
+      "artifact_links": []
+    }
+  },
+  "visual": {
+    "route_patterns_expected": 35,
+    "route_patterns_reviewed": 35,
+    "unexpected_http_errors": 0,
+    "overflow_findings": [],
+    "captures": [
+      "candidate/landing-1440.png",
+      "candidate/landing-390.png",
+      "candidate/overview-1440.png",
+      "candidate/overview-390.png",
+      "candidate/overview-1280.png",
+      "candidate/work-1440.png",
+      "candidate/work-390.png",
+      "candidate/work-1280.png",
+      "candidate/business-1440.png",
+      "candidate/caro-1440.png",
+      "candidate/caro-390.png",
+      "candidate/business-order-1440.png",
+      "candidate/guardian-1440.png",
+      "candidate/incidents-1440.png",
+      "candidate/incidents-390.png",
+      "candidate/incident-1440.png",
+      "candidate/incident-390.png",
+      "candidate/incident-1280.png",
+      "candidate/monitoring-1440.png",
+      "candidate/monitoring-390.png",
+      "candidate/reports-1440.png",
+      "candidate/reports-390.png",
+      "candidate/sandbox-1440.png",
+      "candidate/sandbox-390.png",
+      "candidate/cases-1440.png",
+      "candidate/mission-control-1440.png",
+      "candidate/taskforce-1440.png",
+      "candidate/risks-1440.png",
+      "candidate/judge-1440.png",
+      "candidate/agent-console-1440.png",
+      "candidate/agent-console-390.png",
+      "candidate/agent-console-1280.png",
+      "candidate/admin-1440.png",
+      "candidate/shared-sandbox-1440.png",
+      "candidate/policies-1440.png",
+      "candidate/policy-1440.png",
+      "candidate/sources-1440.png",
+      "candidate/source-1440.png",
+      "candidate/playground-1440.png",
+      "candidate/shop-1440.png",
+      "candidate/shop-390.png",
+      "candidate/live-1440.png",
+      "candidate/live-390.png",
+      "candidate/product-1440.png",
+      "candidate/product-390.png",
+      "candidate/cart-1440.png",
+      "candidate/cart-390.png",
+      "candidate/cart-360.png",
+      "candidate/checkout-1440.png",
+      "candidate/checkout-390.png",
+      "candidate/checkout-1280.png",
+      "candidate/checkout-360.png",
+      "candidate/orders-1440.png",
+      "candidate/orders-390.png",
+      "candidate/orders-360.png",
+      "candidate/profile-1440.png",
+      "candidate/profile-390.png",
+      "candidate/merchant-1440.png",
+      "candidate/merchant-390.png",
+      "candidate/merchant-1280.png",
+      "candidate/provider-return-1440.png",
+      "candidate/provider-return-390.png",
+      "candidate/stripe-return-1440.png",
+      "candidate/vnpay-return-1440.png"
+    ],
+    "review_notes": [
+      "35 route patterns, including two hosted-return providers using one route pattern.",
+      "Images use synthetic data and model/checkout fixtures."
+    ]
+  },
+  "test_counts_actual": {
+    "finresolve_web_unit": null,
+    "ministore_web_unit": 11
+  },
+  "deviations": [],
+  "blockers": [],
+  "remaining_limitations": [
+    "PR checks are recorded on the live PR and the final acceptance attachment. This source commit records the local executable tree.",
+    "Shared Sandbox public reader and authorized Gemini Admin are out of local scope. Hosted payment uses HTTP fixtures.",
+    "Default environment template duplicate flag retained. Full benchmark campaign and live LLM evaluation were not run.",
+    "CARO D3 projects the batch and per-member outcomes in Chromium. No linked Agent Console run was returned for these three Cases; G2 partitions and verification are evidenced by the backend and database receipts."
+  ],
+  "artifact_manifest": [],
+  "full_benchmark_campaign": "NOT_RERUN",
+  "live_llm_evaluation": "NOT_EVALUATED",
+  "external_model_calls": 0,
+  "external_payment_calls": 0,
+  "merged_main": false,
+  "deployed": false,
+  "merge_authorization": "NOT_GRANTED"
+}
