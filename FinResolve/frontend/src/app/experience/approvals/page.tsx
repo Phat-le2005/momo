@@ -1,40 +1,61 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { listExperienceIncidents, type BusinessIncident } from "@/lib/experience-api";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { listExperienceIncidents, type ExperienceIncidentsListResponse } from "@/lib/experience-api";
 import { useExperienceSession } from "@/providers/ExperienceSessionProvider";
 
+const PAGE_SIZE = 20;
+const workPath = "/experience/approvals";
+
 export default function ExperienceApprovalsPage() {
-  const state = useExperienceSession();
-  return <Approvals key={JSON.stringify([state.sessionToken, state.worldEpoch])} state={state} />;
+  return <Suspense fallback={<p role="status">Đang mở hộp việc…</p>}><WorkInbox /></Suspense>;
 }
 
-function Approvals({ state }: { state: ReturnType<typeof useExperienceSession> }) {
-  const { sessionToken, overview, isReadOnlyPreview, error, refreshNow } = state;
-  const [riskIncidents, setRiskIncidents] = useState<BusinessIncident[] | null>(null);
-  const [incidentError, setIncidentError] = useState(false);
-  const [refresh, setRefresh] = useState(0);
+function WorkInbox() {
+  const state = useExperienceSession();
+  return <WorkQueues key={JSON.stringify([state.sessionToken, state.worldEpoch])} state={state} />;
+}
+
+function WorkQueues({ state }: { state: ReturnType<typeof useExperienceSession> }) {
+  const { sessionToken, worldEpoch, overview, isReadOnlyPreview, error, refreshNow } = state;
+  const params = useSearchParams();
+  const requestedPage = Number(params.get("page") ?? "1");
+  const page = Number.isSafeInteger(requestedPage) && requestedPage >= 1 && requestedPage <= 10000 ? requestedPage : 1;
+  const selectedIncident = params.get("incident");
+  const selectedProposal = params.get("proposal");
+  const [result, setResult] = useState<ExperienceIncidentsListResponse | null>(null);
+  const [failedPage, setFailedPage] = useState<number | null>(null);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    if (!sessionToken) return;
+    if (!sessionToken || worldEpoch === undefined) return;
     const controller = new AbortController();
-    listExperienceIncidents(
-      sessionToken,
-      { page: 1, page_size: 20, status_filter: "NEEDS_USER", grouped: false },
-      controller.signal,
-    )
-      .then((res) => {
-        if (!controller.signal.aborted) {
-          setRiskIncidents(res.items);
-          setIncidentError(false);
-        }
-      })
-      .catch(() => { if (!controller.signal.aborted) setIncidentError(true); });
+    listExperienceIncidents(sessionToken, {
+      page, page_size: PAGE_SIZE, status_filter: "NEEDS_USER", grouped: false,
+    }, controller.signal).then((data) => {
+      if (controller.signal.aborted) return;
+      if (data.world_epoch !== worldEpoch || !data.source_available) {
+        setFailedPage(page);
+        return;
+      }
+      setResult(data);
+      setFailedPage(null);
+    }).catch(() => { if (!controller.signal.aborted) setFailedPage(page); });
     return () => controller.abort();
-  }, [sessionToken, refresh]);
+  }, [sessionToken, worldEpoch, page, reload]);
 
+  const incidents = result?.page === page ? result : null;
+  const incidentError = failedPage === page;
   const approvals = overview?.approvals ?? [];
+  const proposal = approvals.find((item) => item.proposal_id === selectedProposal);
+  const incident = incidents?.items.find((item) => item.incident_id === selectedIncident);
+  const incidentHref = (pageNumber: number, incidentId?: string) => {
+    const search = new URLSearchParams({ page: String(pageNumber) });
+    if (incidentId) search.set("incident", incidentId);
+    return `${workPath}?${search}#can-ho-tro`;
+  };
 
   return (
     <div className="space-y-4">
@@ -43,95 +64,102 @@ function Approvals({ state }: { state: ReturnType<typeof useExperienceSession> }
         <a href="#can-ho-tro">Sự cố cần hỗ trợ</a>
         <Link href="/experience/business/caro?view=work">Công việc MiniStore</Link>
       </nav>
-      <section className="fr-panel fr-panel-pad" aria-labelledby="cho-phe-duyet">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 id="cho-phe-duyet" className="fr-section-heading">
-              Đề xuất đang chờ bạn phê duyệt{overview ? " · Đang hiển thị " + approvals.length : ""}
-            </h2>
-            <p className="mt-0.5 text-xs text-[#64748B]">
-              Mọi hành động rủi ro tài chính đều đi qua Policy Engine, xác thực chữ ký và kiểm
-              chứng độc lập.
-            </p>
-          </div>
-          <Link href="/risks" className="text-xs font-semibold text-[#2563EB] hover:underline">
-            Xem ma trận rủi ro →
-          </Link>
-        </div>
+      {isReadOnlyPreview && <p className="fr-explainer">Phiên chỉ đọc. Bạn có thể xem hồ sơ và bằng chứng.</p>}
+      <button type="button" className="fr-button" onClick={() => {
+        void refreshNow();
+        setReload((value) => value + 1);
+      }}>Tải lại phê duyệt và sự cố</button>
 
-        <div className="mt-2 flex gap-3">
-          <button type="button" className="text-xs font-semibold text-blue-700" onClick={() => {
-            void refreshNow();
-            setRefresh(value => value + 1);
-          }}>Tải lại phê duyệt và sự cố</button>
-        </div>
-        {error && <p role="alert" className="mt-2 text-xs text-rose-700">
+      <section className="fr-panel fr-panel-pad" aria-labelledby="cho-phe-duyet">
+        <h2 id="cho-phe-duyet" className="fr-section-heading">Đề xuất đang chờ bạn phê duyệt</h2>
+        {overview && <p className="fr-explainer">Đang hiển thị {approvals.length} đề xuất trong Tổng quan.</p>}
+        {error && <p role="alert" className="mt-2 text-sm text-rose-700">
           Chưa đọc lại được đề xuất. {overview && "Đang hiển thị lần đọc trước."}
         </p>}
-        {!overview ? (!error && <p role="status">Đang tải đề xuất…</p>) : approvals.length === 0 ? (
-          <div className="fr-explainer mt-4 border-t border-slate-200 pt-4">
-            Hiện không có đề xuất hành động nào đang chờ phê duyệt trong phiên này.
-          </div>
-        ) : (
-          <ul className="fr-inbox-list">
-            {approvals.map((p) => (
-              <li
-                key={p.proposal_id}
-                className="fr-inbox-row text-sm"
+        {!overview && !error && <p role="status" className="fr-explainer">Đang tải đề xuất…</p>}
+        {overview && !error && approvals.length === 0 && <p className="fr-explainer">Phiên này chưa có đề xuất chờ phê duyệt.</p>}
+        {approvals.length > 0 && <ul className="fr-inbox-list">
+          {approvals.map((item) => (
+            <li key={item.proposal_id}>
+              <Link
+                aria-current={item.proposal_id === selectedProposal ? "true" : undefined}
+                className="fr-inbox-row"
+                href={`${workPath}?${new URLSearchParams({ proposal: item.proposal_id })}#cho-phe-duyet`}
               >
-                <div>
-                  <p className="font-semibold">{p.action_type}</p>
-                  <p className="fr-explainer mt-1">
-                    Mức rủi ro: <strong>{p.risk_level}</strong> · Trạng thái:{" "}
-                    <strong>{p.status}</strong>
-                  </p>
-                </div>
-                <Link
-                  href={`/cases?case=${encodeURIComponent(p.case_id)}`}
-                  className="fr-button"
-                >
-                  {isReadOnlyPreview ? "Xem hồ sơ chỉ đọc →" : "Xem bằng chứng và xem xét phê duyệt →"}
+                <span className="text-sm font-semibold">Xem đề xuất của hồ sơ {item.case_id}</span>
+                <span className="text-xs font-semibold">Chờ phê duyệt</span>
+              </Link>
+            </li>
+          ))}
+        </ul>}
+        {selectedProposal && (
+          <div className="mt-3 rounded-lg border border-slate-200 p-3">
+            {error || !proposal ? <p role="status">Hiện chưa xác nhận được đề xuất đã chọn trong phiên.</p> : (
+              <>
+                <p className="text-sm font-semibold">Xem bằng chứng và điều kiện xử lý trong hồ sơ.</p>
+                <Link className="fr-button mt-2" href={`/cases?case=${encodeURIComponent(proposal.case_id)}`}>
+                  {isReadOnlyPreview ? "Xem hồ sơ chỉ đọc →" : "Mở hồ sơ để xem xét phê duyệt →"}
                 </Link>
-              </li>
-            ))}
-          </ul>
+                <details className="fr-explainer mt-2">
+                  <summary>Chi tiết kỹ thuật</summary>
+                  <p>{proposal.action_type} · {proposal.risk_level} · {proposal.status}</p>
+                </details>
+              </>
+            )}
+            <Link className="fr-button mt-2" href={`${workPath}#cho-phe-duyet`}>Bỏ chọn đề xuất</Link>
+          </div>
         )}
       </section>
 
       <section className="fr-panel fr-panel-pad" aria-labelledby="can-ho-tro">
-        <h2 id="can-ho-tro" className="fr-section-heading">
-          Sự cố cần quyết định hoặc hỗ trợ thủ công{riskIncidents ? " · Đang hiển thị " + riskIncidents.length : ""}
-        </h2>
-        {incidentError && <p role="alert" className="mt-2 text-xs text-rose-700">
-          Chưa đọc được sự cố cần quyết định. {riskIncidents && "Đang hiển thị lần đọc trước."}
+        <h2 id="can-ho-tro" className="fr-section-heading">Sự cố cần quyết định hoặc hỗ trợ thủ công</h2>
+        {incidents && <p className="fr-explainer">
+          Trang {incidents.page} · Hiển thị {incidents.items.length} / {incidents.total} sự cố trong phiên ·{" "}
+          {new Date(incidents.observed_at).toLocaleString("vi-VN")}
         </p>}
-        {!riskIncidents ? (!incidentError && <p role="status">Đang tải sự cố…</p>) : riskIncidents.length === 0 ? (
-          <p className="mt-3 text-xs text-[#64748B]">
-            Không có sự cố nào đang cần quyết định thủ công.
-          </p>
-        ) : (
-          <ul className="fr-inbox-list">
-            {riskIncidents.map((inc) => (
-              <li key={inc.incident_id}>
-                <Link
-                  href={`/experience/incidents/${encodeURIComponent(inc.incident_id)}`}
-                  className="fr-inbox-row"
-                >
-                  <div>
-                    <p className="text-sm font-bold text-[#0B1739]">{inc.title_vi}</p>
-                    <p className="mt-0.5 text-xs text-[#64748B]">
-                      {inc.recommended_action.action_vi}
-                    </p>
-                  </div>
-                  <span className="shrink-0 text-xs font-semibold text-[#2563EB]">
-                    Mở hồ sơ →
-                  </span>
+        {incidentError && <p role="alert" className="mt-2 text-sm text-rose-700">
+          Chưa đọc được hàng đợi sự cố. {incidents && "Đang hiển thị lần đọc trước."}
+        </p>}
+        {!incidents && !incidentError && <p role="status" className="fr-explainer">Đang tải sự cố…</p>}
+        {incidents && !incidentError && incidents.items.length === 0 && <p className="fr-explainer">
+          {incidents.total > 0 ? "Trang này không còn sự cố. Hãy quay lại trang trước." : "Phiên này chưa có sự cố cần bạn xử lý."}
+        </p>}
+        {incidents && <ul className="fr-inbox-list">
+          {incidents.items.map((item) => (
+            <li key={item.incident_id}>
+              <Link href={incidentHref(page, item.incident_id)} className="fr-inbox-row"
+                aria-current={item.incident_id === selectedIncident ? "true" : undefined}>
+                <span className="min-w-0">
+                  <strong className="block text-sm text-[#0B1739]">{item.title_vi}</strong>
+                  <span className="fr-explainer mt-1 block">{item.recommended_action.action_vi}</span>
+                </span>
+                <span className="text-xs font-semibold">{item.execution_state_vi ?? item.lifecycle_state_vi}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>}
+        {selectedIncident && (
+          <div className="mt-3 rounded-lg border border-slate-200 p-3">
+            {incidentError || !incident ? <p role="status">Hiện chưa xác nhận được sự cố đã chọn trên trang này.</p> : (
+              <>
+                <p className="text-sm font-semibold">{incident.title_vi}</p>
+                <p className="fr-explainer mt-1">{incident.recommended_action.reason_vi}</p>
+                <Link className="fr-button mt-2" href={`/experience/incidents/${encodeURIComponent(incident.incident_id)}`}>
+                  Mở hồ sơ sự cố →
                 </Link>
-              </li>
-            ))}
-          </ul>
+              </>
+            )}
+            <Link className="fr-button mt-2" href={incidentHref(page)}>Bỏ chọn sự cố</Link>
+          </div>
+        )}
+        {(page > 1 || incidents?.has_more) && (
+          <nav className="mt-3 flex flex-wrap gap-2" aria-label="Trang sự cố cần xử lý">
+            {page > 1 && <Link href={incidentHref(page - 1)} className="fr-button">Trang trước</Link>}
+            {incidents?.has_more && <Link href={incidentHref(page + 1)} className="fr-button">Trang sau</Link>}
+          </nav>
         )}
       </section>
+
       <section className="fr-panel fr-panel-pad flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="fr-section-heading">Công việc MiniStore</h2>

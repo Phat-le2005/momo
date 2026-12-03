@@ -13,7 +13,7 @@ from app.core.errors import CommerceError, ErrorCode
 from app.models.enums import HOSTED_SANDBOX_PROVIDERS, PaymentProvider
 from app.payments.adapter import PaymentAdapter
 from app.payments.hosted import HostedSandboxAdapter
-from app.payments.hosted_protocol import SHARED_SCOPE, STRIPE, ZALOPAY, configured_binding
+from app.payments.hosted_protocol import OWNED_SCOPE, STRIPE, ZALOPAY, configured_binding
 from app.payments.mock import MockPaymentAdapter
 from app.payments.vnpay.adapter import VNPaySandboxAdapter
 from app.payments.vnpay.client import VNPayHttpClient
@@ -39,47 +39,106 @@ def get_payment_adapter(
     )
 
 
-def list_payment_methods(merchant_id: str | None = None) -> list[dict[str, Any]]:
-    """Return storefront payment method availability derived strictly from server config."""
+_METHOD_LABELS = {
+    PaymentProvider.LOCAL_MOCK.value: ("Thanh toán mô phỏng nội bộ", "INTERNAL"),
+    PaymentProvider.VNPAY_SANDBOX.value: ("VNPAY", "HOSTED"),
+    STRIPE: ("Thẻ qua Stripe", "CARD"),
+    ZALOPAY: ("ZaloPay", "HOSTED"),
+}
+
+
+def payment_context() -> dict[str, str | bool]:
     settings = get_settings()
-    vnpay_ready = settings.is_vnpay_configured
-    methods: list[dict[str, Any]] = [
-        {
-            "id": PaymentProvider.LOCAL_MOCK.value,
-            "label_vi": "Thanh toán thử nghiệm nội bộ (LOCAL_MOCK — mô phỏng)",
-            "available": not settings.vnpay_only_checkout
-            and not settings.zalopay_shared_demo_enabled,
-            "is_mock": True,
-            "supports_redirect": False,
-        },
-        {
-            "id": PaymentProvider.VNPAY_SANDBOX.value,
-            "label_vi": (
-                "VNPAY Sandbox (Môi trường thử nghiệm chính thức — chuyển hướng cổng VNPAY)"
-                if vnpay_ready
-                else "VNPAY Sandbox (Chưa cấu hình khóa Sandbox — tạm thời chưa khả dụng)"
-            ),
-            "available": vnpay_ready,
-            "is_mock": False,
-            "supports_redirect": vnpay_ready,
-            "refund_enabled": vnpay_ready and settings.vnpay_refund_enabled,
-        },
-    ]
-    if not settings.vnpay_only_checkout:
-        for provider, label in ((STRIPE, "Stripe Sandbox"), (ZALOPAY, "ZaloPay Sandbox")):
-            binding = configured_binding(settings, provider)
-            available = bool(binding and binding.checkout and binding.merchant_id == merchant_id)
-            if binding and binding.credential_scope == SHARED_SCOPE:
-                label = "ZaloPay Shared Sandbox (test)"
-            methods.append(
-                {
-                    "id": provider,
-                    "label_vi": f"{label} — không tiền thật"
-                    + ("" if available else " · Chưa khả dụng"),
-                    "available": available,
-                    "is_mock": False,
-                    "supports_redirect": available,
-                    "refund_enabled": False,
-                }
-            )
+    profile = (
+        "PRODUCT_TEST"
+        if settings.product_payment_profile
+        else "SHARED_TEST"
+        if settings.zalopay_shared_demo_enabled
+        else "INTERNAL"
+    )
+    return {
+        "profile": profile,
+        "data_source_mode": settings.source_mode,
+        "customer_test_controls": settings.customer_mock_payment_available,
+    }
+
+
+def _checkout_disabled(provider: str) -> bool:
+    settings = get_settings()
+    return (
+        (settings.vnpay_only_checkout and provider != PaymentProvider.VNPAY_SANDBOX.value)
+        or (settings.zalopay_shared_demo_enabled and provider != ZALOPAY)
+        or (settings.product_payment_profile and provider not in HOSTED_SANDBOX_PROVIDERS)
+        or (
+            provider == PaymentProvider.LOCAL_MOCK.value
+            and not settings.customer_mock_payment_available
+        )
+    )
+
+
+def _checkout_availability(provider: str, merchant_id: str | None) -> tuple[bool, str | None]:
+    settings = get_settings()
+    if provider == PaymentProvider.LOCAL_MOCK.value:
+        return not _checkout_disabled(provider), None
+    if provider == PaymentProvider.VNPAY_SANDBOX.value:
+        return not _checkout_disabled(provider) and settings.is_vnpay_configured, OWNED_SCOPE
+    binding = configured_binding(settings, provider)
+    if not binding:
+        return False, None
+    available = (
+        binding.checkout
+        and binding.merchant_id == merchant_id
+        and (
+            not settings.product_payment_profile
+            or (binding.credential_scope == OWNED_SCOPE and binding.query)
+        )
+    )
+    return available and not _checkout_disabled(provider), binding.credential_scope
+
+
+def require_checkout_method(provider: str, merchant_id: str) -> None:
+    # Only new attempts are subject to these checks. An exact idempotent replay
+    # can still return its own stored order without dispatching a new payment.
+    if _checkout_disabled(provider):
+        raise CommerceError(
+            ErrorCode.FORBIDDEN,
+            "Phương thức thanh toán không được bật trong môi trường này.",
+            status_code=403,
+        )
+    available, _ = _checkout_availability(provider, merchant_id)
+    if not available:
+        reason = "VNPAY_NOT_CONFIGURED: " if provider == PaymentProvider.VNPAY_SANDBOX.value else ""
+        raise CommerceError(
+            ErrorCode.BAD_REQUEST,
+            reason + "Phương thức thanh toán hiện chưa khả dụng.",
+            status_code=503,
+        )
+
+
+def list_payment_methods(merchant_id: str | None = None) -> list[dict[str, Any]]:
+    """Publish the same local capability that gates a new checkout."""
+    settings = get_settings()
+    methods: list[dict[str, Any]] = []
+    for provider, (label, kind) in _METHOD_LABELS.items():
+        if settings.vnpay_only_checkout and provider in HOSTED_SANDBOX_PROVIDERS:
+            continue
+        available, scope = _checkout_availability(provider, merchant_id)
+        is_mock = provider == PaymentProvider.LOCAL_MOCK.value
+        methods.append(
+            {
+                "id": provider,
+                "label_vi": label,
+                "kind": kind,
+                "available": available,
+                "is_mock": is_mock,
+                "supports_redirect": available and not is_mock,
+                "credential_scope": scope,
+                "refund_enabled": (
+                    available
+                    and provider == PaymentProvider.VNPAY_SANDBOX.value
+                    and settings.vnpay_refund_enabled
+                ),
+                "test_payment": True,
+            }
+        )
     return methods

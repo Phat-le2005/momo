@@ -11,6 +11,17 @@ export function AdaptiveReceipt({ payload, timestamp }: { payload: JsonObject; t
         ? <ul className="list-disc pl-5" aria-label="Thông tin cần bổ sung">{receipt.missingFacts.map((fact) => <li key={fact}>{fact}</li>)}</ul>
         : <p>Bản ghi chưa cung cấp chi tiết có thể hiển thị về bằng chứng còn thiếu.</p>)}
       <p>Lượt đọc logic · {receipt.logicalReads ?? "—"} · Lượt đọc nguồn · {receipt.physicalReads ?? "—"} · Lượt gọi mô hình · {receipt.modelCalls ?? "—"}</p>
+      <details>
+        <summary>Chi tiết số lượt sử dụng</summary>
+        <dl className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1">
+          <dt>Lượt đọc được cấp phép</dt><dd>{receipt.admissions ?? "—"}</dd>
+          <dt>Lượt đọc tính vào ngân sách</dt><dd>{receipt.charged ?? "—"}</dd>
+          <dt>Lượt đọc đã hoàn vào ngân sách</dt><dd>{receipt.refunded ?? "—"}</dd>
+          <dt>Yêu cầu đếm token</dt><dd>{receipt.counted ?? "—"}</dd>
+          <dt>Yêu cầu sinh phản hồi</dt><dd>{receipt.generated ?? "—"}</dd>
+          <dt>Token theo bản ghi</dt><dd>{receipt.tokens ?? "—"}</dd>
+        </dl>
+      </details>
       {receipt.plan.length > 0 && <>
         <p><strong>Kế hoạch tại thời điểm ghi nhận</strong> · Xem kết quả thực thi và kiểm chứng ở bản ghi riêng.</p>
         <ol className="list-decimal space-y-1 pl-5">

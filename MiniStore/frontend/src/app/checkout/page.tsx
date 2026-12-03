@@ -12,6 +12,7 @@ import {
   type PaymentDTO,
   paymentCheckoutUrl,
   type PaymentMethodDTO,
+  type PaymentContextDTO,
   commerceFetch,
   ensureCustomerBootstrap,
   getStoredCustomerToken,
@@ -50,6 +51,7 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
   const [recipientPhone, setRecipientPhone] = useState("");
   const [shippingAddress, setShippingAddress] = useState("");
   const [customerNote, setCustomerNote] = useState("");
+  const [paymentContext, setPaymentContext] = useState<PaymentContextDTO>();
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodDTO[]>([]);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState("");
   const paymentMethod = paymentMethods.find((method) =>
@@ -84,8 +86,12 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
         if (!current()) return;
         const options = { customerToken: token, signal: controller.signal };
         setCustomer(activeCustomer);
-        setPaymentMethods(bootstrap.payment_methods);
-        setSelectedPaymentMethod((value) => value || bootstrap.payment_methods.find((m) => m.available)?.id || "");
+        const available = bootstrap.payment_methods.filter((method) => method.available);
+        setPaymentContext(bootstrap.payment_context);
+        setPaymentMethods(available);
+        setSelectedPaymentMethod((value) =>
+          value ? (available.some((method) => method.id === value) ? value : "") : available[0]?.id ?? "",
+        );
         if (existingOrderId !== null) {
           const detail = await commerceFetch<{ order: OrderDTO }>(
             "/api/v1/store/orders/" + encodeURIComponent(existingOrderId), options,
@@ -148,7 +154,8 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
   const paymentView = createdOrder ? paymentAffordances(createdOrder, createdPayment) : null;
   const resumeHref = createdOrder && createdPayment
     ? hostedPaymentReturnPath(createdPayment.provider, createdOrder.id) : null;
-  const localPaymentEnabled = paymentMethods.some((method) => method.available && method.id === "LOCAL_MOCK");
+  const localPaymentEnabled = paymentContext?.customer_test_controls === true &&
+    paymentMethods.some((method) => method.id === "LOCAL_MOCK");
 
   async function handleCreateOrder(e: React.FormEvent) {
     e.preventDefault();
@@ -258,12 +265,7 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
   }
 
   return (
-    <StoreShell
-      customerName={customer?.display_name}
-      hostedSandbox={paymentMethods.some((method) =>
-        method.available && ["STRIPE_SANDBOX", "ZALOPAY_SANDBOX"].includes(method.id)
-      )}
-    >
+    <StoreShell customerName={customer?.display_name}>
       <h1 className="fs-heading mb-4">Thanh toán đơn hàng</h1>
 
       {error && (
@@ -329,7 +331,7 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
             </a>
           )}
           {resumeHref && createdOrder.status === "PENDING_PAYMENT" && (
-            <Link href={resumeHref} className="block text-xs font-bold text-blue-700">Kiểm tra thanh toán Sandbox →</Link>
+            <Link href={resumeHref} className="block text-xs font-bold text-blue-700">Xem trạng thái thanh toán →</Link>
           )}
 
           {localPaymentEnabled && paymentView?.canSimulate && !paymentUncertain && (
@@ -449,52 +451,37 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
 
             <div className="border-t border-slate-100 pt-4">
               <h2 className="text-base font-bold text-slate-900">Phương thức thanh toán</h2>
-              <div className="mt-2.5 space-y-2">
-                {paymentMethods.map((pm) => {
-                  const selected = paymentMethod === pm.id;
-                  return (
+              {paymentMethods.length === 0 ? (
+                <div role="status" className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                  <p>Cửa hàng chưa có phương thức thanh toán khả dụng. Giỏ hàng của bạn vẫn được giữ.</p>
+                  <Link href="/cart" className="mt-2 inline-block font-semibold underline">Quay về giỏ hàng</Link>
+                </div>
+              ) : (
+                <fieldset className="mt-2.5 space-y-2">
+                  <legend className="sr-only">Chọn phương thức thanh toán</legend>
+                  {paymentMethods.map((method) => (
                     <label
-                      key={pm.id}
-                      className={`flex items-center justify-between rounded-xl border p-3 transition ${
-                        !pm.available
-                          ? "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60"
-                          : selected
-                            ? "cursor-pointer border-2 border-[#fe2c55] bg-rose-50/50"
-                            : "cursor-pointer border-slate-200 bg-white hover:border-slate-400"
-                      }`}
+                      key={method.id}
+                      className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${paymentMethod === method.id
+                        ? "border-[var(--fs-action)] bg-rose-50/50" : "border-slate-200 bg-white hover:border-slate-400"}`}
                     >
-                      <div className="flex items-center gap-2.5">
-                        <input
-                          type="radio"
-                          name="pm"
-                          disabled={!pm.available}
-                          checked={selected}
-                          onChange={() => setSelectedPaymentMethod(pm.id)}
-                        />
-                        <div>
-                          <p className="text-xs font-bold text-slate-900">{pm.label_vi}</p>
-                          <p className="text-[11px] text-slate-500">
-                            {pm.id === "LOCAL_MOCK"
-                              ? "Mô phỏng SUCCEEDED / PENDING / FAILED / UNKNOWN nội bộ"
-                              : pm.available
-                                ? "Mở trang thanh toán do nhà cung cấp vận hành"
-                                : "Chưa có cấu hình Sandbox cho cửa hàng này"}
-                          </p>
-                        </div>
-                      </div>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          pm.available
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-slate-200 text-slate-600"
-                        }`}
-                      >
-                        {pm.available ? "Khả dụng" : "Không khả dụng"}
+                      <input type="radio" name="pm" checked={paymentMethod === method.id} onChange={() => setSelectedPaymentMethod(method.id)} />
+                      <span>
+                        <strong className="block text-sm">{method.label_vi}</strong>
+                        <span className="text-xs text-slate-600">
+                          {method.is_mock ? "Phòng thử nghiệm nội bộ" : "Mở trang thanh toán của nhà cung cấp"}
+                        </span>
                       </span>
                     </label>
-                  );
-                })}
-              </div>
+                  ))}
+                </fieldset>
+              )}
+              {paymentMethods.some((method) => method.id === paymentMethod && method.test_payment) && (
+                <p className="mt-3 text-xs text-slate-600">Giao dịch kiểm thử. Không sử dụng tiền thật.</p>
+              )}
+              {paymentContext?.profile === "SHARED_TEST" && (
+                <p className="mt-1 text-xs text-slate-600">Môi trường thử nghiệm dùng chung. Kết quả chỉ áp dụng cho đơn thử nghiệm này.</p>
+              )}
             </div>
           </div>
 
@@ -539,7 +526,7 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
               disabled={!canSubmit}
               className="w-full rounded-xl bg-[var(--fs-action)] py-3 text-sm font-extrabold text-white hover:bg-[#e02047] disabled:bg-slate-300"
             >
-              {submitting ? "Đang tạo đơn..." : "Đặt hàng ngay"}
+              {submitting ? "Đang tạo đơn..." : paymentContext?.profile === "PRODUCT_TEST" ? "Tiếp tục thanh toán" : "Đặt hàng ngay"}
             </button>
           </aside>
         </form>

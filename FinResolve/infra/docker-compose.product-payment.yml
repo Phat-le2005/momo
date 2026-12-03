@@ -1,0 +1,17 @@
+# Apply after docker-compose.yml and docker-compose.dual-provider.yml.
+# Use a separate project and private environment. Provider flags stay opt-in.
+x-product-payment: &product-payment
+  COMMERCE_PRODUCT_PAYMENT_PROFILE: "true"
+  COMMERCE_SOURCE_MODE: SANDBOX
+  COMMERCE_ENABLE_MOCK_PAYMENT_TEST_API: "false"
+  COMMERCE_CHAOS_ENABLED: "false"
+  COMMERCE_VNPAY_ONLY_CHECKOUT: "false"
+  COMMERCE_VNPAY_REFUND_ENABLED: "false"
+
+services:
+  commerce-api:
+    environment:
+      <<: *product-payment
+  commerce-worker:
+    environment:
+      <<: *product-payment

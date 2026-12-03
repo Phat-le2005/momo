@@ -261,7 +261,7 @@ export default function IncidentDetailPage() {
                     {inc?.severity_vi ?? labelSeverity(anom.severity)}
                   </span>
                   <span className="rounded-full border border-[#BFDBFE] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#0B1739]">
-                    {inc?.execution_state_vi ?? inc?.lifecycle_state_vi ?? anom.lifecycle_state}
+                    {inc?.execution_state_vi ?? inc?.lifecycle_state_vi ?? "Chưa rõ trạng thái xử lý"}
                   </span>
                 </div>
                 <h1 className="fr-technical-page-heading mt-2 leading-snug">
@@ -271,6 +271,7 @@ export default function IncidentDetailPage() {
                   Phát hiện lúc {formatViDateTime(anom.first_observed_at)} · Cập nhật gần nhất{" "}
                   {formatViDateTime(anom.last_observed_at)}
                 </p>
+                <p className="mt-1 text-xs text-slate-600">{envName}</p>
                 {inc && inc.affected_entities.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     {inc.affected_entities.map((ent) => (
@@ -348,10 +349,14 @@ export default function IncidentDetailPage() {
               {rec && (
                 <section className="rounded-2xl border border-[#BFDBFE] bg-[#EAF3FF]/60 p-5">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-[#1D4ED8]">
-                    Việc cần thực hiện · {rec.actor_label_vi}
+                    Bước tiếp theo · {rec.actor_label_vi}
                   </p>
                   <p className="mt-1 text-sm font-bold text-[#0B1739]">{rec.action_vi}</p>
                   <p className="mt-1 text-xs text-[#334155]">{rec.reason_vi}</p>
+                  {rec.requires_approval && <p className="mt-2 text-xs font-semibold">Cần phê duyệt trước khi thực hiện.</p>}
+                  {rec.preconditions.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-4 text-xs">
+                    {rec.preconditions.map((condition) => <li key={condition}>{condition}</li>)}
+                  </ul>}
                 </section>
               )}
 
@@ -380,6 +385,14 @@ export default function IncidentDetailPage() {
                   <p className="mt-1 text-xs leading-relaxed text-[#475569]">
                     {inc?.business_impact.summary_vi}
                   </p>
+                  {inc?.business_impact.status === "CONFIRMED" && (
+                    <dl className="mt-3 grid gap-2 text-sm">
+                      <div><dt>Đơn hàng đã ghi nhận</dt><dd>{inc.business_impact.affected_order_count ?? "—"}</dd></div>
+                      <div><dt>Thanh toán đã ghi nhận</dt><dd>{inc.business_impact.affected_payment_count ?? "—"}</dd></div>
+                      <div><dt>Giá trị giao dịch quan sát được</dt><dd>{inc.business_impact.observed_transaction_value_vnd == null
+                        ? "—" : new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(inc.business_impact.observed_transaction_value_vnd)}</dd></div>
+                    </dl>
+                  )}
                 </section>
 
                 <section className="fr-panel fr-panel-pad">

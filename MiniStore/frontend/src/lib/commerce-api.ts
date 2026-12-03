@@ -80,11 +80,20 @@ export interface CustomerIdentityDTO {
   is_test_identity: boolean;
 }
 
+export interface PaymentContextDTO {
+  profile: "PRODUCT_TEST" | "SHARED_TEST" | "INTERNAL";
+  data_source_mode: "SANDBOX" | "MOCK";
+  customer_test_controls: boolean;
+}
+
 export interface PaymentMethodDTO {
   id: string;
   label_vi: string;
   available: boolean;
   is_mock?: boolean;
+  kind?: "INTERNAL" | "CARD" | "HOSTED";
+  test_payment?: boolean;
+  credential_scope?: string | null;
   supports_redirect?: boolean;
   refund_enabled?: boolean;
 }
@@ -96,6 +105,7 @@ export interface StoreBootstrapDTO {
   commerce_session: { id: string; world_epoch: number };
   categories: string[];
   payment_methods: PaymentMethodDTO[];
+  payment_context?: PaymentContextDTO;
 }
 
 export interface CartLineDTO {

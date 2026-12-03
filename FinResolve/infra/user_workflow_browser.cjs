@@ -326,7 +326,7 @@ async function paymentProof(page) {
   for (const item of fixtures) {
     const card = article(item);
     await card.waitFor();
-    assert.equal(await card.getByRole("link", { name: "Thanh toán MOCK" }).count(), 0);
+    assert.equal(await card.getByRole("link", { name: /Thanh toán MOCK|Mở thanh toán thử nghiệm/ }).count(), 0);
     assert.equal(await card.getByRole("button", { name: "Hủy đơn", exact: true }).count(), 0);
   }
   assert.equal((await sourceDetail(customer.token, unknown.order.id)).order.payment.status, "UNKNOWN");
@@ -739,7 +739,7 @@ async function scopeProof(page) {
 }
 
 async function run() {
-  assert.match(process.env.UW01_PROJECT ?? "", /^finresolve-(?:uw01-candidate(?:-final|-workflow)?|ux01-candidate(?:-workflow)?|riec01-(?:legacy|adaptive-workflow))$/);
+  assert.match(process.env.UW01_PROJECT ?? "", /^finresolve-(?:uw01-candidate(?:-final|-workflow)?|ux01-candidate(?:-workflow)?|(?:riec01|prpe01)-(?:legacy|adaptive-workflow))$/);
   assert.ok(process.env.UW01_OPERATOR_TOKEN && process.env.UW01_MERCHANT_PASSWORD);
   browser = await chromium.launch();
   api = await request.newContext();

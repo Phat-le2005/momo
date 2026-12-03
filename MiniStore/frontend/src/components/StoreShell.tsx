@@ -69,15 +69,12 @@ export function StoreShell({
   children,
   cartCount,
   customerName,
-  hostedSandbox = false,
 }: {
   children: ReactNode;
   cartCount?: number;
   customerName?: string;
-  hostedSandbox?: boolean;
 }) {
   const active = activeDestination(usePathname());
-  const paymentMode = VNPAY_SANDBOX_STOREFRONT ? "VNPAY Sandbox" : hostedSandbox ? "Payment Sandbox" : "Mock Sandbox";
   const links = NAV_ITEMS.map(item => (
     <Link key={item.key} href={item.href} aria-current={active === item.key ? "page" : undefined}
       title={item.key === "profile" && customerName ? customerName : undefined}>
@@ -95,7 +92,7 @@ export function StoreShell({
       <div className="fs-header-inner">
         <Link href="/" className="fs-brand">
           <span aria-hidden="true" className="fs-brand-mark">FS</span>
-          <span>FinShop<small>{paymentMode}</small></span>
+          <span>FinShop</span>
         </Link>
         <nav aria-label="Điều hướng chính" className="fs-desktop-nav">{links}</nav>
         {!VNPAY_SANDBOX_STOREFRONT && <Link href="/merchant" className="fs-quiet-link">Kênh Người Bán</Link>}

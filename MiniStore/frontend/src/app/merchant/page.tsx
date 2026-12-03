@@ -24,7 +24,7 @@ import {
 import {
   formatVnd,
   orderStatusLabelVi,
-  paymentStatusLabelVi,
+  paymentProviderLabelVi, paymentStatusLabelVi,
   reconciliationLabelVi,
 } from "@/lib/commerce-utils";
 
@@ -405,7 +405,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
               <p className="text-[11px] text-slate-500">
                 Quản trị viên: <strong>{operatorId || "merchant_owner"}</strong> ·{" "}
                 {overview?.source_mode === "SHARED_SANDBOX"
-                  ? "ZaloPay Shared Sandbox · không tiền thật"
+                  ? "ZaloPay · thử nghiệm dùng chung"
                   : "Dữ liệu thử nghiệm"}
               </p>
             </div>
@@ -794,7 +794,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                           : "border border-slate-300 bg-white text-slate-700"
                       }`}
                     >
-                      {prov === "ALL" ? "Tất cả cổng" : prov}
+                      {prov === "ALL" ? "Tất cả cổng" : paymentProviderLabelVi(prov)}
                     </button>
                   ))}
                 </div>
@@ -832,7 +832,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                       .map((p) => (
                         <tr key={p.id}>
                           <td className="p-3">
-                            <span className="font-bold">{p.provider}</span>
+                            <span className="font-bold">{paymentProviderLabelVi(p.provider)}</span>
                             <p className="text-[10px] text-slate-500">{p.provider_environment}</p>
                           </td>
                           <td className="p-3 font-mono text-[11px]">
@@ -847,7 +847,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                             <p className="font-bold">{formatVnd(p.amount_vnd)}</p>
                             {p.refunded_amount_vnd > 0 && (
                               <p className="text-[10px] text-amber-800">
-                                Hoàn: {formatVnd(p.refunded_amount_vnd)}
+                                Đã hoàn: {formatVnd(p.refunded_amount_vnd)}
                               </p>
                             )}
                           </td>
@@ -861,8 +861,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                             </p>
                             {p.credential_scope === "SHARED_SANDBOX" && (
                               <p className="text-[11px] text-amber-900">
-                                ZaloPay Shared Sandbox · đơn test · không có thẩm quyền tài chính.
-                                Callback và hoàn tiền đã tắt.
+                                ZaloPay thử nghiệm dùng chung. Chỉ đối soát đơn thử nghiệm. Không hỗ trợ hoàn tiền.
                               </p>
                             )}
                             {!!p.verified_sources?.length && (
@@ -933,7 +932,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                                   () => commerceFetch(`/api/v1/merchant/payments/${p.id}/observe`, {
                                     method: "POST", merchantToken,
                                   }),
-                                  "Đã cập nhật kết quả truy vấn Sandbox",
+                                  "Đã đọc kết quả đối soát",
                                 )}
                                 className="rounded-lg border border-blue-300 bg-blue-50 px-2 py-1 text-[10px] font-bold text-blue-800"
                               >

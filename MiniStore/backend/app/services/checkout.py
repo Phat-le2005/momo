@@ -407,36 +407,18 @@ def create_order_from_items(
             status_code=400,
         )
     norm_pm = payment_method.strip().upper()
-    if get_settings().zalopay_shared_demo_enabled and norm_pm != "ZALOPAY_SANDBOX":
-        raise CommerceError(
-            ErrorCode.FORBIDDEN, "Shared demo accepts only ZaloPay", status_code=403
-        )
-    if norm_pm != "VNPAY_SANDBOX" and get_settings().vnpay_only_checkout:
-        label = "LOCAL_MOCK" if norm_pm == "LOCAL_MOCK" else "This payment method"
-        raise CommerceError(
-            ErrorCode.FORBIDDEN, f"{label} is disabled in this profile", status_code=403
-        )
-    from app.models.enums import HOSTED_SANDBOX_PROVIDERS, PaymentProvider
+    from app.models.enums import PaymentProvider
     from app.payments.hosted_protocol import (
         HOSTED_SETTLEMENT_GRACE_SECONDS,
         HOSTED_TTL_SECONDS,
-        configured_binding,
     )
+    from app.payments.registry import require_checkout_method
 
     if norm_pm not in {provider.value for provider in PaymentProvider}:
         raise CommerceError(
             ErrorCode.BAD_REQUEST,
-            ("Phương thức thanh toán không được hỗ trợ."),
+            "Phương thức thanh toán không được hỗ trợ.",
             status_code=400,
-        )
-    if norm_pm == "VNPAY_SANDBOX" and not get_settings().is_vnpay_configured:
-        raise CommerceError(
-            ErrorCode.BAD_REQUEST,
-            (
-                "VNPAY_NOT_CONFIGURED: Cổng VNPAY Sandbox chưa được cấu hình khóa merchant "
-                "nên tạm thời chưa khả dụng."
-            ),
-            status_code=503,
         )
 
     raw_items: list[tuple[str, int, str | None]] = []
@@ -467,12 +449,7 @@ def create_order_from_items(
             payment_method=norm_pm,
         )
 
-    if norm_pm in HOSTED_SANDBOX_PROVIDERS:
-        binding = configured_binding(get_settings(), norm_pm)
-        if not binding or not binding.checkout or binding.merchant_id != customer.merchant_id:
-            raise CommerceError(
-                ErrorCode.BAD_REQUEST, "Hosted Sandbox checkout unavailable", status_code=503
-            )
+    require_checkout_method(norm_pm, customer.merchant_id)
 
     if not raw_items:
         raise CommerceError(
