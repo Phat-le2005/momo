@@ -2,12 +2,16 @@
 
 Ngày 03/12/2026 · nhánh `integration/finresolve-three-hosts`
 
+Hồ sơ EC2 đã được nghiệm thu trên Docker Desktop với dữ liệu giả lập. Để phát hành công khai, cần CI trên GitHub, đủ bốn image ở GHCR và smoke trên EC2 qua Cloudflare.
+
 ## Đồng bộ và phạm vi thay đổi
 
 | Nguồn | Revision đã tích hợp | Chức năng |
 | --- | --- | --- |
 | Phát · FinShop LIVE immersive redesign | `c4c9d65`, `e3d1f61`, merge `f424e4c` | Stage video HTML5 9:16, bố cục LIVE ba cột, chat/spotlight và thao tác mua nhanh. |
+| Phát · `feat/explainability-and-trace-completeness` | `30e910d`, đã có trong `faefd6b` | Giải thích giả thuyết và hành động, tách cách hiển thị theo đối tượng và trạng thái trace. |
 | Tri · `feat/unified-operations-integration-uoi01` | `59f767b`, PR #15 merge `faefd6b` vào main | Merchant Operations, cấp và thu hồi grant, xác thực actor và scope, tiếp nhận work item, Platform Admin, migration `0029_product_workspace`. |
+| Tri · `feat/env-handoff-01` | `efedb90`, merge tích hợp `255ba4f` | Env template, sinh secret, preflight Development, kiểm thử startup và tách callback Stripe/ZaloPay trong UOI pilot. |
 | Production fixes | Checkpoint `b21c922`; merge tích hợp `6924c61` | Compose và Nginx EC2, cookie/CSRF, kiểm tra role, backup/restore, smoke, ghim release và rollback. |
 
 Ba conflict nằm ở Merchant API, FinShop Dockerfile và Commerce API client. Bản tích hợp giữ cookie `__Host-finshop_merchant` của Tri cùng kiểm tra owner, scope và logout revoke. Client bỏ credential header ở profile cookie-only. Dockerfile giữ cả build flag UOI và các URL điều hướng production. Workspace chính giữ nguyên local changes. Ba thay đổi benchmark trong PR #15 đến từ upstream của Tri. Nhánh tích hợp giữ nguyên benchmark, Oracle và locked dataset so với `faefd6b`.
@@ -40,11 +44,34 @@ Bốn cổng trên chỉ publish IPv4 loopback trên EC2. Nginx giữ HTTPS phí
 
 Production bật UOI và bỏ credential ghi chéo. Merchant có thể tiếp nhận work item trong grant còn hiệu lực. Gate nhận quyền của Tri vẫn khóa tự phục hồi tài chính và các thao tác thử thanh toán trong production profile. Development dùng mã nguồn chung để kiểm thử LOCAL_MOCK và D01. Gemini Gateway, CARO, Parallel Agents, Fast Path, Shared Memory, Evidence Grounding, Safety Gate, Human Approval, Executor và Verifier tiếp tục có trong codebase.
 
+Shop trả `404` cho webhook Stripe và callback ZaloPay. Routing callback riêng của Tri vẫn có trong UOI pilot để thử khi được cấp Sandbox. Nginx giữ route IPN VNPAY và cấu hình production mặc định tắt provider.
+
 ## Nghiệm thu
 
 | Phạm vi | Bằng chứng |
 | --- | --- |
-| FinResolve Backend | Full suite qua **724 test** trên 88 tệp, chia 6 shard dùng database PostgreSQL 16 riêng. Mỗi shard chạy Alembic lên `0029_product_workspace`. Mạng test cô lập. |
+| FinResolve Backend | **724 test** qua full suite trên 88 tệp, chia 6 shard PostgreSQL 16 cô lập. Sau khi nhập `efedb90`, chạy lại **3/3 test** thuộc hai tệp thêm/sửa, gồm **một test mới**. Alembic `0029_product_workspace`, `alembic check` không phát hiện drift. |
+| FinShop Backend | **95/95 test** qua với PostgreSQL 16 riêng. Alembic head `9b905da51e14`, `alembic check` không phát hiện drift. Hai backend qua Ruff, kiểm tra format và Mypy. |
+| FinResolve Web | Lint, typecheck, build Next.js và **56/56 test unit** qua. |
+| FinShop Web | Lint, typecheck, **16/16 test unit** qua, gồm các helper LIVE mới. |
+| Build và runtime Development | Build bốn image. Preflight env mới của nhóm qua trên PowerShell. Stack với hai database riêng đạt **10/10 healthy** sau khi dùng probe Supervisor nhẹ. |
+| Build và runtime Production | Build thực tế bốn image `linux/amd64`. Stack QA theo overlay EC2 đạt **10/10 healthy**. Lượt recreate các ứng dụng với database đã có mất **89,23 giây** đến readiness. |
+| HTTPS và phân quyền | Nginx `-t` qua. Thử HTTPS nội bộ với tên miền và CA của QA. Apex `308`, video Range `206`, Merchant/Platform độc lập, cookie host-only, CSRF, UOI workspace `ACTIVE`, Stripe/ZaloPay callback `404`, LOCAL_MOCK checkout `403` và không có đơn phát sinh. |
+| Trình duyệt Chromium | LIVE desktop 1440×900 không cuộn toàn trang, video phát ở 720×1280, chat và panel sản phẩm hiển thị, mở hộp mua nhanh. LIVE mobile 390 px không tràn ngang. Merchant đăng nhập qua UI, mở Vận hành FinResolve và giữ cookie tách khỏi Shop. |
+| Checkout và D01 Development | Checkout LOCAL_MOCK và callback giả lập có ký đã tạo case D01. Hai Supervisor dùng PostgreSQL chung. Quan sát một recovery command `VERIFIED` và đơn `CONFIRMED`. Bài acceptance Rules chạy **5 kịch bản**. |
+| Benchmark offline V2 | Cả `faefd6b` và `6924c61` qua **36 test và 20 subtest**. |
+| Benchmark offline V3 | Trong hai Git clone đầy đủ, `faefd6b` đạt **99 pass, 7 fail, 2 skip** và `255ba4f` đạt **100 pass, 6 fail, 2 skip**. Sáu lỗi có cùng test ID, gồm thiếu dữ liệu/evidence dùng bởi benchmark, CLI smoke và mẫu số. Combined catalog chỉ mở được **128/728 bản ghi** trong checkout kiểm thử. |
+| Tải nhẹ qua HTTPS QA | 30 request catalog với 8 luồng và 0 lỗi, p50 **515,2 ms**, p95 **607,9 ms**, **15,4 request/giây**. Chạy trên Docker Desktop x86_64, cùng máy đang chạy test. |
+| Backup và restore | Sao lưu hai PostgreSQL và volume biên lai. Backup cùng lượt khởi động lại mất **82 giây**. Restore vào project riêng mất **41 giây**, qua SHA256 và schema. Đối chiếu 1 workspace, 14 sản phẩm, 0 đơn trong production QA và SHA256 của biên lai thử. |
+| Rollback | `35ef11f` với schema cũ bị từ chối, release hiện hành khởi động lại và qua smoke. Chuyển qua một tag QA của cùng bốn image tương thích rồi quay về, cả hai chiều qua smoke 10/10. |
+
+Healthcheck Development cũ nhập toàn bộ Supervisor service, có lúc vượt timeout 5 giây và dùng trạng thái tổng hợp của hai worker. Compose base dùng lại probe SQL của Production để xác minh heartbeat của từng replica. Hai profile dùng chung một kiểm tra.
+
+Phép đo `speedup > 1,5×` của B1 dao động theo lượt chạy. Lượt archive đầu ghi lỗi ở nhánh tích hợp. Lượt Git clone đầy đủ ghi lỗi ở baseline. Khi chạy luân phiên với cùng CPU affinity, cả hai revision đều qua 3/3 lần. Vì vậy kết quả này chưa dùng để xác nhận hiệu năng B1 trên EC2. Không có thay đổi scheduler, Oracle, dataset hoặc ngưỡng giữa hai nhánh. Các lượt benchmark đều tắt mạng.
+
+## Kiểm tra secret và giới hạn phát hành
+
+Gitleaks trên các tệp thay đổi so với `faefd6b` không còn finding sau khi tách hai trường giá trị trống trong template. Lịch sử baseline có **202 cảnh báo** trong 470 commit, gồm 201 kết quả `generic-api-key` và một header curl trong phiên bản cũ của `FinResolve/README.md`. Snapshot được rà soát chứa dữ liệu benchmark, fixture, hằng hash và placeholder. Header curl là ví dụ demo localhost. Credential QA, file PEM và bản sao dữ liệu nằm ngoài Git.
 
 ## Ngân sách EC2 đề xuất
 
@@ -56,7 +83,7 @@ Production bật UOI và bỏ credential ghi chéo. Merchant có thể tiếp nh
 | Commerce API, Worker và Web | 1.400 MiB | 0,90 vCPU |
 | OS, Docker, Nginx và dự phòng | Khoảng 2,6 GiB | 0,40 vCPU |
 
-Đây là phân bổ cho 4 vCPU và 7,6 GiB, chưa đặt hard memory limit. Pool và giới hạn PostgreSQL giữ khoảng đệm cho migration, kiểm tra và worker. Build Linux amd64 ở CI và dùng SHA qua GHCR để dành tài nguyên EC2 cho runtime.
+Đây là phân bổ cho 4 vCPU và 7,6 GiB, chưa đặt hard memory limit. Pool và giới hạn PostgreSQL giữ khoảng đệm cho migration, kiểm tra và worker. Snapshot sau lượt thử catalog ghi nhận **709 MiB RAM** và khoảng **0,31 vCPU** cộng từ 10 container trên Docker Desktop. Số này chưa bao gồm Nginx, hệ điều hành và đỉnh tải EC2.
 
 ## Bàn giao
 

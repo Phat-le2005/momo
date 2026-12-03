@@ -4,7 +4,7 @@ Môi trường đích là Ubuntu 24.04 amd64, EC2 tại `ap-southeast-2`, Nginx 
 
 ## 1. Phát hành image
 
-Sau khi nhóm duyệt thay đổi và đưa commit vào `main`, chạy workflow **Production images** với **Publish the tested commit to GHCR**. Workflow gọi lại CI của hai ứng dụng, quét commit, build bốn image amd64, chạy readiness smoke với secret dùng một lần rồi publish theo SHA. Kiểm tra cả bốn image đều hiện ở GHCR trước khi chọn release. Khi registry private, dùng token chỉ đọc package qua stdin của `sudo docker login ghcr.io --username GITHUB_USER --password-stdin` để credential thuộc tài khoản chạy deploy. GitHub Actions không cần SSH vào EC2.
+Pull Request vào `main` chạy CI và build bốn image amd64 để kiểm tra readiness với secret dùng một lần. Sau khi nhóm review và merge, chạy thủ công workflow **Production images** trên `main` với tùy chọn **Publish the tested commit to GHCR**. Lượt phát hành chạy lại CI và kiểm tra image trước khi publish theo SHA. Kiểm tra đủ bốn image ở GHCR trước khi chọn release. Khi registry private, dùng token chỉ đọc package qua stdin của `sudo docker login ghcr.io --username GITHUB_USER --password-stdin`. GitHub Actions không cần SSH vào EC2.
 
 ## 2. Chuẩn bị host và credential
 
@@ -38,6 +38,7 @@ Các lệnh dưới đây giả định site `/etc/nginx/sites-enabled/finresolv
 sudo readlink -f /etc/nginx/sites-enabled/finresolve
 sudo certbot certificates
 sudo nginx -V 2>&1 | tr ' ' '\n' | grep http_realip_module
+sudo nginx -V 2>&1 | tr ' ' '\n' | grep http_auth_request_module
 sudo openssl x509 -in /etc/letsencrypt/live/finresolve.online/fullchain.pem \
   -noout -ext subjectAltName
 sudo install -d -m 755 /var/www/letsencrypt/.well-known/acme-challenge
@@ -84,20 +85,27 @@ Chạy khối cài đặt với `set -e`. Nếu để Nginx cấu hình/Certbot 
 | --- | --- | --- |
 | `finresolve.online` | Redirect 308 sang `https://shop.finresolve.online/` | Redirect tại Nginx |
 | `admin.finresolve.online` | `/experience`, `/demo`, `/policies` và `/platform` trên 3000 | `/api/v1` tại 8000, khóa route nội bộ. Platform dùng xác thực riêng |
-| `shop.finresolve.online` | Storefront tại 3100 | `/api/v1/store/` và các callback sandbox riêng tại 8100 |
+| `shop.finresolve.online` | Storefront tại 3100 | `/api/v1/store/` và route IPN VNPAY tại 8100, provider tắt theo mặc định |
 | `merchant.finresolve.online` | `/merchant` tại 3100 với Merchant Operations | Allowlist Merchant và `GET /api/v1/store/live` trên 8100. Cookie `__Host-finshop_merchant` |
 
-Nginx đến Docker qua loopback với 3000, 3100, 8000 và 8100. Bridge gateway được Uvicorn tin phải đúng với danh sách IPAM trong Compose. Nếu đổi port hoặc CIDR để tránh xung đột host, cập nhật phần tương ứng và kiểm tra lại proxy. PostgreSQL, Supervisor, monitor và Commerce worker chạy nội bộ. Giữ 22 giới hạn IP quản trị. Kiểm tra từ ngoài host chỉ 80/443 truy cập công khai. Callback Stripe, ZaloPay và VNPAY nằm ở host Shop và giữ raw payload/query. Chỉ bật với credential Sandbox và URL đã đăng ký đúng nhà cung cấp. Hồ sơ mặc định tắt các connector thanh toán bên ngoài.
+Nginx đến Docker qua loopback với 3000, 3100, 8000 và 8100. Bridge gateway được Uvicorn tin phải đúng với danh sách IPAM trong Compose. Nếu đổi port hoặc CIDR để tránh xung đột host, cập nhật phần tương ứng và kiểm tra lại proxy. PostgreSQL, Supervisor, monitor và Commerce worker chạy nội bộ. Giữ 22 giới hạn IP quản trị. Kiểm tra từ ngoài host chỉ 80/443 truy cập công khai. Hồ sơ mặc định tắt các provider thanh toán bên ngoài. Nginx trả 404 cho webhook Stripe và callback ZaloPay trên Shop. Hai callback này dùng gateway cô lập của UOI pilot khi có phê duyệt và thông tin Sandbox đúng. [Cấu hình callback UOI](FinResolve/infra/TEAM_SETUP.md#uoi--ba-giao-diện-https)
 
 ## 4. Deploy và smoke
 
+Lấy SHA 40 ký tự từ lần phát hành đã đưa đủ bốn image lên GHCR. Thay giá trị `RELEASE_SHA_DA_PUBLISH` bằng SHA đó.
+
 ```bash
-cd /opt/momo
-git pull --ff-only origin main
-release=$(git rev-parse HEAD)
-sudo bash FinResolve/infra/production/check-environment.sh "$release"
-sudo bash FinResolve/infra/production/deploy.sh "$release"
-sudo bash FinResolve/infra/production/smoke.sh "$release"
+(
+  set -e
+  cd /opt/momo
+  release=RELEASE_SHA_DA_PUBLISH
+  git fetch origin main
+  git merge-base --is-ancestor "$release" FETCH_HEAD
+  git switch --detach "$release"
+  sudo bash FinResolve/infra/production/check-environment.sh "$release"
+  sudo bash FinResolve/infra/production/deploy.sh "$release"
+  sudo bash FinResolve/infra/production/smoke.sh "$release"
+)
 ```
 
 Lệnh deploy lấy image trước khi dừng ứng dụng. Với một release đã ghi trạng thái, script tạm dừng các tiến trình ứng dụng, sao lưu hai DB và biên lai, khởi động image mới và kiểm tra 10 container cùng các route qua Nginx. Dự kiến có gián đoạn trong thời gian backup, migrate và startup. Smoke dùng SNI trên loopback. Từ ngoài EC2, kiểm tra ba portal và redirect domain gốc qua Cloudflare. Xác nhận video LIVE, đăng nhập Merchant, đọc kết nối workspace, Platform Admin và luồng Demo trong FinResolve. Checkout thanh toán cần provider Sandbox đã được duyệt.
