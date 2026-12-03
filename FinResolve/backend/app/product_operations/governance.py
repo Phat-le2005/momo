@@ -4,10 +4,11 @@ import json
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import Executable
 from sqlalchemy.sql.selectable import GenerativeSelect
 
 from app.connectors.commerce import CommerceConnectorError
@@ -42,7 +43,8 @@ def benchmark() -> dict[str, Any]:
 
 
 def rows(db: Session, query: GenerativeSelect) -> list[dict[str, Any]]:
-    return [dict(row) for row in db.execute(query.limit(50)).mappings()]
+    statement = cast(Executable, query.limit(50))
+    return [dict(row) for row in db.execute(statement).mappings()]
 
 
 def operations(db: Session, view: str, days: int, workspace: str | None) -> dict[str, Any]:
