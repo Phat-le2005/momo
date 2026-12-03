@@ -67,6 +67,8 @@ Shop trả `404` cho webhook Stripe và callback ZaloPay. Routing callback riên
 
 Healthcheck Development cũ nhập toàn bộ Supervisor service, có lúc vượt timeout 5 giây và dùng trạng thái tổng hợp của hai worker. Compose base dùng lại probe SQL của Production để xác minh heartbeat của từng replica. Hai profile dùng chung một kiểm tra.
 
+Lượt CI đầu trên Compose 5.1.3 dừng ở preflight vì khai báo `!reset` trong YAML anchor để lại port của `commerce-db`. Overlay khai báo `ports: !override []` trực tiếp cho từng database. Preflight kiểm tra cả hai database ở mỗi bản release.
+
 Phép đo `speedup > 1,5×` của B1 dao động theo lượt chạy. Lượt archive đầu ghi lỗi ở nhánh tích hợp. Lượt Git clone đầy đủ ghi lỗi ở baseline. Khi chạy luân phiên với cùng CPU affinity, cả hai revision đều qua 3/3 lần. Vì vậy kết quả này chưa dùng để xác nhận hiệu năng B1 trên EC2. Không có thay đổi scheduler, Oracle, dataset hoặc ngưỡng giữa hai nhánh. Các lượt benchmark đều tắt mạng.
 
 ## Kiểm tra secret và giới hạn phát hành

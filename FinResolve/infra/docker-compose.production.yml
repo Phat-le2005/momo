@@ -18,7 +18,6 @@ x-app: &app
 x-postgres: &postgres
   <<: *runtime
   image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
-  ports: !reset []
   shm_size: 128m
   healthcheck:
     test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
@@ -81,6 +80,7 @@ x-provider-env: &provider-env
 services:
   db:
     <<: *postgres
+    ports: !override []
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set the FinResolve database password}
     command: [postgres, -c, max_connections=60, -c, shared_buffers=128MB]
@@ -142,6 +142,7 @@ services:
       FINRESOLVE_POLICY_API_ORIGIN: http://api:8000
   commerce-db:
     <<: *postgres
+    ports: !override []
     environment:
       POSTGRES_PASSWORD: ${COMMERCE_POSTGRES_PASSWORD:?set the FinShop database password}
     command: [postgres, -c, max_connections=40, -c, shared_buffers=128MB]
