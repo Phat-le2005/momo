@@ -7,7 +7,7 @@ map $request_uri $unsafe_path {
 map "$request_method:$uri" $merchant_api {
     default 0;
     "~^POST:/api/v1/merchant/auth/(login|logout)$" 1;
-    "~^GET:/api/v1/merchant/(auth/me|overview|products|orders|payments|refunds|vouchers|complaints)$" 1;
+    "~^GET:/api/v1/merchant/(auth/me|overview|products|orders|payments|refunds|vouchers|complaints|events)$" 1;
     "~^GET:/api/v1/store/live$" 1;
     "~^GET:/api/v1/merchant/operations/(summary|connection|work|incident(/[A-Za-z0-9_-]+)?)$" 1;
     "~^GET:/api/v1/merchant/orders/[A-Za-z0-9_-]+/(operations|reconciliation/history)$" 1;
@@ -68,7 +68,7 @@ server {
     location = /_platform_access {
         internal;
         proxy_pass_request_body off;
-        proxy_pass http://api:8000/api/v1/platform/access;
+        proxy_pass $control/api/v1/platform/access;
     }
     location = /platform {
         if ($request_method !~ "^(GET|HEAD)$") { return 405; }
@@ -90,6 +90,7 @@ server {
     listen 8080;
     server_name ${UOI_CALLBACK_HOST};
     include /etc/nginx/uoi-proxy-headers.conf;
+    if ($unsafe_path) { return 404; }
     location ~ ^/api/v1/payments/(stripe/webhook|zalopay/callback)$ {
         if ($request_method != POST) { return 405; }
         set $callback http://uoi-gateway:8200;

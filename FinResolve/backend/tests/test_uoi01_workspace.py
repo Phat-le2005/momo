@@ -11,13 +11,21 @@ from sqlalchemy import func, select
 from app.core.config import get_settings
 from app.db.session import get_sessionmaker
 from app.models import (
+    AnomalyObservation,
+    CaseEvent,
     CommerceSourceBinding,
     DemoSession,
     MerchantWorkspace,
     MerchantWorkspaceAudit,
     SupervisorJob,
+    SupervisorState,
 )
-from app.monitoring.service import StaleLeaseError, _assert_binding_lease_in_txn
+from app.monitoring.detectors import DetectedAnomaly
+from app.monitoring.service import (
+    StaleLeaseError,
+    _assert_binding_lease_in_txn,
+    _create_commerce_case_and_job,
+)
 from app.monitoring.worker import run_monitor_tick
 from app.product_operations.wire import Delegation, sign
 from app.product_operations.workspace import provision, update_lifecycle
@@ -188,3 +196,127 @@ def test_managed_workspace_is_not_processed_by_a_write_capable_profile(monkeypat
         assert process_next_supervisor_job(session_id=sid) is None
         row = db.get(SupervisorJob, "job-managed-workspace")
         assert row.status == "QUEUED" and row.claim_token is None and row.attempt_count == 0
+
+
+def test_renewal_updates_revision_and_checks_both_worlds_and_expiry(client, monkeypatch):
+    secret = _configured(monkeypatch)
+    workspace_id, binding_id = _provision()
+    with get_sessionmaker().begin() as db:
+        session_id = db.get(CommerceSourceBinding, binding_id).session_id
+        earlier = db.get(DemoSession, session_id).expires_at
+        renewed = update_lifecycle(db, workspace_id, 1, renew_days=10)
+        assert renewed.revision == 2
+        assert db.get(DemoSession, session_id).expires_at > earlier
+
+    def connection(**overrides):
+        claims = _delegation(**overrides)
+        return _post(client, claims, sign(secret, claims))
+
+    assert connection(revision=1).status_code == 409
+    assert connection(revision=2, commerce_epoch=2).status_code == 409
+    assert connection(revision=2).status_code == 200
+    with get_sessionmaker().begin() as db:
+        db.get(SupervisorState, session_id).world_epoch = 2
+    assert connection(revision=2).status_code == 409
+    with get_sessionmaker().begin() as db:
+        with pytest.raises(ValueError, match="stale or disabled"):
+            update_lifecycle(db, workspace_id, 2, renew_days=10)
+        db.get(SupervisorState, session_id).world_epoch = 1
+        db.get(DemoSession, session_id).expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    assert connection(revision=2).status_code == 409
+    with get_sessionmaker().begin() as db:
+        with pytest.raises(ValueError, match="expired partitions"):
+            update_lifecycle(db, workspace_id, 2, renew_days=10)
+        ws = update_lifecycle(db, workspace_id, 2, renew_days=None)
+        assert ws.revision == 3
+    assert connection().status_code == 404
+
+
+def test_merchant_quota_and_dossier_scope_on_source_loss(client, monkeypatch):
+    secret = _configured(monkeypatch)
+    with get_sessionmaker().begin() as db:
+        a = provision(db, "merchant-a", "scope-a", 3, 5, 1)
+        b = provision(db, "merchant-b", "scope-b", 3, 5, 1)
+        refs = {}
+        for merchant, workspace in [("a", a), ("b", b)]:
+            binding = db.get(CommerceSourceBinding, workspace.binding_id)
+            observation = AnomalyObservation(
+                id=f"obs-{merchant}",
+                source_binding_id=binding.id,
+                session_id=binding.session_id,
+                world_epoch=binding.world_epoch,
+                merchant_id=binding.merchant_id,
+                detector_code="D01",
+                anomaly_type="PAYMENT_SUCCESS_ORDER_UNSYNCED",
+                fingerprint=f"closure-{merchant}",
+                severity="HIGH",
+                lifecycle_state="OBSERVED",
+                rationale="Synthetic fixture",
+                affected_order_id=f"order-{merchant}",
+            )
+            db.add(observation)
+            db.flush()
+            candidate = DetectedAnomaly(
+                detector_code="D01",
+                anomaly_type=observation.anomaly_type,
+                fingerprint=observation.fingerprint,
+                severity="HIGH",
+                affected_order_id=observation.affected_order_id,
+                affected_payment_id=None,
+                affected_entities={},
+                evidence_refs=[],
+                rationale="Synthetic fixture",
+                case_type="PAYMENT_DISPUTE",
+                recommended_action_hint="REVIEW",
+            )
+            case_id, _ = _create_commerce_case_and_job(
+                db, binding=binding, obs=observation, candidate=candidate
+            )
+            assert case_id
+            assert _create_commerce_case_and_job(
+                db, binding=binding, obs=observation, candidate=candidate
+            ) == (None, None)
+            observation.linked_case_id = case_id
+            binding.connectivity_status = "CONNECTED"
+            binding.last_successful_scan_at = datetime.now(UTC)
+            observation.verification_verdict = "VERIFIED_RECOVERY"
+            db.add(
+                CaseEvent(
+                    id=f"step-{merchant}",
+                    case_id=case_id,
+                    session_id=binding.session_id,
+                    type="TOOL_READ_COMPLETED",
+                    payload_json={"private": "synthetic-sensitive-fixture"},
+                )
+            )
+            refs[merchant] = case_id
+
+    def read_scope(merchant, **fields):
+        claim = _delegation(
+            merchant=f"merchant-{merchant}", commerce_session=f"scope-{merchant}", **fields
+        )
+        return _post(client, claim, sign(secret, claim))
+
+    assert read_scope("a").json()["data"]["case_count"] == 1
+    assert read_scope("b").json()["data"]["case_count"] == 1
+    result = read_scope("a", operation="incident", target="obs-a")
+    assert result.status_code == 200
+    assert result.json()["data"]["case"]["id"] == refs["a"]
+    assert result.json()["data"]["investigation_steps"][0]["kind"] == "TOOL_READ_COMPLETED"
+    assert result.json()["data"]["verification"] == "VERIFIED_RECOVERY"
+    assert "synthetic-sensitive-fixture" not in result.text and refs["b"] not in result.text
+    assert read_scope("b", operation="incident", target="obs-a").status_code == 404
+
+    with get_sessionmaker().begin() as db:
+        binding = db.scalar(
+            select(CommerceSourceBinding).where(CommerceSourceBinding.merchant_id == "merchant-a")
+        )
+        binding.connectivity_status = "DISCONNECTED"
+    stale = read_scope("a", operation="incident", target="obs-a").json()
+    assert stale["source_status"] == "UNAVAILABLE"
+    assert stale["data"]["verification"] is None
+    assert stale["data"]["last_verification"] == "VERIFIED_RECOVERY"
+    assert (
+        read_scope("b", operation="incident", target="obs-b").json()["data"]["verification"]
+        == "VERIFIED_RECOVERY"
+    )

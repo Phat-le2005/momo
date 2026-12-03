@@ -1,5 +1,7 @@
 # UOI-01 — Candidate review
 
+Đợt rà soát tiếp theo sử dụng [phạm vi closure](CLOSURE.md) và [ma trận closure](CLOSURE_ACCEPTANCE.json). Các kết quả bên dưới thuộc đợt nghiệm thu trước đó.
+
 **UOI01_PARTIAL**. Workspace L2, Merchant Portal và Platform Admin đã hoạt động trên Compose HTTPS cô lập. Hàm cấp binding được sửa để phép cấp workspace và audit giữ nguyên khóa đến commit. PostgreSQL kiểm chứng hai yêu cầu cấp đồng thời và rollback không để lại binding mồ côi.
 
 - PRPE #14 đã merge tại `35ef11fe` với cây trùng checkout CI. Lượt CI đầu có một lỗi đếm lượt đọc VARA. Job đẩy nhánh cùng mã backend đạt, 8 lần chạy riêng đều đạt, và CI của PR đạt đủ 8 job sau một lượt chạy lại. Nguyên nhân không ổn định chưa xác định.

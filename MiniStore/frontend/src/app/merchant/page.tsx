@@ -51,7 +51,7 @@ const SIDEBAR_TABS: Array<{ key: TabKey; label: string }> = [
   { key: "refunds", label: "Hoàn tiền & Khiếu nại" },
   { key: "vouchers", label: "Voucher" },
   { key: "live", label: "Phiên LIVE" },
-  { key: "events", label: "Nhật ký & Outbox" },
+  { key: "events", label: PRODUCT_MERCHANT_PORTAL ? "Nhật ký nghiệp vụ" : "Nhật ký & Outbox" },
   { key: "operations", label: "Vận hành FinResolve" },
 ];
 const MERCHANT_GROUPS: { label: string; tabs: TabKey[] }[] = [
@@ -60,7 +60,7 @@ const MERCHANT_GROUPS: { label: string; tabs: TabKey[] }[] = [
   { label: "LIVE và ưu đãi", tabs: ["live", "vouchers"] },
   { label: "Tài chính và hỗ trợ", tabs: ["payments", "refunds"] },
   ...(PRODUCT_MERCHANT_PORTAL
-    ? [{ label: "Vận hành", tabs: ["operations" as const] }]
+    ? [{ label: "Vận hành", tabs: ["operations" as const, "events" as const] }]
     : [{ label: "Hệ thống", tabs: ["events" as const] }]),
 ];
 
@@ -1224,7 +1224,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
           {showPanel && tab === "events" && (
             <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
               <h2 className="text-sm font-extrabold">
-                Nhật ký sự kiện nghiệp vụ & Outbox ({events.length})
+                {PRODUCT_MERCHANT_PORTAL ? "Nhật ký nghiệp vụ" : "Nhật ký sự kiện nghiệp vụ & Outbox"} ({events.length})
               </h2>
               <div className="space-y-2">
                 {events.map((ev) => (

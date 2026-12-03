@@ -69,6 +69,13 @@ export default function PlatformOperations() {
       <section className="rounded-xl border border-slate-200 bg-white p-4 md:col-span-2">
         <h2 className="font-semibold">Cổng mô hình trong một giờ qua</h2>
         <p className="mt-2 text-sm">Lượt gọi đã ghi nhận · {Object.values(status.gateway_attempts_by_status_last_hour).reduce((a, b) => a + b, 0)}</p>
+        {Object.entries(status.gateway_attempts_by_status_last_hour).length > 0 && (
+          <dl className="my-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2 text-sm">
+            {Object.entries(status.gateway_attempts_by_status_last_hour).map(([kind, count]) => (
+              <div key={kind} className="contents"><dt>Trạng thái {kind}</dt><dd>{count}</dd></div>
+            ))}
+          </dl>
+        )}
         <p className="text-sm text-slate-600">Chưa có số liệu chi phí kiểm chứng cho thời gian này.</p>
       </section>
     </div>}

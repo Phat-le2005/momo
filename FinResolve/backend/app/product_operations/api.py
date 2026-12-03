@@ -15,6 +15,7 @@ from app.models import (
     ActionProposal,
     AnomalyObservation,
     Case,
+    CaseEvent,
     CommerceSourceBinding,
     DemoSession,
     Evidence,
@@ -30,6 +31,18 @@ from app.product_operations.wire import Delegation, sign, valid
 router = APIRouter(prefix="/internal/merchant-operations", tags=["merchant-delegation"])
 Db = Annotated[Session, Depends(get_db)]
 PAGE_SIZE = 20
+INVESTIGATION_STEPS = (
+    "INVESTIGATION_STARTED",
+    "TOOL_READ_COMPLETED",
+    "TOOL_READ_BATCH_COMPLETED",
+    "AI_PLAN_GENERATED",
+    "ADAPTIVE_TOOL_RESULT",
+    "ADAPTIVE_INVESTIGATION_FINISHED",
+    "AUTONOMOUS_RECOVERY_PLANNED",
+    "COMMERCE_RECOVERY_POLICY_DENIED",
+    "INVESTIGATION_COMPLETED",
+    "INVESTIGATION_INTERRUPTED",
+)
 
 
 def source_state(binding: CommerceSourceBinding) -> str:
@@ -88,7 +101,11 @@ def _confirm_actor(body: Delegation, secret: str) -> None:
 
 
 def _incident(
-    db: Session, binding: CommerceSourceBinding, identifier: str | None, order: str | None
+    db: Session,
+    binding: CommerceSourceBinding,
+    identifier: str | None,
+    order: str | None,
+    current: bool,
 ) -> Any:
     predicates = [
         AnomalyObservation.source_binding_id == binding.id,
@@ -103,10 +120,10 @@ def _incident(
             .order_by(AnomalyObservation.last_observed_at.desc(), AnomalyObservation.id)
             .limit(PAGE_SIZE)
         ).all()
-        return [_incident_summary(row) for row in rows]
+        return [_incident_summary(row, current) for row in rows]
     if not identifier:
         return [
-            _incident_summary(row)
+            _incident_summary(row, current)
             for row in db.scalars(
                 scoped.order_by(
                     AnomalyObservation.last_observed_at.desc(), AnomalyObservation.id
@@ -123,11 +140,24 @@ def _incident(
             Case.source_binding_id == binding.id,
         )
     )
-    result = _incident_summary(row)
+    result = _incident_summary(row, current)
     result["case"] = None
     result["trace_completeness"] = "PARTIAL"
     if case is not None:
         result["case"] = {"id": case.id, "state": case.state}
+        events = db.execute(
+            select(CaseEvent.type, CaseEvent.created_at)
+            .where(
+                CaseEvent.case_id == case.id,
+                CaseEvent.session_id == binding.session_id,
+                CaseEvent.type.in_(INVESTIGATION_STEPS),
+            )
+            .order_by(CaseEvent.created_at.desc(), CaseEvent.id.desc())
+            .limit(PAGE_SIZE)
+        ).all()
+        result["investigation_steps"] = [
+            {"kind": kind, "occurred_at": at} for kind, at in reversed(events)
+        ]
         props = db.scalars(
             select(ActionProposal)
             .where(
@@ -166,7 +196,7 @@ def _incident(
     return result
 
 
-def _incident_summary(row: AnomalyObservation) -> dict[str, Any]:
+def _incident_summary(row: AnomalyObservation, current: bool) -> dict[str, Any]:
     return {
         "id": row.id,
         "kind": row.anomaly_type,
@@ -174,7 +204,8 @@ def _incident_summary(row: AnomalyObservation) -> dict[str, Any]:
         "order": row.affected_order_id,
         "first_seen": row.first_observed_at,
         "observed_at": row.last_observed_at,
-        "verification": row.verification_verdict,
+        "verification": row.verification_verdict if current else None,
+        "last_verification": row.verification_verdict,
     }
 
 
@@ -261,7 +292,9 @@ def merchant_projection(
         result = {
             "status": workspace.status,
             "lease_expires_at": partition.expires_at,
-            "case_count": partition.case_count,
+            "case_count": db.scalar(
+                select(func.count()).select_from(Case).where(Case.session_id == partition.id)
+            ),
             "case_limit": partition.max_cases,
             "connector": binding.connector_id,
             "can_acknowledge": state == "CURRENT",
@@ -294,14 +327,17 @@ def merchant_projection(
             "has_more": page["has_more"],
             "items": [
                 {k: item[k] for k in safe}
-                | {"can_acknowledge": state == "CURRENT" and item["state"] == "OPEN"}
+                | {
+                    "can_acknowledge": state == "CURRENT" and item["state"] == "OPEN",
+                    "business_outcome": item["business_outcome"] if state == "CURRENT" else None,
+                }
                 for item in page["items"]
             ],
         }
     elif body.operation == "order":
         if not body.target:
             raise HTTPException(422, "ORDER_REQUIRED")
-        result = _incident(db, binding, None, body.target)
+        result = _incident(db, binding, None, body.target, state == "CURRENT")
     else:
-        result = _incident(db, binding, body.target or None, None)
+        result = _incident(db, binding, body.target or None, None, state == "CURRENT")
     return {**envelope, "data": result}

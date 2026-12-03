@@ -8,7 +8,13 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models import CommerceSourceBinding, DemoSession, MerchantWorkspace, MerchantWorkspaceAudit
+from app.models import (
+    CommerceSourceBinding,
+    DemoSession,
+    MerchantWorkspace,
+    MerchantWorkspaceAudit,
+    SupervisorState,
+)
 from app.monitoring.service import ensure_commerce_binding
 
 
@@ -117,7 +123,15 @@ def update_lifecycle(
     if partition is None or not partition.managed_workspace:
         raise ValueError("Managed workspace partition is missing")
     if renew_days is not None:
-        if not 1 <= renew_days <= 90 or not binding.is_enabled or binding.world_reset_required:
+        state = db.get(SupervisorState, partition.id)
+        if (
+            not get_settings().merchant_operations_read_only
+            or not 1 <= renew_days <= 90
+            or not binding.is_enabled
+            or binding.world_reset_required
+            or state is None
+            or state.world_epoch != binding.world_epoch
+        ):
             raise ValueError("Cannot renew a stale or disabled binding")
         if not partition.is_active:
             raise ValueError("Renew while active; expired partitions require scope reconciliation")

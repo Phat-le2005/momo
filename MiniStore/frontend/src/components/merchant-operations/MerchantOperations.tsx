@@ -7,6 +7,8 @@ type Item = { id: string; kind: string; state: string; version: number; anomaly_
 type Incident = {
   id: string; kind: string; state: string; order: string | null; observed_at: string; verification: string | null;
   case?: { id: string; state: string } | null;
+  last_verification?: string | null;
+  investigation_steps?: { kind: string; occurred_at: string }[];
   evidence?: { id: string; kind: string; observed_at: string }[];
   proposals?: { id: string; state: string; created_at: string }[];
   recovery?: { id: string; state: string; observed_at: string }[];
@@ -18,13 +20,18 @@ type Snapshot = { data: Data; scope_revision: number; source_status: string; obs
 const root = "/api/v1/merchant";
 const style = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold focus-visible:outline-2";
 const labels: Record<string, string> = {
-  OPEN: "Mới", ACKNOWLEDGED: "Đã tiếp nhận", DONE: "Đã xử lý",
+  NEW: "Mới tiếp nhận", OPEN: "Mới", ACKNOWLEDGED: "Đã tiếp nhận", DONE: "Đã xử lý",
   PROPOSED: "Đang chờ phê duyệt", UNKNOWN_OUTCOME: "Chưa xác định kết quả",
   WAITING_EVIDENCE: "Chờ bổ sung bằng chứng", WAITING_APPROVAL: "Chờ phê duyệt",
+  STILL_INCONSISTENT: "Vẫn còn sai lệch",
+  INSUFFICIENT_EVIDENCE: "Chưa đủ bằng chứng",
+  SOURCE_UNAVAILABLE: "Nguồn chưa khả dụng",
   VERIFIED: "Đã kiểm chứng", VERIFIED_RECOVERY: "Đã kiểm chứng phục hồi",
   RECOVERED: "Đã phục hồi", OBSERVED: "Đã ghi nhận", ESCALATED: "Cần xem xét",
   PAYMENT_SUCCESS_ORDER_UNSYNCED: "Thanh toán đã ghi nhận, đơn chưa đồng bộ",
+  PAYMENT_SYNC_MISMATCH: "Thanh toán đã ghi nhận, đơn chưa đồng bộ",
   ORDER_STALLED: "Đơn hàng chậm xử lý",
+  MISSING_EVENT_DELIVERY: "Sự kiện chưa được chuyển",
   FINANCIAL_EVIDENCE_CONFLICT: "Dữ liệu thanh toán chưa khớp",
   LATE_PAYMENT_ON_CANCELLED_ORDER: "Thanh toán đến sau khi hủy đơn",
   COMMERCE_COHORT_DEGRADATION: "Tỷ lệ lỗi vận hành tăng",
@@ -33,6 +40,16 @@ const labels: Record<string, string> = {
   OPERATIONS_REVIEW: "Việc vận hành cần xem xét", FULFILLMENT: "Theo dõi xử lý đơn",
   OBSERVED_FACT: "Dữ kiện từ nguồn", CLAIM: "Lời khai", REJECTED: "Đã từ chối",
   ORDER_SYNC: "Đồng bộ đơn", RESOLVED: "Đã xử lý hồ sơ",
+  INVESTIGATION_STARTED: "Bắt đầu điều tra",
+  TOOL_READ_COMPLETED: "Đã đọc bằng chứng",
+  TOOL_READ_BATCH_COMPLETED: "Đã hoàn tất lượt đọc bằng chứng",
+  AI_PLAN_GENERATED: "Đã lập kế hoạch xử lý",
+  ADAPTIVE_TOOL_RESULT: "Đã đối chiếu dữ liệu nghiệp vụ",
+  ADAPTIVE_INVESTIGATION_FINISHED: "Đã ghi kết quả điều phối",
+  AUTONOMOUS_RECOVERY_PLANNED: "Đã lập đề xuất xử lý",
+  COMMERCE_RECOVERY_POLICY_DENIED: "Chính sách đã chặn thực thi đề xuất",
+  INVESTIGATION_COMPLETED: "Đã kết thúc lượt điều tra",
+  INVESTIGATION_INTERRUPTED: "Lượt điều tra bị gián đoạn",
 };
 const label = (x: string | null | undefined) =>
   x && Object.hasOwn(labels, x) ? labels[x] : "Chưa có kết luận";
@@ -140,7 +157,7 @@ export function MerchantOperations({ summary = false, order, onOrder }: {
       </div>}
     </>}
     {itemList && (itemList.length ? <ul className="divide-y divide-slate-200">{itemList.map(item =>
-      <li key={item.id} className="py-2"><button type="button" className={style} onClick={() => setId(item.id)}>{label(item.kind)} · {date(item.observed_at)}</button></li>)}</ul>
+      <li key={item.id} className="py-2"><button type="button" className={style} onClick={() => setId(item.id)}>{label(item.kind)}{item.order ? " · Đơn " + item.order : ""} · {date(item.observed_at)}</button></li>)}</ul>
       : <p className="text-sm">{snapshot?.source_status === "CURRENT" ? "Chưa ghi nhận sự cố trong phạm vi này." : "Chưa có dữ liệu nguồn để kết luận."}</p>)}
     {incident && <div className="space-y-2 text-sm">
       <h3 className="font-semibold">{label(incident.kind)}</h3>
@@ -148,12 +165,23 @@ export function MerchantOperations({ summary = false, order, onOrder }: {
       {incident.order && onOrder && <button type="button" className={style} onClick={() => onOrder(incident.order!)}>Mở đơn {incident.order}</button>}
       <p>Hồ sơ · {incident.case ? label(incident.case.state) : "Chưa có"}</p>
       <p>Kiểm chứng · {label(incident.verification)}</p>
+      {snapshot?.source_status !== "CURRENT" && incident.last_verification && (
+        <p>Kết quả lần đọc trước · {label(incident.last_verification)}</p>
+      )}
+      {!!incident.investigation_steps?.length && <section aria-label="Diễn biến điều tra">
+        <h4 className="font-semibold">Diễn biến điều tra</h4>
+        <ol className="ml-4 list-disc space-y-1">
+          {incident.investigation_steps.map((step, index) => (
+            <li key={index}>{label(step.kind)} · {date(step.occurred_at)}</li>
+          ))}
+        </ol>
+      </section>}
       <dl className="space-y-1">
         <dt className="font-semibold">Bằng chứng đã ghi nhận</dt>
         <dd>{incident.evidence?.length ? incident.evidence.map(x => <p key={x.id}>{label(x.kind)} · {date(x.observed_at)}</p>) : "Chưa có dữ liệu"}</dd>
         <dt className="font-semibold">Đề xuất</dt>
         <dd>{incident.proposals?.length ? incident.proposals.map(x => <p key={x.id}>{label(x.state)} · {date(x.created_at)}</p>) : "Chưa có dữ liệu"}</dd>
-        <dt className="font-semibold">Thực thi</dt>
+        <dt className="font-semibold">Theo dõi xử lý</dt>
         <dd>{incident.recovery?.length ? incident.recovery.map(x => <p key={x.id}>{label(x.state)} · {date(x.observed_at)}</p>) : "Chưa có dữ liệu"}</dd>
       </dl>
       <p className="text-slate-600">Diễn biến chỉ gồm các bản ghi đã có. Hồ sơ có thể còn thiếu dữ liệu.</p>

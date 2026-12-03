@@ -147,6 +147,7 @@ def order_context(order_id: str, actor: Actor, db: Db) -> dict[str, Any]:
                 Order.id == order_id,
                 Order.merchant_id == actor.merchant_id,
                 Order.commerce_session_id == actor.commerce_session_id,
+                Order.world_epoch == actor.world_epoch,
             )
         )
         is None

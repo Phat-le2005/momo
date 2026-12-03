@@ -1333,14 +1333,16 @@ def merchant_list_events(
     principal: MerchantPrincipal = Depends(get_current_merchant),
     db: Session = Depends(get_db),
 ) -> list[CommerceEventItemResponse]:
-    events = list(
-        db.scalars(
-            select(CommerceEvent)
-            .where(CommerceEvent.merchant_id == principal.merchant_id)
-            .order_by(CommerceEvent.occurred_at.desc())
-            .limit(limit)
-        ).all()
-    )
+    product = bool(get_settings().merchant_portal_origin)
+    event_query = select(CommerceEvent).where(CommerceEvent.merchant_id == principal.merchant_id)
+    if product:
+        event_query = event_query.where(
+            CommerceEvent.commerce_session_id == principal.commerce_session_id,
+            CommerceEvent.world_epoch == principal.world_epoch,
+        )
+    events = db.scalars(
+        event_query.order_by(CommerceEvent.occurred_at.desc(), CommerceEvent.id.desc()).limit(limit)
+    ).all()
     ev_ids = [e.id for e in events]
     outbox_map: dict[str, EventOutbox] = {}
     if ev_ids:
@@ -1359,9 +1361,9 @@ def merchant_list_events(
             world_epoch=e.world_epoch,
             order_id=e.order_id,
             payment_id=e.payment_id,
-            correlation_id=e.correlation_id,
+            correlation_id="" if product else e.correlation_id,
             occurred_at=e.occurred_at,
-            payload_json=dict(e.payload_json or {}),
+            payload_json={} if product else dict(e.payload_json or {}),
             outbox_status=outbox_map[e.id].status if e.id in outbox_map else None,
             failure_category=outbox_map[e.id].failure_category if e.id in outbox_map else None,
             finresolve_mapped_type=(
