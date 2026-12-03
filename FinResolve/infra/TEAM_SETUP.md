@@ -40,7 +40,7 @@ curl -fsS http://localhost:8000/readyz
 curl -fsS http://localhost:8100/api/v1/store/bootstrap | python3 -c 'import json,sys; print(json.load(sys.stdin)["payment_context"])'
 ```
 
-FinResolve ở `http://localhost:3000`. FinShop ở `http://localhost:3100`. Mặc định dùng LOCAL_MOCK và DEMO_RULES, dữ liệu synthetic. Hai frontend trong template bind loopback. Đổi port nếu xung đột và cập nhật URL/CORS tương ứng ở cùng file. Profile L dành cho máy phát triển.
+FinResolve ở `http://localhost:3000`. FinShop ở `http://localhost:3100`. Mặc định dùng LOCAL_MOCK và DEMO_RULES, dữ liệu synthetic. Hai frontend trong template bind loopback. Đổi port nếu xung đột và cập nhật URL/CORS tương ứng ở cùng file. Profile L dành cho máy phát triển. Mở mục **Quản trị hệ thống** từ `/experience`. Để đọc bảng quản trị trong Docker local, đặt `UOI_PLATFORM_PASSWORD` (ít nhất 32 ký tự) trong ENV và dùng tài khoản `platform`.
 
 ### P — Product Payment Sandbox trên loopback
 
@@ -78,7 +78,7 @@ uoi exec -T api python -m app.product_operations.cli install MERCHANT_FINSHOP_01
 python3 uoi01/collect_host.py --mount "$(docker info --format '{{.DockerRootDir}}')" --output-dir "$UOI_METRICS_DIR"
 ```
 
-Trước lệnh collector, đặt `UOI_METRICS_DIR` bằng đường dẫn thư mục metrics đã nhập trong env. Lệnh install ví dụ áp dụng đúng ba giá trị seed. Với môi trường đã có dữ liệu, dùng merchant, session và epoch hiện hành đã xác thực. Mở `https://<shop-host>/edge-healthz` (204) và `/api/v1/store/bootstrap` (200). Mở `https://<merchant-host>/merchant` để dùng tài khoản Merchant đã cấp. Admin ở `https://<admin-host>/platform`, tên đăng nhập `platform`, mật khẩu là giá trị riêng từ `UOI_PLATFORM_PASSWORD`. [Runbook UOI](../docs/handoffs/uoi01/DEPLOY_RUNBOOK.md)
+Trước lệnh collector, đặt `UOI_METRICS_DIR` bằng đường dẫn thư mục metrics đã nhập trong env. Lệnh install ví dụ áp dụng đúng ba giá trị seed. Với môi trường đã có dữ liệu, dùng merchant, session và epoch hiện hành đã xác thực. Mở `https://<shop-host>/edge-healthz` (204) và `/api/v1/store/bootstrap` (200). Mở `https://<merchant-host>/merchant` để dùng tài khoản Merchant đã cấp. Admin ở `https://<admin-host>/experience/operations`, tên đăng nhập `platform`, mật khẩu là giá trị riêng từ `UOI_PLATFORM_PASSWORD`. [Runbook UOI](../docs/handoffs/uoi01/DEPLOY_RUNBOOK.md)
 
 ## Dừng và rollback
 

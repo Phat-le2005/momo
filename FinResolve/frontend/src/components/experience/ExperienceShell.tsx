@@ -67,6 +67,10 @@ export function ExperienceShell({ children }: { children: ReactNode }) {
           <li><Link onClick={onNavigate} href="/experience/guardian" aria-current={activeRoute(pathname,"/experience/guardian") ? "page" : undefined}>AI Guardian</Link></li>
           <li><Link onClick={onNavigate} href="/experience/sandbox" aria-current={activeRoute(pathname,"/experience/sandbox") ? "page" : undefined}>Phòng thử nghiệm</Link></li>
           <li><Link onClick={onNavigate} href="/policies">Kho chính sách</Link></li>
+          <li>
+            {/* A full navigation lets the browser challenge for the platform role. */}
+            <a href="/experience/operations" onClick={onNavigate}>Quản trị hệ thống</a>
+          </li>
           <li><a href={storefrontUrl} target="_blank" rel="noreferrer">Mở cửa hàng FinShop <span aria-hidden="true">↗</span></a></li>
         </ul>
         <details>

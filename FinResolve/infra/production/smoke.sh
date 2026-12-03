@@ -61,7 +61,8 @@ if [[ ${PRODUCTION_CHECK_EDGE:-true} == true ]]; then
         exit 1
     }
     edge 401 admin.finresolve.online /experience
-    edge 401 admin.finresolve.online /platform
+    edge 308 admin.finresolve.online /platform
+    edge 401 admin.finresolve.online /experience/operations
     edge 401 admin.finresolve.online /api/v1/platform/status
     edge 401 admin.finresolve.online /api/v1/experience/overview
     edge 404 admin.finresolve.online /api/v1/internal/merchant-operations

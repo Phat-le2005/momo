@@ -64,13 +64,20 @@ server {
     if ($unsafe_path) { return 404; }
     set $control http://api:8000;
     set $platform http://web:3000;
-    location = / { return 302 https://$host/platform; }
+    location = / { return 302 https://$host/experience; }
+    location = /experience { return 302 https://$host/experience/operations; }
     location = /_platform_access {
         internal;
         proxy_pass_request_body off;
         proxy_pass $control/api/v1/platform/access;
     }
-    location = /platform {
+    location ~ ^/platform/?$ {
+        return 308 https://$host/experience/operations$is_args$args;
+    }
+    location = /experience/operations/ {
+        return 308 https://$host/experience/operations$is_args$args;
+    }
+    location = /experience/operations {
         if ($request_method !~ "^(GET|HEAD)$") { return 405; }
         auth_request /_platform_access;
         proxy_pass $platform;
