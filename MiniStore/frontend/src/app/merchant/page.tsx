@@ -597,7 +597,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
 
               {statuses.orders === "ready" && orders.length === 0 ? (
                 <div className="rounded-2xl bg-white p-6 text-center text-xs text-slate-500">
-                  Chưa có đơn hàng nào.
+                  {orderQuery.current ? "Không có đơn khớp từ khóa. Thử mã đơn khác hoặc bỏ từ khóa." : "Cửa hàng chưa có đơn phát sinh trong phạm vi này."}
                 </div>
               ) : (
                 orders.map((o) => (
@@ -953,6 +953,8 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
             <div className="space-y-4">
               <section className="space-y-2">
                 <h2 className="text-sm font-extrabold">Yêu cầu hoàn tiền ({visible(statuses.refunds) ? refunds.length : "chưa rõ"})</h2>
+                {statuses.refunds === "ready" && refunds.length === 0 &&
+                  <p className="rounded-xl bg-white p-4 text-sm text-slate-600">Nguồn cửa hàng chưa ghi nhận yêu cầu hoàn tiền.</p>}
                 {refunds.map((r) => (
                   <div
                     key={r.id}
@@ -1020,6 +1022,8 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
 
               <section className="space-y-2">
                 <h2 className="text-sm font-extrabold">Khiếu nại khách hàng ({visible(statuses.complaints) ? complaints.length : "chưa rõ"})</h2>
+                {statuses.complaints === "ready" && complaints.length === 0 &&
+                  <p className="rounded-xl bg-white p-4 text-sm text-slate-600">Nguồn cửa hàng chưa ghi nhận khiếu nại.</p>}
                 {complaints.map((c) => (
                   <div
                     key={c.id}

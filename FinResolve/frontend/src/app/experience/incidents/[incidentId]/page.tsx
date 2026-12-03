@@ -48,7 +48,7 @@ function executionBannerMessage(
   switch ((execState || "").toUpperCase()) {
     case "INVESTIGATING":
       return {
-        title: "AI thực sự đang điều tra sự cố này",
+        title: "Worker đang điều tra sự cố",
         detail: "Phiên điều tra đang chạy trên worker và đối chiếu dữ liệu thực tế từ cửa hàng.",
         cls: "border-[#BFDBFE] bg-[#EFF6FF] text-[#1E3A8A]",
       };
@@ -96,10 +96,29 @@ function executionBannerMessage(
         detail: "Hồ sơ cần chuyên viên kiểm tra đối chiếu để đảm bảo an toàn nghiệp vụ.",
         cls: "border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]",
       };
+    case "DETECTED":
+      return {
+        title: "Sự cố đã được ghi nhận",
+        detail: "Chưa có trạng thái điều tra cho sự cố từ dữ liệu nguồn hiện tại.",
+        cls: "border-[#E2E8F0] bg-[#F8FAFC] text-[#334155]",
+      };
+    case "PROVIDER_UNAVAILABLE":
+      return {
+        title: "Dịch vụ mô hình chưa khả dụng",
+        detail: "Xem bằng chứng và trạng thái hồ sơ trước khi chọn hướng xử lý.",
+        cls: "border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]",
+      };
+    case "EXECUTING":
+    case "VERIFYING":
+      return {
+        title: execState === "EXECUTING" ? "Đang thực thi lệnh xử lý" : "Đang kiểm chứng kết quả tại nguồn",
+        detail: "Chờ bản ghi kiểm chứng hậu điều kiện để biết kết quả.",
+        cls: "border-[#BFDBFE] bg-[#EFF6FF] text-[#1E3A8A]",
+      };
     default:
       return {
-        title: "AI chưa bắt đầu điều tra sự cố này",
-        detail: "Sự cố đã được ghi nhận từ dữ liệu quan sát thực tế.",
+        title: "Chưa xác định trạng thái điều tra",
+        detail: "Nguồn chưa cung cấp trạng thái chi tiết. Mở hồ sơ Case nếu cần xem bản ghi điều phối.",
         cls: "border-[#E2E8F0] bg-[#F8FAFC] text-[#334155]",
       };
   }
@@ -109,7 +128,7 @@ export default function IncidentDetailPage() {
   const params = useParams<{ incidentId: string }>();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { sessionToken, overview } = useExperienceSession();
+  const { sessionToken, overview, envName } = useExperienceSession();
 
   const incidentId = decodeURIComponent(params?.incidentId ?? "");
   const tabParam = (searchParams.get("tab") ?? "overview") as DetailTab;
@@ -384,6 +403,10 @@ export default function IncidentDetailPage() {
               <section className={`rounded-2xl border p-5 ${execBanner.cls}`}>
                 <p className="text-sm font-bold">{execBanner.title}</p>
                 <p className="mt-1 text-xs opacity-90">{execBanner.detail}</p>
+                <p className="mt-2 text-xs">{envName}</p>
+                {data.case && <p className="mt-1 text-xs">
+                  Trạng thái Case · {data.case.state === "WAITING_EVIDENCE" ? "Chờ bổ sung bằng chứng" : data.case.state}
+                </p>}
               </section>
 
               <section className="fr-panel fr-panel-pad">
@@ -451,7 +474,7 @@ export default function IncidentDetailPage() {
                           <tr key={ev.id}>
                             <td className="py-2 pr-3 font-semibold text-[#0F172A]">{ev.source}</td>
                             <td className="py-2 pr-3 text-[#475569]">{ev.kind}</td>
-                            <td className="py-2 pr-3 font-mono text-[11px]">{ev.source_ref}</td>
+                            <td className="break-all py-2 pr-3 font-mono text-[11px]">{ev.source_ref}</td>
                             <td className="py-2 text-right text-[#64748B]">
                               {formatViDateTime(ev.observed_at)}
                             </td>

@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { describeAdaptiveReceipt, latestAdaptiveCaseReceipt } from "./adaptive-receipt.ts";
+
+test("maps a scoped evidence gap without rendering arbitrary hypothesis text", () => {
+  const result = describeAdaptiveReceipt({
+    stop_reason: "WAITING_EVIDENCE", evidence_gap_reason: "INCONCLUSIVE_HYPOTHESES_MISSING_EVIDENCE",
+    missing_facts: ["refund_status", "refund_status", "untrusted raw model content"], logical_reads: 3,
+    physical_reads: 1, llm_calls: 0
+  });
+  assert.equal(result.stop, "Chờ bổ sung bằng chứng");
+  assert.deepEqual(result.missingFacts, ["Trạng thái hoàn tiền từ nguồn"]);
+  assert.deepEqual([result.logicalReads, result.physicalReads, result.modelCalls], [3, 1, 0]);
+});
+
+test("review and provider error do not become an evidence gap or success", () => {
+  const review = describeAdaptiveReceipt({ stop_reason: "REVIEW_REQUIRED", reasoning_lifecycle: "PROVIDER_FAILED", missing_facts: ["refund_status"] });
+  assert.equal(review.stop, "Cần người có quyền xem xét");
+  assert.equal(review.reasoning, "Lượt gọi mô hình gặp lỗi");
+  assert.equal(review.missingEvidence, false);
+  assert.deepEqual(review.missingFacts, []);
+  assert.equal(review.logicalReads, null);
+});
+
+test("plan projects only descriptor stages and leaves postcondition pending", () => {
+  const { plan } = describeAdaptiveReceipt({ recovery_plan: [
+    { kind: "PRECONDITION_VERIFY", status: "COMPLETED" },
+    { kind: "POSTCONDITION_VERIFY", status: "PENDING_EXECUTION" },
+    { kind: "PROPOSE_PRIMARY_ACTION", status: "VERIFIED" },
+  ] });
+  assert.deepEqual(plan.map((step) => step.status), ["COMPLETED", "PENDING_EXECUTION"]);
+  assert.deepEqual(describeAdaptiveReceipt({ recovery_plan: { steps: [] } }).plan, []);
+});
+
+test("ignores completion events from a different case or world", () => {
+  const event = (id: string, caseId: string, epoch: number) => ({
+    id, case_id: caseId, created_at: "2026-12-03T02:00:00Z", type: "ADAPTIVE_INVESTIGATION_FINISHED",
+    payload_json: { world_epoch: epoch },
+  });
+  const history = [event("first", "CASE-1", 2), event("stale", "CASE-1", 1), event("foreign", "CASE-2", 2)];
+  assert.equal(latestAdaptiveCaseReceipt(history, "CASE-1", 2)?.id, "first");
+  assert.equal(latestAdaptiveCaseReceipt(history, "CASE-1", undefined), undefined);
+});

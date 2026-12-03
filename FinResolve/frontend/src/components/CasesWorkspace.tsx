@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { AdaptiveReceipt } from "@/components/AdaptiveReceipt";
+import { latestAdaptiveCaseReceipt } from "@/lib/adaptive-receipt";
 import { MockBadge } from "@/components/MockBadge";
 import { PolicyDecisionTrace, selectPolicyTrace } from "@/components/PolicyDecisionTrace";
 import { Panel, StatusPill, Timestamp, primaryButton, secondaryButton } from "@/components/StatusPill";
@@ -412,6 +414,7 @@ function ScopedCasesWorkspace({ state, linkedCase, incidentId }: {
         })
       : null;
 
+  const adaptiveReceipt = detail ? latestAdaptiveCaseReceipt(events, detail.id, session?.world_epoch) : undefined;
   const pauseExplanation: Record<string, string> = {
     INVESTIGATING: "Agent đang thu thập bằng chứng từ các công cụ đọc được phép.",
     WAITING_EVIDENCE:
@@ -562,6 +565,14 @@ function ScopedCasesWorkspace({ state, linkedCase, incidentId }: {
                   <p className="mt-3 rounded-lg border border-indigo-100 bg-indigo-50/70 p-3 text-xs text-indigo-900">
                     <strong>Trạng thái luồng Agentic:</strong> {pauseExplanation[detail.state]}
                   </p>
+                )}
+                {adaptiveReceipt && (
+                  <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-slate-800">
+                    <AdaptiveReceipt payload={adaptiveReceipt.payload_json} timestamp={adaptiveReceipt.created_at} />
+                  </div>
+                )}
+                {!adaptiveReceipt && detail.state === "WAITING_EVIDENCE" && (
+                  <p className="mt-2 text-xs text-slate-600">Chưa có bản ghi điều phối chi tiết cho Case trong phiên này.</p>
                 )}
                 {(latestPlan || toolEvents.length > 0) && (
                   <div className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
@@ -775,9 +786,15 @@ function ScopedCasesWorkspace({ state, linkedCase, incidentId }: {
                         <summary className="cursor-pointer text-xs text-indigo-700">
                           Chi tiết bằng chứng/audit
                         </summary>
-                        <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-words rounded bg-slate-50 p-2 text-xs">
-                          {JSON.stringify(ev.payload_json, null, 2)}
-                        </pre>
+                        {ev.type === "ADAPTIVE_INVESTIGATION_FINISHED" ? (
+                          ev.case_id === detail.id && session?.world_epoch !== undefined && ev.payload_json.world_epoch === session.world_epoch
+                            ? <AdaptiveReceipt payload={ev.payload_json} timestamp={ev.created_at} />
+                            : <p className="text-xs">Chi tiết bản ghi không thuộc phạm vi world hiện tại.</p>
+                        ) : (
+                          <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-words rounded bg-slate-50 p-2 text-xs">
+                            {JSON.stringify(ev.payload_json, null, 2)}
+                          </pre>
+                        )}
                       </details>
                     </li>
                   ))}

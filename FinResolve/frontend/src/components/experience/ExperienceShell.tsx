@@ -98,10 +98,13 @@ export function ExperienceShell({ children }: { children: ReactNode }) {
       </div>)}
     </div>}
     {mobileMenuOpen && <Modal label="Điều hướng FinResolve" drawer onClose={() => setMobileMenuOpen(false)}>
-      <div className="mb-5 flex items-center justify-between gap-3">
+      <div className="mb-3 flex items-center justify-between gap-3">
         <FinResolveBrand work />
         <button type="button" className="fr-button" onClick={() => setMobileMenuOpen(false)}>Đóng menu</button>
       </div>
+      <p className="mb-5 text-sm text-slate-600">
+        {envName} · {source ? sourceNames[source] ?? "Cần kiểm tra nguồn" : "Đang kiểm tra nguồn"}
+      </p>
       {nav(() => setMobileMenuOpen(false))}
     </Modal>}
     {confirmResetOpen && canOperate && <Modal label="Xác nhận reset phiên" onClose={() => setConfirmResetOpen(false)}>

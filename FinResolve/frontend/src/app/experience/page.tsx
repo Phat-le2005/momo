@@ -47,10 +47,10 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
   const counts = incidentSummary?.counts;
   const health = overview?.business_health;
   const stats = [
+    ["Cần bạn xử lý", counts?.needs_user],
+    ["Sự cố đang mở", counts?.active],
     ["Đơn hàng quan sát", overview?.kpis.orders_observed],
     ["Thanh toán ghi nhận", overview?.kpis.payments_observed],
-    ["Sự cố đang mở", counts?.active],
-    ["Cần bạn xử lý", counts?.needs_user],
     ["Đã kiểm chứng phục hồi", counts?.verified_recovered],
   ] as const;
 
@@ -67,7 +67,7 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
 
     <dl className="fr-panel fr-facts" aria-label="Chỉ số trong phiên hiện tại">
       {stats.map(([label, value]) => <div key={label}>
-        <dt>{label}</dt><dd>{value ?? "—"}</dd>
+        <dt>{label}</dt><dd className={label === "Cần bạn xử lý" && value ? "text-blue-800!" : undefined}>{value ?? "—"}</dd>
       </div>)}
     </dl>
 
