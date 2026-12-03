@@ -1,0 +1,67 @@
+{
+  "browser_roles": [
+    "shop",
+    "merchant",
+    "admin"
+  ],
+  "runtime_core_services": 9,
+  "api_ports_private": [
+    8000,
+    8100
+  ],
+  "db_port_private": 5432,
+  "merchants": [
+    "GET /merchant",
+    "POST /api/v1/merchant/auth/login",
+    "GET /api/v1/merchant/operations/work",
+    "GET /api/v1/merchant/orders/{order}/operations",
+    "POST /api/v1/merchant/operations/work/{item}/acknowledge"
+  ],
+  "admin": [
+    "GET /platform",
+    "GET /api/v1/platform/status"
+  ],
+  "store": [
+    "GET /",
+    "GET /api/v1/store/bootstrap"
+  ],
+  "observed_denials": [
+    {
+      "role": "shop",
+      "route": "/merchant",
+      "status": 404
+    },
+    {
+      "role": "shop",
+      "route": "/api/v1/merchant/operations/summary",
+      "status": 403
+    },
+    {
+      "role": "merchant",
+      "route": "/api/v1/internal/merchant-actor",
+      "status": 404
+    },
+    {
+      "role": "merchant",
+      "route": "/api/v1/experience/bootstrap",
+      "status": 404
+    },
+    {
+      "role": "merchant",
+      "route": "/api/v1/platform/status",
+      "status": 404
+    },
+    {
+      "role": "admin",
+      "route": "/api/v1/merchant/operations/work",
+      "status": 404
+    },
+    {
+      "role": "admin",
+      "route": "/api/v1/platform/status",
+      "status": 401
+    }
+  ],
+  "callback_default": "disabled",
+  "payment_mutation_from_merchant_operations": "disallowed"
+}

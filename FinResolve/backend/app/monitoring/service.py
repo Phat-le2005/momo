@@ -143,6 +143,17 @@ def _assert_binding_lease_in_txn(
     )
     if locked is None:
         raise StaleLeaseError(f"Binding '{binding_id}' no longer exists")
+    partition = db.get(DemoSession, locked.session_id)
+    if (
+        partition
+        and partition.managed_workspace
+        and (
+            not get_settings().merchant_operations_read_only
+            or not partition.is_active
+            or not locked.is_enabled
+        )
+    ):
+        raise StaleLeaseError(f"Managed workspace is no longer active for binding '{binding_id}'")
     if expected_world_epoch is not None and locked.world_epoch != expected_world_epoch:
         raise StaleLeaseError(
             f"World epoch mismatch on binding '{binding_id}': "
@@ -169,12 +180,14 @@ def ensure_commerce_binding(
     commerce_session_id: str | None = None,
     commerce_world_epoch: int | None = None,
     is_enabled: bool = True,
+    commit: bool = True,
 ) -> CommerceSourceBinding:
     """Create or update a session's `CommerceSourceBinding` using approved connector destinations.
 
     Security invariants:
     - Always validates destination via `validate_approved_commerce_url` / registered connector.
     - Prevents silently mutating destination/scope of a binding referenced by historical Cases.
+    - Use commit=False when the caller must persist the binding as part of a larger transaction.
     """
     settings = get_settings()
     sup_state = ensure_supervisor_state(db, session_id)
@@ -224,8 +237,11 @@ def ensure_commerce_binding(
         elif existing.connectivity_status in ("PAUSED", "WORLD_RESET_REQUIRED"):
             existing.connectivity_status = "UNCONFIGURED" if not existing.base_url else "CONNECTED"
         existing.updated_at = now
-        db.commit()
-        db.refresh(existing)
+        if commit:
+            db.commit()
+            db.refresh(existing)
+        else:
+            db.flush()
         return existing
 
     binding = CommerceSourceBinding(
@@ -246,8 +262,11 @@ def ensure_commerce_binding(
         updated_at=now,
     )
     db.add(binding)
-    db.commit()
-    db.refresh(binding)
+    if commit:
+        db.commit()
+        db.refresh(binding)
+    else:
+        db.flush()
     return binding
 
 

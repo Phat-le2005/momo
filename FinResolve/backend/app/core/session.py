@@ -132,7 +132,7 @@ def get_current_session(
 
     stmt = select(DemoSession).where(DemoSession.token == token)
     session = db.scalar(stmt)
-    if session is None:
+    if session is None or session.managed_workspace:
         raise AppError(
             ErrorCode.UNAUTHORIZED,
             "Invalid or unknown demo session",

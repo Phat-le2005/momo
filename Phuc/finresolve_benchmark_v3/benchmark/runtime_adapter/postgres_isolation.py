@@ -39,7 +39,7 @@ BACKEND_DIR = REPO_ROOT / "FinResolve" / "backend"
 OWNERSHIP_TABLE = "_benchmark_db_ownership"
 OWNERSHIP_TAG = "FINRESOLVE_BENCHMARK_DISPOSABLE"
 BENCHMARK_DB_PREFIX = "finresolve_bm_"
-EXPECTED_ALEMBIC_HEAD = "0028_caro_gemini_merge"
+EXPECTED_ALEMBIC_HEAD = "0029_product_workspace"
 DEFAULT_ADMIN_PG_URL = "postgresql+psycopg://finresolve@127.0.0.1:5544/postgres"
 
 FORBIDDEN_DB_NAMES = frozenset(
@@ -409,12 +409,13 @@ def create_disposable_benchmark_db(
     )
     try:
         with bconn.cursor() as cur:
-            cur.execute("SELECT version_num FROM alembic_version LIMIT 1;")
-            rev = str(cur.fetchone()[0])
-            if rev != EXPECTED_ALEMBIC_HEAD:
+            cur.execute("SELECT version_num FROM alembic_version ORDER BY version_num;")
+            revisions = [str(row[0]) for row in cur.fetchall()]
+            if revisions != [EXPECTED_ALEMBIC_HEAD]:
                 raise RuntimeError(
-                    f"Unexpected Alembic head on {dbname}: {rev} != {EXPECTED_ALEMBIC_HEAD}"
+                    f"Unexpected Alembic heads on {dbname}: {revisions} != {[EXPECTED_ALEMBIC_HEAD]}"
                 )
+            rev = revisions[0]
             cur.execute(
                 f"CREATE TABLE {OWNERSHIP_TABLE} ("
                 "  run_id TEXT PRIMARY KEY, "

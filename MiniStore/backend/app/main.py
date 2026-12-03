@@ -22,6 +22,7 @@ from app.core.config import get_settings
 from app.core.errors import CommerceError
 from app.core.telemetry import get_telemetry_collector
 from app.db.session import get_engine, get_sessionmaker
+from app.merchant_operations.api import install_product_portal
 from app.services.seed import seed_commerce_data
 
 logger = logging.getLogger("finshop.commerce.api")
@@ -124,6 +125,7 @@ def create_app() -> FastAPI:
 
     app.include_router(storefront_router, prefix="/api/v1")
     app.include_router(merchant_router, prefix="/api/v1")
+    install_product_portal(app)
     app.include_router(service_read_router, prefix="/api/v1")
     app.include_router(service_write_router, prefix="/api/v1")
     app.include_router(chaos_router, prefix="/api/v1")

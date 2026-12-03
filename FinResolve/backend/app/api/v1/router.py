@@ -22,6 +22,8 @@ from app.api.v1.risks import router as risks_router
 from app.api.v1.sessions import router as sessions_router
 from app.api.v1.supervisor import router as supervisor_router
 from app.core.config import ModelMode, SourceMode, get_settings
+from app.product_operations.admin import router as platform_router
+from app.product_operations.api import router as merchant_operations_router
 
 api_v1_router = APIRouter(prefix="/api/v1")
 api_v1_router.include_router(sessions_router)
@@ -39,6 +41,8 @@ api_v1_router.include_router(case_workflow_router)
 api_v1_router.include_router(agent_console_router)
 api_v1_router.include_router(public_policy_router)
 api_v1_router.include_router(gemini_gateway_router)
+api_v1_router.include_router(merchant_operations_router)
+api_v1_router.include_router(platform_router)
 
 
 class ApiMeta(BaseModel):

@@ -17,6 +17,10 @@ export const VNPAY_SANDBOX_STOREFRONT = process.env.NEXT_PUBLIC_FINSHOP_VNPAY_SA
 
 const CUSTOMER_TOKEN_STORAGE_KEY = "finshop_customer_token_v2";
 const MERCHANT_TOKEN_STORAGE_KEY = "finshop_merchant_token_v2";
+export const PRODUCT_MERCHANT_PORTAL = process.env.NEXT_PUBLIC_FINSHOP_PRODUCT_PORTAL === "true";
+
+// Client-side view key for request fencing. The product credential is an HttpOnly cookie.
+let productViewKey: string | null = "check-cookie-session";
 
 export interface VariantDTO {
   id: string;
@@ -347,7 +351,7 @@ export interface MerchantLoginDTO {
   commerce_session_id: string;
   role: string;
   operator_id: string;
-  merchant_token: string;
+  merchant_token?: string;
   expires_at: string;
   source_mode: string;
 }
@@ -391,19 +395,21 @@ export function clearStoredCustomerToken(): void {
 
 export function getStoredMerchantToken(): string | null {
   if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(MERCHANT_TOKEN_STORAGE_KEY);
+  return PRODUCT_MERCHANT_PORTAL ? productViewKey : window.localStorage.getItem(MERCHANT_TOKEN_STORAGE_KEY);
 }
 
 export function setStoredMerchantToken(token: string): void {
   if (typeof window !== "undefined" && getStoredMerchantToken() !== token) {
-    window.localStorage.setItem(MERCHANT_TOKEN_STORAGE_KEY, token);
+    if (PRODUCT_MERCHANT_PORTAL) productViewKey = token;
+    else window.localStorage.setItem(MERCHANT_TOKEN_STORAGE_KEY, token);
     window.dispatchEvent(new Event("finshop:merchant-session"));
   }
 }
 
 export function clearStoredMerchantToken(): void {
   if (typeof window !== "undefined" && getStoredMerchantToken()) {
-    window.localStorage.removeItem(MERCHANT_TOKEN_STORAGE_KEY);
+    if (PRODUCT_MERCHANT_PORTAL) productViewKey = null;
+    else window.localStorage.removeItem(MERCHANT_TOKEN_STORAGE_KEY);
     window.dispatchEvent(new Event("finshop:merchant-session"));
   }
 }
@@ -462,7 +468,8 @@ export async function commerceFetch<T>(path: string, options: CommerceOptions = 
   const customer = customerToken === undefined && !merchantRoute ? getStoredCustomerToken() : customerToken;
   const merchant = merchantToken === undefined && merchantRoute ? getStoredMerchantToken() : merchantToken;
   if (customer && !headers.has("X-Customer-Token")) headers.set("X-Customer-Token", customer);
-  if (merchant && !headers.has("X-Merchant-Token")) headers.set("X-Merchant-Token", merchant);
+  if (PRODUCT_MERCHANT_PORTAL) headers.delete("X-Merchant-Token");
+  else if (merchant && !headers.has("X-Merchant-Token")) headers.set("X-Merchant-Token", merchant);
 
   const deadline = AbortSignal.timeout(15_000);
   const signal = init.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
@@ -557,7 +564,8 @@ export async function loginMerchant(
     merchantToken: null,
     body: JSON.stringify({ username, password }),
   });
-  setStoredMerchantToken(res.merchant_token);
+  if (PRODUCT_MERCHANT_PORTAL) setStoredMerchantToken(res.session_id);
+  else if (res.merchant_token) setStoredMerchantToken(res.merchant_token);
   return res;
 }
 

@@ -1870,7 +1870,7 @@ class CurrentProductRuntimeAdapter:
                 runtime_records = {
                     "postgres_available": True,
                     "disposable_dbname": disp_db.dbname,
-                    "alembic_head": "0028_caro_gemini_merge",
+                    "alembic_head": disp_db.alembic_revision,
                     "native_route_status": native_route_status,
                     "native_sync_ready": bool(native_sync_report.get("ready")) if native_sync_report else None,
                     "native_sync_slots": list((native_sync_report or {}).get("slots") or []),
