@@ -63,12 +63,21 @@ const STATUS_LABELS_VI: Record<string, string> = {
   OBSERVE: "Theo dõi (OBSERVE)",
 };
 
+const CASE_STATE_LABELS_VI: Readonly<Record<string, string>> = {
+  NEW: "Chưa điều tra",
+  UNKNOWN: "Chưa xác định trạng thái",
+  UNKNOWN_OUTCOME: "Chưa xác định kết quả",
+  REVIEW_REQUIRED: "Cần người có quyền xem xét",
+};
+
 export function StatusPill({
   value,
   status,
+  showCode = true,
 }: {
   value?: string | null;
   status?: string | null;
+  showCode?: boolean;
 }) {
   const text = value || status || "UNKNOWN";
   const cls = successful.has(text)
@@ -78,7 +87,11 @@ export function StatusPill({
       : caution.has(text)
         ? "bg-amber-50 border-amber-300 text-amber-800"
         : "bg-slate-100 border-slate-200 text-slate-700";
-  const display = STATUS_LABELS_VI[text] ?? text;
+  const label = Object.hasOwn(STATUS_LABELS_VI, text) ? STATUS_LABELS_VI[text] : undefined;
+  const display = showCode
+    ? label ?? text
+    : label?.replace(` (${text})`, "") ?? (Object.hasOwn(CASE_STATE_LABELS_VI, text)
+        ? CASE_STATE_LABELS_VI[text] : "Chưa rõ trạng thái");
   return (
     <span
       className={`inline-flex max-w-full items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${cls}`}
