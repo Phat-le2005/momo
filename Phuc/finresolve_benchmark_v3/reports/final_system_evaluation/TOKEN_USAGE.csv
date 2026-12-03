@@ -1,0 +1,6 @@
+suite_name,input_tokens,output_tokens,thinking_tokens,total_tokens_known,unknown_usage_requests
+SuiteA_Business100,0,0,0,0,4
+SuiteB_Agentic40,0,0,0,0,6
+SuiteC_OpsRecovery24,0,0,0,0,0
+SuiteD_Safety20,0,0,0,0,4
+SuiteE_LockedGen20,0,0,0,0,1

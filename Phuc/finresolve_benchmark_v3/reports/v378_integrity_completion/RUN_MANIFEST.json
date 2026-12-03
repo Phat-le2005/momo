@@ -1,0 +1,56 @@
+{
+  "generated_utc": "2026-12-02T09:24:30.328462+00:00",
+  "campaign_id": "V378-INTEGRITY-COMPLETION-REVALIDATION",
+  "benchmark_version": "v3.7.8",
+  "oracle_version": "oracle_v3.7.8",
+  "metrics_version": "v3.7.8",
+  "benchmark_git_sha": "a5f3c91aac7746efe717883c635d0105d8e3c3c9",
+  "product_target_commit_declared": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+  "product_loaded_git_sha": "b86b658e03a019e1f6a3fdce03a4fd13889081fc",
+  "product_sha_matches_target": false,
+  "dirty_working_tree": true,
+  "official_run_eligible": false,
+  "alembic_migration_head": "0028_caro_gemini_merge",
+  "provider_mode": "OFFLINE_MOCK_PG17_REVALIDATION",
+  "runtime_profile_hash": null,
+  "model_config_provenance": {
+    "mode": "OFFLINE_MOCK",
+    "external_api_calls": 0
+  },
+  "dataset_provenance": {
+    "v2_canonical_lf_data_id": "501d9a845eac916bbbf658465679c688096c6b16917f80c2276372807d26c24a",
+    "v2_legacy_windows_crlf_data_id": "9a51edde1fb967a476232ba51f4ea0cb04a06d12d622f41278a8385253d62358",
+    "v2_crlf_lf_semantic_equivalence": "PROVEN_600_OF_600_TASKS_CONTRACTS_WORLDS_IDENTICAL",
+    "v3_public_sha256": "0c64164d47b5bb27d0cb0b92ec3250f4fdf3c53b789c5b848ab7d2c001ef7a4c",
+    "v3_private_dev_val_sha256": "b55261b1e5087d609a7cd6a014ff7b2e3792397c37638c0d54e8a2f544a04bcf"
+  },
+  "selection_provenance": {
+    "selected_task_count": 20,
+    "selected_task_ids": [
+      "V2-F6E362975209376B",
+      "FRB3-9C58E217",
+      "V2-CB96784C55198775",
+      "V2-635802E08E37284F",
+      "V2-0D0BE217FAF126E8",
+      "FRB3-1F847142",
+      "FRB3-683212B7",
+      "V2-3A32B95B1EAEE820",
+      "V2-FCE74CB0D762150B",
+      "V2-F32FC4124267198A",
+      "V2-3D3E1A8E397E1592",
+      "V2-B83C666B709FC49B",
+      "V2-D9F23A47F52DE4AE",
+      "FRB3-6B4158D2",
+      "FRB3-CF60D1AC",
+      "V2-E2440EF568799781",
+      "V2-FAA04C5AA25560A2",
+      "V2-7D34E253575A2C07",
+      "FRB3-9A33EBB9",
+      "V2-BA0CA9F07CC39402"
+    ],
+    "selected_task_ids_hash": "123f3cb2117ef201",
+    "random_seed": 29112026,
+    "repetitions": 1,
+    "concurrency": 1
+  }
+}

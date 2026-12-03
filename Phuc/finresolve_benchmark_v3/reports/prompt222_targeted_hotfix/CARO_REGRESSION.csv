@@ -1,0 +1,2 @@
+journey,status,error_class,model,total_tokens,executed_tools,evidence_events,terminal_outcome,latency_ms,detail,generated_utc
+CARO_J_B_AMBIGUOUS_COMPLAINT_E2E_LIVE,CARO_E2E_LIVE_PASS,NONE,gemini-3.1-flash-lite,218,/api/v1/service/orders/ORD-CARO-1|/api/v1/service/orders/ORD-CARO-2,CARO_COMPLAINT_DIAGNOSIS,WAITING_EVIDENCE,2314.09,"Full CARO J-B E2E passed: model=gemini-3.1-flash-lite, tools=['/api/v1/service/orders/ORD-CARO-1', '/api/v1/service/orders/ORD-CARO-2'], events=['CARO_COMPLAINT_DIAGNOSIS'], terminal=WAITING_EVIDENCE",2026-12-02T13:53:32.349067+00:00

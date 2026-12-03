@@ -1,0 +1,9 @@
+{
+  "single_source_of_truth": "benchmark/metrics_engine.py::compute_unified_campaign_metrics",
+  "p50_method": "statistics.median",
+  "percentile_method": "nearest_rank",
+  "throughput_method": "executed_tasks / wall_clock_seconds",
+  "list_models_excluded_from_generate_requests": true,
+  "grounding_na_when_zero_findings": true,
+  "exp_b_denominators_sum_consistent": true
+}

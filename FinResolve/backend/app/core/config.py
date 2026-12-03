@@ -279,6 +279,9 @@ class Settings(BaseSettings):
     agent_egcr_enabled: bool = False
     agent_commerce_adaptive_enabled: bool = False
     agent_reasoning_admission_enabled: bool = False
+    agent_generalized_reasoning_enabled: bool = False
+    agent_dynamic_replanning_enabled: bool = True
+    agent_max_reasoning_rounds: int = Field(default=2, ge=1, le=4)
     adaptive_parallel_read_slots: int = Field(default=2, ge=1, le=4)
 
     agent_semantic_context_enabled: bool = False

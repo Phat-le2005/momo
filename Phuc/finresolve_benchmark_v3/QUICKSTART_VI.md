@@ -1,9 +1,10 @@
-# Hướng dẫn nhanh chạy FinResolve Unified Live Benchmark `v3.7.6` (Windows & Linux)
+# Hướng dẫn nhanh chạy FinResolve Unified Live Benchmark `v3.7.7` (Windows & Linux)
 
-Tài liệu này giúp đồng đội pull `main`, thiết lập môi trường (đồng bộ với `main` `95c1b2d` và Alembic head `0026_gemini_manual_project`), cấu hình Native Gemini Gateway Free Tier local (từ mẫu không chứa secret [`.env.gemini.example`](.env.gemini.example) với `--gemini-env .env.gemini.local`) và chạy benchmark 728 nhiệm vụ mà không cần chỉnh sửa mã nguồn.
+Tài liệu này giúp đồng đội thiết lập môi trường (đồng bộ với `main` `fad694a` và Alembic head `0028_caro_gemini_merge`), cấu hình Native Gemini Gateway Free Tier local (từ mẫu không chứa secret [`.env.gemini.example`](.env.gemini.example) với `--gemini-env .env.gemini.local`) và chạy benchmark 728 nhiệm vụ mà không cần chỉnh sửa mã nguồn.
 
 - **Hướng dẫn bàn giao đầy đủ 23 mục cho AI Agent / Đồng đội:** [README_AGENT_HANDOFF.md](README_AGENT_HANDOFF.md)
-- **Báo cáo bàn giao & merge cuối (`TEAM_CAMPAIGN_READY`):** [reports/V376_FINAL_HANDOFF.md](reports/V376_FINAL_HANDOFF.md)
+- **Báo cáo sửa lỗi độ tin cậy & tái thẩm định `v3.7.7`:** [reports/V377_BENCHMARK_INTEGRITY_REPAIR.md](reports/V377_BENCHMARK_INTEGRITY_REPAIR.md)
+- **Báo cáo tái thẩm định 20 tình huống (EXP-A & EXP-B):** [reports/20_case_revalidation/REPORT_20_CASE_REVALIDATION.md](reports/20_case_revalidation/REPORT_20_CASE_REVALIDATION.md)
 - **Báo cáo tổng hợp 3 phần (Unified Benchmark / Native Product Experiments / Historical Ablations):** [reports/FINRESOLVE_FINAL_EVALUATION.md](reports/FINRESOLVE_FINAL_EVALUATION.md)
 
 ---
@@ -11,12 +12,12 @@ Tài liệu này giúp đồng đội pull `main`, thiết lập môi trường 
 ## 1. Chuẩn bị môi trường
 
 ```bash
-git checkout research/benchmark-v3-2-agentic-ai-evaluation
-git pull origin research/benchmark-v3-2-agentic-ai-evaluation
+git checkout fix/benchmark-v377-integrity
+git pull origin fix/benchmark-v377-integrity
 cd Phuc/finresolve_benchmark_v3
 ```
 
-Kích hoạt Python >= 3.11 virtual environment (có `pytest`, `httpx`, `pydantic`, `matplotlib`), sau đó chạy script thiết lập tự động:
+Kích hoạt Python >= 3.12 virtual environment (có `pytest`, `httpx`, `pydantic`, `matplotlib`), sau đó chạy script thiết lập tự động:
 
 ```bash
 python setup_benchmark.py
@@ -24,7 +25,7 @@ python setup_benchmark.py
 
 Script sẽ tự động:
 1. Kiểm tra Python, Git, dependencies, Docker/PostgreSQL.
-2. Sinh và validate bộ dữ liệu V2 (`Phuc/finresolve_benchmark_v2/datasets/core_v4`, `data_id = 9a51edde...358`) nếu chưa có.
+2. Sinh và validate bộ dữ liệu V2 (`Phuc/finresolve_benchmark_v2/datasets/core_v4`, `data_id = 501d9a84...24a` đồng nhất LF giữa Windows và Linux) nếu chưa có.
 3. Kiểm tra SHA-256 của bộ dữ liệu V3 (128 tasks).
 4. Tạo file `configs/live_benchmark.local.json` từ mẫu (không ghi đè nếu đã tồn tại).
 5. Chạy offline smoke test (0 lần gọi Gemini) và xuất `setup_readiness_report.json`.

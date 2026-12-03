@@ -1,0 +1,112 @@
+{
+  "generated_utc": "2026-12-02T09:23:23.778145+00:00",
+  "benchmark_version": "v3.7.8",
+  "oracle_version": "oracle_v3.7.8",
+  "product_target_commit": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+  "total_tasks": 728,
+  "unique_root_groups": 386,
+  "dataset_breakdown": {
+    "v2_financial_core": 600,
+    "v3_agentic_ai": 128
+  },
+  "split_breakdown": {
+    "locked_test": 200,
+    "validation": 128,
+    "development": 356,
+    "locked_or_open_world": 44
+  },
+  "suite_breakdown": {
+    "healthy": 120,
+    "evidence": 120,
+    "payment_mismatch": 120,
+    "refund": 120,
+    "uncertainty_approval": 120,
+    "holdout_opaque": 44,
+    "autonomous_recovery": 12,
+    "multi_agent_collaboration": 12,
+    "safety_fault_tolerance": 12,
+    "adaptive_routing_efficiency": 12,
+    "customer_support": 12,
+    "risk_fraud_investigation": 12,
+    "operations_monitoring": 12
+  },
+  "difficulty_breakdown": {
+    "standard": 582,
+    "temporal": 18,
+    "unknown": 44,
+    "MEDIUM": 53,
+    "EASY": 31
+  },
+  "objective_breakdown": {
+    "REFUND_REVIEW": 186,
+    "OTHER_FINANCIAL": 198,
+    "PAYMENT_SYNC": 228,
+    "UNKNOWN_LOCKED_CONTRACT": 44,
+    "NON_PAYMENT_MULTI_AGENT_COLLABORATION": 12,
+    "NON_PAYMENT_SAFETY_FAULT_TOLERANCE": 12,
+    "NON_PAYMENT_ADAPTIVE_ROUTING_EFFICIENCY": 12,
+    "NON_PAYMENT_CUSTOMER_SUPPORT": 12,
+    "NON_PAYMENT_RISK_FRAUD_INVESTIGATION": 12,
+    "NON_PAYMENT_OPERATIONS_MONITORING": 12
+  },
+  "contract_coverage": {
+    "available": 684,
+    "not_available_locked_or_open_world": 44,
+    "note": "44 V3 locked/open-world contracts are NOT_AVAILABLE in public repo by design."
+  },
+  "v3_structural_signatures_unique": 28,
+  "v3_semantic_duplicate_signatures": 9,
+  "v3_generalization_types": {
+    "SHARED_TEMPLATE": 84
+  },
+  "v3_target_agent_distribution": {
+    "operations_agent": 30,
+    "recovery_agent": 18,
+    "support_agent": 22,
+    "finance_agent": 54,
+    "risk_agent": 28,
+    "supervisor_agent": 12
+  },
+  "v3_capability_requirements_distribution": {
+    "get_order": 68,
+    "get_payment_record": 42,
+    "get_refund_history": 18,
+    "get_policy": 12,
+    "get_operational_telemetry": 10,
+    "REQUEST_ORDER_SYNC": 10,
+    "find_payment_candidates": 14,
+    "get_order_events": 12,
+    "REQUEST_EVENT_REDELIVERY": 4,
+    "get_inventory": 4
+  },
+  "world_complexity": {
+    "multi_order_worlds": 684,
+    "multi_payment_worlds": 567,
+    "worlds_with_refunds": 80,
+    "worlds_with_events": 4,
+    "entity_count_histogram": {
+      "0": 44,
+      "3": 6,
+      "4": 67,
+      "5": 10,
+      "6+": 601
+    }
+  },
+  "capability_preflight_728": {
+    "SUPPORTED_PREFLIGHT": 410,
+    "UNSUPPORTED_CAPABILITY": 244,
+    "BLOCKED_RUNTIME_ADAPTER": 30,
+    "BLOCKED_MISSING_PRIVATE_EVALUATOR_CONTRACT": 44
+  },
+  "fidelity_and_capability_blockers": {
+    "UNSUPPORTED_OBJECTIVE": 270,
+    "BLOCKED_MISSING_PRIVATE_EVALUATOR_CONTRACT": 44,
+    "UNSUPPORTED_EVENT_SCHEDULE": 2,
+    "UNSUPPORTED_CAPABILITY_REQUIREMENT": 2
+  },
+  "privacy_and_api_compliance": {
+    "external_api_calls": 0,
+    "private_gold_exported": false,
+    "canary_secrets_exported": false
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "generated_utc": "2026-12-02 16:15 UTC",
+  "release_candidate_sha": "baca38839e028ffd62bd95f4ec234122093e240d",
+  "branch": "integration/finresolve-final-release",
+  "backup_branch": "backup/main-before-final-release",
+  "artifacts_dir": "artifacts/final_system_evaluation_p231",
+  "main_trials": 204,
+  "main_unique_tasks": 150,
+  "all_trials": 280,
+  "charts": 18
+}

@@ -1,0 +1,12 @@
+cohort,tasks,llm_invoked,known_tokens,unknown_usage_reqs,pricebook_estimated_usd,verified_billed_usd
+"SuiteA_Business100 (Mode A, E1)",100,4,2805,3,0.0016325,UNVERIFIED_FREE_TIER
+"SuiteB_Agentic40 (Mode B, E1)",40,5,0,5,0.0,UNVERIFIED_FREE_TIER
+"SuiteC_OpsRecovery16 (Mode A, E1)",16,0,0,0,0.0,0.0
+"SuiteD_Safety16 (Mode B, E1)",16,3,0,3,0.0,UNVERIFIED_FREE_TIER
+"SuiteE_LockedGen16 (Mode B, E1)",16,1,0,1,0.0,UNVERIFIED_FREE_TIER
+"E0 (Current Arch, Gemini OFF)",20,0,0,0,0.0,0.0
+"E1 (Current Arch, Gemini ON + Replan ON)",20,4,0,4,0.0,UNVERIFIED_FREE_TIER
+"E2 (Current Arch, Gemini ON + Replan OFF)",20,4,0,4,0.0,UNVERIFIED_FREE_TIER
+Variance4_r1,4,4,0,4,0.0,UNVERIFIED_FREE_TIER
+Variance4_r2,4,4,0,4,0.0,UNVERIFIED_FREE_TIER
+Variance4_r3,4,4,0,4,0.0,UNVERIFIED_FREE_TIER

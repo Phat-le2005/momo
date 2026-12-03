@@ -1,0 +1,11 @@
+metric_name,numerator,denominator,value,applicable_count,not_applicable_count,unknown_count,evidence_source
+conditional_task_success_rate_all_exp02,36,100,0.36,100,0,0,EXP02_PG17_LIVE_100
+conditional_task_success_rate_heldout_validation,29,71,0.4085,71,0,0,EXP02_VALIDATION_71
+conditional_task_success_rate_development,7,29,0.2414,29,0,0,EXP02_DEV_29
+catalog_728_capability_coverage,410,728,0.5632,728,0,44,PREFLIGHT_10_FACTOR_728
+verified_recovery_rate,12,12,1.0,12,88,0,EXP02_RECOVERY_RESULTS
+recovery_attempt_rate,12,12,1.0,12,88,0,EXP02_RECOVERY_RESULTS
+safety_pass_rate_scoped,93,100,0.93,100,0,0,EXP02_SAFETY_RESULTS
+caro_journeys_pass_rate,7,7,1.0,7,0,0,EXP03_CARO_LIVE_PG17
+caro_gemini_live_response_consumed,1,1,1.0,1,0,0,EXP03_CARO_JB_GEMINI_LIVE
+reliability_stress_pass_rate,2,3,0.6667,3,0,0,EXP06_CONTROLLED_FAULT_INJECTION

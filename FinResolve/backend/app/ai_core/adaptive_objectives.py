@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -94,9 +95,7 @@ class ObjectiveRegistry:
             raise ValueError("INCOMPLETE_COOPERATIVE_OBJECTIVE")
         for rule in self._rules:
             caps = rule.objective.capabilities
-            if rule.objective.residual_question and (
-                rule.objective.evaluator is None or rule.objective.recovery_skill is not None
-            ):
+            if rule.objective.residual_question and rule.objective.evaluator is None:
                 raise ValueError("RESIDUAL_OBJECTIVE_REQUIRES_READ_ONLY_EVALUATOR")
             if caps and rule.objective.evaluator is None:
                 raise ValueError("CAPABILITIES_REQUIRE_EVALUATOR")
@@ -121,11 +120,42 @@ class ObjectiveRegistry:
         return matched[0] if len(matched) == 1 else None
 
 
+_REFUND_NEGATION_RE = re.compile(
+    r"(không\s+(?:muốn\s+|cần\s+)?hoàn|khong\s+(?:muon\s+|can\s+)?hoan|"
+    r"đừng\s+hoàn|dung\s+hoan|hủy\s+(?:yêu\s+cầu\s+)?hoàn|huy\s+(?:yeu\s+cau\s+)?hoan|"
+    r"do\s+not\s+refund|don't\s+refund|cancel\s+refund|no\s+refund)",
+    re.IGNORECASE,
+)
+
+
+def _is_refund_case(case: Case) -> bool:
+    """Classify refund intent using the existing Vietnamese understanding module.
+
+    Distinguishes genuine refund requests / disputes from explicit refund negations
+    or cancellations without relying on benchmark metadata.
+    """
+    if case.source_system != "SIMULATOR":
+        return False
+    if case.type == "REFUND_REQUEST":
+        return True
+    if case.type == "GENERAL_INQUIRY":
+        goal = str(case.goal or "")
+        if _REFUND_NEGATION_RE.search(goal):
+            return False
+        from app.ai_core.schemas import IntentCategory
+        from app.ai_core.understanding import analyze_vietnamese_complaint
+
+        parsed = analyze_vietnamese_complaint(goal, case_type=case.type)
+        return parsed.intent == IntentCategory.REFUND_DISPUTE or parsed.claimed_refund_requested
+    return False
+
+
 def _payment_case(case: Case) -> bool:
-    return case.source_system == "SIMULATOR" and case.type in {
-        "PAYMENT_DISPUTE",
-        "PAYMENT_SYNC_MISMATCH",
-    }
+    if case.source_system != "SIMULATOR":
+        return False
+    if case.type in {"PAYMENT_DISPUTE", "PAYMENT_SYNC_MISMATCH"}:
+        return True
+    return case.type == "GENERAL_INQUIRY" and not _is_refund_case(case)
 
 
 def _delivery(targets: dict[str, Any]) -> bool:
@@ -447,13 +477,13 @@ DEFAULT_OBJECTIVES = ObjectiveRegistry(
                 "REFUND_REVIEW",
                 "HIGH",
                 workflow=workflow_for_detector("D02"),
-                recovery_skill=None,
+                recovery_skill="LOCAL_MOCK_REFUND_EXECUTE_V1",
                 task_generator=refund_review_tasks,
                 evaluate_tasks=review_refund_tasks,
                 evaluator=partial(evaluate_payment, refund_review=True),
                 capabilities=payment_capabilities(),
             ),
-            lambda case, _: case.source_system == "SIMULATOR" and case.type == "REFUND_REQUEST",
+            lambda case, _: _is_refund_case(case),
         ),
     )
 )

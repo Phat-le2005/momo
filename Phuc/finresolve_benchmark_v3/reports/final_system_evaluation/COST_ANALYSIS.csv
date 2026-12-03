@@ -1,0 +1,6 @@
+suite_name,known_tokens,pricebook_estimated_usd_known_only,unknown_usage_requests,billed_cost
+SuiteA_Business100,0,0.0,4,UNKNOWN
+SuiteB_Agentic40,0,0.0,6,UNKNOWN
+SuiteC_OpsRecovery24,0,0.0,0,FREE_TIER_ESTIMATE
+SuiteD_Safety20,0,0.0,4,UNKNOWN
+SuiteE_LockedGen20,0,0.0,1,UNKNOWN

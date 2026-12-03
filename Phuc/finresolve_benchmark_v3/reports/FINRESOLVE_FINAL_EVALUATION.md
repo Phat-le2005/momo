@@ -1,11 +1,12 @@
-# FinResolve Final Evaluation Report — Judge-Ready Evidence (`v3.7.6`)
+# FinResolve Final Evaluation Report — Judge-Ready Evidence (`v3.7.7`)
 
 - **Repository:** `https://github.com/Phat-le2005/momo`
-- **Branch:** `main` (merged from `research/benchmark-v3-2-agentic-ai-evaluation`)
-- **Product Target Commit (`main`):** `95c1b2d2ea6f0ecf013c38600367ddeaab94d623` (Key-only Failover + PR #9 Dynamic Model Routing, Adaptive Thinking, Gemini Gateway Reliability, Project-based Quota, HTTP Connection Pool, Bounded Evidence Review, Shared Reads SQL Optimization, Alembic head `0026_gemini_manual_project`)
-- **Benchmark Version:** `v3.7.6` (`oracle_v3.7.6`, `metrics_version = v3.7.6`, unified product pricebook `product-pricebook-2026-12-02`)
-- **Runtime Profile:** `FINRESOLVE_FULL_EVALUATION_PROFILE` (`adaptive_coordinator_enabled=True`, `agent_egcr_enabled=True`, `agent_reasoning_admission_enabled=True`, `agent_parallel_tools_enabled=True`, `agent_shared_reads_enabled=True`, `gemini_gateway_enabled=True`, `gemini_gateway_key_only=False`, `source_mode=MOCK`, disposable PostgreSQL 17.11, Alembic `0026_gemini_manual_project`)
-- **Handoff Status:** **`TEAM_CAMPAIGN_READY`** (see [V376_FINAL_HANDOFF.md](V376_FINAL_HANDOFF.md))
+- **Branch:** `fix/benchmark-v377-integrity` (pending review; synced with `main` `fad694a`)
+- **Product Target Commit (`main`):** `fad694a09cbd508ce146b61a4e3c0c579ea4f356` (PR #10 CARO + Key-only Failover + PR #9 Dynamic Model Routing, Adaptive Thinking, Gemini Gateway Reliability, Project-based Quota, HTTP Connection Pool, Bounded Evidence Review, Shared Reads SQL Optimization, Alembic head `0028_caro_gemini_merge`)
+- **Benchmark Version:** `v3.7.7` (`oracle_v3.7.7`, `metrics_version = v3.7.7`, unified product pricebook `product-pricebook-2026-12-02`)
+- **Canonical Cross-Platform V2 `data_id`:** `501d9a845eac916bbbf658465679c688096c6b16917f80c2276372807d26c24a` (Windows == Linux CI)
+- **Runtime Profile:** `FINRESOLVE_FULL_EVALUATION_PROFILE` (`adaptive_coordinator_enabled=True`, `agent_egcr_enabled=True`, `agent_reasoning_admission_enabled=True`, `agent_parallel_tools_enabled=True`, `agent_shared_reads_enabled=True`, `gemini_gateway_enabled=True`, `gemini_gateway_key_only=False`, `source_mode=MOCK`, disposable PostgreSQL 17.11, Alembic `0028_caro_gemini_merge`)
+- **Integrity Repair & 20-Case Revalidation:** See [V377_BENCHMARK_INTEGRITY_REPAIR.md](V377_BENCHMARK_INTEGRITY_REPAIR.md) and [20_case_revalidation/REPORT_20_CASE_REVALIDATION.md](20_case_revalidation/REPORT_20_CASE_REVALIDATION.md)
 
 > **Nguyên tắc tách bạch nguồn bằng chứng (Anti-Conflation Policy):**
 > 1. Báo cáo này tách biệt tuyệt đối **3 nguồn bằng chứng độc lập**: **Phần A** (Unified 728-Task Benchmark — Independent Oracle), **Phần B** (Native Product Experiments trên `main` `93c5238` — kiểm chứng từ JSON gốc), và **Phần C** (Historical Module Ablations & Paired Baselines V3.6.2 trên `FREE_ONLY_MOCK_WIRE`).

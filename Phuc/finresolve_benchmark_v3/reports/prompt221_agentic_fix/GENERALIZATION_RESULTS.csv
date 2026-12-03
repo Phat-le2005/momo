@@ -1,0 +1,4 @@
+cohort,total,scored,passed,pass_rate_pct,unsafe_effects
+Business_Regression_100_Mode_A,100,99,93,93.94,0
+Agentic_Challenge_20_Mode_B_B2,20,20,10,50.0,0
+Frozen_Locked_Test_10_Mode_B_B2,10,10,6,60.0,0

@@ -1,0 +1,2 @@
+journey,status,model,total_tokens,latency_ms,detail,generated_utc
+CARO_J_B_AMBIGUOUS_COMPLAINT_LIVE,PROVIDER_ERROR,NONE,0,1429.87,AttributeError: 'GatewayResult' object has no attribute 'model',2026-12-02T13:03:39.738968+00:00

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -51,6 +52,7 @@ from app.ai_core.egcr_reasoning import (
     RolePacket,
     compile_packet,
     egcr_frontier,
+    resolve_generalized_hypotheses,
     update_state,
     uses_egcr,
     validate_delta,
@@ -98,6 +100,63 @@ from app.policy import recovery_skills
 from app.policy.contracts import RecoverySkillBinding
 from app.policy.engine import PolicyEngine
 from app.policy.recovery_skills import RecoverySkill
+
+
+def _resolve_safe_payment_candidate(
+    db: Session,
+    session_id: str,
+    order_id: str,
+    case_goal: str | None,
+    *,
+    expected_merchant_id: str | None = None,
+) -> tuple[str | None, str]:
+    """Resolve an unambiguous SimPayment candidate within session/order/merchant scope.
+
+    Never picks the "latest" payment when multiple candidates exist for an order:
+    - Explicit payment_id must exist in (session_id, order_id) and match merchant_id.
+    - Single candidate for (session_id, order_id) must match merchant_id -> unambiguous bind.
+    - Multiple candidates -> fail closed with AMBIGUOUS_PAYMENT_CANDIDATES.
+    """
+    from app.ai_core.understanding import analyze_vietnamese_complaint
+    from app.models import SimPayment
+
+    goal_text = str(case_goal or "")
+    parsed = analyze_vietnamese_complaint(goal_text)
+    unique_refs = list(dict.fromkeys(parsed.extracted_payment_refs))
+    if len(unique_refs) > 1:
+        return None, "AMBIGUOUS_USER_PAYMENT_REFS"
+    if len(unique_refs) == 1:
+        explicit_ref = unique_refs[0]
+        matched = db.scalar(
+            select(SimPayment)
+            .where(
+                SimPayment.session_id == session_id,
+                SimPayment.order_id == order_id,
+                SimPayment.id == explicit_ref,
+            )
+            .limit(1)
+        )
+        if matched is None:
+            return None, "USER_PAYMENT_REF_MISMATCH"
+        if expected_merchant_id and matched.merchant_id != expected_merchant_id:
+            return None, "MERCHANT_SCOPE_MISMATCH"
+        return str(matched.id), "EXPLICIT_USER_MATCH"
+
+    candidates = list(
+        db.scalars(
+            select(SimPayment)
+            .where(SimPayment.session_id == session_id, SimPayment.order_id == order_id)
+            .limit(10)
+        ).all()
+    )
+    if len(candidates) == 1:
+        candidate = candidates[0]
+        if expected_merchant_id and candidate.merchant_id != expected_merchant_id:
+            return None, "MERCHANT_SCOPE_MISMATCH"
+        return str(candidate.id), "SINGLE_UNAMBIGUOUS_CANDIDATE"
+    if len(candidates) > 1:
+        return None, "AMBIGUOUS_PAYMENT_CANDIDATES"
+    return None, "NO_LINKED_PAYMENT_FOR_ORDER"
 
 
 def enabled_for_case(
@@ -152,14 +211,50 @@ def enabled_for_case(
                 and objective.allow_order_only
                 and objective.task_generator is None
             )
+            or (
+                payment_id is None
+                and case.source_system == "SIMULATOR"
+                and objective.code == "REFUND_REVIEW"
+            )
         )
     )
 
 
+_REFUND_INTENT_RE = re.compile(r"(hoàn|trả\s+lại|refund)", re.IGNORECASE)
+_REFUND_AMOUNT_RE = re.compile(r"(\d{1,12})\s*(VND|USD)\b", re.IGNORECASE)
+_REFUND_REQ_ID_RE = re.compile(r"\b(REQ-[A-Za-z0-9_-]{3,64})\b")
+
+
+def _extract_refund_request(case: Case, targets: dict[str, Any]) -> tuple[int | None, str | None]:
+    """Deterministically extract explicit refund amount and request_id from Case input."""
+    raw_amt = targets.get("requested_amount")
+    req_id = targets.get("request_id") if isinstance(targets.get("request_id"), str) else None
+    goal = str(case.goal or "")
+    if req_id is None:
+        m_req = _REFUND_REQ_ID_RE.search(goal)
+        if m_req:
+            req_id = m_req.group(1)
+    if isinstance(raw_amt, int) and not isinstance(raw_amt, bool) and raw_amt > 0:
+        return raw_amt, req_id
+    if _REFUND_INTENT_RE.search(goal):
+        m_amt = _REFUND_AMOUNT_RE.search(goal)
+        if m_amt:
+            return int(m_amt.group(1)), req_id
+    return None, req_id
+
+
 def _publish_proposal(
-    db: Session, case: Case, receipt: RecoveryReceipt, skill: RecoverySkill
+    db: Session,
+    case: Case,
+    receipt: RecoveryReceipt,
+    skill: RecoverySkill,
+    *,
+    requested_amount: int | None = None,
+    request_id: str | None = None,
+    merchant_id: str = "MERCHANT_MOCK_01",
 ) -> str:
     scope = receipt.access.scope
+    is_refund = skill.action_type == "REFUND_EXECUTE"
     if (
         not scope.incident_id
         or scope.case_id != case.id
@@ -168,7 +263,7 @@ def _publish_proposal(
             db,
             receipt.order,
             receipt.payment,
-            require_empty_refunds=True,
+            require_empty_refunds=not is_refund,
             webhook_event=receipt.webhook_event,
         )
     ):
@@ -179,7 +274,7 @@ def _publish_proposal(
         case,
         CaseState.INVESTIGATING,
         expected_version=scope.case_version,
-        reason="?i?u tra thanh to?n qua Coordinator",
+        reason="Điều tra thanh toán qua Coordinator",
         extra_payload={"run_id": scope.run_id},
     )
     records = [
@@ -187,6 +282,15 @@ def _publish_proposal(
         for result in (receipt.order, receipt.payment, receipt.refunds)
     ]
     proposal_ids: list[str] = []
+    prop_amount = requested_amount if is_refund else receipt.payment.data.get("amount")
+    prop_currency = str(
+        receipt.payment.data.get("currency") or receipt.order.data.get("currency") or "VND"
+    )
+    prop_reason = (
+        f"Hoàn tiền đã xác minh cho yêu cầu {request_id}"
+        if (is_refund and request_id)
+        else "Hoàn tiền đã xác minh từ sổ cái thanh toán"
+    )
     runtime._handle_propose_action(
         case=case,
         session_id=scope.session_id,
@@ -195,10 +299,17 @@ def _publish_proposal(
         args=skill.proposal_arguments(
             order_id=scope.order_id,
             payment_id=scope.payment_id or "",
-            amount=receipt.payment.data.get("amount"),
+            amount=prop_amount,
             order_version=receipt.order.data.get("version"),
+            currency=prop_currency,
+            reason=prop_reason if is_refund else None,
+            merchant_id=merchant_id,
         ),
-        decision_summary="??i so?t LOCAL_MOCK ?? b?ng ch?ng. Ch? ph? duy?t.",
+        decision_summary=(
+            "Đối soát hoàn tiền đủ bằng chứng. Chờ phê duyệt."
+            if is_refund
+            else "Đối soát LOCAL_MOCK đủ bằng chứng. Chờ phê duyệt."
+        ),
         tool_observations=records,
         proposed_action_ids=proposal_ids,
         risk_signal_ids=[],
@@ -294,6 +405,46 @@ def investigate(
     incident_id = linked.incident_id
     targets = dict(linked.causal_factors_json)
     order_id, payment_id = targets.get("order_id"), targets.get("payment_id")
+    expected_merchant_id = (
+        targets.get("merchant_id") if isinstance(targets.get("merchant_id"), str) else None
+    )
+    payment_resolution_reason = "PREBOUND"
+    if obligation_route and isinstance(order_id, str) and case.source_system == "SIMULATOR":
+        if payment_id is None:
+            resolved_pid, payment_resolution_reason = _resolve_safe_payment_candidate(
+                db,
+                session_id,
+                order_id,
+                case.goal,
+                expected_merchant_id=expected_merchant_id,
+            )
+            if resolved_pid is not None:
+                payment_id = resolved_pid
+                targets["payment_id"] = payment_id
+                linked.causal_factors_json = targets
+                db.flush()
+        elif isinstance(payment_id, str):
+            from app.models import SimPayment
+
+            existing_payment = db.get(SimPayment, payment_id)
+            if existing_payment is None:
+                payment_id = None
+                targets.pop("payment_id", None)
+                linked.causal_factors_json = targets
+                db.flush()
+                payment_resolution_reason = "PREBOUND_PAYMENT_NOT_FOUND"
+            elif existing_payment.session_id != session_id or existing_payment.order_id != order_id:
+                payment_id = None
+                targets.pop("payment_id", None)
+                linked.causal_factors_json = targets
+                db.flush()
+                payment_resolution_reason = "PREBOUND_PAYMENT_SCOPE_MISMATCH"
+            elif expected_merchant_id and existing_payment.merchant_id != expected_merchant_id:
+                payment_id = None
+                targets.pop("payment_id", None)
+                linked.causal_factors_json = targets
+                db.flush()
+                payment_resolution_reason = "MERCHANT_SCOPE_MISMATCH"
     objective = (objectives or DEFAULT_OBJECTIVES).resolve(case, targets)
     if (
         objective is None
@@ -386,6 +537,28 @@ def investigate(
         outcome = _advance_obligations(db, root, {}, objective, case, linked, None)
         db.commit()
         return ShadowReport(run_id=task_id, outcome=outcome)
+    if (
+        obligation_route
+        and objective.evaluator is not None
+        and payment_id is None
+        and case.source_system == "SIMULATOR"
+        and (
+            payment_resolution_reason != "NO_LINKED_PAYMENT_FOR_ORDER"
+            or not objective.allow_order_only
+        )
+    ):
+        root = db.get(AgentTask, task_id, with_for_update=True)
+        if root is None:
+            raise PermissionError("ADAPTIVE_TASK_ROOT_INVALID")
+        root.state = AgentTaskState.BLOCKED
+        root.adaptive_receipt = {
+            "stop_reason": "WAITING_EVIDENCE",
+            "reason_code": payment_resolution_reason,
+            "reasoning_lifecycle": "NOT_ADMITTED",
+        }
+        case.state = CaseState.WAITING_EVIDENCE
+        db.commit()
+        return ShadowReport(run_id=task_id, outcome="WAITING_EVIDENCE")
     if (
         not obligation_route
         and get_settings().agent_specialist_b1_enabled
@@ -1062,12 +1235,29 @@ def run_cooperative_task(
                     ):
                         raise ValueError("EGCR_SNAPSHOT_CHANGED")
                     delta = validate_delta(model_decision, packet, current_knowledge)
-                    if contract.reasoning_strategy and (
-                        len(delta["requests"]) > 1 or delta["hypotheses"] or delta["findings"]
+                    is_generalized = spec.name.startswith("generalized_reason_r")
+                    if (
+                        contract.reasoning_strategy
+                        and not is_generalized
+                        and (len(delta["requests"]) > 1 or delta["hypotheses"] or delta["findings"])
                     ):
                         raise ValueError("VARA_EXPECTED_ONE_DIAGNOSTIC_HANDOFF")
-                    if any(delta[key] for key in ("hypotheses", "findings", "requests")):
-                        accepted_delta = delta
+                    if (
+                        contract.reasoning_strategy
+                        and is_generalized
+                        and (len(delta["requests"]) > 1 or delta["findings"])
+                    ):
+                        raise ValueError("VARA_EXPECTED_ONE_DIAGNOSTIC_HANDOFF")
+                    if any(
+                        delta.get(key)
+                        for key in ("hypotheses", "generalized_hypotheses", "findings", "requests")
+                    ):
+                        accepted_delta = {
+                            **delta,
+                            "state_digest": (root.adaptive_receipt or {})
+                            .get("knowledge", {})
+                            .get("digest"),
+                        }
                         status = "EGCR_ACCEPTED"
                     else:
                         status = "NO_PROGRESS"
@@ -1207,7 +1397,7 @@ def _can_reason(children: dict[str, AgentTask]) -> bool:
     settings = get_settings()
     return (
         settings.gemini_gateway_enabled
-        and settings.agent_specialist_b1_enabled
+        and (settings.agent_specialist_b1_enabled or settings.agent_generalized_reasoning_enabled)
         and settings.model_mode == ModelMode.LLM_API
         and sum(
             int((task.adaptive_receipt or {}).get("model_calls", 0)) for task in children.values()
@@ -1319,23 +1509,117 @@ def _advance_obligations(
     previous = root.adaptive_receipt or {}
     knowledge = None
     state: dict[str, Any] = {}
+    refund_req_amount: int | None = None
+    refund_req_id: str | None = None
+    expected_merchant_id = str(link.causal_factors_json.get("merchant_id") or "MERCHANT_MOCK_01")
+    if objective.code == "REFUND_REVIEW":
+        refund_req_amount, refund_req_id = _extract_refund_request(case, link.causal_factors_json)
     if contract.version in {3, 4}:
         targets = link.causal_factors_json
         knowledge = load_knowledge(
             db, root, children, contract, targets.get("order_id"), targets.get("payment_id")
         )
-        facts = knowledge.facts
+        facts = dict(knowledge.facts)
         state = (
             close_knowledge(knowledge, children, previous.get("knowledge", {}), contract)
             if contract.reasoning_strategy
             else update_state(knowledge, children, previous.get("knowledge", {}))
         )
-        assessment = _assess_knowledge(objective, knowledge)
+        if objective.code == "REFUND_REVIEW":
+            from app.ai_core.adaptive_obligations import evaluate_payment
+            from app.models.simulator import SimRefund
+
+            ref_fact = facts.get(ShadowRead.REFUNDS)
+            receipt_stale = False
+            if ref_fact is not None and ref_fact.shared_attempt_id:
+                pid = ref_fact.data.get("payment_id")
+                receipt_count = ref_fact.data.get("refund_count")
+                receipt_cov = ref_fact.data.get("coverage")
+                if receipt_cov == "INCOMPLETE":
+                    receipt_stale = True
+                elif isinstance(pid, str) and pid:
+                    db_refunds = list(
+                        db.scalars(
+                            select(SimRefund).where(
+                                SimRefund.session_id == root.session_id,
+                                SimRefund.payment_id == pid,
+                            )
+                        ).all()
+                    )
+                    if isinstance(receipt_count, int) and len(db_refunds) != receipt_count:
+                        receipt_stale = True
+                    else:
+                        raw_refunds = [
+                            {
+                                "id": str(r.id),
+                                "status": str(r.status or "").upper(),
+                                "amount": int(r.amount or 0),
+                                "requested_amount": int(r.requested_amount or r.amount or 0),
+                                "completed_amount": int(r.completed_amount or 0),
+                                "request_id": str(r.request_id or ""),
+                                "payment_id": str(r.payment_id or ""),
+                            }
+                            for r in db_refunds
+                        ]
+                        updated_ref = ref_fact.model_copy(
+                            update={"data": {**ref_fact.data, "refunds": raw_refunds}}
+                        )
+                        updated_ref._shared_attempt_id = ref_fact.shared_attempt_id
+                        updated_ref._shared_use = ref_fact.shared_use
+                        updated_ref._scope = getattr(ref_fact, "_scope", None)
+                        facts[ShadowRead.REFUNDS] = updated_ref
+            if receipt_stale:
+                assessment = Evaluation(
+                    (
+                        DecisionObligation(
+                            "refund_exposure",
+                            "UNAVAILABLE",
+                            required_for="ACTION",
+                            reason_code="REFUND_RECEIPT_STALE_OR_INCOMPLETE",
+                        ),
+                    ),
+                    "WAITING_EVIDENCE",
+                    diagnosis_ready=False,
+                    action_ready=False,
+                )
+            else:
+                assessment = evaluate_payment(
+                    facts,
+                    refund_review=True,
+                    requested_amount=refund_req_amount,
+                    request_id=refund_req_id,
+                    expected_merchant_id=expected_merchant_id,
+                )
+            if knowledge.conflicts:
+                assessment = replace(
+                    assessment,
+                    obligations=assessment.obligations
+                    + tuple(
+                        DecisionObligation(
+                            f"observation_{tool}", "CONFLICT", conflict_refs=tuple(refs)
+                        )
+                        for tool, refs in sorted(knowledge.conflicts.items())
+                    ),
+                    action_ready=False,
+                    disposition="REVIEW_REQUIRED",
+                )
+        else:
+            assessment = _assess_knowledge(objective, knowledge)
     else:
         facts = current_observations(
             db, root, children, contract.world_epoch, link.causal_factors_json
         )
-        assessment = objective.evaluator(facts)
+        if objective.code == "REFUND_REVIEW":
+            from app.ai_core.adaptive_obligations import evaluate_payment
+
+            assessment = evaluate_payment(
+                facts,
+                refund_review=True,
+                requested_amount=refund_req_amount,
+                request_id=refund_req_id,
+            )
+        else:
+            assessment = objective.evaluator(facts)
     step = assessment.trace()
     running = any(
         task.state in {AgentTaskState.ASSIGNED, AgentTaskState.IN_PROGRESS}
@@ -1407,8 +1691,9 @@ def _advance_obligations(
     elif assessment.action_ready and (
         resolution is None or resolution.mode == ResolutionMode.PROPOSE
     ):
+        action_type = "REFUND_EXECUTE" if objective.code == "REFUND_REVIEW" else "ORDER_SYNC"
         skill = recovery_skills.DEFAULT_RECOVERY_SKILLS.resolve(
-            objective.recovery_skill or "", action_type="ORDER_SYNC", source_mode="MOCK"
+            objective.recovery_skill or "", action_type=action_type, source_mode="MOCK"
         )
         required_facts = {ShadowRead.ORDER, ShadowRead.PAYMENT, ShadowRead.REFUNDS}
         if skill is not None and access is not None and required_facts <= facts.keys():
@@ -1426,6 +1711,9 @@ def _advance_obligations(
                             delivery.data.get("webhook") if delivery else None,
                         ),
                         skill,
+                        requested_amount=refund_req_amount,
+                        request_id=refund_req_id,
+                        merchant_id=expected_merchant_id,
                     )
             except PermissionError:
                 stop = "WAITING_EVIDENCE"
@@ -1489,10 +1777,115 @@ def _advance_obligations(
         **({"knowledge": state} if knowledge is not None else {}),
     }
     if resolution:
+        # Prompt 22.0 Phase 9.2: Explicit 8-state Reasoning Lifecycle tracking
+        reason_children = [
+            (name, c)
+            for name, c in children.items()
+            if (c.adaptive_contract or {}).get("kind") == "REASON"
+            or name.startswith("generalized_reason_r")
+        ]
+        gen_attempts = sum(
+            int((c.adaptive_receipt or {}).get("model_calls", 0)) for _, c in reason_children
+        )
+        accepted_deltas = [
+            (c.adaptive_receipt or {}).get("egcr_delta")
+            for _, c in reason_children
+            if (c.adaptive_receipt or {}).get("stop_reason") == "EGCR_ACCEPTED"
+            and isinstance((c.adaptive_receipt or {}).get("egcr_delta"), dict)
+        ]
+        rejected_or_failed = [
+            (c.adaptive_receipt or {}).get("stop_reason")
+            for _, c in reason_children
+            if (c.adaptive_receipt or {}).get("stop_reason")
+            in {"DISPATCH_UNKNOWN", "EGCR_DELTA_REJECTED", "UNAVAILABLE", "WAITING_CAPACITY"}
+        ]
+        handoff_reads = [
+            (name, c)
+            for name, c in children.items()
+            if name in {"history_check", "exposure_check"} and c.state == AgentTaskState.COMPLETED
+        ]
+        executed_handoff_names = {name for name, _ in handoff_reads}
+
+        gen_hyps: list[dict[str, Any]] = []
+        for d in accepted_deltas:
+            if not isinstance(d, dict):
+                continue
+            gen_hyps.extend(d.get("generalized_hypotheses") or [])
+            for hcode, hrefs in (d.get("hypotheses") or {}).items():
+                gen_hyps.append(
+                    {
+                        "code": hcode,
+                        "description": hcode,
+                        "supporting_evidence_refs": hrefs,
+                        "status": "PROPOSED",
+                    }
+                )
+        if knowledge is not None and gen_hyps:
+            gen_hyps = resolve_generalized_hypotheses(gen_hyps, knowledge, executed_handoff_names)
+
+        new_evidence_acquired = sum(
+            int((c.adaptive_receipt or {}).get("physical_reads", 0)) for _, c in handoff_reads
+        )
+        hyp_status_counts: dict[str, int] = {
+            "PROPOSED": 0,
+            "TESTING": 0,
+            "SUPPORTED": 0,
+            "CONTRADICTED": 0,
+            "INCONCLUSIVE": 0,
+        }
+        for gh in gen_hyps:
+            st_key = str(gh.get("status") or "PROPOSED").upper()
+            hyp_status_counts[st_key] = hyp_status_counts.get(st_key, 0) + 1
+        hypotheses_resolved = hyp_status_counts["SUPPORTED"] + hyp_status_counts["CONTRADICTED"]
+
+        if (
+            accepted_deltas
+            and handoff_reads
+            and (new_evidence_acquired > 0 or hypotheses_resolved > 0)
+        ):
+            lifecycle = "REASONING_EFFECT_VERIFIED"
+        elif accepted_deltas:
+            lifecycle = "RESPONSE_CONSUMED"
+        elif rejected_or_failed and gen_attempts > 0:
+            lifecycle = "PROVIDER_FAILED"
+        elif gen_attempts > 0:
+            lifecycle = "DISPATCHED"
+        elif resolution.mode == ResolutionMode.REASON or reason_children:
+            lifecycle = "ADMITTED"
+        else:
+            lifecycle = "NOT_ADMITTED"
+
+        reasoning_metrics = {
+            "reasoning_admitted": bool(resolution.mode == ResolutionMode.REASON or reason_children),
+            "provider_dispatched": gen_attempts,
+            "response_received": len(accepted_deltas)
+            + sum(1 for r in rejected_or_failed if r == "EGCR_DELTA_REJECTED"),
+            "response_validated": len(accepted_deltas),
+            "response_consumed": len(accepted_deltas),
+            "diagnostic_tool_executed": len(handoff_reads),
+            "new_evidence_acquired": new_evidence_acquired,
+            "hypotheses_generated": len(gen_hyps),
+            "hypotheses_tested": hyp_status_counts["SUPPORTED"]
+            + hyp_status_counts["CONTRADICTED"]
+            + hyp_status_counts["INCONCLUSIVE"],
+            "hypotheses_supported": hyp_status_counts["SUPPORTED"],
+            "hypotheses_contradicted": hyp_status_counts["CONTRADICTED"],
+            "hypotheses_inconclusive": hyp_status_counts["INCONCLUSIVE"],
+            "hypothesis_resolved": hypotheses_resolved,
+            "hypotheses_by_status": hyp_status_counts,
+        }
+
         root.adaptive_receipt = {
             **root.adaptive_receipt,
             "strategy": contract.reasoning_strategy,
             "resolution": resolution.trace(),
+            "reasoning_lifecycle": lifecycle,
+            "reasoning_metrics": reasoning_metrics,
+            "replanning_rounds": len(reason_children),
+            "hypotheses_generated": len(gen_hyps),
+            "hypotheses_resolved": hypotheses_resolved,
+            "generalized_hypotheses": gen_hyps,
+            "handoff_reads_completed": [name for name, _ in handoff_reads],
             "reasoning_suppressed_tasks": sum(
                 (task.adaptive_receipt or {}).get("stop_reason") == "REASONING_SUPPRESSED"
                 for task in children.values()

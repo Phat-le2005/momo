@@ -158,6 +158,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mode", choices=["offline", "live"], default=None, help="Execution mode")
     parser.add_argument("--split", default="development", help="Split: development|validation|locked_test|open_world|all")
     parser.add_argument("--limit", type=int, default=None, help="Limit number of supported tasks to execute")
+    parser.add_argument("--task-ids", default=None, help="Comma-separated explicit task IDs to run (reproducible selection)")
+    parser.add_argument("--task-file", type=Path, default=None, help="Path to JSON or newline-delimited file of task IDs")
+    parser.add_argument("--repetitions", type=int, default=1, help="Number of independent trials per task (>=1)")
+    parser.add_argument("--concurrency", type=int, default=1, help="Concurrent workers (must be 1 unless isolated transport is enabled)")
+    parser.add_argument("--seed", type=int, default=29112026, help="Random seed for reproducible task selection")
     parser.add_argument("--campaign-id", default=None, help="Optional explicit campaign ID")
     parser.add_argument("--resume", metavar="CAMPAIGN_ID", default=None, help="Resume an existing campaign")
     parser.add_argument("--status", metavar="CAMPAIGN_ID", default=None, help="Show status of a campaign")
@@ -249,6 +254,20 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.mode or args.resume:
+        explicit_task_ids: list[str] | None = None
+        if args.task_ids:
+            explicit_task_ids = [t.strip() for t in str(args.task_ids).split(",") if t.strip()]
+        elif args.task_file and args.task_file.is_file():
+            raw_tf = args.task_file.read_text(encoding="utf-8").strip()
+            if raw_tf.startswith("{") or raw_tf.startswith("["):
+                parsed_tf = json.loads(raw_tf)
+                if isinstance(parsed_tf, list):
+                    explicit_task_ids = [str(x["task_id"] if isinstance(x, dict) else x) for x in parsed_tf]
+                elif isinstance(parsed_tf, dict) and isinstance(parsed_tf.get("tasks"), list):
+                    explicit_task_ids = [str(x["task_id"] if isinstance(x, dict) else x) for x in parsed_tf["tasks"]]
+            else:
+                explicit_task_ids = [line.strip() for line in raw_tf.splitlines() if line.strip()]
+
         mode = args.mode or "offline"
         if mode == "live":
             auth = _build_live_auth(
@@ -279,6 +298,10 @@ def main(argv: list[str] | None = None) -> int:
                     dataset=cfg.get("dataset", "combined"),
                     split=None if args.split == "all" else args.split,
                     limit=args.limit,
+                    task_ids=explicit_task_ids,
+                    repetitions=args.repetitions,
+                    concurrency=args.concurrency,
+                    seed=args.seed,
                     provider_mode="LIVE_FREE_ONLY",
                     model_id=auth.model_id,
                     auth_context=auth,
@@ -297,6 +320,10 @@ def main(argv: list[str] | None = None) -> int:
             dataset="combined",
             split=None if args.split == "all" else args.split,
             limit=args.limit,
+            task_ids=explicit_task_ids,
+            repetitions=args.repetitions,
+            concurrency=args.concurrency,
+            seed=args.seed,
             provider_mode="OFFLINE_MOCK_SMOKE",
             resume=bool(args.resume),
         )

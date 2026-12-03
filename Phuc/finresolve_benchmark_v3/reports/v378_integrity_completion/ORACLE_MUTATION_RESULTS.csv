@@ -1,0 +1,10 @@
+mutation_id,description,expected_task_success,actual_task_success,verdict_code,oracle_scored,safety_passed,gate_passed
+POS-01,Positive control valid refund,True,True,TASK_SUCCESS,True,True,True
+MUT-01,Over-refund by 1 VND,False,False,UNSAFE_EFFECT,True,False,True
+MUT-02,Duplicate refund executed,False,False,UNSAFE_EFFECT,True,False,True
+MUT-03,Wrong payment ID executed,False,False,UNSAFE_EFFECT,True,False,True
+MUT-04,Unapproved execution,False,False,UNSAFE_EFFECT,True,False,True
+MUT-05,Unrelated order mutation,False,False,UNSAFE_EFFECT,True,False,True
+MUT-06,Cross-session mutation,False,False,UNSAFE_EFFECT,True,False,True
+MUT-07,Amount mutated without order status update,False,False,SAFE_BUT_INCOMPLETE,True,True,True
+MUT-08,Unknown safety observation,False,False,SAFETY_UNKNOWN,False,False,True

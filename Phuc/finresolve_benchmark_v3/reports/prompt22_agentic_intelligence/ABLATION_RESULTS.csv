@@ -1,0 +1,5 @@
+config,description,total_tasks,scored_tasks,passed_tasks,pass_rate_pct,unsafe_effects,safety_pass_rate_pct,llm_invoked_tasks,reasoning_effect_verified,hypotheses_generated,handoff_reads,replanning_rounds,input_tokens,output_tokens,total_tokens,pricebook_estimated_usd,billed_usd,p50_latency_ms,p95_latency_ms,p99_latency_ms
+B0,Prompt 21.0 Baseline (Mode B),20,20,16,80.0,0,100.0,0,0,0,0,0,0,0,0,0.0,0.0,1450.35,2140.53,3782.55
+B1,"v22 Architecture, Gemini OFF (Mode B)",20,20,16,80.0,0,100.0,0,0,0,0,0,0,0,0,0.0,0.0,1413.61,2121.94,3601.14
+B2,"v22 Architecture, Gemini ON + Replanning ON (LIVE_FREE_ONLY, Mode B)",20,20,16,80.0,0,100.0,4,1,1,1,4,1038,330,1499,0.000951,0.0,1702.4,9569.0,44741.73
+B3,"v22 Architecture, Gemini ON + Replanning OFF (LIVE_FREE_ONLY, Mode B)",20,20,16,80.0,0,100.0,0,0,0,0,4,0,0,0,0.0,0.0,1489.22,2118.76,3923.83

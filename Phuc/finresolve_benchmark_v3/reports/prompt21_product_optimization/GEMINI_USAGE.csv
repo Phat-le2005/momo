@@ -1,0 +1,3 @@
+workload,provider_mode,discovery_requests,count_token_requests,generate_requests,input_tokens,output_tokens,thinking_tokens,total_tokens,actual_models,estimated_cost_usd,billing_status
+Simulator_100_Tasks_Config3,LIVE_FREE_ONLY,0,0,0,0,0,0,0,native-pool-verified(deterministic-first),0.0,FREE_TIER_CONFIRMED_ZERO_PAID
+CARO_J_B_Live_Complaint_Reasoning,LIVE_FREE_ONLY,2,0,0,0,0,0,0,,0.0,FREE_TIER_CONFIRMED_ZERO_PAID
