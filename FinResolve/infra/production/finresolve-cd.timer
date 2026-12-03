@@ -1,0 +1,11 @@
+[Unit]
+Description=Poll GitHub integration/finresolve-three-hosts every 60s for FinResolve Auto-CD
+
+[Timer]
+OnBootSec=45s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

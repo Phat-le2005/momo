@@ -1,0 +1,12 @@
+[Unit]
+Description=FinResolve GitOps Auto-CD from GitHub integration/finresolve-three-hosts
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/momo/FinResolve/infra/production/ec2-auto-cd.sh
+Environment=FINRESOLVE_REPO_DIR=/opt/momo
+Environment=FINRESOLVE_CD_BRANCH=integration/finresolve-three-hosts
+StandardOutput=journal
+StandardError=journal

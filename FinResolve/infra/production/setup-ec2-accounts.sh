@@ -132,11 +132,15 @@ ln -sfn /etc/nginx/sites-available/finresolve /etc/nginx/sites-enabled/finresolv
 nginx -t
 systemctl reload nginx
 
-# 4. Install host metrics collector timer for /experience/operations#health.
+# 4. Install host metrics collector timer + GitOps Auto-CD timer.
 install -m 644 "$repo_dir/FinResolve/infra/production/finresolve-metrics.service" /etc/systemd/system/
 install -m 644 "$repo_dir/FinResolve/infra/production/finresolve-metrics.timer" /etc/systemd/system/
+install -m 644 "$repo_dir/FinResolve/infra/production/finresolve-cd.service" /etc/systemd/system/
+install -m 644 "$repo_dir/FinResolve/infra/production/finresolve-cd.timer" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now finresolve-metrics.timer
 systemctl start finresolve-metrics.service || true
+systemctl enable --now finresolve-cd.timer
 
-echo "EC2 host setup complete. Platform admin username: platform (password stored in UOI_PLATFORM_PASSWORD inside $env_file)."
+echo "EC2 host setup complete. Auto-CD timer enabled (polls integration/finresolve-three-hosts every 60s)."
+echo "Platform admin username: platform (password stored in UOI_PLATFORM_PASSWORD inside $env_file)."
