@@ -1,47 +1,51 @@
 import Link from "next/link";
 
-const SIX_AGENTS = [
+const METRICS = [
   {
-    step: "01",
-    name: "Supervisor",
-    role: "Điều phối & Hàng đợi",
-    desc: "Tiếp nhận sự kiện bất đồng bộ (HTTP 202), phân luồng công việc và quản lý ngân sách phiên.",
-    iconBg: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    accent: "from-emerald-500 to-teal-500",
+    value: "6 Agents",
+    label: "Vòng lặp điều tra & kiểm chứng khép kín",
+    sub: "Supervisor · Planner · Tools · Policy · Executor · Verifier",
+  },
+  {
+    value: "< 5 giây",
+    label: "Phát hiện bất thường trên FinShop LIVE",
+    sub: "Quét HTTP Read-Only tự động, không chạm DB cửa hàng",
+  },
+  {
+    value: "100%",
+    label: "Mọi quyết định gắn với bằng chứng sổ cái",
+    sub: "Chặn biên lai giả, hoàn tiền trùng & Prompt Injection",
+  },
+  {
+    value: "0 lỗi lặp",
+    label: "Thực thi tài chính chuẩn Idempotent",
+    sub: "Dừng tại chốt phê duyệt & đọc ngược Verifier sau commit",
+  },
+] as const;
+
+const MODULES = [
+  {
+    tag: "01 · Thu thập dữ liệu",
+    title: "Kết nối đa nguồn Zero-Trust",
+    desc: "Quan sát liên tục đơn hàng Livestream, thanh toán và tồn kho qua API Read-Only tách biệt hoàn toàn với cơ sở dữ liệu kinh doanh.",
     icon: (
       <>
-        <circle cx="5" cy="12" r="2.5" />
-        <circle cx="19" cy="6" r="2.5" />
-        <circle cx="19" cy="18" r="2.5" />
-        <path d="m7.3 11 9.4-4.2M7.3 13l9.4 4.2" />
+        <ellipse cx="12" cy="5" rx="8" ry="3" />
+        <path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5" />
+        <path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" />
       </>
     ),
   },
   {
-    step: "02",
-    name: "AI Planner",
-    role: "Gemini LLM Reasoning",
-    desc: "Lập kế hoạch điều tra nhiều bước, tự động đối chiếu chéo giả thuyết từ dữ liệu thực tế.",
-    iconBg: "bg-violet-50 text-violet-700 border-violet-200",
-    accent: "from-violet-600 to-indigo-500",
+    tag: "02 · Đối soát AI",
+    title: "Lập kế hoạch bằng Gemini LLM",
+    desc: "Tự động phân tích khiếu nại, đối chiếu chéo sổ cái thanh toán, phát hiện lệch số tiền hoặc đơn hàng chưa đồng bộ chỉ trong vài giây.",
     icon: <path d="m12 3 2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3Z" />,
   },
   {
-    step: "03",
-    name: "Tool Gateway",
-    role: "Công cụ đọc Read-Only",
-    desc: "Truy vấn sổ cái thanh toán, đơn hàng, lịch sử hoàn tiền và tồn kho trong phạm vi cho phép.",
-    iconBg: "bg-blue-50 text-blue-700 border-blue-200",
-    accent: "from-blue-600 to-sky-500",
-    icon: <path d="m5 7 5 5-5 5m8 0h6" />,
-  },
-  {
-    step: "04",
-    name: "Policy Engine",
-    role: "Kiểm soát & Chống gian lận",
-    desc: "Chặn hoàn tiền trùng, phát hiện biên lai sửa số tiền, vô hiệu hóa Prompt Injection.",
-    iconBg: "bg-amber-50 text-amber-700 border-amber-200",
-    accent: "from-amber-500 to-orange-500",
+    tag: "03 · Chống gian lận",
+    title: "Phòng thủ biên lai giả & Injection",
+    desc: "Mọi lời khai của khách hàng là UNTRUSTED_CLAIM. Hệ thống từ chối mọi chỉ thị ép xác nhận thanh toán nếu sổ cái không có giao dịch thật.",
     icon: (
       <>
         <path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z" />
@@ -50,21 +54,26 @@ const SIX_AGENTS = [
     ),
   },
   {
-    step: "05",
-    name: "Action Executor",
-    role: "Thực thi Idempotent",
-    desc: "Chỉ thực thi sau khi có phê duyệt tường minh, bảo đảm tuyệt đối không trừ/hoàn tiền trùng.",
-    iconBg: "bg-rose-50 text-rose-700 border-rose-200",
-    accent: "from-rose-500 to-pink-500",
+    tag: "04 · Kiểm soát chính sách",
+    title: "Policy Engine & Phê duyệt con người",
+    desc: "Kiểm tra hạn mức hoàn tiền, lịch sử giao dịch và dừng tại Hộp thư phê duyệt để nhân sự vận hành ra quyết định minh bạch.",
+    icon: (
+      <>
+        <rect x="4" y="4" width="16" height="16" rx="3" />
+        <path d="M8 9h8M8 13h5M8 17h3" />
+      </>
+    ),
+  },
+  {
+    tag: "05 · Thực thi an toàn",
+    title: "Action Executor chuẩn Idempotent",
+    desc: "Chỉ thực thi sau khi có phê duyệt hợp lệ kèm khóa chống trùng lặp — loại bỏ rủi ro hoàn tiền 2 lần hoặc cập nhật sai đơn hàng.",
     icon: <path d="M2 12h4l3-7 4 14 3-7h6" />,
   },
   {
-    step: "06",
-    name: "Verifier",
-    role: "Kiểm chứng hậu điều kiện",
-    desc: "Đọc ngược trạng thái sau commit — hồ sơ chỉ được đóng RESOLVED khi kiểm chứng PASSED.",
-    iconBg: "bg-teal-50 text-teal-700 border-teal-200",
-    accent: "from-teal-500 to-emerald-500",
+    tag: "06 · Kiểm chứng độc lập",
+    title: "Verifier đọc ngược sau Commit",
+    desc: "Tự động đọc lại trạng thái cuối cùng từ nguồn xác thực sau khi thực thi. Hồ sơ chỉ đóng RESOLVED khi kiểm chứng đạt PASSED.",
     icon: (
       <>
         <circle cx="12" cy="12" r="9" />
@@ -74,403 +83,242 @@ const SIX_AGENTS = [
   },
 ] as const;
 
-const PORTALS = [
+const RECON_ROWS = [
   {
-    href: "/experience",
-    tag: "Admin · Vận hành",
-    tagCls: "bg-indigo-50 text-indigo-800 border-indigo-200",
-    accent: "from-indigo-600 to-blue-600",
-    title: "Không gian vận hành (Admin)",
-    desc: "Tổng quan vận hành, việc cần xử lý, quản lý sự cố, bản đồ giám sát FinShop LIVE & báo cáo.",
-    cta: "Mở trang Admin →",
+    order: "ORD-LIVE-8821",
+    source: "FinShop LIVE · MoMo",
+    issue: "Đã thu 450.000 ₫ nhưng đơn kẹt chờ thanh toán",
+    verdict: "Đã đồng bộ & Verifier PASSED",
+    verdictCls: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    dot: "bg-emerald-500",
   },
   {
-    href: "/demo?tab=mission-control",
-    tag: "Live Demo · Ban Giám Khảo",
-    tagCls: "bg-blue-50 text-blue-800 border-blue-200",
-    accent: "from-blue-600 to-sky-500",
-    title: "AI Mission Control",
-    desc: "Chạy 20 kịch bản tình huống & 4 kịch bản bơm lỗi trực tiếp vào phòng FinShop LIVE bằng 1 cú bấm.",
-    cta: "Mở Mission Control →",
+    order: "ORD-RCPT-9014",
+    source: "Biên lai khiếu nại",
+    issue: "Khai báo 1.500.000 ₫ — Sổ cái thật chỉ 150.000 ₫",
+    verdict: "Chặn xác nhận · Chờ bằng chứng",
+    verdictCls: "bg-rose-50 text-rose-800 border-rose-200",
+    dot: "bg-rose-500",
   },
   {
-    href: "/demo?tab=agent-console&source=mission-control",
-    tag: "Observability · 6 Agent",
-    tagCls: "bg-emerald-50 text-emerald-800 border-emerald-200",
-    accent: "from-emerald-500 to-teal-500",
-    title: "Agent Console",
-    desc: "Quan sát bản đồ tương tác 6 Agent chạy động, nhật ký thực thi, công cụ, bằng chứng & Replay.",
-    cta: "Mở Agent Console →",
-  },
-  {
-    href: "/policies",
-    tag: "Policy Registry",
-    tagCls: "bg-amber-50 text-amber-800 border-amber-200",
-    accent: "from-amber-500 to-orange-500",
-    title: "Kho chính sách & Quy tắc",
-    desc: "Tra cứu bộ quy tắc kiểm soát rủi ro tài chính, hạn mức hoàn tiền & hàng rào an toàn AI.",
-    cta: "Xem Kho chính sách →",
+    order: "ORD-REF-4120",
+    source: "Yêu cầu hoàn tiền",
+    issue: "Hoàn 120.000 ₫ / 320.000 ₫ khả dụng trên sổ cái",
+    verdict: "Hợp lệ · Chờ phê duyệt → Thực thi",
+    verdictCls: "bg-amber-50 text-amber-800 border-amber-200",
+    dot: "bg-amber-500",
   },
 ] as const;
 
-function LiveArchitecturePreview() {
-  return (
-    <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-[#0B1220] p-5 text-slate-100 shadow-2xl">
-      {/* Ambient top glow */}
-      <div
-        className="pointer-events-none absolute -top-24 right-0 h-56 w-56 rounded-full bg-blue-600/25 blur-3xl"
-        aria-hidden="true"
-      />
-      <div
-        className="pointer-events-none absolute -bottom-24 left-0 h-56 w-56 rounded-full bg-emerald-500/20 blur-3xl"
-        aria-hidden="true"
-      />
-
-      {/* Top terminal bar */}
-      <div className="relative flex items-center justify-between border-b border-slate-800/90 pb-3">
-        <div className="flex items-center gap-2">
-          <span className="h-2.5 w-2.5 rounded-full bg-rose-400/90" />
-          <span className="h-2.5 w-2.5 rounded-full bg-amber-400/90" />
-          <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/90" />
-          <span className="ml-2 font-mono text-[11px] font-semibold text-slate-300">
-            finresolve.closed-loop.live
-          </span>
-        </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
-          <span className="mc-pulse-dot h-1.5 w-1.5 rounded-full bg-emerald-400 text-emerald-400" />
-          LIVE GUARDIAN
-        </span>
-      </div>
-
-      {/* Animated SVG Closed-Loop 6-Agent Topology */}
-      <div className="relative mt-4 rounded-xl border border-slate-800/80 bg-slate-950/70 p-3">
-        <svg viewBox="0 0 460 190" className="h-auto w-full" role="img" aria-label="Luồng 6 Agent khép kín">
-          <defs>
-            <linearGradient id="hero-edge-blue" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#38bdf8" />
-              <stop offset="100%" stopColor="#818cf8" />
-            </linearGradient>
-            <linearGradient id="hero-edge-emerald" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#34d399" />
-              <stop offset="100%" stopColor="#38bdf8" />
-            </linearGradient>
-          </defs>
-
-          {/* Subtle dot grid */}
-          <g fill="#334155" opacity="0.45">
-            {[24, 64, 104, 144, 184, 224, 264, 304, 344, 384, 424].map((x) =>
-              [22, 62, 102, 142, 178].map((y) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1" />),
-            )}
-          </g>
-
-          {/* Animated connecting paths */}
-          <path
-            id="p1"
-            d="M124 44 L174 44"
-            fill="none"
-            stroke="url(#hero-edge-blue)"
-            strokeWidth="2"
-            className="mc-flow-connector"
-          />
-          <path
-            id="p2"
-            d="M286 44 L336 44"
-            fill="none"
-            stroke="url(#hero-edge-blue)"
-            strokeWidth="2"
-            className="mc-flow-connector"
-          />
-          <path
-            id="p3"
-            d="M392 70 L392 118"
-            fill="none"
-            stroke="#f59e0b"
-            strokeWidth="2"
-            className="mc-flow-connector"
-          />
-          <path
-            id="p4"
-            d="M336 144 L286 144"
-            fill="none"
-            stroke="#fb7185"
-            strokeWidth="2"
-            className="mc-flow-connector"
-          />
-          <path
-            id="p5"
-            d="M174 144 L124 144"
-            fill="none"
-            stroke="url(#hero-edge-emerald)"
-            strokeWidth="2"
-            className="mc-flow-connector"
-          />
-
-          {/* Glowing moving orbs */}
-          {[
-            { path: "M124 44 L174 44", fill: "#38bdf8", begin: "0s" },
-            { path: "M286 44 L336 44", fill: "#a78bfa", begin: "0.4s" },
-            { path: "M392 70 L392 118", fill: "#fbbf24", begin: "0.8s" },
-            { path: "M336 144 L286 144", fill: "#fb7185", begin: "1.2s" },
-            { path: "M174 144 L124 144", fill: "#34d399", begin: "1.6s" },
-          ].map((orb, idx) => (
-            <g key={idx}>
-              <circle r="5.5" fill={orb.fill} opacity="0.35">
-                <animateMotion dur="1.9s" begin={orb.begin} repeatCount="indefinite" path={orb.path} />
-              </circle>
-              <circle r="2.8" fill="#ffffff">
-                <animateMotion dur="1.9s" begin={orb.begin} repeatCount="indefinite" path={orb.path} />
-              </circle>
-            </g>
-          ))}
-
-          {/* Top Row Nodes */}
-          {[
-            { x: 14, y: 18, label: "1. Supervisor", sub: "Điều phối", stroke: "#10b981", dot: "#34d399" },
-            { x: 174, y: 18, label: "2. AI Planner", sub: "Gemini LLM", stroke: "#8b5cf6", dot: "#a78bfa" },
-            { x: 336, y: 18, label: "3. Tool Gateway", sub: "Read-Only", stroke: "#3b82f6", dot: "#60a5fa" },
-            { x: 336, y: 118, label: "4. Policy Engine", sub: "Kiểm soát", stroke: "#f59e0b", dot: "#fbbf24" },
-            { x: 174, y: 118, label: "5. Executor", sub: "Idempotent", stroke: "#f43f5e", dot: "#fb7185" },
-            { x: 14, y: 118, label: "6. Verifier", sub: "PASSED ✓", stroke: "#14b8a6", dot: "#2dd4bf" },
-          ].map((n) => (
-            <g key={n.label}>
-              <rect
-                x={n.x}
-                y={n.y}
-                width="110"
-                height="52"
-                rx="10"
-                fill="#111b2e"
-                stroke={n.stroke}
-                strokeWidth="1.2"
-                strokeOpacity="0.7"
-              />
-              <circle cx={n.x + 12} cy={n.y + 18} r="3.2" fill={n.dot} />
-              <text
-                x={n.x + 21}
-                y={n.y + 21}
-                fill="#f8fafc"
-                fontSize="10.5"
-                fontWeight="700"
-                fontFamily="system-ui, sans-serif"
-              >
-                {n.label}
-              </text>
-              <text
-                x={n.x + 12}
-                y={n.y + 39}
-                fill="#94a3b8"
-                fontSize="9.5"
-                fontFamily="system-ui, sans-serif"
-              >
-                {n.sub}
-              </text>
-            </g>
-          ))}
-        </svg>
-      </div>
-
-      {/* Live Trace Proof Rows */}
-      <div className="relative mt-3.5 space-y-2 text-[11px]">
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/75 px-3 py-2">
-          <span className="flex items-center gap-2 text-slate-200">
-            <span className="h-2 w-2 rounded-full bg-rose-400" />
-            <strong>FinShop LIVE</strong> · Phát hiện đơn đã trả tiền chưa đồng bộ
-          </span>
-          <span className="font-mono text-[10px] text-sky-300">HTTP Read-Only</span>
-        </div>
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/75 px-3 py-2">
-          <span className="flex items-center gap-2 text-slate-200">
-            <span className="h-2 w-2 rounded-full bg-violet-400" />
-            <strong>Gemini Planner</strong> · Đối chiếu sổ cái thật → Đề xuất duyệt
-          </span>
-          <span className="font-mono text-[10px] text-amber-300">WAITING_APPROVAL</span>
-        </div>
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2">
-          <span className="flex items-center gap-2 text-emerald-200">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
-            <strong>Independent Verifier</strong> · Đọc ngược sau commit khớp 100%
-          </span>
-          <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
-            VERIFIED ✓
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
+const PORTALS = [
+  {
+    href: "/experience",
+    label: "Không gian vận hành (Admin)",
+    sub: "Quản trị tổng quan, sự cố, giám sát & báo cáo",
+    badge: "Admin",
+  },
+  {
+    href: "/demo?tab=mission-control",
+    label: "AI Mission Control",
+    sub: "20 kịch bản tình huống & 4 test bơm lỗi FinShop LIVE",
+    badge: "Live Demo",
+  },
+  {
+    href: "/demo?tab=agent-console&source=mission-control",
+    label: "Agent Console (6 Agent)",
+    sub: "Bản đồ tương tác 6 Agent, nhật ký, bằng chứng & Replay",
+    badge: "Trace",
+  },
+  {
+    href: "/policies",
+    label: "Kho chính sách & Quy tắc",
+    sub: "Bộ quy tắc rủi ro, hạn mức hoàn tiền & bảo mật AI",
+    badge: "Policy",
+  },
+] as const;
 
 export default function HomePage() {
   return (
-    <div className="space-y-10 pb-8">
-      {/* Asymmetric 2-Column Executive Hero */}
-      <section className="mc-hero-surface rounded-3xl border border-blue-200/80 p-6 shadow-sm sm:p-9 lg:p-11">
+    <div className="space-y-12 pb-12">
+      {/* 1. Optimus-Inspired Centered Enterprise Hero */}
+      <section className="mc-hero-surface rounded-3xl border border-slate-200/90 px-6 pb-8 pt-10 shadow-xs sm:px-10 sm:pt-14">
         <div className="mc-shimmer-bar" aria-hidden="true" />
-        <div className="grid items-center gap-8 lg:grid-cols-12">
-          <div className="space-y-5 lg:col-span-6">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50/90 px-3.5 py-1 text-xs font-bold tracking-wide text-blue-800 shadow-2xs">
-                <span className="mc-pulse-dot h-2 w-2 rounded-full bg-emerald-500 text-emerald-500" />
-                FINRESOLVE AI · MULTI-AGENT GUARDIAN
-              </span>
-              <span className="rounded-full border border-emerald-200 bg-emerald-50/90 px-3 py-1 text-xs font-semibold text-emerald-800">
-                Live Gemini LLM
-              </span>
-            </div>
 
-            <h1 className="text-3xl font-extrabold tracking-tight text-slate-950 sm:text-[2.6rem] sm:leading-[1.13]">
-              Tự động phát hiện &amp; khôi phục{" "}
-              <span className="bg-gradient-to-r from-blue-700 via-indigo-600 to-emerald-600 bg-clip-text text-transparent">
-                sự cố thanh toán
-              </span>{" "}
-              thời gian thực
-            </h1>
-
-            <p className="text-[15px] leading-relaxed text-slate-600">
-              Hệ thống <strong>6 Agent chuyên biệt</strong> giám sát cửa hàng Livestream qua kết nối
-              Read-Only, điều tra bằng Gemini LLM dựa trên bằng chứng sổ cái thật, dừng tại chốt phê
-              duyệt con người và kiểm chứng hậu điều kiện độc lập sau khi thực thi.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Link
-                href="/demo?tab=mission-control"
-                className="mc-cta-shine inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-bold text-white shadow-md"
-              >
-                ⚡ Trải nghiệm Mission Control
-              </Link>
-              <Link
-                href="/experience"
-                className="mc-card-lift inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-bold text-slate-900 hover:border-blue-500 hover:text-blue-800"
-              >
-                Trang Admin (/experience) →
-              </Link>
-              <a
-                href="http://localhost:3100/live"
-                target="_blank"
-                rel="noreferrer"
-                className="mc-card-lift inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700 hover:bg-rose-100"
-              >
-                <span className="mc-pulse-dot h-2 w-2 rounded-full bg-rose-500 text-rose-500" />
-                FinShop LIVE ↗
-              </a>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2 text-xs font-semibold text-slate-600">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="text-emerald-600">✓</span> Không chạm DB cửa hàng
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="text-emerald-600">✓</span> Chặn biên lai giả &amp; Prompt Injection
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="text-emerald-600">✓</span> Verifier đọc ngược sau commit
-              </span>
-            </div>
+        <div className="mx-auto max-w-3xl text-center">
+          <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-white/90 px-4 py-1.5 text-xs font-bold tracking-wide text-blue-800 shadow-2xs">
+            <span className="mc-pulse-dot h-2 w-2 rounded-full bg-emerald-500 text-emerald-500" />
+            FINRESOLVE AI · HẠ TẦNG ĐỐI SOÁT &amp; KHÔI PHỤC THANH TOÁN TỰ HÀNH
           </div>
 
-          <div className="lg:col-span-6">
-            <LiveArchitecturePreview />
-          </div>
-        </div>
-      </section>
-
-      {/* Why FinResolve AI Wins — Side-by-Side Comparison */}
-      <section className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-          <div className="inline-flex items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-[11px] font-bold text-rose-700">
-            Cách làm truyền thống · Chatbot / Script rời rạc
-          </div>
-          <h2 className="mt-3 text-lg font-extrabold text-slate-900">
-            Rủi ro cao khi xử lý sự cố tài chính tự động
-          </h2>
-          <ul className="mt-4 space-y-2.5 text-xs leading-relaxed text-slate-600">
-            <li className="flex items-start gap-2.5">
-              <span className="mt-0.5 font-bold text-rose-500">✕</span>
-              <span>
-                Tin vào ảnh/văn bản biên lai khách gửi hoặc bị thao túng bởi câu lệnh{" "}
-                <strong>Prompt Injection</strong> ép hoàn tiền.
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <span className="mt-0.5 font-bold text-rose-500">✕</span>
-              <span>
-                Chạy script trực tiếp vào DB kinh doanh, dễ gây <strong>hoàn tiền lặp</strong> hoặc
-                lệch tồn kho khi bùng đơn Livestream.
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <span className="mt-0.5 font-bold text-rose-500">✕</span>
-              <span>
-                Thực thi xong là đóng ticket ngay — không có lớp kiểm chứng hậu điều kiện độc lập.
-              </span>
-            </li>
-          </ul>
-        </div>
-
-        <div className="relative overflow-hidden rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50/70 via-white to-emerald-50/50 p-6 shadow-xs">
-          <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-blue-600 via-indigo-500 to-emerald-500" />
-          <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-800">
-            ✓ Kiến trúc FinResolve AI · Closed-Loop 6-Agent
-          </div>
-          <h2 className="mt-3 text-lg font-extrabold text-slate-900">
-            An toàn tài chính tuyệt đối — Minh bạch từng mili-giây
-          </h2>
-          <ul className="mt-4 space-y-2.5 text-xs leading-relaxed text-slate-700">
-            <li className="flex items-start gap-2.5">
-              <span className="mt-0.5 font-bold text-emerald-600">✓</span>
-              <span>
-                Mọi lời khai là <strong>UNTRUSTED_CLAIM</strong> — Gemini Planner bắt buộc đối chiếu
-                chéo sổ cái &amp; lịch sử hoàn tiền thật trước khi đề xuất.
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <span className="mt-0.5 font-bold text-emerald-600">✓</span>
-              <span>
-                Giám sát cửa hàng Livestream qua <strong>Zero-Trust HTTP Read-Only</strong>, hành
-                động tài chính luôn dừng ở <strong>Hộp thư phê duyệt</strong> và chạy Idempotent.
-              </span>
-            </li>
-            <li className="flex items-start gap-2.5">
-              <span className="mt-0.5 font-bold text-emerald-600">✓</span>
-              <span>
-                <strong>Independent Verifier</strong> đọc ngược trạng thái sau commit — hồ sơ chỉ
-                chuyển <strong>RESOLVED</strong> khi kiểm chứng đạt <strong>PASSED</strong>.
-              </span>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      {/* 6-Agent Architecture Showcase */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-blue-700">
-              Kiến trúc đa tác tử khép kín
+          <h1 className="mt-6 text-3xl font-extrabold tracking-tight text-slate-950 sm:text-5xl sm:leading-[1.12]">
+            Đối soát &amp; Khôi phục Thanh toán{" "}
+            <span className="bg-gradient-to-r from-blue-700 via-indigo-600 to-blue-600 bg-clip-text text-transparent">
+              Tự động bằng Multi-Agent AI
             </span>
-            <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">
-              6 Agent chuyên biệt phối hợp có kiểm soát
-            </h2>
+          </h1>
+
+          <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-[17px]">
+            Nền tảng AI giám sát cửa hàng Livestream theo thời gian thực, đối chiếu sổ cái đa nguồn
+            bằng Gemini LLM, giữ chốt phê duyệt con người và kiểm chứng độc lập sau mọi hành động
+            tài chính.
+          </p>
+
+          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+            <Link
+              href="/demo?tab=mission-control"
+              className="mc-cta-shine inline-flex items-center gap-2 rounded-xl px-6 py-3.5 text-sm font-bold text-white shadow-md"
+            >
+              ⚡ Trải nghiệm Live Demo
+            </Link>
+            <Link
+              href="/experience"
+              className="mc-card-lift inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-6 py-3.5 text-sm font-bold text-slate-900 hover:border-blue-500 hover:text-blue-800"
+            >
+              Vào Không gian Admin →
+            </Link>
+            <a
+              href="http://localhost:3100/live"
+              target="_blank"
+              rel="noreferrer"
+              className="mc-card-lift inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-5 py-3.5 text-sm font-bold text-rose-700 hover:bg-rose-100"
+            >
+              <span className="mc-pulse-dot h-2 w-2 rounded-full bg-rose-500 text-rose-500" />
+              Phòng FinShop LIVE ↗
+            </a>
           </div>
-          <Link
-            href="/demo?tab=agent-console&source=mission-control"
-            className="mc-card-lift inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100"
-          >
-            Xem bản đồ 6 Agent trực tiếp →
-          </Link>
         </div>
 
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {SIX_AGENTS.map((agent) => (
-            <div
-              key={agent.step}
-              className="mc-card-lift relative overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-50/40 p-5 hover:border-blue-300 hover:bg-white"
-            >
-              <span className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${agent.accent}`} />
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border ${agent.iconBg}`}
+        {/* Full-Width Clean Product Preview Frame (Signature Enterprise Fintech Showcase) */}
+        <div className="mx-auto mt-10 max-w-5xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/5">
+          {/* Mockup Window Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/90 px-4 py-2.5">
+            <div className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-full bg-slate-300" />
+              <span className="h-2.5 w-2.5 rounded-full bg-slate-300" />
+              <span className="h-2.5 w-2.5 rounded-full bg-slate-300" />
+              <span className="ml-2 text-xs font-bold text-slate-700">
+                FinResolve Reconciliation &amp; Guardian Matrix
+              </span>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] font-semibold">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-emerald-800">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                Zero-Trust Read-Only
+              </span>
+              <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-blue-800">
+                Gemini 3.5 Flash Lite
+              </span>
+            </div>
+          </div>
+
+          <div className="grid gap-0 lg:grid-cols-12">
+            {/* Left Sources Column */}
+            <div className="border-b border-slate-200 bg-slate-50/50 p-5 lg:col-span-4 lg:border-b-0 lg:border-r">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Nguồn dữ liệu đối chiếu
+              </div>
+              <div className="mt-3 space-y-2.5">
+                {[
+                  { name: "FinShop LIVE (:3100)", desc: "Đơn hàng & Sự kiện Livestream", dot: "bg-rose-500" },
+                  { name: "Sổ cái Thanh toán", desc: "Giao dịch ví MoMo / VNPAY", dot: "bg-blue-600" },
+                  { name: "Lịch sử Hoàn tiền", desc: "Số dư khả dụng & Chống lặp", dot: "bg-amber-500" },
+                  { name: "Kho chính sách (Policy)", desc: "Hạn mức & Luật chống giả mạo", dot: "bg-emerald-500" },
+                ].map((src) => (
+                  <div
+                    key={src.name}
+                    className="flex items-center justify-between rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-xs shadow-2xs"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className={`h-2.5 w-2.5 rounded-full ${src.dot}`} />
+                      <div>
+                        <div className="font-bold text-slate-900">{src.name}</div>
+                        <div className="text-[11px] text-slate-500">{src.desc}</div>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold text-emerald-700">LIVE</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Right Live Reconciliation Queue */}
+            <div className="p-5 lg:col-span-8">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Hàng đợi xử lý bất thường &amp; Kiểm chứng tự động
+                </div>
+                <Link
+                  href="/demo?tab=mission-control"
+                  className="text-xs font-bold text-blue-700 hover:underline"
                 >
+                  Chạy thử trực tiếp →
+                </Link>
+              </div>
+
+              <div className="mt-3 space-y-2.5">
+                {RECON_ROWS.map((row) => (
+                  <div
+                    key={row.order}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-slate-50/40 px-4 py-3 text-xs transition hover:border-blue-200 hover:bg-white"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`h-2 w-2 rounded-full ${row.dot}`} />
+                        <span className="font-mono font-bold text-slate-900">{row.order}</span>
+                        <span className="text-[11px] text-slate-500">· {row.source}</span>
+                      </div>
+                      <div className="text-slate-700">{row.issue}</div>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold ${row.verdictCls}`}
+                    >
+                      {row.verdict}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Institutional Metrics Strip */}
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {METRICS.map((m) => (
+          <div
+            key={m.value}
+            className="mc-card-lift rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs"
+          >
+            <div className="text-3xl font-extrabold tracking-tight text-blue-700">{m.value}</div>
+            <div className="mt-2 text-sm font-bold text-slate-900">{m.label}</div>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500">{m.sub}</p>
+          </div>
+        ))}
+      </section>
+
+      {/* 3. Modular 6-Capability Platform Grid (Optimus Style) */}
+      <section className="space-y-6">
+        <div className="mx-auto max-w-2xl text-center">
+          <span className="text-xs font-bold uppercase tracking-wider text-blue-700">
+            Nền tảng vận hành thống nhất
+          </span>
+          <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">
+            Từ phát hiện bất thường đến kiểm chứng phục hồi trong một vòng lặp khép kín
+          </h2>
+          <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
+            Mỗi mô-đun đảm nhiệm một vai trò độc lập, loại bỏ điểm mù dữ liệu và bảo vệ an toàn
+            tài chính ở mọi bước.
+          </p>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {MODULES.map((mod) => (
+            <div
+              key={mod.title}
+              className="mc-card-lift rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs hover:border-blue-300"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
                   <svg
                     width="19"
                     height="19"
@@ -482,56 +330,113 @@ export default function HomePage() {
                     strokeLinejoin="round"
                     aria-hidden="true"
                   >
-                    {agent.icon}
+                    {mod.icon}
                   </svg>
                 </span>
-                <span className="font-mono text-xs font-extrabold text-slate-300">
-                  STEP {agent.step}
-                </span>
+                <span className="font-mono text-[11px] font-bold text-slate-400">{mod.tag}</span>
               </div>
-              <div className="mt-3.5 text-base font-extrabold text-slate-900">{agent.name}</div>
-              <div className="mt-0.5 text-xs font-semibold text-blue-700">{agent.role}</div>
-              <p className="mt-2 text-xs leading-relaxed text-slate-600">{agent.desc}</p>
+              <h3 className="mt-4 text-base font-extrabold text-slate-900">{mod.title}</h3>
+              <p className="mt-2 text-xs leading-relaxed text-slate-600">{mod.desc}</p>
             </div>
           ))}
         </div>
       </section>
 
-      {/* Quick Portal Directory */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-blue-700">
-              Cổng truy cập nhanh cho Ban Giám Khảo
+      {/* 4. High-Contrast Dark-Navy 6-Agent Loop Banner */}
+      <section className="relative overflow-hidden rounded-3xl border border-slate-800 bg-[#0B1220] p-7 text-white shadow-xl sm:p-10">
+        <div
+          className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-blue-600/20 blur-3xl"
+          aria-hidden="true"
+        />
+        <div
+          className="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-emerald-500/15 blur-3xl"
+          aria-hidden="true"
+        />
+
+        <div className="relative flex flex-wrap items-end justify-between gap-4">
+          <div className="max-w-2xl">
+            <span className="inline-flex items-center gap-2 rounded-full border border-blue-400/30 bg-blue-500/15 px-3 py-1 text-[11px] font-bold text-blue-200">
+              KIẾN TRÚC 6 AGENT KHÉP KÍN
             </span>
-            <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">
-              Khám phá toàn bộ hệ sinh thái FinResolve AI
+            <h2 className="mt-3 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+              Quan sát toàn bộ luồng suy luận &amp; hành động trên Agent Console
             </h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              Mọi lệnh gọi Gemini LLM, công cụ đọc sổ cái, quyết định Policy và kết quả kiểm chứng
+              đều được ghi vết đầy đủ, hỗ trợ tua lại (Replay) và xuất JSON kiểm toán.
+            </p>
           </div>
+          <Link
+            href="/demo?tab=agent-console&source=mission-control"
+            className="mc-card-lift inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-slate-950 hover:bg-blue-50"
+          >
+            Mở Bản đồ 6 Agent →
+          </Link>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {PORTALS.map((portal) => (
-            <Link
-              key={portal.href}
-              href={portal.href}
-              className="mc-card-lift group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/40 p-5 hover:border-blue-400 hover:bg-white"
+        {/* Clean Horizontal 6-Node Animated Flow */}
+        <div className="relative mt-7 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
+          {[
+            { n: "01", name: "Supervisor", sub: "Điều phối", dot: "bg-emerald-400" },
+            { n: "02", name: "AI Planner", sub: "Gemini LLM", dot: "bg-violet-400" },
+            { n: "03", name: "Tool Gateway", sub: "Đọc sổ cái", dot: "bg-sky-400" },
+            { n: "04", name: "Policy Engine", sub: "Kiểm soát", dot: "bg-amber-400" },
+            { n: "05", name: "Executor", sub: "Idempotent", dot: "bg-rose-400" },
+            { n: "06", name: "Verifier", sub: "PASSED ✓", dot: "bg-teal-400" },
+          ].map((node) => (
+            <div
+              key={node.n}
+              className="rounded-xl border border-slate-700/80 bg-slate-900/80 p-3.5 backdrop-blur-xs"
             >
-              <span className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${portal.accent}`} />
+              <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+                <span>STEP {node.n}</span>
+                <span className={`h-2 w-2 rounded-full ${node.dot}`} />
+              </div>
+              <div className="mt-2 text-sm font-bold text-white">{node.name}</div>
+              <div className="mt-0.5 text-xs text-slate-400">{node.sub}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 5. Clean Executive Portal Footer Band */}
+      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-5 border-b border-slate-100">
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900">
+              Bắt đầu khám phá hệ sinh thái FinResolve AI
+            </h2>
+            <p className="text-xs text-slate-500">
+              Chọn đúng phân hệ bạn muốn trình diễn cho Ban Giám Khảo.
+            </p>
+          </div>
+          <a
+            href="http://localhost:3100/live"
+            target="_blank"
+            rel="noreferrer"
+            className="text-xs font-bold text-rose-700 hover:underline"
+          >
+            Mở phòng FinShop LIVE (:3100/live) ↗
+          </a>
+        </div>
+
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {PORTALS.map((p) => (
+            <Link
+              key={p.href}
+              href={p.href}
+              className="mc-card-lift group flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/50 p-4 hover:border-blue-400 hover:bg-white"
+            >
               <div>
-                <span
-                  className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${portal.tagCls}`}
-                >
-                  {portal.tag}
+                <span className="inline-block rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[10px] font-bold text-blue-800">
+                  {p.badge}
                 </span>
-                <h3 className="mt-3 text-base font-extrabold text-slate-900 group-hover:text-blue-800">
-                  {portal.title}
-                </h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{portal.desc}</p>
+                <div className="mt-2.5 text-sm font-extrabold text-slate-900 group-hover:text-blue-700">
+                  {p.label}
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">{p.sub}</p>
               </div>
-              <div className="mt-5 text-xs font-bold text-blue-700 transition-transform group-hover:translate-x-1">
-                {portal.cta}
-              </div>
+              <div className="mt-3 text-xs font-bold text-blue-700">Truy cập ngay →</div>
             </Link>
           ))}
         </div>
