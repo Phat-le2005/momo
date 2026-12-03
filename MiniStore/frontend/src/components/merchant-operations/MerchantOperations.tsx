@@ -24,6 +24,12 @@ const labels: Record<string, string> = {
   VERIFIED: "Đã kiểm chứng", VERIFIED_RECOVERY: "Đã kiểm chứng phục hồi",
   RECOVERED: "Đã phục hồi", OBSERVED: "Đã ghi nhận", ESCALATED: "Cần xem xét",
   PAYMENT_SUCCESS_ORDER_UNSYNCED: "Thanh toán đã ghi nhận, đơn chưa đồng bộ",
+  ORDER_STALLED: "Đơn hàng chậm xử lý",
+  FINANCIAL_EVIDENCE_CONFLICT: "Dữ liệu thanh toán chưa khớp",
+  LATE_PAYMENT_ON_CANCELLED_ORDER: "Thanh toán đến sau khi hủy đơn",
+  COMMERCE_COHORT_DEGRADATION: "Tỷ lệ lỗi vận hành tăng",
+  REFUND_ANOMALY: "Yêu cầu hoàn tiền cần đối chiếu",
+  INVENTORY_INCONSISTENCY: "Tồn kho chưa khớp",
   OPERATIONS_REVIEW: "Việc vận hành cần xem xét", FULFILLMENT: "Theo dõi xử lý đơn",
   OBSERVED_FACT: "Dữ kiện từ nguồn", CLAIM: "Lời khai", REJECTED: "Đã từ chối",
   ORDER_SYNC: "Đồng bộ đơn", RESOLVED: "Đã xử lý hồ sơ",
@@ -144,11 +150,11 @@ export function MerchantOperations({ summary = false, order, onOrder }: {
       <p>Kiểm chứng · {label(incident.verification)}</p>
       <dl className="space-y-1">
         <dt className="font-semibold">Bằng chứng đã ghi nhận</dt>
-        <dd>{incident.evidence?.map(x => <p key={x.id}>{label(x.kind)} · {date(x.observed_at)}</p>) ?? "Chưa có dữ liệu"}</dd>
+        <dd>{incident.evidence?.length ? incident.evidence.map(x => <p key={x.id}>{label(x.kind)} · {date(x.observed_at)}</p>) : "Chưa có dữ liệu"}</dd>
         <dt className="font-semibold">Đề xuất</dt>
-        <dd>{incident.proposals?.map(x => <p key={x.id}>{label(x.state)} · {date(x.created_at)}</p>) ?? "Chưa có dữ liệu"}</dd>
+        <dd>{incident.proposals?.length ? incident.proposals.map(x => <p key={x.id}>{label(x.state)} · {date(x.created_at)}</p>) : "Chưa có dữ liệu"}</dd>
         <dt className="font-semibold">Thực thi</dt>
-        <dd>{incident.recovery?.map(x => <p key={x.id}>{label(x.state)} · {date(x.observed_at)}</p>) ?? "Chưa có dữ liệu"}</dd>
+        <dd>{incident.recovery?.length ? incident.recovery.map(x => <p key={x.id}>{label(x.state)} · {date(x.observed_at)}</p>) : "Chưa có dữ liệu"}</dd>
       </dl>
       <p className="text-slate-600">Diễn biến chỉ gồm các bản ghi đã có. Hồ sơ có thể còn thiếu dữ liệu.</p>
     </div>}

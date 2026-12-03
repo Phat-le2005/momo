@@ -60,7 +60,7 @@ export default function PlatformOperations() {
         <dl className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2 text-sm">
           <dt>FinResolve PostgreSQL</dt><dd>{status.finresolve_database === "READY" ? "Sẵn sàng" : "Chưa sẵn sàng"}</dd>
           <dt>Commerce API và dữ liệu</dt><dd>{status.commerce_readiness === "READY" ? "Sẵn sàng" : "Chưa khả dụng"}</dd>
-          <dt>Supervisor</dt><dd>{status.supervisor_healthy ? "Đang gọi nhịp" : "Chưa sẵn sàng"}</dd>
+          <dt>Supervisor</dt><dd>{status.supervisor_healthy ? "Đang hoạt động" : "Chưa sẵn sàng"}</dd>
           <dt>Việc đang chờ</dt><dd>{status.supervisor_queue ?? "—"}</dd>
           <dt>Nhịp Supervisor</dt><dd>{date(status.supervisor_heartbeat_at)}</dd>
           <dt>Nhịp Monitor</dt><dd>{date(status.monitor_heartbeat_at)}</dd>
