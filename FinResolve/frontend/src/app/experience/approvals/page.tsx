@@ -19,7 +19,8 @@ function WorkInbox() {
 }
 
 function WorkQueues({ state }: { state: ReturnType<typeof useExperienceSession> }) {
-  const { sessionToken, worldEpoch, overview, isReadOnlyPreview, error, refreshNow } = state;
+  const { sessionToken, worldEpoch, overview, bootstrap, isReadOnlyPreview, error, refreshNow, refreshSummaryNow } = state;
+  const sessionId = bootstrap?.session.session_id;
   const params = useSearchParams();
   const requestedPage = Number(params.get("page") ?? "1");
   const page = Number.isSafeInteger(requestedPage) && requestedPage >= 1 && requestedPage <= 10000 ? requestedPage : 1;
@@ -30,13 +31,13 @@ function WorkQueues({ state }: { state: ReturnType<typeof useExperienceSession> 
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    if (!sessionToken || worldEpoch === undefined) return;
+    if (!sessionToken || !sessionId) return;
     const controller = new AbortController();
     listExperienceIncidents(sessionToken, {
       page, page_size: PAGE_SIZE, status_filter: "NEEDS_USER", grouped: false,
     }, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
-      if (data.world_epoch !== worldEpoch || !data.source_available) {
+      if (data.session_id !== sessionId || data.world_epoch !== worldEpoch) {
         setFailedPage(page);
         return;
       }
@@ -44,7 +45,7 @@ function WorkQueues({ state }: { state: ReturnType<typeof useExperienceSession> 
       setFailedPage(null);
     }).catch(() => { if (!controller.signal.aborted) setFailedPage(page); });
     return () => controller.abort();
-  }, [sessionToken, worldEpoch, page, reload]);
+  }, [sessionToken, sessionId, worldEpoch, page, reload]);
 
   const incidents = result?.page === page ? result : null;
   const incidentError = failedPage === page;
@@ -67,6 +68,7 @@ function WorkQueues({ state }: { state: ReturnType<typeof useExperienceSession> 
       {isReadOnlyPreview && <p className="fr-explainer">Phiên chỉ đọc. Bạn có thể xem hồ sơ và bằng chứng.</p>}
       <button type="button" className="fr-button" onClick={() => {
         void refreshNow();
+        refreshSummaryNow();
         setReload((value) => value + 1);
       }}>Tải lại phê duyệt và sự cố</button>
 
@@ -120,9 +122,15 @@ function WorkQueues({ state }: { state: ReturnType<typeof useExperienceSession> 
         {incidentError && <p role="alert" className="mt-2 text-sm text-rose-700">
           Chưa đọc được hàng đợi sự cố. {incidents && "Đang hiển thị lần đọc trước."}
         </p>}
+        {incidents && !incidentError && (!incidents.source_available || incidents.freshness === "STALE") && (
+          <p role="status" className="mt-2 text-sm text-amber-900">
+            Nguồn chưa cập nhật. Các mục dưới đây lấy từ hồ sơ đã ghi nhận trong phiên.
+          </p>
+        )}
         {!incidents && !incidentError && <p role="status" className="fr-explainer">Đang tải sự cố…</p>}
         {incidents && !incidentError && incidents.items.length === 0 && <p className="fr-explainer">
-          {incidents.total > 0 ? "Trang này không còn sự cố. Hãy quay lại trang trước." : "Phiên này chưa có sự cố cần bạn xử lý."}
+          {incidents.total > 0 ? "Trang này không còn sự cố. Hãy quay lại trang trước."
+            : incidents.source_available ? "Phiên này chưa có sự cố cần bạn xử lý." : "Chưa đủ dữ liệu nguồn để kết luận về hàng đợi."}
         </p>}
         {incidents && <ul className="fr-inbox-list">
           {incidents.items.map((item) => (
