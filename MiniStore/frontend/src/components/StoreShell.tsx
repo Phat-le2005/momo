@@ -69,10 +69,12 @@ export function StoreShell({
   children,
   cartCount,
   customerName,
+  wide = false,
 }: {
   children: ReactNode;
   cartCount?: number;
   customerName?: string;
+  wide?: boolean;
 }) {
   const active = activeDestination(usePathname());
   const links = NAV_ITEMS.map(item => (
@@ -89,7 +91,7 @@ export function StoreShell({
   return <div className="fs-store">
     <a className="fs-skip" href="#store-content">Đến nội dung chính</a>
     <header className="fs-header">
-      <div className="fs-header-inner">
+      <div className={wide ? "fs-header-inner fs-header-wide" : "fs-header-inner"}>
         <Link href="/" className="fs-brand">
           <span aria-hidden="true" className="fs-brand-mark">FS</span>
           <span>FinShop</span>
@@ -98,7 +100,7 @@ export function StoreShell({
         {!VNPAY_SANDBOX_STOREFRONT && <Link href="/merchant" className="fs-quiet-link">Kênh Người Bán</Link>}
       </div>
     </header>
-    <main id="store-content" className="fs-main" tabIndex={-1}>{children}</main>
+    <main id="store-content" className={wide ? "fs-main fs-main-wide" : "fs-main"} tabIndex={-1}>{children}</main>
     <nav aria-label="Điều hướng chính" className="fs-bottom-nav">{links}</nav>
   </div>;
 }

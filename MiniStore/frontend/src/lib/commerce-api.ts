@@ -517,11 +517,18 @@ export function ensureCustomerBootstrap({ existingOnly = false } = {}): Promise<
     const bootstrap = await commerceFetch<StoreBootstrapDTO>("/api/v1/store/bootstrap", { customerToken: null });
     if (getStoredCustomerToken() !== token) throw customerSessionRequired();
     if (token) {
-      const activeCustomer = await commerceFetch<CustomerIdentityDTO>("/api/v1/store/customers/me", {
-        customerToken: token,
-      });
-      if (getStoredCustomerToken() !== token) throw customerSessionRequired();
-      return { bootstrap, activeCustomer };
+      try {
+        const activeCustomer = await commerceFetch<CustomerIdentityDTO>("/api/v1/store/customers/me", {
+          customerToken: token,
+        });
+        if (getStoredCustomerToken() !== token) throw customerSessionRequired();
+        return { bootstrap, activeCustomer };
+      } catch (err) {
+        if (existingOnly || !(err instanceof CommerceApiError) || err.status !== 401) {
+          throw err;
+        }
+        if (getStoredCustomerToken() === token) clearStoredCustomerToken();
+      }
     }
 
     const activeCustomer = await commerceFetch<CustomerIdentityDTO>("/api/v1/store/customers/guest", {
@@ -529,7 +536,8 @@ export function ensureCustomerBootstrap({ existingOnly = false } = {}): Promise<
       customerToken: null,
       body: JSON.stringify({ display_name: "Khách FinShop" }),
     });
-    if (getStoredCustomerToken() !== token) throw customerSessionRequired();
+    const currentAfter = getStoredCustomerToken();
+    if (currentAfter !== null && currentAfter !== token) throw customerSessionRequired();
     setStoredCustomerToken(activeCustomer.session_token);
     return { bootstrap, activeCustomer };
   }
