@@ -8,6 +8,7 @@
 | Tiếp nhận việc | Chỉ áp dụng cho item mở và có nguồn mới. BFF chuyển danh tính từ phiên đã xác thực. Audit của workspace và WorkEvent ghi cùng trạng thái. |
 | Gia hạn | Operator cung cấp đúng revision hiện thời và số ngày hữu hạn. Các ID lịch sử, quota đã dùng và epoch được giữ. |
 | Hết hạn hoặc thu hồi | Đọc workspace và claim mới thất bại. Monitor kiểm tra lại trạng thái khi chuẩn bị ghi. Thu hồi gỡ lease và khóa binding. Lịch sử giữ trong PostgreSQL. |
+| Profile UOI tắt hoặc có quyền ghi tài chính | Monitor và Supervisor bỏ qua workspace đích. Job còn chờ giữ nguyên trạng thái và số attempt. |
 | Công việc đang thực thi, UNKNOWN | Dữ liệu lệnh và nguồn gốc được giữ để điều tra qua đường reconciliation đã có, dưới quyền tương ứng. Product profile không cấp quyền thực hiện lệnh mới. |
 | Cần kết nối lại | Xác minh lại store, epoch, credential, history và các lệnh còn mở. CLI từ chối tự gán lại workspace cũ hoặc tự hồi sinh grant đã thu hồi. |
 

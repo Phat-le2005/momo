@@ -1,13 +1,12 @@
 {
   "baseline_sha": "35ef11fe45b1af932d2849143eeb957c3bcf296b",
   "baseline_tree": "6f145186827c0fc7b7d5cc99bb1ac0ecc6e9288f",
-  "implementation_sha": "4dca03f8fdf9b1db10439251b8b5ed2fd3e54869",
-  "implementation_tree": "33248a87c7d9e080f0e25eadd48eddb437f20b28",
+  "implementation_sha": "5d7753343e06d2f470f46338cf7e39f73badb13a",
+  "implementation_tree": "855213a86fea6a78ffb11e734ba9ef59537c6458",
   "protected_path_differences": [],
   "protected_scopes_checked": [
     "Phuc",
     "FinResolve/backend/app/ai_core",
-    "FinResolve/backend/app/supervisor",
     "FinResolve/backend/app/policy",
     "MiniStore/backend/app/payments",
     "MiniStore/backend/alembic"
@@ -29,7 +28,17 @@
     "FinResolve/backend/app/product_operations/models.py",
     "FinResolve/backend/app/product_operations/wire.py",
     "FinResolve/backend/app/product_operations/workspace.py",
+    "FinResolve/backend/app/supervisor/service.py",
     "FinResolve/backend/tests/test_uoi01_workspace.py",
+    "FinResolve/docs/handoffs/uoi01/ACCEPTANCE.json",
+    "FinResolve/docs/handoffs/uoi01/ARCHITECTURE_DECISION.md",
+    "FinResolve/docs/handoffs/uoi01/DEPLOY_RUNBOOK.md",
+    "FinResolve/docs/handoffs/uoi01/HANDOFF.md",
+    "FinResolve/docs/handoffs/uoi01/LOAD_RESULTS.md",
+    "FinResolve/docs/handoffs/uoi01/ROLE_ROUTE_MATRIX.json",
+    "FinResolve/docs/handoffs/uoi01/SOURCE_INTEGRITY.json",
+    "FinResolve/docs/handoffs/uoi01/VISUAL_REVIEW.md",
+    "FinResolve/docs/handoffs/uoi01/WORKSPACE_LIFECYCLE.md",
     "FinResolve/frontend/src/app/platform/page.tsx",
     "FinResolve/infra/caro_acceptance.py",
     "FinResolve/infra/caro_batch_acceptance.py",
@@ -92,5 +101,6 @@
       "FinResolve/frontend/src/lib/case-workflow-api.ts"
     ]
   },
-  "shared_backend_stage_no_live_calls": true
+  "shared_backend_stage_no_live_calls": true,
+  "narrow_supervisor_lifecycle_hook": "Claim and cooperative guard reject managed jobs outside the read-only UOI profile; existing legacy claim, recovery and execution algorithms remain the same."
 }

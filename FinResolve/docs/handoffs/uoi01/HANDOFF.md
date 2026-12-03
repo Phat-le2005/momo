@@ -11,4 +11,6 @@
 
 CA riêng xác thực HTTPS của ba host. Migration PostgreSQL 17 nâng cấp được từ dữ liệu synthetic đã có và hạ cấp thử trên bản riêng mà vẫn giữ phiên/quota legacy. Năm lane CARO chạy thành công, gồm J-A, J-B, J-D và J-G với cả UNKNOWN sau dispatch và drift.
 
+Phép thử rollback bổ sung xác nhận Monitor và Supervisor không claim workspace UOI khi profile tắt hoặc có quyền ghi tài chính. Ba ca PostgreSQL giữ nguyên job QUEUED với attempt bằng 0.
+
 Lane provider Sandbox và AWS chưa được nghiệm thu. Scope còn mở gồm các ca quota/lifetime đầy đủ, đối chứng tải PRPE–UOI, tổ hợp hình ảnh/bàn phím và một số ca deployment/role. Chỉ dùng candidate để review, giữ PR ở draft khi còn gate bắt buộc.
