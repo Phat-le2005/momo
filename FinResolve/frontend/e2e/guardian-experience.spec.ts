@@ -10,6 +10,7 @@
 import { expect, test } from "@playwright/test";
 
 const BASE_URL = process.env.FINRESOLVE_WEB_URL ?? "http://localhost:3000";
+const workspaceNav = "Điều hướng FinResolve";
 
 test("Policy Center supports discovery and pinned versions without an application session", async ({ page, context }, info) => {
   const apiRequests: string[] = [];
@@ -71,15 +72,17 @@ test("Policy Center supports discovery and pinned versions without an applicatio
 });
 
 test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
-  test("Root redirects to the Experience Overview", async ({ page }) => {
+  test("The product landing page opens the Experience Overview", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
 
     await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
+    const experience = page.getByRole("link", { name: /Trang Admin/ });
+    await expect(experience).toHaveAttribute("href", "/experience");
+    await experience.click();
     await expect(page).toHaveURL(`${BASE_URL}/experience`);
-    await expect(page.getByText("Sức khỏe vận hành (Business Health)").first()).toBeVisible({
-      timeout: 20000,
-    });
+    await expect(page.getByRole("heading", { name: "Việc cần bạn xử lý" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Giám sát hệ thống" })).toBeVisible();
     // Prompt 15.5 invariant: Overview must NOT render full Incident Management table!
     await expect(page.getByText("Quản lý sự cố vận hành")).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -110,16 +113,20 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
     });
 
     await page.goto(`${BASE_URL}/experience`, { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Sức khỏe vận hành (Business Health)").first()).toBeVisible({
-      timeout: 20000,
-    });
+    await expect(page.getByRole("heading", { name: "Vận hành hôm nay" })).toBeVisible({ timeout: 20000 });
+    const nav = page.getByRole("navigation", { name: workspaceNav });
+    const tools = nav.locator("details").filter({ hasText: "Thêm công cụ" });
+    async function openTools() {
+      if (await tools.getAttribute("open") === null) await tools.locator("summary").click();
+      await expect(tools).toHaveAttribute("open", "");
+    }
 
     // 1. Navigate to Business workspace & verify real /experience/business/* APIs
     const bizSummaryPromise = page.waitForResponse(
       (resp) =>
         resp.url().includes("/api/v1/experience/business/summary") && resp.status() === 200,
     );
-    await page.getByRole("link", { name: "Giao dịch & đối soát", exact: true }).click();
+    await nav.getByRole("link", { name: "Giao dịch", exact: true }).click();
     await page.waitForURL("**/experience/business", { timeout: 15000 });
     await bizSummaryPromise;
 
@@ -139,7 +146,8 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
     await expect(page.getByRole("heading", { name: /^Giao dịch thanh toán \(\d+\)$/ })).toBeVisible();
 
     // 2. Navigate to Monitoring workspace & verify real server analytics time-window switch
-    await page.getByRole("link", { name: "Giám sát", exact: true }).click();
+    await openTools();
+    await nav.getByRole("link", { name: "Giám sát", exact: true }).click();
     await page.waitForURL("**/experience/monitoring", { timeout: 15000 });
     const analyticsPromise = page.waitForResponse(
       (resp) =>
@@ -150,13 +158,15 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
     await analyticsPromise;
 
     // 3. Navigate to Incident Management workspace & verify server-backed API
+    await nav.getByRole("link", { name: "Tổng quan", exact: true }).click();
+    await expect(page).toHaveURL(`${BASE_URL}/experience`);
     const incidentsPromise = page.waitForResponse(
       (resp) =>
-        resp.url().includes("/api/v1/experience/incidents") &&
-        !resp.url().includes("/summary") &&
+        new URL(resp.url()).pathname === "/api/v1/experience/incidents" &&
+        new URL(resp.url()).searchParams.get("status_filter") !== "NEEDS_USER" &&
         resp.status() === 200,
     );
-    await page.getByRole("link", { name: "Sự cố", exact: true }).first().click();
+    await page.getByRole("link", { name: "Tất cả sự cố", exact: true }).click();
     await page.waitForURL("**/experience/incidents", { timeout: 15000 });
     await incidentsPromise;
     await expect(page.getByText("Quản lý sự cố vận hành").first()).toBeVisible();
@@ -164,7 +174,8 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
     await page.getByRole("button", { name: /Tất cả/i }).first().click();
 
     // 4. Navigate to AI Guardian workspace & verify Living Business Network + Focus Mode
-    await page.getByRole("link", { name: "AI Guardian", exact: true }).click();
+    await openTools();
+    await nav.getByRole("link", { name: "AI Guardian", exact: true }).click();
     await page.waitForURL("**/experience/guardian", { timeout: 15000 });
     await expect(page.getByText("AI Guardian — Bảo vệ tự hành").first()).toBeVisible();
     await page.getByRole("button", { name: "Mở Focus Mode" }).click();
@@ -181,7 +192,8 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
     await page.waitForURL("**/experience/reports", { timeout: 15000 });
     await expect(page.getByText(/Báo cáo hiệu quả bảo vệ AI Guardian/i)).toBeVisible();
 
-    await page.getByRole("link", { name: "Phòng thử nghiệm", exact: true }).click();
+    await openTools();
+    await nav.getByRole("link", { name: "Phòng thử nghiệm", exact: true }).click();
     await page.waitForURL("**/experience/sandbox", { timeout: 15000 });
     await expect(
       page.getByRole("heading", { name: "Nguyên tắc bảo mật Sandbox", exact: true }),
@@ -205,13 +217,27 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
   test("Mobile viewport (390x844) renders cleanly without horizontal overflow", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${BASE_URL}/experience`, { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Sức khỏe vận hành (Business Health)").first()).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Giám sát hệ thống" })).toBeVisible({
       timeout: 20000,
     });
     const hasOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth + 4,
     );
     expect(hasOverflow).toBe(false);
+  });
+
+  test("Platform sign-in shares the mobile workspace and protects its data", async ({ page, request }) => {
+    const status = await request.get(`${BASE_URL}/api/v1/platform/status`);
+    expect([401, 403]).toContain(status.status());
+    expect(status.headers()["www-authenticate"]).toBeUndefined();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${BASE_URL}/experience/operations#health`, { waitUntil: "networkidle" });
+    await expect(page.getByRole("heading", { name: "Đăng nhập Platform" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sức khỏe hệ thống" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Mở menu điều hướng" }).click();
+    await page.getByRole("dialog").getByRole("link", { name: "Tổng quan", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Vận hành hôm nay" })).toBeVisible();
   });
 });
 
