@@ -45,6 +45,8 @@ if (
     sys.exit("Hosted Checkout methods do not match the selected payment profile")
 print("Expected Checkout capability is ready")
 '
+check 200 "http://127.0.0.1:$(port web 3000)/"
+check 200 "http://127.0.0.1:$(port web 3000)/experience"
 check 200 "http://127.0.0.1:$(port web 3000)/demo"
 check 200 "http://127.0.0.1:$(port commerce-web 3100)/merchant"
 
@@ -53,14 +55,11 @@ if [[ ${PRODUCTION_CHECK_EDGE:-true} == true ]]; then
         local expected=$1 host=$2 path=$3
         check "$expected" "https://$host$path" --resolve "$host:443:127.0.0.1"
     }
-    redirect=$(curl --silent --show-error --output /dev/null --max-time 15 \
-        --resolve finresolve.online:443:127.0.0.1 --write-out '%{http_code} %{redirect_url}' \
-        https://finresolve.online/)
-    [[ $redirect == '308 https://shop.finresolve.online/' ]] || {
-        echo "Apex redirect did not point to Shop" >&2
-        exit 1
-    }
+    edge 200 finresolve.online /
+    edge 302 finresolve.online /experience
+    edge 302 finresolve.online /demo
     edge 401 admin.finresolve.online /experience
+    edge 401 admin.finresolve.online /demo
     edge 308 admin.finresolve.online /platform
     edge 200 admin.finresolve.online /experience/operations
     edge 401 admin.finresolve.online /api/v1/platform/status

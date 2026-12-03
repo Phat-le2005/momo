@@ -8,8 +8,10 @@ FROM node:22-alpine AS build
 WORKDIR /app
 ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 ARG NEXT_PUBLIC_FINSHOP_URL=http://localhost:3100
+ARG NEXT_PUBLIC_FINRESOLVE_PRODUCTION_UI=false
 ENV NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL} \
     NEXT_PUBLIC_FINSHOP_URL=${NEXT_PUBLIC_FINSHOP_URL} \
+    NEXT_PUBLIC_FINRESOLVE_PRODUCTION_UI=${NEXT_PUBLIC_FINRESOLVE_PRODUCTION_UI} \
     NEXT_STANDALONE=1 \
     NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
@@ -29,5 +31,5 @@ COPY --from=build --chown=app:app /app/public ./public
 USER app
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=5 \
-  CMD wget -qO- http://127.0.0.1:3000/demo > /dev/null || exit 1
+  CMD wget -qO- http://127.0.0.1:3000/experience > /dev/null || exit 1
 CMD ["node", "server.js"]

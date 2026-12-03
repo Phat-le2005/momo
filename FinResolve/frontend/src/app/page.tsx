@@ -1,5 +1,8 @@
 import Link from "next/link";
 
+const FINSHOP_LIVE_URL =
+  (process.env.NEXT_PUBLIC_FINSHOP_URL ?? "http://localhost:3100").replace(/\/+$/, "") + "/live";
+
 const PROBLEM_STATS = [
   {
     value: "24+ tỷ",
@@ -356,7 +359,7 @@ export default function HomePage() {
                 Trang Admin (/experience) →
               </Link>
               <a
-                href="http://localhost:3100/live"
+                href={FINSHOP_LIVE_URL}
                 target="_blank"
                 rel="noreferrer"
                 className="mc-card-lift inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3.5 text-sm font-bold text-sky-800 hover:bg-sky-100"
@@ -662,12 +665,12 @@ export default function HomePage() {
             </p>
           </div>
           <a
-            href="http://localhost:3100/live"
+            href={FINSHOP_LIVE_URL}
             target="_blank"
             rel="noreferrer"
             className="text-xs font-bold text-[#A50064] hover:underline"
           >
-            Mở phòng FinShop LIVE (:3100/live) ↗
+            Mở phòng FinShop LIVE ↗
           </a>
         </div>
 

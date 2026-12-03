@@ -295,6 +295,7 @@ services:
       args:
         # Browser-visible API URL (the browser runs on the host, not inside the network).
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+        NEXT_PUBLIC_FINRESOLVE_PRODUCTION_UI: ${NEXT_PUBLIC_FINRESOLVE_PRODUCTION_UI:-false}
     environment:
       FINRESOLVE_POLICY_API_ORIGIN: ${FINRESOLVE_POLICY_API_ORIGIN:-http://api:8000}
     restart: unless-stopped
@@ -304,7 +305,7 @@ services:
       api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/demo > /dev/null || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/experience > /dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       start_period: 20s

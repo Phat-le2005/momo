@@ -21,6 +21,7 @@ import {
   type SignalTrackerState,
   type VisualStateSnapshot,
 } from "@/lib/guardian-visual-state";
+import { defaultEnvironmentName } from "@/lib/runtime-mode";
 
 export interface ExperienceSessionContextValue extends UseExperienceState {
   sessionToken: string | null;
@@ -106,7 +107,7 @@ export function ExperienceSessionProvider({ active, children }: { active: boolea
     "CONTROLLER";
   const isReadOnlyPreview = workspaceRole === "READ_ONLY_PREVIEW";
   const storefrontUrl = exp.bootstrap?.sandbox.storefront_url ?? process.env.NEXT_PUBLIC_FINSHOP_URL ?? "http://localhost:3100";
-  const envName = exp.bootstrap?.sandbox.environment_name ?? "FinShop LIVE Sandbox (MOCK)";
+  const envName = exp.bootstrap?.sandbox.environment_name ?? defaultEnvironmentName();
 
   const value: ExperienceSessionContextValue = {
     ...exp,

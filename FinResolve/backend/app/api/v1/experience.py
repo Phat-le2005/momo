@@ -411,7 +411,12 @@ def bootstrap_experience(
             vnpay = connector.get_vnpay_capability()
         except (CommerceConnectorError, ValueError):
             pass
-    if any(c.configured or c.verified_sources for c in (vnpay.hosted_sandbox or {}).values()):
+    if settings.is_production:
+        if any(c.configured or c.verified_sources for c in (vnpay.hosted_sandbox or {}).values()):
+            environment_name = "FinShop LIVE · Quan sát thanh toán"
+        else:
+            environment_name = "FinShop LIVE · Vận hành"
+    elif any(c.configured or c.verified_sources for c in (vnpay.hosted_sandbox or {}).values()):
         environment_name = "FinShop LIVE Sandbox · Quan sát thanh toán"
     elif vnpay.vnpay_configured or vnpay.vnpay_evidence_sources:
         environment_name = "FinShop LIVE Sandbox · Quan sát VNPAY"

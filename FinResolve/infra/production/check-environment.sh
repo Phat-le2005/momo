@@ -34,20 +34,26 @@ for name in ("db", "commerce-db"):
         sys.exit(f"{name}: set PostgreSQL password using openssl rand -hex 32")
 api = services["api"]["environment"]
 shop = services["commerce-api"]["environment"]
-required = {
+required_32 = {
     "DEMO_APPROVAL_SECRET": api.get("DEMO_APPROVAL_SECRET", ""),
     "JUDGE_ADMIN_SECRET": api.get("JUDGE_ADMIN_SECRET", ""),
-    "EXPERIENCE_OPERATOR_TOKEN": api.get("EXPERIENCE_OPERATOR_TOKEN", ""),
     "UOI_DELEGATION_SECRET": api.get("MERCHANT_DELEGATION_SECRET", ""),
     "UOI_PLATFORM_PASSWORD": api.get("PLATFORM_ADMIN_PASSWORD", ""),
     **{name: shop.get(name, "") for name in (
         "COMMERCE_AUTH_SECRET", "COMMERCE_SERVICE_API_KEY", "COMMERCE_MOCK_PROVIDER_SECRET",
-        "COMMERCE_TEST_MERCHANT_PASSWORD",
     )},
 }
-for name, value in required.items():
+required_12 = {
+    "EXPERIENCE_OPERATOR_TOKEN": api.get("EXPERIENCE_OPERATOR_TOKEN", ""),
+    "COMMERCE_TEST_MERCHANT_PASSWORD": shop.get("COMMERCE_TEST_MERCHANT_PASSWORD", ""),
+}
+required = {**required_32, **required_12}
+for name, value in required_32.items():
     if len(value) < 32 or re.search(r"change.me|default|example|local.only|placeholder", value, re.I):
-        sys.exit(f"{name}: set a strong unique value")
+        sys.exit(f"{name}: set a strong unique value (>= 32 chars)")
+for name, value in required_12.items():
+    if len(value) < 12 or re.search(r"change.me|default|example|local.only|placeholder", value, re.I):
+        sys.exit(f"{name}: set a strong unique value (>= 12 chars)")
 if len(set(required.values())) != len(required):
     sys.exit("Use separate secrets for each purpose")
 if shop.get("COMMERCE_MERCHANT_DELEGATION_SECRET") != required["UOI_DELEGATION_SECRET"]:

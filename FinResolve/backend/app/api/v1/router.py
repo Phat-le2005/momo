@@ -57,6 +57,18 @@ class ApiMeta(BaseModel):
 @api_v1_router.get("", response_model=ApiMeta, tags=["meta"], summary="API metadata")
 async def api_meta() -> ApiMeta:
     settings = get_settings()
+    if settings.is_production:
+        return ApiMeta(
+            api_version="v1",
+            service_version=__version__,
+            source_mode=settings.source_mode,
+            model_mode=settings.model_mode,
+            synthetic_data_only=False,
+            notice=(
+                "Môi trường vận hành FinResolve Production. "
+                "Các công cụ mô phỏng và tiêm lỗi thử nghiệm đã bị tắt."
+            ),
+        )
     return ApiMeta(
         api_version="v1",
         service_version=__version__,

@@ -143,6 +143,7 @@ services:
       args:
         NEXT_PUBLIC_API_BASE_URL: ""
         NEXT_PUBLIC_FINSHOP_URL: https://shop.finresolve.online
+        NEXT_PUBLIC_FINRESOLVE_PRODUCTION_UI: "true"
     ports: !override ["127.0.0.1:${WEB_PORT:-3000}:3000"]
     environment:
       FINRESOLVE_POLICY_API_ORIGIN: http://api:8000

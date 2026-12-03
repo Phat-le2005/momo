@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { IS_PRODUCTION_UI } from "@/lib/runtime-mode";
 import { SiteHeader } from "./SiteHeader";
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -36,8 +37,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     ) : (
       <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl min-w-0 px-4 py-6 sm:px-6">{children}</main>
     )}
-    <footer className="mx-auto w-full max-w-7xl px-4 pb-8 text-xs text-slate-600 sm:px-6">
-      Dữ liệu mô phỏng (MOCK). Vui lòng không nhập thông tin tài khoản ngân hàng hay mật khẩu.
-    </footer>
+    {!IS_PRODUCTION_UI && (
+      <footer className="mx-auto w-full max-w-7xl px-4 pb-8 text-xs text-slate-600 sm:px-6">
+        Dữ liệu mô phỏng (MOCK). Vui lòng không nhập thông tin tài khoản ngân hàng hay mật khẩu.
+      </footer>
+    )}
   </>;
 }

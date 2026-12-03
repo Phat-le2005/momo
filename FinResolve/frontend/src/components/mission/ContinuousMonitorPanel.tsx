@@ -101,7 +101,8 @@ const MONITOR_STATE_VI: Record<string, { label: string; cls: string; live?: bool
   },
 };
 
-const FINSHOP_LIVE_URL = "http://localhost:3100/live";
+const FINSHOP_LIVE_URL =
+  (process.env.NEXT_PUBLIC_FINSHOP_URL ?? "http://localhost:3100").replace(/\/+$/, "") + "/live";
 
 const LIVE_TEST_CASES = [
   {
@@ -442,7 +443,7 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-100 bg-rose-50/70 px-3.5 py-2 text-xs">
               <div className="flex items-center gap-2 font-bold text-rose-900">
                 <span className="mc-pulse-dot h-2 w-2 rounded-full bg-rose-500 text-rose-500" />
-                Phòng Livestream FinShop LIVE (localhost:3100/live)
+                Phòng Livestream FinShop LIVE
               </div>
               <span className="text-[11px] text-rose-700">
                 Xem video trực tiếp &amp; thao tác mua hàng — FinResolve tự giám sát song song phía dưới

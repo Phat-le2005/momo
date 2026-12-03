@@ -1,7 +1,10 @@
+import { IS_PRODUCTION_UI } from "@/lib/runtime-mode";
+
 type Props = { compact?: boolean };
 
-/** Always-visible label: data in this build is synthetic, never a live payment provider. */
+/** Label shown only in non-production builds where synthetic MOCK data is enabled. */
 export function MockBadge({ compact = false }: Props) {
+  if (IS_PRODUCTION_UI) return null;
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full border border-amber-400 bg-amber-100 font-bold uppercase tracking-wide text-amber-900 ${

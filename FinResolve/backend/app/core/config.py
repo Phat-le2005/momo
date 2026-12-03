@@ -545,6 +545,10 @@ class Settings(BaseSettings):
         return self
 
     @property
+    def is_production(self) -> bool:
+        return self.app_env.strip().lower() == "production"
+
+    @property
     def merchant_operations_read_only(self) -> bool:
         return (
             self.merchant_operations_enabled
