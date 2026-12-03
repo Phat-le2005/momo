@@ -85,7 +85,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - run: node --experimental-strip-types --test src/lib/commerce-utils.test.mts
+      - run: npm run test:unit
       - run: npm run build
 
   commerce-backend:

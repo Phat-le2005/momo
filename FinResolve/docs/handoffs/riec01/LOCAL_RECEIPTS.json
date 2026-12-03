@@ -1,0 +1,648 @@
+{
+  "journeys": {
+    "J01": {
+      "journey": "J01",
+      "status": "PASS",
+      "transientGuestPosts": 0,
+      "newGuestPosts": 1,
+      "cart": "CART-CA7738DDA8",
+      "order": "ORD-569D6AD1AC",
+      "sameCustomer": true,
+      "foreignOrderStatus": 404,
+      "staleCartHidden": true
+    },
+    "J02": {
+      "journey": "J02",
+      "status": "PASS",
+      "order": "ORD-1B55B742FF",
+      "payment": "PAY-5676F6B09B",
+      "orders": 1,
+      "postDispatches": 1,
+      "amount": 950000,
+      "voucherDiscount": 30000,
+      "sameOrderOnLookup": true
+    },
+    "J03": {
+      "journey": "J03",
+      "status": "PASS",
+      "order": "ORD-6764090411",
+      "payment": "PAY-6FE748AC7C",
+      "orders": 1,
+      "live": "LIVE_FINSHOP_01",
+      "cartUnchanged": true,
+      "staleQuoteRejected": true,
+      "oldTotal": 399000,
+      "newTotal": 394000
+    },
+    "J04": {
+      "journey": "J04",
+      "status": "PASS",
+      "sourceUnknown": "ORD-319D3FA0A8",
+      "sourceUnsynced": "ORD-0F2EACC4D1",
+      "actualStates": 5,
+      "wrongOrderHadNoCheckout": true,
+      "hostedMockPolls": 2,
+      "hostedMockResumes": 1,
+      "sharedIntentResumes": 1,
+      "sharedInFlightBlocked": true,
+      "sharedUnknownBlocked": true
+    },
+    "J05": {
+      "journey": "J05",
+      "status": "PASS",
+      "order": "ORD-939CFEB2BD",
+      "complaint": "CMP-0CBEF5AC43",
+      "refund": "RREQ-58A4F2015A",
+      "complaintCount": 2,
+      "refundCount": 1,
+      "exactSupplement": true,
+      "customerReadback": true,
+      "actualRefundVnd": 0
+    },
+    "J06": {
+      "journey": "J06",
+      "status": "PASS",
+      "order": "ORD-EEBB9F0468",
+      "writes": 1,
+      "postWriteReads": [
+        "/api/v1/merchant/orders",
+        "/api/v1/merchant/overview"
+      ],
+      "wrongQueryOverwrote": false,
+      "payment503KeptSession": true,
+      "sourceOrderStatus": "PROCESSING"
+    },
+    "J07": {
+      "journey": "J07",
+      "status": "PASS",
+      "case": "CASE-MON-7D49879852",
+      "anomaly": "ANOM-28FADE1D09",
+      "execution": "RCMD-3DB4B94E13",
+      "order": "ORD-818436B4D6",
+      "world": 1,
+      "openedThroughBusiness": false,
+      "sourceOrderStatus": "CONFIRMED",
+      "customerReadback": true,
+      "separateMockApproval": {
+        "proposal": "PROP-BFECA76B1D",
+        "executions": 1,
+        "verification": "VERIFIED",
+        "providerCalls": 0
+      }
+    },
+    "J08": {
+      "journey": "J08",
+      "status": "PASS",
+      "work": "62f79373023b4a9edd928c329526711704853a4a688f6ecc57fe166d19751633",
+      "staleRejected": true,
+      "state": "ACKNOWLEDGED",
+      "previewForbidden": true,
+      "foreignCaseChecked": true,
+      "missingCaseDidNotFallBack": true
+    }
+  },
+  "postgres": {
+    "J02": {
+      "live": null,
+      "orders_in_intent": 1,
+      "outbox": {
+        "INVENTORY_RESERVED": 1,
+        "ORDER_CREATED": 1,
+        "PAYMENT_INITIATED": 1
+      },
+      "payments": 1,
+      "reservation_rows": 1,
+      "reserved_quantity": 2,
+      "voucher_redemptions": 1
+    },
+    "J03": {
+      "live": "LIVE_FINSHOP_01",
+      "orders_in_intent": 1,
+      "outbox": {
+        "INVENTORY_RESERVED": 1,
+        "ORDER_CREATED": 1,
+        "PAYMENT_INITIATED": 1
+      },
+      "payments": 1,
+      "reservation_rows": 1,
+      "reserved_quantity": 1,
+      "voucher_redemptions": 0
+    },
+    "J05": {
+      "complaint_evidence": "CLAIM",
+      "merchant_response_saved": true,
+      "refund_status": "REJECTED",
+      "refund_transactions": 0
+    },
+    "J07": {
+      "case": "CASE-MON-7D49879852",
+      "verified_command": "RCMD-3DB4B94E13"
+    },
+    "J08": {
+      "state": "ACKNOWLEDGED",
+      "version": 2,
+      "work": "62f79373023b4a9edd928c329526711704853a4a688f6ecc57fe166d19751633"
+    }
+  },
+  "supplemental": {
+    "support": {
+      "journey": "SUPPORT_UNKNOWN",
+      "status": "PASS",
+      "complaint": "CMP-1A94442EE0",
+      "businessPosts": 1,
+      "automaticRetries": 0
+    },
+    "history": {
+      "journey": "J07_HISTORY",
+      "status": "PASS",
+      "order": "ORD-818436B4D6",
+      "incident": "ANOM-28FADE1D09",
+      "case": "CASE-MON-7D49879852",
+      "openedThroughBusiness": true,
+      "correctScope": true
+    },
+    "review": {
+      "journey": "J08_REVIEW",
+      "status": "PASS",
+      "comparison": "UNKNOWN",
+      "workState": "OPEN",
+      "workKind": "FINANCE_REVIEW",
+      "work": "06bd52dd0cc187e6526fe58f1d9399c07043446a8b73cb8ae98f612f02878229",
+      "batch": "UW01-UNKNOWN-2ba65ce0",
+      "statement": "UW01-UNKNOWN-2ba65ce0-DOCUMENT",
+      "unresolvedInBrowser": true
+    },
+    "off": {
+      "profile": "CARO_OFF",
+      "http": 404,
+      "visibleDisabled": true,
+      "writeButtons": 0
+    },
+    "reset": {
+      "beforeEpoch": 1,
+      "afterEpoch": 2,
+      "oldRequestCaptured": true,
+      "oldItemHidden": true
+    }
+  },
+  "navigation": {
+    "render": "candidate",
+    "checks": {
+      "N1": {
+        "mobileDestinations": 6,
+        "workNavigation": true,
+        "caroDirectTab": true
+      },
+      "N3": {
+        "focusTrap": true,
+        "escape": true,
+        "restored": true,
+        "mobileWidth": 390
+      },
+      "N5": {
+        "bootstrapPosts": 1,
+        "caroWorkReads": 1,
+        "businessWrites": 0
+      },
+      "N2": {
+        "http503Explicit": true,
+        "noUnknownAsZero": true,
+        "retryReturnsSource": true
+      },
+      "N4": {
+        "sixStepExactCase": "CASE-996ADBCBFF",
+        "noAutomaticCreate": true,
+        "consoleSource": "mission-control",
+        "recordedRun": "RUN-996ADBCBFF",
+        "pauseReplayExport": true,
+        "adminDenied": 401
+      }
+    },
+    "overview": {
+      "reads": {
+        "/api/v1/experience/overview": 1,
+        "/api/v1/experience/incidents": 2,
+        "/api/v1/experience/incidents/summary": 2
+      },
+      "writes": {
+        "/api/v1/experience/bootstrap": 1
+      },
+      "windowMs": 3000
+    }
+  },
+  "profiles": {
+    "L": [
+      {
+        "source_mode": "MOCK",
+        "model_mode": "DEMO_RULES",
+        "adaptive_coordinator_enabled": false,
+        "agent_parallel_tools_enabled": false,
+        "agent_specialist_b1_enabled": false,
+        "agent_shared_reads_enabled": false,
+        "agent_egcr_enabled": false,
+        "agent_reasoning_admission_enabled": false,
+        "agent_commerce_adaptive_enabled": false,
+        "agent_generalized_reasoning_enabled": false,
+        "gemini_gateway_enabled": false,
+        "gemini_dynamic_routing_enabled": false,
+        "autonomous_recovery_enabled": false,
+        "configured_external_credentials": [],
+        "database_host": "db",
+        "test_net_egress": "UNREACHABLE"
+      },
+      {
+        "source_mode": "MOCK",
+        "model_mode": "DEMO_RULES",
+        "adaptive_coordinator_enabled": false,
+        "agent_parallel_tools_enabled": false,
+        "agent_specialist_b1_enabled": false,
+        "agent_shared_reads_enabled": false,
+        "agent_egcr_enabled": false,
+        "agent_reasoning_admission_enabled": false,
+        "agent_commerce_adaptive_enabled": false,
+        "agent_generalized_reasoning_enabled": false,
+        "gemini_gateway_enabled": false,
+        "gemini_dynamic_routing_enabled": false,
+        "autonomous_recovery_enabled": true,
+        "configured_external_credentials": [],
+        "database_host": "db",
+        "test_net_egress": "UNREACHABLE"
+      },
+      {
+        "source_mode": "MOCK",
+        "model_mode": "DEMO_RULES",
+        "adaptive_coordinator_enabled": false,
+        "agent_parallel_tools_enabled": false,
+        "agent_specialist_b1_enabled": false,
+        "agent_shared_reads_enabled": false,
+        "agent_egcr_enabled": false,
+        "agent_reasoning_admission_enabled": false,
+        "agent_commerce_adaptive_enabled": false,
+        "agent_generalized_reasoning_enabled": false,
+        "gemini_gateway_enabled": false,
+        "gemini_dynamic_routing_enabled": false,
+        "autonomous_recovery_enabled": false,
+        "configured_external_credentials": [],
+        "database_host": "db",
+        "test_net_egress": "UNREACHABLE"
+      },
+      {
+        "source_mode": "MOCK",
+        "vnpay_enabled": false,
+        "vnpay_refund_enabled": false,
+        "configured_external_credentials": [],
+        "database_host": "commerce-db",
+        "test_net_egress": "UNREACHABLE"
+      },
+      {
+        "source_mode": "MOCK",
+        "vnpay_enabled": false,
+        "vnpay_refund_enabled": false,
+        "configured_external_credentials": [],
+        "database_host": "commerce-db",
+        "test_net_egress": "UNREACHABLE"
+      }
+    ],
+    "A": [
+      {
+        "source_mode": "MOCK",
+        "model_mode": "DEMO_RULES",
+        "adaptive_coordinator_enabled": true,
+        "agent_parallel_tools_enabled": true,
+        "agent_specialist_b1_enabled": true,
+        "agent_shared_reads_enabled": true,
+        "agent_egcr_enabled": true,
+        "agent_reasoning_admission_enabled": true,
+        "agent_commerce_adaptive_enabled": true,
+        "agent_generalized_reasoning_enabled": true,
+        "gemini_gateway_enabled": false,
+        "gemini_dynamic_routing_enabled": false,
+        "autonomous_recovery_enabled": false,
+        "configured_external_credentials": [],
+        "database_host": "db",
+        "test_net_egress": "UNREACHABLE"
+      },
+      {
+        "source_mode": "MOCK",
+        "model_mode": "DEMO_RULES",
+        "adaptive_coordinator_enabled": true,
+        "agent_parallel_tools_enabled": true,
+        "agent_specialist_b1_enabled": true,
+        "agent_shared_reads_enabled": true,
+        "agent_egcr_enabled": true,
+        "agent_reasoning_admission_enabled": true,
+        "agent_commerce_adaptive_enabled": true,
+        "agent_generalized_reasoning_enabled": true,
+        "gemini_gateway_enabled": false,
+        "gemini_dynamic_routing_enabled": false,
+        "autonomous_recovery_enabled": true,
+        "configured_external_credentials": [],
+        "database_host": "db",
+        "test_net_egress": "UNREACHABLE"
+      },
+      {
+        "source_mode": "MOCK",
+        "model_mode": "DEMO_RULES",
+        "adaptive_coordinator_enabled": false,
+        "agent_parallel_tools_enabled": false,
+        "agent_specialist_b1_enabled": false,
+        "agent_shared_reads_enabled": false,
+        "agent_egcr_enabled": false,
+        "agent_reasoning_admission_enabled": false,
+        "agent_commerce_adaptive_enabled": true,
+        "agent_generalized_reasoning_enabled": false,
+        "gemini_gateway_enabled": false,
+        "gemini_dynamic_routing_enabled": false,
+        "autonomous_recovery_enabled": false,
+        "configured_external_credentials": [],
+        "database_host": "db",
+        "test_net_egress": "UNREACHABLE"
+      },
+      {
+        "source_mode": "MOCK",
+        "vnpay_enabled": false,
+        "vnpay_refund_enabled": false,
+        "configured_external_credentials": [],
+        "database_host": "commerce-db",
+        "test_net_egress": "UNREACHABLE"
+      }
+    ]
+  },
+  "caro": {
+    "J-A": {
+      "state": "CONFIRMED",
+      "version": 4,
+      "stop": "VERIFIED_RECOVERY",
+      "reads": {
+        "count_tokens_attempts": 0,
+        "gateway_statuses": {},
+        "generate_attempts": 0,
+        "logical_admissions": 3,
+        "logical_charged": 3,
+        "logical_denials": 0,
+        "logical_refunded": 0,
+        "physical_reads": 3,
+        "usage_tokens": 0
+      }
+    },
+    "J-B": [
+      {
+        "journey": "J-B",
+        "gateway": [
+          "countTokens",
+          "generateContent"
+        ],
+        "read_count": 2,
+        "receipts": [
+          "OBS-cfc412c806594dda8d43b13cd9133a7b",
+          "OBS-63abf8d7c27a49cb8ac71c67d8955ce6"
+        ],
+        "outcome": "WAIT_INFORMATION",
+        "mock_tokens": 150
+      },
+      {
+        "resumed": "AUTHENTICATED_EXACT_SOURCE",
+        "work": "DONE",
+        "additional_model_calls": 0
+      }
+    ],
+    "J-D": {
+      "physical": 1,
+      "logical": 3,
+      "verified": 2,
+      "review": 1,
+      "controls": 2
+    },
+    "J-G": {
+      "unknown": {
+        "certainty": "COMMAND_EXECUTION_VERIFIED",
+        "journey": "J-G",
+        "order_revision_delta": 1,
+        "order_status": "CONFIRMED",
+        "receiver_status_reads": 1,
+        "refund_requests": 0,
+        "scenario": "unknown",
+        "send_count": 1,
+        "state": "VERIFIED"
+      },
+      "drift": {
+        "certainty": "CONFIRMED_REJECTED",
+        "journey": "J-G",
+        "order_revision_delta": 0,
+        "order_status": "PENDING_PAYMENT",
+        "receiver_status_reads": 0,
+        "refund_requests": 1,
+        "scenario": "drift",
+        "send_count": 1,
+        "state": "FAILED"
+      }
+    }
+  },
+  "p0_runtime": {
+    "provider_error": {
+      "experiment": "provider_error",
+      "record_source": "POSTGRESQL_CASE_EVENTS_API",
+      "case_state": "NEW",
+      "stop_reason": "DISPATCH_UNKNOWN",
+      "gap_reason": null,
+      "facts": null,
+      "lifecycle": "PROVIDER_FAILED",
+      "calls": [
+        "COUNT",
+        "GENERATE"
+      ],
+      "proposals": 0,
+      "executions": 0
+    },
+    "missing": {
+      "experiment": "missing",
+      "record_source": "POSTGRESQL_CASE_EVENTS_API",
+      "case_state": "WAITING_EVIDENCE",
+      "stop_reason": "WAITING_EVIDENCE",
+      "gap_reason": "INCONCLUSIVE_HYPOTHESES_MISSING_EVIDENCE",
+      "facts": [
+        "refund_status"
+      ],
+      "lifecycle": "REASONING_EFFECT_VERIFIED",
+      "calls": [
+        "COUNT",
+        "GENERATE"
+      ],
+      "proposals": 0,
+      "executions": 0
+    }
+  },
+  "p0_browser": {
+    "case_id": "CASE-G2",
+    "epoch": 1,
+    "receipt": "EVT-b13c6537bfc54d858a230ee3d022e98f",
+    "renderedEvidenceGap": true,
+    "foreignCaseHttp": 404,
+    "visual": {
+      "path": "d2-gap.png",
+      "width": 1440,
+      "height": 900,
+      "sha256": "d1c0f30291dfe1b867f4b8506370fd7b9339ac5e55a2451881bb1d2ab854d1fb"
+    }
+  },
+  "d3": {
+    "batch": "CEVT-B4AE3017AE5A4D",
+    "status": "PARTIAL",
+    "delivery": "CONFIRMED",
+    "members": [
+      {
+        "case_id": "CASE-MON-6DB82DE875",
+        "order_ref": "ORD-32029C267F",
+        "state": "VERIFIED"
+      },
+      {
+        "case_id": "CASE-MON-A2440647D9",
+        "order_ref": "ORD-336E145B45",
+        "state": "VERIFIED"
+      },
+      {
+        "case_id": "CASE-MON-CA2F0547EC",
+        "order_ref": "ORD-B03A8004E7",
+        "state": "REVIEW"
+      }
+    ],
+    "receipt": "OBS-f3ea1f41351f448eba790c1bb41aeac7",
+    "traces": [
+      {
+        "run_id": "JOB-JOB-C567359435",
+        "case_id": "CASE-MON-CA2F0547EC",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "SHADOW-8eec8f86fa42421c88687f232a9fb564",
+        "case_id": "CASE-MON-CA2F0547EC",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "SHADOW-d2413e73336c4d6284d7360425af0abe",
+        "case_id": "CASE-MON-CA2F0547EC",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "SHADOW-d2ac858718214508925d4f358afe957e",
+        "case_id": "CASE-MON-CA2F0547EC",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "SHADOW-d034b9f4b3c24b84aa5595fe2e514f47",
+        "case_id": "CASE-MON-A2440647D9",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "SHADOW-085bdcd4d49b4da4bd656d4108a4ea24",
+        "case_id": "CASE-MON-A2440647D9",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "SHADOW-04e38a21a5664a998fa2d07ae2efc5b5",
+        "case_id": "CASE-MON-6DB82DE875",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "SHADOW-0c44baf670664ada89c7bbf59a53d1d8",
+        "case_id": "CASE-MON-6DB82DE875",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "ADP-08dd5f1e4dc300c0874ec5f505e07c6518a7ed2f09d662bfe0dd9404",
+        "case_id": "CASE-MON-CA2F0547EC",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "ADP-d6d499f2f0a7ae3a3b7346fe1112ecba87f1183089c69abea0f88013",
+        "case_id": "CASE-MON-A2440647D9",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "ADP-ebc421d45db1a4fcbb6b41671594060c8c598ad9495d151f1ada5518",
+        "case_id": "CASE-MON-6DB82DE875",
+        "trace_completeness": "PARTIAL"
+      }
+    ],
+    "visual": {
+      "path": "d3-batch.png",
+      "sha256": "afa4de5c7b232835c11c42ebf00ab22b708abe24e255d302000ef1bf96a69fcc",
+      "width": 1440,
+      "height": 900
+    }
+  },
+  "visual_route_smoke": {
+    "stage": "candidate",
+    "routeCount": 36,
+    "captures": 64,
+    "overflow": [],
+    "failed": [
+      [
+        "shared-sandbox",
+        1440,
+        404
+      ]
+    ]
+  },
+  "visual_extra": {
+    "stage": "candidate",
+    "checks": {
+      "sandboxModes": 4,
+      "incidentKeyboardTabs": true
+    },
+    "captures": 12,
+    "overflow": []
+  },
+  "backend_focus_27": true,
+  "tests": {
+    "finresolve_web_unit": null,
+    "ministore_web_unit": 11
+  },
+  "narrow_dossier": {
+    "route": "/experience/incidents/ANOM-214A1C7EB5?tab=investigation",
+    "noOverflow": true,
+    "width": 360
+  },
+  "d3_agent_console": {
+    "linkedRun": "JOB-JOB-C567359435",
+    "case": "CASE-MON-CA2F0547EC",
+    "epoch": 1,
+    "kinds": [
+      "JOB_QUEUED",
+      "TRIAGE_DECISION"
+    ],
+    "events": 2,
+    "traceCompleteness": "PARTIAL"
+  },
+  "d1_final_application": {
+    "journey": {
+      "journey": "J07",
+      "status": "PASS",
+      "case": "CASE-MON-0284F699B4",
+      "anomaly": "ANOM-BE0FD98DF4",
+      "execution": "RCMD-EF7955928F",
+      "order": "ORD-19B1C222E8",
+      "world": 1,
+      "openedThroughBusiness": false,
+      "sourceOrderStatus": "CONFIRMED",
+      "customerReadback": true,
+      "separateMockApproval": {
+        "proposal": "PROP-369397FA1D",
+        "executions": 1,
+        "verification": "VERIFIED",
+        "providerCalls": 0
+      }
+    },
+    "independent_verification": {
+      "case": "CASE-MON-0284F699B4",
+      "verified_command": "RCMD-EF7955928F"
+    },
+    "historical_investigation_event": {
+      "event": "EVT-d533f9656c484983820eaa4353802378",
+      "epoch": 1,
+      "stop": "COMMERCE_RECOVERY_READY",
+      "lifecycle": "NOT_ADMITTED",
+      "verified": "RESOLVED"
+    }
+  }
+}

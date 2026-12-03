@@ -10,6 +10,7 @@ PROJECTS = {
     "finresolve-caro-c05",
     "finresolve-caro-integration-c05",
     "finresolve-caro-c05-final",
+    "finresolve-riec01-caro-batch",
 }
 
 

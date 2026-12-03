@@ -4,43 +4,29 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { SiteHeader } from "./SiteHeader";
 
-/**
- * Renders the dedicated full-bleed layout for the Landing Page (`/`) and
- * Unified Guardian Command Center (`/experience`), while preserving the
- * existing SiteHeader + container layout on all legacy routes (`/demo`,
- * `/cases`, `/risks`, `/live`, `/judge`).
- */
 export function AppShell({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
-  const isFullBleed = pathname === "/" || pathname.startsWith("/experience") ||
-    pathname === "/policies" || pathname.startsWith("/policies/");
-
-  if (isFullBleed) {
-    return (
-      <main id="main" className="min-h-screen w-full">
-        {children}
-      </main>
-    );
+  const path = usePathname();
+  if (path === "/") {
+    return <><a className="fr-skip" href="#main">Đến nội dung chính</a>
+      <main id="main" tabIndex={-1} className="min-h-screen min-w-0">{children}</main></>;
   }
-
-  if (pathname.startsWith("/agent-console")) {
-    return (
-      <main id="main" className="min-h-screen w-full">
-        {children}
-      </main>
-    );
+  if (path.startsWith("/experience") || path.startsWith("/policies")) {
+    return <div className="min-h-screen min-w-0">{children}</div>;
   }
-
-  return (
-    <>
-      <SiteHeader />
-      <main id="main" className="mx-auto w-full max-w-6xl px-4 py-8">
-        {children}
-      </main>
-      <footer className="mx-auto w-full max-w-6xl px-4 pb-8 text-xs text-slate-500">
-        Toàn bộ dữ liệu là mô phỏng (MOCK). Không kết nối hệ thống thanh toán thật, không hoàn
-        tiền thật. Vui lòng không nhập thông tin tài khoản ngân hàng hay mật khẩu.
-      </footer>
-    </>
-  );
+  if (path === "/agent-console") {
+    return <div className="min-h-screen min-w-0"><SiteHeader technicalTrace />{children}</div>;
+  }
+  const ownsMain = path === "/admin/gemini-gateway" || path === "/shared-sandbox";
+  return <>
+    <a className="fr-skip" href={ownsMain ? "#technical-content" : "#main"}>Đến nội dung chính</a>
+    <SiteHeader />
+    {ownsMain ? (
+      <div id="technical-content" tabIndex={-1} className="mx-auto w-full max-w-7xl min-w-0 px-4 py-6">{children}</div>
+    ) : (
+      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl min-w-0 px-4 py-6 sm:px-6">{children}</main>
+    )}
+    <footer className="mx-auto w-full max-w-7xl px-4 pb-8 text-xs text-slate-600 sm:px-6">
+      Dữ liệu mô phỏng (MOCK). Vui lòng không nhập thông tin tài khoản ngân hàng hay mật khẩu.
+    </footer>
+  </>;
 }

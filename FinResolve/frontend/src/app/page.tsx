@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FinResolveBrand } from "@/components/WorkspaceNavigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { GuardianCore } from "@/components/GuardianCore";
@@ -45,107 +46,25 @@ const CORE_CAPABILITIES = [
 export default function LandingPage() {
   return (
     <div className="min-h-screen bg-[#F8FAFF] text-[#0B1739]">
-      {/* Refined Translucent Top Navigation */}
-      <header className="sticky top-0 z-30 border-b border-[#DBEAFE]/70 bg-white/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
-          <Link href="/" className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#2563EB] to-[#0284C7] text-white shadow-sm shadow-blue-600/20">
-              <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5" aria-hidden="true">
-                <path
-                  d="M12 2.5L4.5 5.8V11.4C4.5 16.2 7.7 20.5 12 21.8C16.3 20.5 19.5 16.2 19.5 11.4V5.8L12 2.5Z"
-                  stroke="currentColor"
-                  strokeWidth="1.9"
-                  strokeLinejoin="round"
-                />
-                <circle cx="12" cy="11.5" r="2" fill="currentColor" />
-              </svg>
-            </span>
-            <div>
-              <span className="block text-base font-bold tracking-tight text-[#0B1739]">
-                FinResolve AI
-              </span>
-              <span className="block text-[11px] font-medium text-[#64748B]">
-                Autonomous Business Guardian
-              </span>
-            </div>
-          </Link>
-
-          <nav aria-label="Điều hướng trang chủ" className="hidden items-center gap-7 md:flex">
-            <a href="#story" className="text-sm font-medium text-[#475569] transition hover:text-[#2563EB]">
-              Cách hoạt động
-            </a>
-            <a
-              href="#capabilities"
-              className="text-sm font-medium text-[#475569] transition hover:text-[#2563EB]"
-            >
-              Kiến trúc bảo vệ
-            </a>
-            <Link
-              href="/policies"
-              className="text-sm font-medium text-[#475569] transition hover:text-[#2563EB]"
-            >
-              Chính sách &amp; tri thức
-            </Link>
-            <Link
-              href="/experience"
-              className="text-sm font-medium text-[#475569] transition hover:text-[#2563EB]"
-            >
-              Command Center
-            </Link>
+      <header className="fr-site-header">
+        <div className="fr-site-header-inner">
+          <FinResolveBrand />
+          <nav aria-label="Điều hướng trang chủ">
+            <a href="#story" className="fr-link hidden px-3 py-2 text-sm sm:inline">Cách hoạt động</a>
+            <Link href="/policies" className="fr-button">Kho chính sách</Link>
+            <Link href="/experience/sandbox" className="fr-button">Demo</Link>
           </nav>
-
-          <div className="flex items-center gap-2.5">
-            <Link
-              href="/demo"
-              className="hidden rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#475569] transition hover:border-[#BFDBFE] hover:text-[#1D4ED8] sm:inline-flex"
-            >
-              Mission Control
-            </Link>
-            <Link
-              href="/experience"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-[#1D4ED8]"
-            >
-              Trải nghiệm Guardian
-              <span aria-hidden="true">→</span>
-            </Link>
-          </div>
         </div>
       </header>
 
-      <div className="border-b border-blue-100 bg-white px-4 py-2 md:hidden">
-        <Link href="/policies" className="text-sm font-semibold text-blue-800">Chính sách &amp; tri thức</Link>
-      </div>
-
       {/* Above-the-Fold Split-Screen Editorial Hero */}
-      <section className="relative overflow-hidden border-b border-[#DBEAFE]/80 bg-gradient-to-b from-[#EAF3FF]/85 via-[#F8FAFF] to-white">
-        {/* Subtle diffuse blue light orbs */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full bg-[#38BDF8]/15 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -left-24 bottom-0 h-80 w-80 rounded-full bg-[#2563EB]/10 blur-3xl"
-        />
-
-        <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 lg:grid-cols-12 lg:py-24">
+      <section className="relative overflow-hidden border-b border-[#DBEAFE] bg-[#f0f5fe]">
+        <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 py-10 sm:px-6 lg:grid-cols-12 lg:py-17">
           {/* Left Editorial Column */}
           <div className="fr-fade-up lg:col-span-6">
-            <p className="inline-flex items-center gap-2 rounded-full border border-[#BFDBFE] bg-white/90 px-3.5 py-1 text-xs font-semibold text-[#1D4ED8] shadow-xs">
-              <span className="h-2 w-2 rounded-full bg-[#2563EB]" />
-              MoMo Tech Contest 2026 · Light Blue Edition
-            </p>
-
-            <h1 className="mt-6 text-4xl font-bold leading-[1.1] tracking-tight text-[#0B1739] sm:text-5xl lg:text-[3.35rem]">
-              Your business never sleeps.{" "}
-              <span className="bg-gradient-to-r from-[#2563EB] via-[#0284C7] to-[#38BDF8] bg-clip-text text-transparent">
-                Neither does FinResolve.
-              </span>
+            <h1 className="max-w-xl text-[clamp(2rem,5vw,3.25rem)] font-bold leading-[1.12] tracking-[-.035em] text-[#17243d]">
+              Doanh nghiệp không ngừng vận hành.
             </h1>
-
-            <p className="mt-4 text-lg font-semibold text-[#1D4ED8] sm:text-xl">
-              Doanh nghiệp không ngừng vận hành. AI không ngừng bảo vệ.
-            </p>
 
             <p className="mt-4 max-w-xl text-base leading-relaxed text-[#475569]">
               FinResolve AI hoạt động ngay bên trong hạ tầng thương mại — liên tục quan sát đơn
@@ -156,7 +75,7 @@ export default function LandingPage() {
             <div className="mt-8 flex flex-wrap items-center gap-3.5">
               <Link
                 href="/experience"
-                className="inline-flex items-center gap-2 rounded-2xl bg-[#2563EB] px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/20 transition hover:-translate-y-0.5 hover:bg-[#1D4ED8]"
+                className="fr-button fr-primary min-h-11 px-5"
               >
                 Trải nghiệm Guardian
                 <span aria-hidden="true">→</span>
@@ -169,13 +88,7 @@ export default function LandingPage() {
               </a>
             </div>
 
-            <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-[#E2E8F0] pt-5 text-xs text-[#64748B]">
-              <span>Sandbox LOCAL_MOCK cô lập theo phiên</span>
-              <span>·</span>
-              <span>VNPAY tắt có chủ đích</span>
-              <span>·</span>
-              <span>Không lộ khóa quản trị</span>
-            </div>
+            <p className="mt-5 text-sm font-semibold text-[#4c5b70]">Sandbox LOCAL_MOCK · dữ liệu mô phỏng theo phiên</p>
           </div>
 
           {/* Right Signature Guardian Core Connected to Live Business Streams */}

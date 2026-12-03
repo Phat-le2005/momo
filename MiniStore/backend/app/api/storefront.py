@@ -39,6 +39,7 @@ from app.models.entities import (
     Customer,
     Inventory,
     LiveComment,
+    LiveProduct,
     LiveSession,
     Merchant,
     Order,
@@ -72,6 +73,8 @@ from app.schemas.commerce import (
     CartItemUpdateRequest,
     CartLineResponse,
     CartResponse,
+    CheckoutQuoteRequest,
+    CheckoutQuoteResponse,
     CheckoutRequest,
     CheckoutResponse,
     ComplaintResponse,
@@ -95,6 +98,7 @@ from app.schemas.commerce import (
 )
 from app.services.checkout import (
     cancel_order,
+    compute_checkout_fingerprint,
     create_order_from_items,
     evaluate_voucher,
     price_cart,
@@ -286,6 +290,17 @@ def _get_or_create_cart(db: Session, principal: CustomerPrincipal) -> Cart:
     return cart
 
 
+def _cart_fingerprint(cart: Cart) -> str:
+    return compute_checkout_fingerprint(
+        items=[(item.variant_id, item.quantity, item.live_session_id) for item in cart.items],
+        voucher_code=cart.applied_voucher_code,
+        recipient_name="",
+        recipient_phone="",
+        shipping_address="",
+        payment_method="",
+    )
+
+
 def _build_cart_response(db: Session, cart: Cart, customer_id: str) -> CartResponse:
     summary = price_cart(db, cart=cart, customer_id=customer_id, strict_voucher=False)
     lines: list[CartLineResponse] = []
@@ -309,6 +324,7 @@ def _build_cart_response(db: Session, cart: Cart, customer_id: str) -> CartRespo
         )
     return CartResponse(
         cart_id=cart.id,
+        cart_fingerprint=_cart_fingerprint(cart),
         items=lines,
         subtotal_vnd=summary.subtotal_vnd,
         discount_vnd=summary.discount_vnd,
@@ -872,6 +888,107 @@ def remove_cart_voucher(
 
 
 # --- Checkout & Orders ---
+@router.post("/store/checkout/quote", response_model=CheckoutQuoteResponse)
+def quote_direct_checkout(
+    payload: CheckoutQuoteRequest,
+    response: Response,
+    principal: CustomerPrincipal = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> CheckoutQuoteResponse:
+    """Preview current prices and availability without persisting a cart or reserving stock."""
+    response.headers["Cache-Control"] = "no-store"
+    seen: set[str] = set()
+    cart = Cart(
+        id="CHECKOUT-QUOTE",
+        merchant_id=principal.merchant_id,
+        commerce_session_id=principal.session.id,
+        customer_id=principal.customer.id,
+        applied_voucher_code=payload.voucher_code,
+    )
+    for item in payload.direct_items:
+        if item.variant_id in seen:
+            raise CommerceError(ErrorCode.BAD_REQUEST, "Phân loại bị trùng trong báo giá")
+        seen.add(item.variant_id)
+        variant = db.scalar(
+            select(ProductVariant)
+            .join(Product, Product.id == ProductVariant.product_id)
+            .where(
+                ProductVariant.id == item.variant_id,
+                ProductVariant.merchant_id == principal.merchant_id,
+                ProductVariant.is_active.is_(True),
+                Product.is_active.is_(True),
+                Product.merchant_id == principal.merchant_id,
+            )
+        )
+        if variant is None:
+            raise CommerceError(ErrorCode.NOT_FOUND, "Sản phẩm không còn khả dụng", status_code=404)
+        if item.live_session_id:
+            live_product = db.scalar(
+                select(LiveProduct.id)
+                .join(LiveSession, LiveSession.id == LiveProduct.live_session_id)
+                .where(
+                    LiveProduct.live_session_id == item.live_session_id,
+                    LiveProduct.variant_id == variant.id,
+                    LiveSession.merchant_id == principal.merchant_id,
+                    LiveSession.status == LiveSessionStatus.LIVE.value,
+                )
+            )
+            if live_product is None:
+                raise CommerceError(
+                    ErrorCode.CONFLICT, "Sản phẩm không còn trong phiên LIVE này", status_code=409
+                )
+        cart.items.append(
+            CartItem(
+                variant_id=variant.id, quantity=item.quantity, live_session_id=item.live_session_id
+            )
+        )
+    priced = _build_cart_response(db, cart, principal.customer.id)
+    if any(line.quantity > line.available_qty for line in priced.items):
+        raise CommerceError(
+            ErrorCode.OUT_OF_STOCK, "Số lượng yêu cầu vượt tồn kho khả dụng", status_code=409
+        )
+    return CheckoutQuoteResponse(
+        **priced.model_dump(exclude={"cart_id", "cart_fingerprint"}), quoted_at=datetime.now(UTC)
+    )
+
+
+def _lookup_checkout_order(db: Session, principal: CustomerPrincipal, key: str) -> Order | None:
+    return db.scalar(
+        select(Order)
+        .options(selectinload(Order.items), selectinload(Order.payments))
+        .where(
+            Order.customer_id == principal.customer.id,
+            Order.merchant_id == principal.merchant_id,
+            Order.commerce_session_id == principal.session.id,
+            Order.world_epoch == principal.session.world_epoch,
+            Order.idempotency_key == key,
+        )
+    )
+
+
+@router.get("/store/checkout/lookup", response_model=CheckoutResponse)
+def lookup_customer_checkout(
+    response: Response,
+    idempotency_key: str = Header(alias="X-Idempotency-Key", min_length=1, max_length=128),
+    principal: CustomerPrincipal = Depends(get_current_customer),
+    db: Session = Depends(get_db),
+) -> CheckoutResponse:
+    """Read a committed order in the caller's exact scope after a lost checkout response."""
+    order = _lookup_checkout_order(db, principal, idempotency_key)
+    response.headers["Cache-Control"] = "no-store"
+    if order is None or not order.payments:
+        raise CommerceError(
+            ErrorCode.NOT_FOUND,
+            "Chưa tìm thấy đơn đã ghi nhận cho yêu cầu này",
+            status_code=404,
+        )
+    return CheckoutResponse(
+        order=_to_order_response(order),
+        payment=_to_payment_response(order.payments[0], include_checkout_url=True),
+        idempotent_replay=True,
+    )
+
+
 @router.post(
     "/store/checkout",
     response_model=CheckoutResponse,
@@ -902,6 +1019,16 @@ def checkout_order(
         direct_items = [(d.variant_id, d.quantity, d.live_session_id) for d in payload.direct_items]
     else:
         cart = _get_or_create_cart(db, principal)
+        if (
+            payload.expected_cart_fingerprint is not None
+            and _cart_fingerprint(cart) != payload.expected_cart_fingerprint
+            and _lookup_checkout_order(db, principal, idemp_key) is None
+        ):
+            raise CommerceError(
+                ErrorCode.CONFLICT,
+                "Giỏ hàng đã thay đổi. Kiểm tra lại sản phẩm và giá trước khi đặt.",
+                status_code=409,
+            )
         if not eff_voucher:
             eff_voucher = cart.applied_voucher_code
 

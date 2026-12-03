@@ -85,6 +85,7 @@ def run() -> dict:
     if os.environ.get("CARO_ACCEPTANCE_PROJECT") not in {
         f"finresolve-caro-c03-{lane}",
         f"finresolve-caro-c03-{lane}-rerun",
+        f"finresolve-riec01-caro-{lane}",
     }:
         raise SystemExit("Requires dedicated C03 Compose project and fresh volumes")
     settings = get_settings()

@@ -8,9 +8,6 @@ on:
       - ".github/workflows/benchmark-ci.yml"
   pull_request:
     branches: [main]
-    paths:
-      - "Phuc/finresolve_benchmark_v3/**"
-      - ".github/workflows/benchmark-ci.yml"
   workflow_dispatch:
 
 jobs:

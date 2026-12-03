@@ -1,14 +1,18 @@
 "use client";
 
 import Link from "next/link";
+import { StoreShell } from "@/components/StoreShell";
 import { useParams, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
-import { commerceFetch, paymentCheckoutUrl, type PaymentDTO } from "@/lib/commerce-api";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { CommerceApiError, commerceFetch, getStoredCustomerToken, paymentCheckoutUrl, subscribeCustomerSession, type PaymentDTO } from "@/lib/commerce-api";
 import { paymentStatusLabelVi, orderStatusLabelVi } from "@/lib/commerce-utils";
+
+import { paymentAffordances } from "@/lib/user-workflow";
 
 type HostedStatus = { order_status: string; payment: PaymentDTO };
 
 function ReturnContent() {
+  const token = useSyncExternalStore(subscribeCustomerSession, getStoredCustomerToken, () => null);
   const { provider } = useParams<{ provider: string }>();
   const orderId = useSearchParams().get("order_id");
   const expectedProvider =
@@ -16,75 +20,119 @@ function ReturnContent() {
   const path = orderId && expectedProvider
     ? `/api/v1/store/orders/${encodeURIComponent(orderId)}/hosted-payment`
     : null;
+
+  return <HostedStatusPanel key={JSON.stringify([path, token])}
+    path={path} expectedProvider={expectedProvider} token={token} />;
+}
+
+function HostedStatusPanel({ path, expectedProvider, token }: {
+  path: string | null; expectedProvider: string | null; token: string | null;
+}) {
   const [details, setDetails] = useState<HostedStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [resuming, setResuming] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const [lastRead, setLastRead] = useState<Date | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const requestEpoch = useRef(0);
+  const resumeLock = useRef(false);
 
   useEffect(() => {
-    if (!path) return;
-    let stopped = false;
+    if (!path || !token) return;
+    const controller = new AbortController();
+    const epoch = ++requestEpoch.current;
+    const current = () => !controller.signal.aborted && epoch === requestEpoch.current &&
+      getStoredCustomerToken() === token;
+    const deadline = Date.now() + 60_000;
     let timer: ReturnType<typeof setTimeout>;
-    async function poll(endpoint: string, remaining: number) {
+    async function poll(endpoint: string) {
       try {
-        const result = await commerceFetch<HostedStatus>(endpoint, { merchantToken: null });
-        if (stopped) return;
+        const result = await commerceFetch<HostedStatus>(endpoint, {
+          customerToken: token, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]),
+        });
+        if (!current()) return;
         if (result.payment.provider !== expectedProvider) {
+          setDetails(null);
           setError("Đường dẫn không khớp với nhà cung cấp của đơn hàng.");
           return;
         }
         setDetails(result);
+        setLastRead(new Date());
         setError(null);
-        if (remaining > 0 && result.order_status === "PENDING_PAYMENT") {
-          timer = setTimeout(() => void poll(endpoint, remaining - 1), 3000);
+        if (!paymentAffordances({ status: result.order_status }, result.payment).shouldReadAgain) return;
+      } catch (err) {
+        if (!current()) return;
+        const denied = err instanceof CommerceApiError && [401, 403, 404].includes(err.status ?? 0);
+        if (denied) {
+          setDetails(null);
+          setError("Hãy mở bằng phiên mua hàng ban đầu.");
+          return;
         }
-      } catch {
-        if (!stopped) setError("Không thể đọc trạng thái. Hãy mở bằng phiên mua hàng ban đầu.");
+        setError("Tạm thời chưa đọc được trạng thái. Hệ thống sẽ đọc lại.");
       }
+      if (Date.now() + 3000 < deadline) timer = setTimeout(() => void poll(endpoint), 3000);
+      else setExpired(true);
     }
-    void poll(path, 19);
-    return () => { stopped = true; clearTimeout(timer); };
-  }, [path, expectedProvider]);
+    void poll(path);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [path, expectedProvider, token, refresh]);
 
+  const view = details ? paymentAffordances({ status: details.order_status }, details.payment) : null;
+  const canResume = !error && !expired && !!view?.canResumeSameAttempt;
   async function resume() {
-    if (!path || resuming) return;
+    if (!path || !token || getStoredCustomerToken() !== token || resumeLock.current || !canResume) return;
+    resumeLock.current = true;
+    const epoch = ++requestEpoch.current;
     setResuming(true);
     try {
-      const result = await commerceFetch<HostedStatus>(`${path}/resume`, {
-        method: "POST",
-        merchantToken: null,
-      });
+      const result = await commerceFetch<HostedStatus>(path + "/resume", { method: "POST", customerToken: token });
+      if (epoch !== requestEpoch.current || getStoredCustomerToken() !== token) return;
       if (result.payment.provider !== expectedProvider) return;
       setDetails(result);
+      setLastRead(new Date());
       setError(null);
-      const redirect = paymentCheckoutUrl(result.payment);
+      const next = paymentAffordances({ status: result.order_status }, result.payment);
+      const redirect = next.canOpenCheckout ? paymentCheckoutUrl(result.payment) : null;
       if (redirect) window.location.assign(redirect);
+      else if (next.shouldReadAgain) setRefresh((value) => value + 1);
     } catch {
-      setError("Chưa thể tiếp tục. Hãy kiểm tra lại đơn hàng sau.");
+      if (epoch === requestEpoch.current && getStoredCustomerToken() === token) {
+        setError("Chưa xác định kết quả tiếp tục phiên. Hãy đọc lại trạng thái đơn.");
+      }
     } finally {
+      resumeLock.current = false;
       setResuming(false);
     }
   }
 
-  const payable = details?.order_status === "PENDING_PAYMENT" &&
-    details.payment.status !== "SUCCEEDED";
-  const createState = details?.payment.hosted_create_state;
   const shared = details?.payment.credential_scope === "SHARED_SANDBOX";
-  const redirect = details ? paymentCheckoutUrl(details.payment) : null;
-  const canResume = payable && (createState === "INTENT" ||
-    (provider === "stripe" && (createState === "UNKNOWN" || createState === "IN_FLIGHT")));
+  const redirect = details && view?.canOpenCheckout && !error && !expired
+    ? paymentCheckoutUrl(details.payment) : null;
 
   return (
-    <main className="mx-auto max-w-xl space-y-5 px-6 py-12 text-slate-900">
-      <h1 className="text-2xl font-black">Trạng thái thanh toán Sandbox</h1>
+    <StoreShell hostedSandbox>
+    <section className="fs-card fs-payment-card space-y-4">
+      <h1 className="fs-heading">Trạng thái thanh toán Sandbox</h1>
       <p className="text-sm text-slate-600">
         {shared
           ? "ZaloPay Shared Sandbox · chỉ dùng thẻ test. FinShop đối soát qua Query. Callback không được hỗ trợ."
           : "FinShop chỉ xác nhận thanh toán khi có bằng chứng đã kiểm chứng từ nhà cung cấp."}
       </p>
-      {(!path || error) && <p role="alert">{error ?? "Thiếu thông tin đơn hàng Sandbox."}</p>}
+      {(!path || !token || error) && <p role="alert">{error ?? (token
+        ? "Thiếu thông tin đơn hàng Sandbox." : "Hãy mở bằng phiên mua hàng ban đầu.")}</p>}
+      {path && token && !details && !error && <p role="status">Đang đọc trạng thái…</p>}
+      {expired && <p role="status">Đã hết thời gian chờ. Chưa thể kết luận giao dịch thất bại.</p>}
+      {lastRead && <p className="text-xs text-slate-600">Đọc gần nhất: {lastRead.toLocaleTimeString("vi-VN")}</p>}
+      {path && token && <button type="button" disabled={resuming} className="text-blue-700 underline"
+        onClick={() => {
+          setExpired(false);
+          setRefresh((value) => value + 1);
+        }}>Đọc lại thanh toán</button>}
       {details && (
         <div aria-live="polite" className="space-y-2 rounded-xl border border-slate-200 p-4">
-          <p>Thanh toán · {paymentStatusLabelVi(details.payment.status, details.payment.provider, details.payment.credential_scope)}</p>
+          <p>Thanh toán · {view?.uncertain ? "Chưa xác định · cần đối soát"
+            : view?.awaitingSync ? "Đã ghi nhận · đang đồng bộ đơn"
+            : paymentStatusLabelVi(details.payment.status, details.payment.provider, details.payment.credential_scope)}</p>
           {shared && <p>Đơn thử nghiệm · không có thẩm quyền tài chính Owned Sandbox.</p>}
           {shared && details.payment.query_next_attempt_at && (
             <p>Truy vấn từ {new Date(details.payment.query_next_attempt_at).toLocaleString("vi-VN")}</p>
@@ -93,14 +141,15 @@ function ReturnContent() {
           {details.payment.reconciliation_required && <p>Cần đối soát trước khi xử lý tiếp.</p>}
         </div>
       )}
-      {payable && redirect && <a href={redirect}>Mở phiên thanh toán</a>}
+      {redirect && <a href={redirect}>Mở phiên thanh toán</a>}
       {canResume && (
-        <button type="button" className="rounded-lg bg-slate-900 px-4 py-2 text-white" onClick={() => void resume()} disabled={resuming}>
+        <button type="button" className="rounded-lg bg-[var(--fs-action)] px-4 py-2 font-semibold text-white" onClick={() => void resume()} disabled={resuming}>
           Tiếp tục phiên hiện tại
         </button>
       )}
-      <div><Link href="/orders" className="text-blue-700 underline">Xem đơn hàng</Link></div>
-    </main>
+      <div><Link href="/orders" className="fs-quiet-link">Xem đơn hàng</Link></div>
+    </section>
+    </StoreShell>
   );
 }
 

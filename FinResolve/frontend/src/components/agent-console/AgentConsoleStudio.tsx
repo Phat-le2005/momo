@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { AdaptiveReceipt } from "@/components/AdaptiveReceipt";
 import { useAgentConsole } from "@/hooks/useAgentConsole";
 import { AgentConsoleSessionSelector } from "./AgentConsoleSessionSelector";
 import { actorId, buildAgentInteractions, logTone, ROLE_LABELS, type InteractionEdge, type InteractionNode } from "@/lib/agent-interactions";
@@ -133,6 +134,12 @@ export function AgentConsoleStudio() {
   const visibleLogs=filtered.slice(-limit);
   const selectedEvent=c.events.find(e=>e.event_id===c.selectedEventId)??c.events.at(-1)??null;
   const summary=c.runDetail?.summary;
+  const adaptiveReceipt = summary?.case_id && !c.isReplayMode ? c.events.findLast((event) =>
+    event.kind === "ADAPTIVE_INVESTIGATION_FINISHED" &&
+    event.case_id === summary.case_id && event.run_id === c.selectedRunId &&
+    event.session_id === c.overview?.session_id && event.world_epoch === c.overview?.world_epoch &&
+    event.metadata.world_epoch === event.world_epoch
+  ) : undefined;
   const reference=c.events.length===0&&!c.isReplayMode;
   const nodes=reference?referenceRoles.map(id=>({id,...ROLE_LABELS[id],count:0,eventIds:[],hasError:false})):graph.nodes;
   const shownEdges=reference?referenceRoles.slice(1).map((role,i)=>({id:`ref-${i}`,source:referenceRoles[i],target:role,kind:"sequence" as const,count:0,eventIds:[]})):graph.edges.filter(e=>!onlyRecorded||e.kind==="recorded");
@@ -167,7 +174,8 @@ export function AgentConsoleStudio() {
 
       <section className={s.workspace}>
         <AgentConsoleSessionSelector source={c.sessionSource} onChange={c.changeSessionSource} empty={!c.loading&&!c.totalRuns&&!c.searchTerm&&c.statusFilter==="ALL"}/>
-        <div className={s.workspaceHeading}><div><div className={s.eyebrow}><span/> AGENT OBSERVABILITY</div><h1>Không gian quan sát Agent<span className={s.titleDot}>.</span></h1><p className={s.workspaceDescription}>Theo dõi luồng dữ liệu. Thấu hiểu từng quyết định.</p><div className={s.runContext}><code>{c.selectedRunId||"Workspace / Chưa chọn lượt chạy"}</code>{summary&&!c.isReplayMode&&<span className={s.status} data-tone={logTone(summary.status)}>{statusLabels[summary.status]||summary.status_label_vi}</span>}</div></div><div className={s.toolbar}><button type="button" className={s.toolButton} aria-label={c.isPaused?"Tiếp tục cập nhật":"Tạm dừng cập nhật"} onClick={c.togglePause}><Icon name={c.isPaused?"play":"pause"} size={16}/><span>{c.isPaused?"Tiếp tục":"Tạm dừng"}</span></button><button type="button" className={`${s.toolButton} ${c.isReplayMode?s.activeTool:""}`} disabled={!c.totalReplaySteps} onClick={c.isReplayMode?c.exitReplay:c.enterReplay}><Icon name="clock" size={16}/><span>{c.isReplayMode?"Thoát Replay":"Xem Replay lịch sử"}</span></button><button type="button" className={s.toolButton} aria-label="Làm mới log" title="Làm mới log" onClick={c.refreshNow} disabled={c.isReplayMode}><Icon name="refresh" size={16}/></button><button type="button" className={s.exportButton} onClick={exportLogs} disabled={!c.events.length||c.isReplayMode}><Icon name="download" size={16}/> Xuất log</button></div></div>
+        <div className={s.workspaceHeading}><div><h1>Không gian quan sát Agent<span className={s.titleDot}>.</span></h1><p className={s.workspaceDescription}>Theo dõi luồng dữ liệu. Thấu hiểu từng quyết định.</p><div className={s.runContext}><code>{c.selectedRunId||"Workspace / Chưa chọn lượt chạy"}</code>{summary&&!c.isReplayMode&&<span className={s.status} data-tone={logTone(summary.status)}>{statusLabels[summary.status]||summary.status_label_vi}</span>}</div></div><div className={s.toolbar}><button type="button" className={s.toolButton} aria-label={c.isPaused?"Tiếp tục cập nhật":"Tạm dừng cập nhật"} onClick={c.togglePause}><Icon name={c.isPaused?"play":"pause"} size={16}/><span>{c.isPaused?"Tiếp tục":"Tạm dừng"}</span></button><button type="button" className={`${s.toolButton} ${c.isReplayMode?s.activeTool:""}`} aria-label={c.isReplayMode?"Thoát Replay lịch sử":"Xem Replay lịch sử"} disabled={!c.totalReplaySteps} onClick={c.isReplayMode?c.exitReplay:c.enterReplay}><Icon name="clock" size={16}/><span>{c.isReplayMode?"Thoát Replay":"Xem Replay lịch sử"}</span></button><button type="button" className={s.toolButton} aria-label="Làm mới log" title="Làm mới log" onClick={c.refreshNow} disabled={c.isReplayMode}><Icon name="refresh" size={16}/></button><button type="button" className={s.exportButton} onClick={exportLogs} disabled={!c.events.length||c.isReplayMode}><Icon name="download" size={16}/> Xuất log</button></div></div>
+        {adaptiveReceipt && <AdaptiveReceipt payload={adaptiveReceipt.metadata} timestamp={adaptiveReceipt.timestamp} />}
         <div className={s.metrics} aria-label="Tổng quan phiên quan sát">
           <div className={s.metric}><span className={s.metricIcon} data-color="blue"><Icon name="layer" size={19}/></span><div><span>Lượt chạy trong phiên</span><strong>{c.totalRuns}<small>{c.overview?.active_runs_count??0} đang xử lý</small></strong></div></div>
           <div className={s.metric}><span className={s.metricIcon} data-color="mint"><Icon name="network" size={19}/></span><div><span>Vai trò đã ghi nhận</span><strong>{graph.nodes.length}<small>{reference?"Chờ trace đầu tiên":"trong lượt chạy này"}</small></strong></div></div>

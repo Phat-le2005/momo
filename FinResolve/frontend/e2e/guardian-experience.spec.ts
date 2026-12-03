@@ -126,7 +126,7 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
       (resp) =>
         resp.url().includes("/api/v1/experience/business/summary") && resp.status() === 200,
     );
-    await page.getByRole("link", { name: "Kinh doanh", exact: true }).click();
+    await page.getByRole("link", { name: "Giao dịch & đối soát", exact: true }).click();
     await page.waitForURL("**/experience/business", { timeout: 15000 });
     await bizSummaryPromise;
 
@@ -146,7 +146,7 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
     await expect(page.getByRole("heading", { name: /^Giao dịch thanh toán \(\d+\)$/ })).toBeVisible();
 
     // 2. Navigate to Monitoring workspace & verify real server analytics time-window switch
-    await page.getByRole("link", { name: "Giám sát vận hành", exact: true }).click();
+    await page.getByRole("link", { name: "Giám sát", exact: true }).click();
     await page.waitForURL("**/experience/monitoring", { timeout: 15000 });
     const analyticsPromise = page.waitForResponse(
       (resp) =>
@@ -163,7 +163,7 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
         !resp.url().includes("/summary") &&
         resp.status() === 200,
     );
-    await page.getByRole("link", { name: /Quản lý sự cố/i }).first().click();
+    await page.getByRole("link", { name: "Sự cố", exact: true }).first().click();
     await page.waitForURL("**/experience/incidents", { timeout: 15000 });
     await incidentsPromise;
     await expect(page.getByText("Quản lý sự cố vận hành").first()).toBeVisible();
@@ -180,7 +180,7 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
     await expect(page.getByText("AI Guardian — Bảo vệ tự hành").first()).toBeVisible();
 
     // 5. Navigate to Approvals, Reports, and Sandbox workspaces
-    await page.getByRole("link", { name: /Rủi ro & Phê duyệt/i }).click();
+    await page.getByRole("link", { name: "Việc cần xử lý", exact: true }).click();
     await page.waitForURL("**/experience/approvals", { timeout: 15000 });
     await expect(page.getByText(/Đề xuất đang chờ bạn phê duyệt/i)).toBeVisible();
 

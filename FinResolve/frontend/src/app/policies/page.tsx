@@ -29,17 +29,17 @@ export default async function PoliciesPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <section className="rounded-3xl border border-blue-100 bg-linear-to-br from-[#e4efff] via-white to-[#eaf8ff] p-6 sm:p-10">
-        <h1 className="text-3xl font-bold tracking-tight sm:text-5xl">Chính sách &amp; tri thức</h1>
+      <section className="fr-panel fr-panel-pad">
+        <h1 className="fr-technical-page-heading">Chính sách &amp; tri thức</h1>
         <p className="mt-4 max-w-2xl text-sm leading-relaxed text-slate-700 sm:text-base">
           Tra cứu tài liệu MoMo và các nguồn thanh toán, thương mại theo phạm vi, nguồn và phiên bản.
           Các bản ghi phục vụ nghiên cứu và điều tra. Phê duyệt giao dịch được kiểm tra riêng.
         </p>
-        <dl className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <dl className="fr-facts fr-panel mt-5">
           {[[counts.records, "Bản ghi"], [counts.unique_ids, "Mã chính sách"], [counts.sources, "Nguồn"], [counts.owner_approved, "Owner đã duyệt"]].map(([value, label]) => (
-            <div key={label} className="rounded-xl border border-blue-100 bg-white/80 p-3">
+            <div key={label} className="min-w-0">
               <dt className="text-xs text-slate-700">{label}</dt>
-              <dd className="mt-1 text-2xl font-bold text-blue-900">{value}</dd>
+              <dd className="tabular-nums">{value}</dd>
             </div>
           ))}
         </dl>

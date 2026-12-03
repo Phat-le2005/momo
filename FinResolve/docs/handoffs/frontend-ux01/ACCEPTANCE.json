@@ -1,0 +1,738 @@
+{
+  "task_id": "UX01",
+  "decision": "UX01_DEV_READY",
+  "scope": "Frontend-only, LOCAL_MOCK and HTTP provider fixtures; no merge/deploy",
+  "base_sha": "e4679590c10e0604c480add1c035c7cd1ffe9ffb",
+  "candidate_branch": "feat/frontend-experience-unification-ux01",
+  "implementation_sha": "f97a11bb6ea761c0136eb84c6f7c5291128a594f",
+  "main_sha_observed": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+  "team_release_sha_observed": "490023b29ded824ea6b524d4bc01952844019f08",
+  "branch_checks": {
+    "base_is_ancestor": true,
+    "allowed_paths_only": true,
+    "main_unchanged_by_task": true,
+    "uw01_unchanged_by_task": true,
+    "no_merge_of_team_branches": true,
+    "diff_check": true,
+    "overlap_review": [
+      {
+        "branch": "feat/user-workflow-completion-uw01",
+        "head": "e4679590c10e0604c480add1c035c7cd1ffe9ffb",
+        "paths": []
+      },
+      {
+        "branch": "fix/benchmark-v377-integrity",
+        "head": "473db9bbc6997952f3fb5831ced28c6efaf9d842",
+        "paths": []
+      },
+      {
+        "branch": "fix/finresolve-final-business-resolution",
+        "head": "6233eba22a3322894474605fcfc8456943fa032f",
+        "paths": []
+      },
+      {
+        "branch": "integration/caro-main-v1",
+        "head": "b86b658e03a019e1f6a3fdce03a4fd13889081fc",
+        "paths": []
+      },
+      {
+        "branch": "integration/finresolve-final-release",
+        "head": "490023b29ded824ea6b524d4bc01952844019f08",
+        "paths": []
+      },
+      {
+        "branch": "integration/prompt21-team-testing",
+        "head": "fe2f4b4c38e540292e305faa539bfba3fec0d910",
+        "paths": []
+      },
+      {
+        "branch": "main",
+        "head": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+        "paths": []
+      },
+      {
+        "branch": "research/finresolve-final-benchmark-fast-track",
+        "head": "b8d5fea2b188e44d280e63eba097b5ea25ef3bf4",
+        "paths": []
+      },
+      {
+        "branch": "work/finresolve-reliability-evaluation",
+        "head": "19278960a57876bc8f98d1720d706187d88698d8",
+        "paths": []
+      }
+    ]
+  },
+  "groups": {
+    "UX01-A": {
+      "title": "Baseline, IA, design system",
+      "status": "PASS",
+      "evidence": [
+        "DESIGN.md",
+        "SKILL_USAGE.md",
+        "VISUAL_REVIEW.md"
+      ],
+      "limitations": []
+    },
+    "UX01-B": {
+      "title": "FinResolve Operate",
+      "status": "PASS",
+      "evidence": [
+        "VISUAL_REVIEW.md",
+        "ACCEPTANCE.json"
+      ],
+      "limitations": []
+    },
+    "UX01-C": {
+      "title": "Technical and demo",
+      "status": "PASS",
+      "evidence": [
+        "VISUAL_REVIEW.md",
+        "ACCEPTANCE.json"
+      ],
+      "limitations": []
+    },
+    "UX01-D": {
+      "title": "FinShop customer",
+      "status": "PASS",
+      "evidence": [
+        "VISUAL_REVIEW.md",
+        "ACCEPTANCE.json"
+      ],
+      "limitations": []
+    },
+    "UX01-E": {
+      "title": "Merchant Center",
+      "status": "PASS",
+      "evidence": [
+        "VISUAL_REVIEW.md",
+        "ACCEPTANCE.json"
+      ],
+      "limitations": []
+    },
+    "UX01-F": {
+      "title": "Visual QA and regression",
+      "status": "PASS",
+      "evidence": [
+        "VISUAL_REVIEW.md",
+        "ACCEPTANCE.json"
+      ],
+      "limitations": []
+    }
+  },
+  "route_inventory": {
+    "expected_patterns": 35,
+    "reviewed_patterns": 35,
+    "result_path": "ROUTE_INVENTORY.json"
+  },
+  "visual_sets": {
+    "V01": {
+      "status": "PASS",
+      "before": [
+        "baseline/landing-1440.png",
+        "baseline/landing-390.png",
+        "baseline/overview-1440.png",
+        "baseline/overview-390.png",
+        "baseline/overview-1280.png"
+      ],
+      "after": [
+        "candidate/landing-1440.png",
+        "candidate/landing-390.png",
+        "candidate/overview-1440.png",
+        "candidate/overview-390.png",
+        "candidate/overview-1280.png"
+      ],
+      "findings_fixed": [
+        "Đưa số liệu và việc cần xử lý lên trên, tách six-step khỏi Tổng quan."
+      ],
+      "limitations": []
+    },
+    "V02": {
+      "status": "PASS",
+      "before": [
+        "baseline/work-1440.png",
+        "baseline/work-390.png",
+        "baseline/work-1280.png",
+        "baseline/incidents-1440.png",
+        "baseline/incidents-390.png"
+      ],
+      "after": [
+        "candidate/work-1440.png",
+        "candidate/work-390.png",
+        "candidate/work-1280.png",
+        "candidate/incidents-1440.png",
+        "candidate/incidents-390.png"
+      ],
+      "findings_fixed": [
+        "Nhóm nguồn công việc, hàng sự cố và lối vào tiếp nhận."
+      ],
+      "limitations": []
+    },
+    "V03": {
+      "status": "PASS",
+      "before": [
+        "baseline/incident-1440.png",
+        "baseline/incident-390.png",
+        "baseline/incident-1280.png",
+        "baseline/incident-evidence-1440.png",
+        "baseline/incident-resolution-1440.png",
+        "baseline/incident-evidence-390.png",
+        "baseline/incident-resolution-390.png"
+      ],
+      "after": [
+        "candidate/incident-1440.png",
+        "candidate/incident-390.png",
+        "candidate/incident-1280.png",
+        "candidate/incident-evidence-1440.png",
+        "candidate/incident-resolution-1440.png",
+        "candidate/incident-evidence-390.png",
+        "candidate/incident-resolution-390.png"
+      ],
+      "findings_fixed": [
+        "Tiêu đề theo sự cố, tab đọc được bằng bàn phím, cụm hành động xuống dòng ở 390 px."
+      ],
+      "limitations": []
+    },
+    "V04": {
+      "status": "PASS",
+      "before": [
+        "baseline/business-1440.png",
+        "baseline/caro-1440.png",
+        "baseline/caro-390.png",
+        "baseline/business-order-1440.png"
+      ],
+      "after": [
+        "candidate/business-1440.png",
+        "candidate/caro-1440.png",
+        "candidate/caro-390.png",
+        "candidate/business-order-1440.png"
+      ],
+      "findings_fixed": [
+        "Lối vào đối soát rõ hơn, giữ lịch sử nguồn và khung nhìn CARO theo URL."
+      ],
+      "limitations": []
+    },
+    "V05": {
+      "status": "PASS",
+      "before": [
+        "baseline/guardian-1440.png",
+        "baseline/monitoring-1440.png",
+        "baseline/monitoring-390.png",
+        "baseline/reports-1440.png",
+        "baseline/reports-390.png"
+      ],
+      "after": [
+        "candidate/guardian-1440.png",
+        "candidate/monitoring-1440.png",
+        "candidate/monitoring-390.png",
+        "candidate/reports-1440.png",
+        "candidate/reports-390.png"
+      ],
+      "findings_fixed": [
+        "Tình trạng nguồn đứng trước biểu đồ, báo cáo tách lỗi nguồn khỏi số 0."
+      ],
+      "limitations": []
+    },
+    "V06": {
+      "status": "PASS",
+      "before": [
+        "baseline/sandbox-1440.png",
+        "baseline/sandbox-390.png",
+        "baseline/agent-console-1440.png",
+        "baseline/agent-console-390.png",
+        "baseline/agent-console-1280.png",
+        "baseline/agent-reference-1440.png",
+        "baseline/six-step-1440.png",
+        "baseline/agent-reference-390.png",
+        "baseline/six-step-390.png"
+      ],
+      "after": [
+        "candidate/sandbox-1440.png",
+        "candidate/sandbox-390.png",
+        "candidate/agent-console-1440.png",
+        "candidate/agent-console-390.png",
+        "candidate/agent-console-1280.png",
+        "candidate/agent-reference-1440.png",
+        "candidate/six-step-1440.png",
+        "candidate/agent-reference-390.png",
+        "candidate/six-step-390.png"
+      ],
+      "findings_fixed": [
+        "Điểm vào six-step riêng, nguồn trace có đường quay về đúng workspace."
+      ],
+      "limitations": []
+    },
+    "V07": {
+      "status": "PASS",
+      "before": [
+        "baseline/shop-1440.png",
+        "baseline/shop-390.png",
+        "baseline/live-1440.png",
+        "baseline/live-390.png",
+        "baseline/product-1440.png",
+        "baseline/product-390.png"
+      ],
+      "after": [
+        "candidate/shop-1440.png",
+        "candidate/shop-390.png",
+        "candidate/live-1440.png",
+        "candidate/live-390.png",
+        "candidate/product-1440.png",
+        "candidate/product-390.png"
+      ],
+      "findings_fixed": [
+        "Thanh cửa hàng gọn, ảnh fixture và phiên LIVE có nhãn mô phỏng."
+      ],
+      "limitations": []
+    },
+    "V08": {
+      "status": "PASS",
+      "before": [
+        "baseline/cart-1440.png",
+        "baseline/cart-390.png",
+        "baseline/cart-360.png",
+        "baseline/checkout-1440.png",
+        "baseline/checkout-390.png",
+        "baseline/checkout-1280.png",
+        "baseline/checkout-360.png",
+        "baseline/provider-return-1440.png",
+        "baseline/provider-return-390.png",
+        "baseline/stripe-return-1440.png"
+      ],
+      "after": [
+        "candidate/cart-1440.png",
+        "candidate/cart-390.png",
+        "candidate/cart-360.png",
+        "candidate/checkout-1440.png",
+        "candidate/checkout-390.png",
+        "candidate/checkout-1280.png",
+        "candidate/checkout-360.png",
+        "candidate/provider-return-1440.png",
+        "candidate/provider-return-390.png",
+        "candidate/stripe-return-1440.png"
+      ],
+      "findings_fixed": [
+        "Form và tóm tắt tách cột desktop, tăng chiều cao trường nhập và rõ UNKNOWN."
+      ],
+      "limitations": []
+    },
+    "V09": {
+      "status": "PASS",
+      "before": [
+        "baseline/orders-1440.png",
+        "baseline/orders-390.png",
+        "baseline/orders-360.png",
+        "baseline/profile-1440.png",
+        "baseline/profile-390.png",
+        "baseline/merchant-1440.png",
+        "baseline/merchant-390.png",
+        "baseline/merchant-1280.png",
+        "baseline/merchant-orders-1440.png",
+        "baseline/merchant-support-1440.png",
+        "baseline/merchant-orders-390.png",
+        "baseline/merchant-support-390.png"
+      ],
+      "after": [
+        "candidate/orders-1440.png",
+        "candidate/orders-390.png",
+        "candidate/orders-360.png",
+        "candidate/profile-1440.png",
+        "candidate/profile-390.png",
+        "candidate/merchant-1440.png",
+        "candidate/merchant-390.png",
+        "candidate/merchant-1280.png",
+        "candidate/merchant-orders-1440.png",
+        "candidate/merchant-support-1440.png",
+        "candidate/merchant-orders-390.png",
+        "candidate/merchant-support-390.png"
+      ],
+      "findings_fixed": [
+        "Nhóm menu Merchant, danh sách việc theo dữ liệu nguồn, dialog hỗ trợ native."
+      ],
+      "limitations": []
+    }
+  },
+  "uw01_regression": {
+    "J01": {
+      "status": "PASS",
+      "receipts": [
+        {
+          "journey": "J01",
+          "status": "PASS",
+          "transientGuestPosts": 0,
+          "newGuestPosts": 1,
+          "cart": "CART-E3D50D1764",
+          "order": "ORD-0522F2260E",
+          "sameCustomer": true,
+          "foreignOrderStatus": 404,
+          "staleCartHidden": true
+        }
+      ],
+      "assertion_changes": []
+    },
+    "J02": {
+      "status": "PASS",
+      "receipts": [
+        {
+          "journey": "J02",
+          "status": "PASS",
+          "order": "ORD-B10327BF13",
+          "payment": "PAY-97CD373DE6",
+          "orders": 1,
+          "postDispatches": 1,
+          "amount": 950000,
+          "voucherDiscount": 30000,
+          "sameOrderOnLookup": true
+        },
+        {
+          "live": null,
+          "orders_in_intent": 1,
+          "outbox": {
+            "INVENTORY_RESERVED": 1,
+            "ORDER_CREATED": 1,
+            "PAYMENT_INITIATED": 1
+          },
+          "payments": 1,
+          "reservation_rows": 1,
+          "reserved_quantity": 2,
+          "voucher_redemptions": 1
+        }
+      ],
+      "assertion_changes": []
+    },
+    "J03": {
+      "status": "PASS",
+      "receipts": [
+        {
+          "journey": "J03",
+          "status": "PASS",
+          "order": "ORD-424C5F458C",
+          "payment": "PAY-F3536C24F5",
+          "orders": 1,
+          "live": "LIVE_FINSHOP_01",
+          "cartUnchanged": true,
+          "staleQuoteRejected": true,
+          "oldTotal": 399000,
+          "newTotal": 394000
+        },
+        {
+          "live": "LIVE_FINSHOP_01",
+          "orders_in_intent": 1,
+          "outbox": {
+            "INVENTORY_RESERVED": 1,
+            "ORDER_CREATED": 1,
+            "PAYMENT_INITIATED": 1
+          },
+          "payments": 1,
+          "reservation_rows": 1,
+          "reserved_quantity": 1,
+          "voucher_redemptions": 0
+        }
+      ],
+      "assertion_changes": []
+    },
+    "J04": {
+      "status": "PASS",
+      "receipts": [
+        {
+          "journey": "J04",
+          "status": "PASS",
+          "sourceUnknown": "ORD-59D9CAC392",
+          "sourceUnsynced": "ORD-E1985B2172",
+          "actualStates": 5,
+          "wrongOrderHadNoCheckout": true,
+          "hostedMockPolls": 2,
+          "hostedMockResumes": 1,
+          "sharedIntentResumes": 1,
+          "sharedInFlightBlocked": true,
+          "sharedUnknownBlocked": true
+        }
+      ],
+      "assertion_changes": []
+    },
+    "J05": {
+      "status": "PASS",
+      "receipts": [
+        {
+          "journey": "J05",
+          "status": "PASS",
+          "order": "ORD-745F0A6965",
+          "complaint": "CMP-911E940103",
+          "refund": "RREQ-2F1509BD7C",
+          "complaintCount": 2,
+          "refundCount": 1,
+          "exactSupplement": true,
+          "customerReadback": true,
+          "actualRefundVnd": 0
+        },
+        {
+          "complaint_evidence": "CLAIM",
+          "merchant_response_saved": true,
+          "refund_status": "REJECTED",
+          "refund_transactions": 0
+        },
+        {
+          "journey": "SUPPORT_UNKNOWN",
+          "status": "PASS",
+          "complaint": "CMP-CEB3B0B7A5",
+          "businessPosts": 1,
+          "automaticRetries": 0
+        }
+      ],
+      "assertion_changes": []
+    },
+    "J06": {
+      "status": "PASS",
+      "receipts": [
+        {
+          "journey": "J06",
+          "status": "PASS",
+          "order": "ORD-3A55686E44",
+          "writes": 1,
+          "postWriteReads": [
+            "/api/v1/merchant/orders",
+            "/api/v1/merchant/overview"
+          ],
+          "wrongQueryOverwrote": false,
+          "payment503KeptSession": true,
+          "sourceOrderStatus": "PROCESSING"
+        }
+      ],
+      "assertion_changes": []
+    },
+    "J07": {
+      "status": "PASS",
+      "receipts": [
+        {
+          "journey": "J07",
+          "status": "PASS",
+          "case": "CASE-MON-6B2358A16C",
+          "anomaly": "ANOM-8157B5F8BA",
+          "execution": "RCMD-EA864CB77A",
+          "order": "ORD-B349F32E96",
+          "world": 1,
+          "openedThroughBusiness": false,
+          "sourceOrderStatus": "CONFIRMED",
+          "customerReadback": true,
+          "separateMockApproval": {
+            "proposal": "PROP-7CF4132F04",
+            "executions": 1,
+            "verification": "VERIFIED",
+            "providerCalls": 0
+          }
+        },
+        {
+          "case": "CASE-MON-6B2358A16C",
+          "verified_command": "RCMD-EA864CB77A"
+        },
+        {
+          "journey": "J07_HISTORY",
+          "status": "PASS",
+          "order": "ORD-B349F32E96",
+          "incident": "ANOM-8157B5F8BA",
+          "case": "CASE-MON-6B2358A16C",
+          "openedThroughBusiness": true,
+          "correctScope": true
+        }
+      ],
+      "assertion_changes": []
+    },
+    "J08": {
+      "status": "PASS",
+      "receipts": [
+        {
+          "journey": "J08",
+          "status": "PASS",
+          "work": "759cc454f2048507b556422f414a77aab1dd732f50e4b340aa9bf7684b707615",
+          "staleRejected": true,
+          "state": "ACKNOWLEDGED",
+          "previewForbidden": true,
+          "foreignCaseChecked": true,
+          "missingCaseDidNotFallBack": true
+        },
+        {
+          "state": "ACKNOWLEDGED",
+          "version": 2,
+          "work": "759cc454f2048507b556422f414a77aab1dd732f50e4b340aa9bf7684b707615"
+        },
+        {
+          "journey": "J08_REVIEW",
+          "status": "PASS",
+          "comparison": "UNKNOWN",
+          "workState": "OPEN",
+          "workKind": "FINANCE_REVIEW",
+          "work": "7c3fd32250b9bbccf590f474f0237e54193bab795b8000954bc87b5182d5f3b3",
+          "batch": "UW01-UNKNOWN-655c3c7a",
+          "statement": "UW01-UNKNOWN-655c3c7a-DOCUMENT",
+          "unresolvedInBrowser": true
+        },
+        {
+          "beforeEpoch": 1,
+          "afterEpoch": 2,
+          "oldRequestCaptured": true,
+          "oldItemHidden": true
+        },
+        {
+          "profile": "CARO_OFF",
+          "http": 404,
+          "visibleDisabled": true,
+          "writeButtons": 0
+        }
+      ],
+      "assertion_changes": []
+    }
+  },
+  "ux_checks": {
+    "N1": {
+      "status": "PASS",
+      "evidence": [
+        {
+          "mobileDestinations": 6,
+          "workNavigation": true,
+          "caroDirectTab": true
+        }
+      ]
+    },
+    "N2": {
+      "status": "PASS",
+      "evidence": [
+        {
+          "http503Explicit": true,
+          "noUnknownAsZero": true,
+          "retryReturnsSource": true
+        }
+      ]
+    },
+    "N3": {
+      "status": "PASS",
+      "evidence": [
+        {
+          "focusTrap": true,
+          "escape": true,
+          "restored": true,
+          "mobileWidth": 390
+        },
+        {
+          "sandboxModes": 4,
+          "incidentKeyboardTabs": true
+        }
+      ]
+    },
+    "N4": {
+      "status": "PASS",
+      "evidence": [
+        {
+          "sixStepExactCase": "CASE-7BF39F42D9",
+          "noAutomaticCreate": true,
+          "consoleSource": "mission-control",
+          "recordedRun": "RUN-7BF39F42D9",
+          "pauseReplayExport": true,
+          "adminDenied": 401
+        },
+        {
+          "sandboxModes": 4,
+          "referenceCaptures": 2
+        }
+      ]
+    },
+    "N5": {
+      "status": "PASS",
+      "evidence": [
+        {
+          "bootstrapPosts": 1,
+          "caroWorkReads": 1,
+          "businessWrites": 0
+        }
+      ]
+    }
+  },
+  "measurements": {
+    "J06_after_write_gets": 2,
+    "J04_shared_intent_resume_posts": 1,
+    "network_comparisons": [
+      {
+        "operation": "First render of overview with controller in isolated stage",
+        "baseline": {
+          "reads": {
+            "/api/v1/experience/overview": 1,
+            "/api/v1/experience/incidents": 2,
+            "/api/v1/experience/incidents/summary": 2
+          },
+          "writes": {
+            "/api/v1/experience/bootstrap": 1
+          },
+          "windowMs": 3000
+        },
+        "candidate": {
+          "reads": {
+            "/api/v1/experience/overview": 1,
+            "/api/v1/experience/incidents": 2,
+            "/api/v1/experience/incidents/summary": 2
+          },
+          "writes": {
+            "/api/v1/experience/bootstrap": 1
+          },
+          "windowMs": 3000
+        }
+      }
+    ]
+  },
+  "commands_executed": [
+    "npm ci (pinned multi-stage Docker dependencies); next build (both apps)",
+    "npm run lint; npm run typecheck (both apps)",
+    "FinResolve npm run test:unit (51 passed); MiniStore Node test commerce-utils and user-workflow (11 passed)",
+    "Playwright Chromium isolated UW01 J01–J08 plus exact history, UNKNOWN support, incomplete settlement, world reset and CARO-off",
+    "PostgreSQL readback through user_workflow_acceptance.py",
+    "Playwright UX01 navigation, error and trace checks",
+    "GitHub exact implementation FinResolve CI and Runtime Acceptance (including existing Guardian Playwright smoke)"
+  ],
+  "ci_runs": [
+    {
+      "name": "FinResolve CI",
+      "id": 46960790475,
+      "passed_jobs": 5,
+      "expected_jobs": 5,
+      "conclusion": "success",
+      "headSha": "f97a11bb6ea761c0136eb84c6f7c5291128a594f",
+      "status": "completed",
+      "url": "https://github.com/Phat-le2005/momo/actions/runs/46960790475"
+    },
+    {
+      "name": "Runtime Acceptance",
+      "id": 46960790414,
+      "passed_jobs": 2,
+      "expected_jobs": 2,
+      "conclusion": "success",
+      "headSha": "f97a11bb6ea761c0136eb84c6f7c5291128a594f",
+      "status": "completed",
+      "url": "https://github.com/Phat-le2005/momo/actions/runs/46960790414"
+    }
+  ],
+  "skill_usage": [
+    "SKILL_USAGE.md"
+  ],
+  "remaining_limitations": [
+    "Public Shared Sandbox intentionally returns 404 without the optional server-side reader configuration.",
+    "The isolated Sandbox keeps live providers and model credentials off. Chaos actions were not exercised as a public or live environment.",
+    "Normal journey scope is LOCAL_MOCK plus browser HTTP fixtures for hosted payments.",
+    "Visual comparison uses the same catalog/order fixture; naturally advancing runtime telemetry and timestamps can differ."
+  ],
+  "upstream_core_blockers": [],
+  "artifacts": [
+    {
+      "name": "UX01_visual_evidence.zip",
+      "sha256": "57380c9fcb25a1e6af0f02ef9efec86a7bde65aade6af3eafd06adb0d3eb603c",
+      "bytes": 22308590,
+      "screenshots": 152,
+      "location": "Local sanitized attachment outside repository"
+    }
+  ],
+  "merged_main": false,
+  "merged_release": false,
+  "deployed": false,
+  "runtime_attempt_1": {
+    "job_id": 143747903923,
+    "failed_step": "Docker Compose build",
+    "cause": "npm ci EIDLETIMEOUT for registry.npmjs.org:443",
+    "resolution": "Reran failed job on the same SHA"
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "refs": {
+    "main": "8c0d1b1cb4df1b82e8f86b504a1d95b7e28d7faa",
+    "ux": "32d28fc401f91a3ffbe3910841c7a803ecf933b9",
+    "uw": "e4679590c10e0604c480add1c035c7cd1ffe9ffb",
+    "base": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+    "merge": "a8f6389d5ef2d648de41a20ffabeb9ed357fdf1e",
+    "tree": "5c05d7e883a2140241de6932fa4255adf6f31174",
+    "branch": "integration/riec01-release-experience"
+  },
+  "pure_merge": {
+    "status": "PASS",
+    "refs": {
+      "base": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+      "main": "8c0d1b1cb4df1b82e8f86b504a1d95b7e28d7faa",
+      "ux": "32d28fc401f91a3ffbe3910841c7a803ecf933b9",
+      "candidate": "a8f6389d5ef2d648de41a20ffabeb9ed357fdf1e"
+    },
+    "candidate_tree": "5c05d7e883a2140241de6932fa4255adf6f31174",
+    "actual_merge_bases": [
+      "fad694a09cbd508ce146b61a4e3c0c579ea4f356"
+    ],
+    "base_matches": true,
+    "candidate_contains_parents": {
+      "main": true,
+      "ux": true
+    },
+    "main_changed_paths": 519,
+    "ux_changed_paths": 58,
+    "overlap_paths": [],
+    "divergent_paths": [],
+    "prefix_collisions": [],
+    "expected_path_count": 2113,
+    "candidate_path_count": 2113,
+    "approved_actual_deltas": [],
+    "unused_allowlist_paths": [],
+    "invalid_allowlist_paths": [],
+    "unapproved_deltas": [],
+    "protected_mismatches": [],
+    "mismatch_details": {},
+    "note": "Path/mode/type/blob check only; semantic safety and tests remain mandatory."
+  },
+  "implementation": {
+    "status": "PASS",
+    "refs": {
+      "base": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
+      "main": "8c0d1b1cb4df1b82e8f86b504a1d95b7e28d7faa",
+      "ux": "32d28fc401f91a3ffbe3910841c7a803ecf933b9",
+      "candidate": "4beb5d903af1295731d59d9277b9b515f12be9d0"
+    },
+    "candidate_tree": "299fcf8f90d401675407181e29f87f2f217357e5",
+    "actual_merge_bases": [
+      "fad694a09cbd508ce146b61a4e3c0c579ea4f356"
+    ],
+    "base_matches": true,
+    "candidate_contains_parents": {
+      "main": true,
+      "ux": true
+    },
+    "main_changed_paths": 519,
+    "ux_changed_paths": 58,
+    "overlap_paths": [],
+    "divergent_paths": [],
+    "prefix_collisions": [],
+    "expected_path_count": 2113,
+    "candidate_path_count": 2122,
+    "approved_actual_deltas": [
+      ".github/workflows/benchmark-ci.yml",
+      ".github/workflows/ci.yml",
+      "FinResolve/docs/handoffs/riec01/ACCEPTANCE.json",
+      "FinResolve/docs/handoffs/riec01/HANDOFF.md",
+      "FinResolve/docs/handoffs/riec01/LOCAL_RECEIPTS.json",
+      "FinResolve/docs/handoffs/riec01/RUNBOOK_DEMO.md",
+      "FinResolve/docs/handoffs/riec01/SOURCE_INTEGRITY.json",
+      "FinResolve/docs/handoffs/riec01/VISUAL_REVIEW.md",
+      "FinResolve/frontend/src/app/experience/incidents/[incidentId]/page.tsx",
+      "FinResolve/frontend/src/app/experience/page.tsx",
+      "FinResolve/frontend/src/components/AdaptiveReceipt.tsx",
+      "FinResolve/frontend/src/components/CasesWorkspace.tsx",
+      "FinResolve/frontend/src/components/agent-console/AgentConsoleStudio.tsx",
+      "FinResolve/frontend/src/components/experience/ExperienceShell.tsx",
+      "FinResolve/frontend/src/lib/adaptive-receipt.test.mts",
+      "FinResolve/frontend/src/lib/adaptive-receipt.ts",
+      "FinResolve/infra/caro_acceptance.py",
+      "FinResolve/infra/caro_batch_acceptance.py",
+      "FinResolve/infra/caro_recovery_acceptance.py",
+      "FinResolve/infra/user_workflow_acceptance.py",
+      "FinResolve/infra/user_workflow_browser.cjs",
+      "FinResolve/infra/ux01_navigation.cjs",
+      "MiniStore/frontend/package.json",
+      "MiniStore/frontend/src/app/checkout/page.tsx",
+      "MiniStore/frontend/src/app/merchant/page.tsx"
+    ],
+    "unused_allowlist_paths": [],
+    "invalid_allowlist_paths": [],
+    "unapproved_deltas": [],
+    "protected_mismatches": [],
+    "mismatch_details": {},
+    "note": "Path/mode/type/blob check only; semantic safety and tests remain mandatory."
+  },
+  "branch_confirmed_clean": true,
+  "main_recheck": "8c0d1b1cb4df1b82e8f86b504a1d95b7e28d7faa",
+  "checked_at_utc": "2026-12-03T06:02:22.048530+00:00",
+  "verified_docs_followup_source": "4beb5d903af1295731d59d9277b9b515f12be9d0"
+}

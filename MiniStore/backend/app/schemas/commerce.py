@@ -107,6 +107,7 @@ class CartLineResponse(BaseModel):
 
 class CartResponse(BaseModel):
     cart_id: str
+    cart_fingerprint: str | None = None
     items: list[CartLineResponse]
     subtotal_vnd: int
     discount_vnd: int
@@ -123,6 +124,23 @@ class DirectCheckoutItem(BaseModel):
     live_session_id: str | None = Field(default=None, max_length=64)
 
 
+class CheckoutQuoteRequest(BaseModel):
+    direct_items: list[DirectCheckoutItem] = Field(min_length=1, max_length=50)
+    voucher_code: str | None = Field(default=None, max_length=64)
+
+
+class CheckoutQuoteResponse(BaseModel):
+    items: list[CartLineResponse]
+    subtotal_vnd: int
+    discount_vnd: int
+    shipping_fee_vnd: int
+    total_vnd: int
+    applied_voucher_code: str | None
+    voucher_title: str | None
+    voucher_error: str | None
+    quoted_at: datetime
+
+
 class CheckoutRequest(BaseModel):
     idempotency_key: str | None = Field(default=None, max_length=128)
     recipient_name: str = Field(..., min_length=2, max_length=120)
@@ -133,6 +151,7 @@ class CheckoutRequest(BaseModel):
     payment_method: str = Field(default="LOCAL_MOCK", max_length=32)
     direct_items: list[DirectCheckoutItem] | None = None
     expected_total_vnd: int | None = Field(default=None, ge=0)
+    expected_cart_fingerprint: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 class OrderItemResponse(BaseModel):

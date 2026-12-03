@@ -25,6 +25,8 @@ export type DemoSession = {
   status: string;
   max_cases: number;
   case_count: number;
+  workspace_role?: string;
+  world_epoch?: number;
 };
 export type CaseEvidence = {
   id: string; kind: string; source: string; source_ref: string;

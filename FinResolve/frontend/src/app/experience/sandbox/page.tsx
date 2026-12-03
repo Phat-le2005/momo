@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { CaseWorkflowPanel } from "@/components/experience/CaseWorkflowPanel";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   cleanupSandboxRun,
   dispatchSandboxAction,
@@ -116,6 +118,26 @@ function formatRunStateVi(state: string): string {
 }
 
 export default function OpenWorldPlaygroundPage() {
+  return <Suspense fallback={<p role="status">Đang mở phòng thử nghiệm…</p>}><SandboxRoute /></Suspense>;
+}
+
+function SandboxRoute() {
+  const params = useSearchParams();
+  const workflow = params.get("view") === "workflow";
+  const requestedCase = params.get("case");
+  return <div className="space-y-4">
+    <nav aria-label="Chế độ thử nghiệm" className="fr-section-links">
+      <Link href="/experience/sandbox" aria-current={!workflow ? "page" : undefined}>Điều khiển Sandbox</Link>
+      <Link href="/experience/sandbox?view=workflow" aria-current={workflow ? "page" : undefined}>Quy trình kiểm chứng</Link>
+    </nav>
+    {workflow ? <section aria-labelledby="workflow-heading">
+      <header className="fr-page-header"><h1 id="workflow-heading">Quy trình kiểm chứng</h1></header>
+      <CaseWorkflowPanel key={requestedCase ?? "current"} />
+    </section> : <OpenWorldPlayground />}
+  </div>;
+}
+
+function OpenWorldPlayground() {
   const { sessionToken: token, overview, storefrontUrl } = useExperienceSession();
   const [caps, setCaps] = useState<SandboxCapabilitiesResponse | null>(null);
   const [targets, setTargets] = useState<SandboxTargetsResponse>({
@@ -772,12 +794,9 @@ export default function OpenWorldPlaygroundPage() {
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <section className="rounded-3xl border border-[#DBEAFE] bg-gradient-to-br from-[#EFF6FF] via-white to-[#F8FAFC] p-6 shadow-xs">
+      <section className="fr-panel fr-panel-pad">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-3xl">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#BFDBFE] bg-white px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-[#1D4ED8]">
-              FinResolve Open World Playground • MoMo Tech Contest 2026
-            </span>
             <h1 className="mt-2.5 text-2xl font-bold tracking-tight text-[#0B1739]">
               Phòng thử nghiệm AI tương tác tự do theo đối tượng
             </h1>
@@ -790,7 +809,7 @@ export default function OpenWorldPlaygroundPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 font-semibold text-[#047857]">
-              Chế độ: {caps?.payment_mode ?? "LOCAL_MOCK"}
+              Chế độ: {caps?.payment_mode ?? "Đang xác nhận"}
             </span>
             <span
               className={`rounded-full border px-3 py-1 font-semibold ${
@@ -799,7 +818,7 @@ export default function OpenWorldPlaygroundPage() {
                   : "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
               }`}
             >
-              {canInject ? "Sẵn sàng điều khiển" : "Đang ở chế độ chỉ xem"}
+              {caps ? (canInject ? "Sẵn sàng điều khiển" : "Đang ở chế độ chỉ xem") : "Đang xác nhận quyền"}
             </span>
             <a
               href={storefrontUrl}

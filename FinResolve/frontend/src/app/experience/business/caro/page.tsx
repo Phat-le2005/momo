@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { type FormEvent, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { type FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import {
   acknowledgeMerchantWork,
   getMerchantOperations,
   importSettlement,
   type MerchantWork,
 } from "@/lib/experience-api";
+import { ApiError } from "@/lib/api";
 import { useExperienceSession } from "@/providers/ExperienceSessionProvider";
 
 const labels: Record<string, string> = {
@@ -26,10 +28,37 @@ const display = (number: number | null | undefined, format: Intl.NumberFormat) =
   number == null ? "Chưa xác định" : format.format(number);
 const fieldStyle = "block w-full rounded border p-2";
 
+const sections = [
+  ["work", "Việc cần xử lý"],
+  ["health", "Tình hình vận hành"],
+  ["settlements", "Đối soát quyết toán"],
+] as const;
+
 export default function MerchantOperationsPage() {
-  const { sessionToken, worldEpoch } = useExperienceSession();
+  return <Suspense fallback={<p role="status">Đang mở dữ liệu MiniStore…</p>}><ScopedMerchantOperations /></Suspense>;
+}
+
+function ScopedMerchantOperations() {
+  const { sessionToken, worldEpoch, isReadOnlyPreview } = useExperienceSession();
+  const view = useSearchParams().get("view");
+  return <MerchantOperations key={JSON.stringify([sessionToken, worldEpoch, isReadOnlyPreview])}
+    sessionToken={sessionToken} isReadOnlyPreview={isReadOnlyPreview} view={view} />;
+}
+
+function MerchantOperations({ sessionToken, isReadOnlyPreview, view }: {
+  sessionToken: string | null; isReadOnlyPreview: boolean; view: string | null;
+}) {
+  const isSingle = sections.some(([key]) => key === view);
   const [data, setData] = useState<Awaited<ReturnType<typeof getMerchantOperations>>>();
-  const [error, setError] = useState("");
+  const [readError, setReadError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [canRefresh, setCanRefresh] = useState(true);
+  const pendingRef = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [pending, setPending] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -38,39 +67,60 @@ export default function MerchantOperationsPage() {
     if (!sessionToken) return;
     const controller = new AbortController();
     getMerchantOperations(sessionToken, controller.signal, offset).then((value) => {
-      if (!controller.signal.aborted) { setData(value); setError(""); }
-    }).catch(() => {
-      if (!controller.signal.aborted) {
-        setData(undefined);
-        setError("Cần phiên điều khiển MiniStore đã được cấp quyền và bật CARO.");
-      }
+      if (!controller.signal.aborted) { setData(value); setReadError(""); }
+    }).catch((err: unknown) => {
+      if (controller.signal.aborted) return;
+      const code = err instanceof ApiError ? err.status : null;
+      if (code === 401 || code === 403 || code === 404) setData(undefined);
+      setCanRefresh(code !== 403 && code !== 404);
+      setReadError(code === 404 ? "CARO chưa được bật cho phiên này. Quay lại Quản lý kinh doanh."
+        : code === 403 ? "Cần phiên điều khiển MiniStore được cấp quyền để xem công việc."
+        : code === 401 ? "Phiên đã hết hạn. Mở lại phiên làm việc hợp lệ."
+        : "Chưa đọc lại được dữ liệu vận hành. Hãy thử tải lại.");
     });
     return () => controller.abort();
-  }, [sessionToken, worldEpoch, refresh, offset]);
+  }, [sessionToken, refresh, offset]);
 
   async function acknowledge(item: MerchantWork) {
-    if (!sessionToken || pending) return;
+    if (!sessionToken || isReadOnlyPreview || pendingRef.current || item.state !== "OPEN") return;
+    pendingRef.current = true;
     setPending(true);
+    setNotice("");
     try {
       await acknowledgeMerchantWork(sessionToken, item);
+      if (mounted.current) {
+        setNotice("Đã tiếp nhận công việc. Kết quả nghiệp vụ sẽ cập nhật khi có bằng chứng.");
+        setRefresh((value) => value + 1);
+      }
+    } catch (err) {
+      if (!mounted.current) return;
+      setNotice(err instanceof ApiError && err.status === 409
+        ? "Công việc đã thay đổi. Đang tải trạng thái mới để bạn kiểm tra."
+        : "Chưa xác nhận được kết quả tiếp nhận. Đang đọc lại từ nguồn.");
       setRefresh((value) => value + 1);
-    } catch {
-      setError("Không thể tiếp nhận công việc. Tải lại để kiểm tra trạng thái và quyền truy cập.");
     } finally {
-      setPending(false);
+      pendingRef.current = false;
+      if (mounted.current) setPending(false);
     }
   }
 
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!sessionToken || pending) return;
+    if (!sessionToken || isReadOnlyPreview || pendingRef.current) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
     const file = fields.get("file");
     if (!(file instanceof File) || file.size === 0 || file.size > 65536) {
-      setError("Chọn tệp CSV có dung lượng từ 1 đến 65.536 byte.");
+      setNotice("Chọn tệp CSV có dung lượng từ 1 đến 65.536 byte.");
       return;
     }
+    const start = String(fields.get("period_start") ?? "");
+    const end = String(fields.get("period_end") ?? "");
+    if (!start || !end || start > end) {
+      setNotice("Kiểm tra ngày bắt đầu và ngày kết thúc kỳ đối soát.");
+      return;
+    }
+    pendingRef.current = true;
     setPending(true);
     try {
       await importSettlement(sessionToken, {
@@ -79,24 +129,45 @@ export default function MerchantOperationsPage() {
         period_start: fields.get("period_start"), period_end: fields.get("period_end"),
         replaces: fields.get("replaces") || null, csv_text: await file.text(),
       });
-      form.reset();
-      setRefresh((value) => value + 1);
-    } catch {
-      setError("Không thể nhập chứng từ. Kiểm tra định dạng, kỳ đối soát, mã thay thế và quyền điều khiển.");
+      if (mounted.current) {
+        form.reset();
+        setNotice("Đã tiếp nhận chứng từ để đối chiếu trong phạm vi nhập.");
+        setRefresh((value) => value + 1);
+      }
+    } catch (err) {
+      if (mounted.current) {
+        setNotice(err instanceof ApiError && err.status < 500
+          ? "Chứng từ bị từ chối. Kiểm tra định dạng, kỳ đối soát và quyền điều khiển."
+          : "Chưa xác định kết quả nhập. Đọc lại danh sách chứng từ trước khi gửi lại.");
+        setRefresh((value) => value + 1);
+      }
     } finally {
-      setPending(false);
+      pendingRef.current = false;
+      if (mounted.current) setPending(false);
     }
   }
 
   return (
-    <main className="space-y-6">
-      <Link href="/experience/business" className="text-sm font-medium text-blue-700">Quản lý kinh doanh</Link>
-      <h1 className="text-2xl font-semibold">Công việc và đối soát</h1>
-      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
-      {!data && !error && <p role="status">Đang tải dữ liệu vận hành</p>}
+    <div className="space-y-4">
+      <Link href="/experience/business" className="fr-link text-sm">← Giao dịch &amp; đối soát</Link>
+      <header className="fr-page-header"><h1>Công việc và đối soát</h1></header>
+      <nav aria-label="Khung nhìn MiniStore" className="fr-section-links">
+        <Link href="/experience/business/caro" aria-current={!isSingle ? "page" : undefined}>Tất cả</Link>
+        {sections.map(([key,label]) => <Link key={key} href={"/experience/business/caro?view=" + key}
+          aria-current={view === key ? "page" : undefined}>{label}</Link>)}
+      </nav>
+      {notice && <p role="status" className="rounded-lg bg-slate-100 p-3">{notice}</p>}
+      {readError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">
+        {readError} {data && "Đang hiển thị dữ liệu của lần đọc trước."}
+      </p>}
+      {canRefresh && sessionToken && <button type="button" disabled={pending}
+        className="text-sm font-semibold text-blue-700" onClick={() => setRefresh((value) => value + 1)}>
+        Tải lại công việc và đối soát
+      </button>}
+      {!data && !readError && <p role="status">Đang tải dữ liệu vận hành</p>}
       {data && (
         <>
-          <section className="space-y-3 rounded-xl border bg-white p-5" aria-labelledby="caro-work">
+          <section hidden={isSingle && view !== "work"} className="fr-panel fr-panel-pad space-y-3" aria-labelledby="caro-work">
             <h2 id="caro-work" className="text-lg font-semibold">Việc cần xử lý</h2>
             {!data.work.items.length && <p>Chưa có công việc trong phạm vi đang xem.</p>}
             {data.work.items.map((item) => (
@@ -108,7 +179,7 @@ export default function MerchantOperationsPage() {
                 </div>
                 <div className="flex gap-3">
                   {item.anomaly_id && <Link href={"/experience/incidents/" + encodeURIComponent(item.anomaly_id)} className="text-sm text-blue-700">Xem sự cố</Link>}
-                  {item.state === "OPEN" && <button disabled={pending} onClick={() => void acknowledge(item)} className="rounded-lg border px-3 py-1 text-sm">Tiếp nhận</button>}
+                  {!isReadOnlyPreview && item.state === "OPEN" && <button disabled={pending || !!readError} onClick={() => void acknowledge(item)} className="rounded-lg border px-3 py-1 text-sm">Tiếp nhận</button>}
                 </div>
               </article>
             ))}
@@ -117,7 +188,7 @@ export default function MerchantOperationsPage() {
               {data.work.has_more && <button onClick={() => setOffset(offset + 25)} className="text-sm text-blue-700">Trang sau</button>}
             </div>
           </section>
-          <section className="space-y-3 rounded-xl border bg-white p-5" aria-labelledby="caro-health">
+          <section hidden={isSingle && view !== "health"} className="fr-panel fr-panel-pad space-y-3" aria-labelledby="caro-health">
             <h2 id="caro-health" className="text-lg font-semibold">Tình hình vận hành</h2>
             <p>{labels[data.health.status] ?? data.health.status} · {data.health.coverage === "COMPLETE" ? "Đã quét toàn phạm vi" : "Nguồn chưa đủ độ phủ"}</p>
             <dl className="grid gap-3 sm:grid-cols-3">
@@ -156,9 +227,11 @@ export default function MerchantOperationsPage() {
               </div>
             ))}
           </section>
-          <section className="space-y-3 rounded-xl border bg-white p-5" aria-labelledby="caro-settlements">
+          <section hidden={isSingle && view !== "settlements"} className="fr-panel fr-panel-pad space-y-3" aria-labelledby="caro-settlements">
             <h2 id="caro-settlements" className="text-lg font-semibold">Đối soát quyết toán</h2>
-            <form onSubmit={(event) => void upload(event)} className="grid gap-3 text-sm sm:grid-cols-2">
+            <details className="rounded-lg border border-slate-300 p-3">
+              <summary className="cursor-pointer text-sm font-semibold">Nhập chứng từ CSV</summary>
+              <form onSubmit={(event) => void upload(event)} className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
               <label>Mã chứng từ <input required name="statement_ref" maxLength={64} className={fieldStyle} /></label>
               <label>Mã đợt <input required name="batch_ref" maxLength={64} className={fieldStyle} /></label>
               <label>Bắt đầu kỳ <input required name="period_start" placeholder="2026-12-01T00:00:00+07:00" className={fieldStyle} /></label>
@@ -172,7 +245,8 @@ export default function MerchantOperationsPage() {
               <label>Tệp CSV <input required type="file" name="file" accept=".csv,text/csv" /></label>
               <label><input name="declared_complete" type="checkbox" /> Chứng từ khai báo đủ dữ liệu</label>
               <button disabled={pending} className="rounded-lg bg-blue-700 px-4 py-2 font-medium text-white" type="submit">Nhập chứng từ</button>
-            </form>
+              </form>
+            </details>
             {data.settlements.items.map((statement) => (
               <article key={statement.ref} className="space-y-1 border-t pt-3 text-sm">
                 <p className="font-medium">{statement.batch} · {statement.ref} · {labels[statement.comparison.status] ?? statement.comparison.status}</p>
@@ -184,6 +258,6 @@ export default function MerchantOperationsPage() {
           </section>
         </>
       )}
-    </main>
+    </div>
   );
 }
