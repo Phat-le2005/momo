@@ -45,8 +45,8 @@ const ExperienceSessionContext = createContext<ExperienceSessionContextValue | n
  * Switching between `/experience`, `/experience/incidents`, `/experience/monitoring`, etc.
  * preserves session identity, world_epoch, and polling without duplicate loops or re-bootstraps.
  */
-export function ExperienceSessionProvider({ children }: { children: ReactNode }) {
-  const exp = useExperience();
+export function ExperienceSessionProvider({ active, children }: { active: boolean; children: ReactNode }) {
+  const exp = useExperience(active);
   const [timeWindow, setTimeWindow] = useState<AnalyticsWindow>("15m");
   const [focusMode, setFocusMode] = useState(false);
   const [seenTracker, setSeenTracker] = useState<SignalTrackerState | null>(null);
@@ -83,15 +83,17 @@ export function ExperienceSessionProvider({ children }: { children: ReactNode })
   }, [visualSnapshot.nextTracker, visualSnapshot.freshEventIds.length, seenTracker]);
 
   useEffect(() => {
-    if (!sessionToken) return;
+    if (!active || !sessionToken) return;
     const controller = new AbortController();
     getExperienceIncidentsSummary(sessionToken, controller.signal)
-      .then((res) => setIncidentSummary(res))
+      .then((res) => {
+        if (!controller.signal.aborted) setIncidentSummary(res);
+      })
       .catch(() => {
         // non-blocking summary refresh
       });
     return () => controller.abort();
-  }, [sessionToken, worldEpoch, overviewUpdatedAt, summaryNonce]);
+  }, [active, sessionToken, worldEpoch, overviewUpdatedAt, summaryNonce]);
 
   const refreshSummaryNow = useCallback(() => {
     setSummaryNonce((n) => n + 1);

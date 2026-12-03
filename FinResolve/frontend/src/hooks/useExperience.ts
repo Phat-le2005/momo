@@ -32,7 +32,7 @@ export type UseExperienceState = {
   activateOperatorControl: (operatorToken: string) => Promise<boolean>;
 };
 
-export function useExperience(): UseExperienceState {
+export function useExperience(active = true): UseExperienceState {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [bootstrap, setBootstrap] = useState<ExperienceBootstrapResponse | null>(null);
@@ -81,7 +81,7 @@ export function useExperience(): UseExperienceState {
 
       try {
         const data = await getExperienceOverview(token, controller.signal);
-        if (!mountedRef.current || isStaleResponse(mySeq, appliedSeqRef.current)) {
+        if (controller.signal.aborted || !mountedRef.current || isStaleResponse(mySeq, appliedSeqRef.current)) {
           return null;
         }
         appliedSeqRef.current = mySeq;
@@ -201,7 +201,7 @@ export function useExperience(): UseExperienceState {
           : null;
 
       const boot = await bootstrapExperience(savedToken, controller.signal);
-      if (!mountedRef.current) return;
+      if (controller.signal.aborted || !mountedRef.current) return;
 
       tokenRef.current = boot.session.token;
       if (typeof window !== "undefined") {
@@ -230,6 +230,7 @@ export function useExperience(): UseExperienceState {
   }, [executeBootstrap]);
 
   useEffect(() => {
+    if (!active) return;
     mountedRef.current = true;
     const initTimer = setTimeout(() => {
       void executeBootstrap();
@@ -264,7 +265,7 @@ export function useExperience(): UseExperienceState {
         document.removeEventListener("visibilitychange", onVisibilityChange);
       }
     };
-  }, [clearScheduledPoll, executeBootstrap, fetchOverviewOnce, scheduleNextPoll]);
+  }, [active, clearScheduledPoll, executeBootstrap, fetchOverviewOnce, scheduleNextPoll]);
 
   const refreshNow = useCallback(async () => {
     const token = tokenRef.current;

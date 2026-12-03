@@ -2,10 +2,8 @@ import Link from "next/link";
 
 export const workspaceRoutes = [
   { href: "/experience", label: "Tổng quan" },
-  { href: "/experience/approvals", label: "Việc cần xử lý" },
-  { href: "/experience/incidents", label: "Sự cố" },
-  { href: "/experience/monitoring", label: "Giám sát", related: "/experience/guardian" },
-  { href: "/experience/business", label: "Giao dịch & đối soát" },
+  { href: "/experience/approvals", label: "Việc cần xử lý", related: "/experience/incidents" },
+  { href: "/experience/business", label: "Giao dịch" },
   { href: "/experience/reports", label: "Báo cáo" },
 ] as const;
 

@@ -14,10 +14,9 @@ export async function GET(request: Request) {
       redirect: "error",
       signal: AbortSignal.timeout(8000),
     });
-    for (const name of ["Content-Type", "WWW-Authenticate"]) {
-      const value = upstream.headers.get(name);
-      if (value) headers.set(name, value);
-    }
+    // The workspace handles 401 inline. A Basic challenge would open a browser modal.
+    const contentType = upstream.headers.get("Content-Type");
+    if (contentType) headers.set("Content-Type", contentType);
     return new Response(upstream.body, { status: upstream.status, headers });
   } catch {
     return Response.json({ detail: "PLATFORM_UNAVAILABLE" }, { status: 502, headers });
