@@ -48,6 +48,8 @@ if [[ ${PRODUCTION_CHECK_EDGE:-true} == true ]]; then
     edge 404 admin.finresolve.online /api/v1/internal/merchant-operations
     edge 200 shop.finresolve.online /api/v1/store/bootstrap
     edge 404 shop.finresolve.online /api/v1/merchant/overview
+    edge 404 shop.finresolve.online /api/v1/payments/stripe/webhook
+    edge 404 shop.finresolve.online /api/v1/payments/zalopay/callback
     edge 200 merchant.finresolve.online /merchant
     edge 401 merchant.finresolve.online /api/v1/merchant/overview
     edge 401 merchant.finresolve.online /api/v1/merchant/operations/work

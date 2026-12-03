@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Exercise three business portals and the apex redirect on isolated production QA."""
 
 from __future__ import annotations
@@ -117,6 +118,9 @@ def run(port: int, certificate: Path) -> None:
             403,
         )
 
+        for callback_path in ("stripe/webhook", "zalopay/callback"):
+            expect(shop.post(f"/api/v1/payments/{callback_path}", content=b"{}"), 404)
+
         guest_path = "/api/v1/store/customers/guest"
         payload = {"display_name": "Synthetic HTTPS QA"}
         guest = expect(shop.post(guest_path, json=payload), 201)
@@ -159,7 +163,7 @@ def run(port: int, certificate: Path) -> None:
         expect(merchant.get("/api/v1/merchant/auth/me"), 401)
         print(json.dumps({
             "routing": "pass", "live_video_range": "pass", "roles": "pass",
-            "cookie_csrf": "pass", "merchant_workspace": "pass",
+            "cookie_csrf": "pass", "merchant_workspace": "pass", "hosted_callbacks_hidden": "pass",
             "platform_admin": "pass", "prod_test_payment_denied": "pass",
         }))
 
