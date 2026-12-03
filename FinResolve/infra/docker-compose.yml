@@ -220,7 +220,22 @@ services:
         - CMD
         - python
         - -c
-        - "import sys; from app.db.session import get_sessionmaker; from app.supervisor.service import get_worker_health; m = get_sessionmaker(); db = m(); h = get_worker_health(db); db.close(); sys.exit(0 if h['worker_healthy'] else 1)"
+        - |
+          import os
+          import socket
+          import sys
+          import psycopg
+
+          dsn = os.environ['DATABASE_URL'].replace('postgresql+psycopg:', 'postgresql:', 1)
+          worker_id = f'sup-wrk-{socket.gethostname()}-1'
+          ttl = int(os.environ['WORKER_HEARTBEAT_TTL_SECONDS'])
+          with psycopg.connect(dsn, connect_timeout=3) as db:
+              row = db.execute(
+                  "SELECT 1 FROM supervisor_workers WHERE worker_id = %s "
+                  "AND status <> 'STOPPED' AND last_heartbeat_at >= now() - make_interval(secs => %s)",
+                  (worker_id, ttl),
+              ).fetchone()
+          sys.exit(0 if row else 1)
       interval: 10s
       timeout: 5s
       start_period: 15s

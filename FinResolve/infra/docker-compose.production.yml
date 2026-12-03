@@ -110,17 +110,6 @@ services:
     init: false # PID 1 is the worker that owns the heartbeat
     scale: ${SUPERVISOR_WORKER_REPLICAS:-2}
     environment: *resolve-env
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - >-
-          import os,socket,sys,psycopg;
-          db = psycopg.connect(os.environ['DATABASE_URL'].replace('postgresql+psycopg:', 'postgresql:', 1), connect_timeout=3);
-          row = db.execute("SELECT 1 FROM supervisor_workers WHERE worker_id = %s AND status <> 'STOPPED' AND last_heartbeat_at >= now() - make_interval(secs => %s)",
-          (f'sup-wrk-{socket.gethostname()}-1', int(os.environ['WORKER_HEARTBEAT_TTL_SECONDS']))).fetchone();
-          db.close(); sys.exit(0 if row else 1)
   monitor-worker:
     <<: *app
     image: ${IMAGE_REPOSITORY}/finresolve-api:${RELEASE_TAG}
