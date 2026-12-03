@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Panel } from "@/components/StatusPill";
-import { apiRequest, caseUrl, readableError, type DemoSession } from "@/lib/api";
+import { apiRequest, readableError, type DemoSession } from "@/lib/api";
 import {
   humanizeAnomalyRationale,
   labelAnomalyType,
@@ -601,10 +601,10 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
                     </div>
                     {a.linked_case_id && (
                       <Link
-                        href={caseUrl(a.linked_case_id)}
-                        className="shrink-0 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-800 hover:bg-blue-100"
+                        href={`/demo?tab=agent-console&source=mission-control&case=${encodeURIComponent(a.linked_case_id)}`}
+                        className="mc-card-lift shrink-0 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-800 hover:bg-blue-100"
                       >
-                        Xem hồ sơ AI →
+                        Xem luồng 6 Agent →
                       </Link>
                     )}
                   </div>
