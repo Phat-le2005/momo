@@ -507,10 +507,66 @@
       }
     ],
     "receipt": "OBS-f3ea1f41351f448eba790c1bb41aeac7",
-    "traces": [],
+    "traces": [
+      {
+        "run_id": "JOB-JOB-C567359435",
+        "case_id": "CASE-MON-CA2F0547EC",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "SHADOW-8eec8f86fa42421c88687f232a9fb564",
+        "case_id": "CASE-MON-CA2F0547EC",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "SHADOW-d2413e73336c4d6284d7360425af0abe",
+        "case_id": "CASE-MON-CA2F0547EC",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "SHADOW-d2ac858718214508925d4f358afe957e",
+        "case_id": "CASE-MON-CA2F0547EC",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "SHADOW-d034b9f4b3c24b84aa5595fe2e514f47",
+        "case_id": "CASE-MON-A2440647D9",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "SHADOW-085bdcd4d49b4da4bd656d4108a4ea24",
+        "case_id": "CASE-MON-A2440647D9",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "SHADOW-04e38a21a5664a998fa2d07ae2efc5b5",
+        "case_id": "CASE-MON-6DB82DE875",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "SHADOW-0c44baf670664ada89c7bbf59a53d1d8",
+        "case_id": "CASE-MON-6DB82DE875",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "ADP-08dd5f1e4dc300c0874ec5f505e07c6518a7ed2f09d662bfe0dd9404",
+        "case_id": "CASE-MON-CA2F0547EC",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "ADP-d6d499f2f0a7ae3a3b7346fe1112ecba87f1183089c69abea0f88013",
+        "case_id": "CASE-MON-A2440647D9",
+        "trace_completeness": "PARTIAL"
+      },
+      {
+        "run_id": "ADP-ebc421d45db1a4fcbb6b41671594060c8c598ad9495d151f1ada5518",
+        "case_id": "CASE-MON-6DB82DE875",
+        "trace_completeness": "PARTIAL"
+      }
+    ],
     "visual": {
       "path": "d3-batch.png",
-      "sha256": "c83d0a6acefdfb9d2fe7ee6d788eaa594acc2e8b8593dd930af80c95bb6e722f",
+      "sha256": "afa4de5c7b232835c11c42ebf00ab22b708abe24e255d302000ef1bf96a69fcc",
       "width": 1440,
       "height": 900
     }
@@ -546,5 +602,47 @@
     "route": "/experience/incidents/ANOM-214A1C7EB5?tab=investigation",
     "noOverflow": true,
     "width": 360
+  },
+  "d3_agent_console": {
+    "linkedRun": "JOB-JOB-C567359435",
+    "case": "CASE-MON-CA2F0547EC",
+    "epoch": 1,
+    "kinds": [
+      "JOB_QUEUED",
+      "TRIAGE_DECISION"
+    ],
+    "events": 2,
+    "traceCompleteness": "PARTIAL"
+  },
+  "d1_final_application": {
+    "journey": {
+      "journey": "J07",
+      "status": "PASS",
+      "case": "CASE-MON-0284F699B4",
+      "anomaly": "ANOM-BE0FD98DF4",
+      "execution": "RCMD-EF7955928F",
+      "order": "ORD-19B1C222E8",
+      "world": 1,
+      "openedThroughBusiness": false,
+      "sourceOrderStatus": "CONFIRMED",
+      "customerReadback": true,
+      "separateMockApproval": {
+        "proposal": "PROP-369397FA1D",
+        "executions": 1,
+        "verification": "VERIFIED",
+        "providerCalls": 0
+      }
+    },
+    "independent_verification": {
+      "case": "CASE-MON-0284F699B4",
+      "verified_command": "RCMD-EF7955928F"
+    },
+    "historical_investigation_event": {
+      "event": "EVT-d533f9656c484983820eaa4353802378",
+      "epoch": 1,
+      "stop": "COMMERCE_RECOVERY_READY",
+      "lifecycle": "NOT_ADMITTED",
+      "verified": "RESOLVED"
+    }
   }
 }

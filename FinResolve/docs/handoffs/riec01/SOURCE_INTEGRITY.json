@@ -46,9 +46,9 @@
       "base": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
       "main": "8c0d1b1cb4df1b82e8f86b504a1d95b7e28d7faa",
       "ux": "32d28fc401f91a3ffbe3910841c7a803ecf933b9",
-      "candidate": "90b29d418ef06b5c2afc091f2b327b9996057687"
+      "candidate": "4beb5d903af1295731d59d9277b9b515f12be9d0"
     },
-    "candidate_tree": "3eb55f2080e558d167ff940a78f672a74cedfe3f",
+    "candidate_tree": "299fcf8f90d401675407181e29f87f2f217357e5",
     "actual_merge_bases": [
       "fad694a09cbd508ce146b61a4e3c0c579ea4f356"
     ],
@@ -63,10 +63,16 @@
     "divergent_paths": [],
     "prefix_collisions": [],
     "expected_path_count": 2113,
-    "candidate_path_count": 2116,
+    "candidate_path_count": 2122,
     "approved_actual_deltas": [
       ".github/workflows/benchmark-ci.yml",
       ".github/workflows/ci.yml",
+      "FinResolve/docs/handoffs/riec01/ACCEPTANCE.json",
+      "FinResolve/docs/handoffs/riec01/HANDOFF.md",
+      "FinResolve/docs/handoffs/riec01/LOCAL_RECEIPTS.json",
+      "FinResolve/docs/handoffs/riec01/RUNBOOK_DEMO.md",
+      "FinResolve/docs/handoffs/riec01/SOURCE_INTEGRITY.json",
+      "FinResolve/docs/handoffs/riec01/VISUAL_REVIEW.md",
       "FinResolve/frontend/src/app/experience/incidents/[incidentId]/page.tsx",
       "FinResolve/frontend/src/app/experience/page.tsx",
       "FinResolve/frontend/src/components/AdaptiveReceipt.tsx",
@@ -94,5 +100,6 @@
   },
   "branch_confirmed_clean": true,
   "main_recheck": "8c0d1b1cb4df1b82e8f86b504a1d95b7e28d7faa",
-  "checked_at_utc": "2026-12-03T06:02:22.048530+00:00"
+  "checked_at_utc": "2026-12-03T06:02:22.048530+00:00",
+  "verified_docs_followup_source": "4beb5d903af1295731d59d9277b9b515f12be9d0"
 }

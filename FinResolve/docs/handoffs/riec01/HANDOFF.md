@@ -10,8 +10,8 @@
 | Tổ tiên chung | `fad694a09cbd508ce146b61a4e3c0c579ea4f356` |
 | Merge thuần | `a8f6389d5ef2d648de41a20ffabeb9ed357fdf1e` |
 | Cây merge thuần | `5c05d7e883a2140241de6932fa4255adf6f31174` |
-| Implementation | `90b29d418ef06b5c2afc091f2b327b9996057687` |
-| Cây implementation | `3eb55f2080e558d167ff940a78f672a74cedfe3f` |
+| Implementation | `4beb5d903af1295731d59d9277b9b515f12be9d0` |
+| Cây implementation | `299fcf8f90d401675407181e29f87f2f217357e5` |
 
 Merge thuần đối chiếu 2.113 path theo mode, loại và blob. Main có 519 path thay đổi, UW/UX có 58 path và giao nhau bằng 0. `Phuc/**`, FinResolve backend, Docker Compose mặc định, MiniStore backend sau merge và logic payment UW01 được xác minh bằng so sánh cây.
 
@@ -24,3 +24,5 @@ Hai profile Compose cô lập dùng hai PostgreSQL và mạng nội bộ. L ch�
 [Ma trận local](ACCEPTANCE.json) · [Bằng chứng local](LOCAL_RECEIPTS.json) · [Kiểm tra cây](SOURCE_INTEGRITY.json) · [Runbook demo](RUNBOOK_DEMO.md) · [Visual review](VISUAL_REVIEW.md)
 
 Dừng trước merge. Nếu cần rollback sau khi chủ repo merge, tạo PR revert merge commit với parent thứ nhất là main. Kiểm lại CI và runtime trên branch rollback. Hạ tầng và dữ liệu nghiệp vụ giữ nguyên trong rollback code.
+
+Ca D1 chạy lại trên PostgreSQL cô lập mới cho thấy bản ghi điều tra dừng ở COMMERCE_RECOVERY_READY. Kết quả khôi phục VERIFIED có receipt riêng. D3 mở đúng run theo Case và world, với trace PARTIAL. Kiểm tra admission và dùng chung lượt đọc dựa trên receipt B1/G2.

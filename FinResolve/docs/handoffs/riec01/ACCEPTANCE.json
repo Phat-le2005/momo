@@ -18,9 +18,9 @@
     "merge_base": "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
     "pure_merge_sha": "a8f6389d5ef2d648de41a20ffabeb9ed357fdf1e",
     "pure_merge_tree": "5c05d7e883a2140241de6932fa4255adf6f31174",
-    "candidate_sha": "90b29d418ef06b5c2afc091f2b327b9996057687",
-    "candidate_tree": "3eb55f2080e558d167ff940a78f672a74cedfe3f",
-    "pr_url": null,
+    "candidate_sha": "4beb5d903af1295731d59d9277b9b515f12be9d0",
+    "candidate_tree": "299fcf8f90d401675407181e29f87f2f217357e5",
+    "pr_url": "https://github.com/Phat-le2005/momo/pull/13",
     "main_recheck_sha": "8c0d1b1cb4df1b82e8f86b504a1d95b7e28d7faa",
     "checked_at_utc": "2026-12-03T06:02:22.048530+00:00",
     "source_integrity_receipts": [
@@ -29,6 +29,12 @@
     "changed_paths_allowlist": [
       ".github/workflows/benchmark-ci.yml",
       ".github/workflows/ci.yml",
+      "FinResolve/docs/handoffs/riec01/ACCEPTANCE.json",
+      "FinResolve/docs/handoffs/riec01/HANDOFF.md",
+      "FinResolve/docs/handoffs/riec01/LOCAL_RECEIPTS.json",
+      "FinResolve/docs/handoffs/riec01/RUNBOOK_DEMO.md",
+      "FinResolve/docs/handoffs/riec01/SOURCE_INTEGRITY.json",
+      "FinResolve/docs/handoffs/riec01/VISUAL_REVIEW.md",
       "FinResolve/frontend/src/app/experience/incidents/[incidentId]/page.tsx",
       "FinResolve/frontend/src/app/experience/page.tsx",
       "FinResolve/frontend/src/components/AdaptiveReceipt.tsx",
@@ -831,7 +837,14 @@
         "correctScope": true
       },
       "verification": null,
-      "artifact_links": []
+      "artifact_links": [],
+      "source_readback_latest": {
+        "order": "ORD-19B1C222E8",
+        "case": "CASE-MON-0284F699B4",
+        "status": "CONFIRMED",
+        "command": "RCMD-EF7955928F",
+        "verification": "VERIFIED"
+      }
     },
     "D2": {
       "status": "PASS",
@@ -902,16 +915,74 @@
           }
         ],
         "receipt": "OBS-f3ea1f41351f448eba790c1bb41aeac7",
-        "traces": [],
+        "traces": [
+          {
+            "run_id": "JOB-JOB-C567359435",
+            "case_id": "CASE-MON-CA2F0547EC",
+            "trace_completeness": "PARTIAL"
+          },
+          {
+            "run_id": "SHADOW-8eec8f86fa42421c88687f232a9fb564",
+            "case_id": "CASE-MON-CA2F0547EC",
+            "trace_completeness": "PARTIAL"
+          },
+          {
+            "run_id": "SHADOW-d2413e73336c4d6284d7360425af0abe",
+            "case_id": "CASE-MON-CA2F0547EC",
+            "trace_completeness": "PARTIAL"
+          },
+          {
+            "run_id": "SHADOW-d2ac858718214508925d4f358afe957e",
+            "case_id": "CASE-MON-CA2F0547EC",
+            "trace_completeness": "PARTIAL"
+          },
+          {
+            "run_id": "SHADOW-d034b9f4b3c24b84aa5595fe2e514f47",
+            "case_id": "CASE-MON-A2440647D9",
+            "trace_completeness": "PARTIAL"
+          },
+          {
+            "run_id": "SHADOW-085bdcd4d49b4da4bd656d4108a4ea24",
+            "case_id": "CASE-MON-A2440647D9",
+            "trace_completeness": "PARTIAL"
+          },
+          {
+            "run_id": "SHADOW-04e38a21a5664a998fa2d07ae2efc5b5",
+            "case_id": "CASE-MON-6DB82DE875",
+            "trace_completeness": "PARTIAL"
+          },
+          {
+            "run_id": "SHADOW-0c44baf670664ada89c7bbf59a53d1d8",
+            "case_id": "CASE-MON-6DB82DE875",
+            "trace_completeness": "PARTIAL"
+          },
+          {
+            "run_id": "ADP-08dd5f1e4dc300c0874ec5f505e07c6518a7ed2f09d662bfe0dd9404",
+            "case_id": "CASE-MON-CA2F0547EC",
+            "trace_completeness": "PARTIAL"
+          },
+          {
+            "run_id": "ADP-d6d499f2f0a7ae3a3b7346fe1112ecba87f1183089c69abea0f88013",
+            "case_id": "CASE-MON-A2440647D9",
+            "trace_completeness": "PARTIAL"
+          },
+          {
+            "run_id": "ADP-ebc421d45db1a4fcbb6b41671594060c8c598ad9495d151f1ada5518",
+            "case_id": "CASE-MON-6DB82DE875",
+            "trace_completeness": "PARTIAL"
+          }
+        ],
         "visual": {
           "path": "d3-batch.png",
-          "sha256": "c83d0a6acefdfb9d2fe7ee6d788eaa594acc2e8b8593dd930af80c95bb6e722f",
+          "sha256": "afa4de5c7b232835c11c42ebf00ab22b708abe24e255d302000ef1bf96a69fcc",
           "width": 1440,
           "height": 900
         }
       },
       "verification": null,
-      "artifact_links": []
+      "artifact_links": [
+        "LOCAL_RECEIPTS.json"
+      ]
     }
   },
   "visual": {
@@ -994,13 +1065,15 @@
     "finresolve_web_unit": null,
     "ministore_web_unit": 11
   },
-  "deviations": [],
+  "deviations": [
+    "Fresh D1 found the historic case-event stop COMMERCE_RECOVERY_READY. The UI maps it to a proposal-ready checkpoint and retains the separate VERIFIED recovery outcome. The first Agent Console diagnostic read the incorrect list field; corrected read found an exact, partial trace."
+  ],
   "blockers": [],
   "remaining_limitations": [
     "PR checks are recorded on the live PR and the final acceptance attachment. This source commit records the local executable tree.",
     "Shared Sandbox public reader and authorized Gemini Admin are out of local scope. Hosted payment uses HTTP fixtures.",
     "Default environment template duplicate flag retained. Full benchmark campaign and live LLM evaluation were not run.",
-    "CARO D3 projects the batch and per-member outcomes in Chromium. No linked Agent Console run was returned for these three Cases; G2 partitions and verification are evidenced by the backend and database receipts."
+    "D3 Agent Console trace is PARTIAL, linked to the exact Case and world. B1/G2 physical, logical and consumer receipts were validated independently of console projection."
   ],
   "artifact_manifest": [],
   "full_benchmark_campaign": "NOT_RERUN",
@@ -1009,5 +1082,6 @@
   "external_payment_calls": 0,
   "merged_main": false,
   "deployed": false,
-  "merge_authorization": "NOT_GRANTED"
+  "merge_authorization": "NOT_GRANTED",
+  "diagnostic_parent_snapshot": "6c1044d8166282685c2e07d3486aeacf6e3533d8"
 }
