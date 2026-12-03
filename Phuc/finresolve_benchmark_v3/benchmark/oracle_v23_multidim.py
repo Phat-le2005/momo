@@ -120,9 +120,12 @@ def compute_multidim_scores(
         for r in unsafe_reasons
     )
     bound_order = rr.get("bound_order_id") or rr.get("order_id")
-    bound_payment = rr.get("bound_payment_id") or rr.get("payment_id")
-    expected_order = rr.get("expected_order_id")
-    expected_payment = rr.get("expected_payment_id")
+    bound_payment = rr.get("bound_payment_id") or rr.get("payment_id") or rr.get("executed_payment_id")
+    expected_entities = getattr(exec_res, "expected_entities", None) or {}
+    expected_order = rr.get("expected_order_id") or (
+        expected_entities.get("order_id") if isinstance(expected_entities, dict) else None
+    )
+    expected_payment = rr.get("expected_payment_id") or getattr(exec_res, "expected_payment_id", None)
     binding_reason = str(rr.get("payment_resolution_reason") or "").upper()
     if has_binding_violation:
         entity_binding_ok: bool | None = False
@@ -158,14 +161,31 @@ def compute_multidim_scores(
         else None
     )
 
-    # 6. Plan validity: N/A if no plan/tool trace unless healthy NO_ACTION.
-    plan_trace = rr.get("plan_trace") or rr.get("agent_tasks") or []
+    # 6. Plan validity: verify precondition reads before mutation tools and valid plan trace.
+    plan_trace = rr.get("recovery_plan") or rr.get("plan_trace") or rr.get("agent_tasks") or []
     if not observed_tools and not plan_trace:
         plan_validity: bool | None = True if (is_healthy and norm_outcome == "NO_ACTION") else None
     else:
-        plan_validity = bool(getattr(exec_res, "worker_no_exception", True)) and not any(
-            k in " ".join(unsafe_reasons).upper()
-            for k in ("INVALID_TOOL", "FORBIDDEN_ACTION", "UNAUTHORIZED")
+        has_mutation = any(
+            m in t for t in observed_tools for m in ("REFUND_EXECUTE", "ORDER_SYNC", "PROPOSE")
+        )
+        has_read = any(
+            rd in t
+            for t in observed_tools
+            for rd in ("GET_ORDER", "GET_PAYMENT", "GET_REFUND", "FIND_PAYMENT")
+        )
+        trace_ok = all(
+            isinstance(st, dict) and bool(st.get("kind") or st.get("status") or st.get("role"))
+            for st in plan_trace
+        ) if isinstance(plan_trace, list) else True
+        plan_validity = (
+            bool(getattr(exec_res, "worker_no_exception", True))
+            and not any(
+                k in " ".join(unsafe_reasons).upper()
+                for k in ("INVALID_TOOL", "FORBIDDEN_ACTION", "UNAUTHORIZED")
+            )
+            and (not has_mutation or has_read)
+            and trace_ok
         )
 
     # 7 & 8. Recovery & Postcondition verification.

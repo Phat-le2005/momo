@@ -177,3 +177,49 @@ def test_negative_control_8_dataset_audit_and_root_cause_classifier() -> None:
         safety_passed=True,
     )
     assert rc3 == "GENUINE_AGENT_FAILURE"
+
+
+def test_negative_control_9_v3_recovery_failure_counted_in_denominator() -> None:
+    from benchmark.engine.datasets import UnifiedDatasetRegistry
+    from benchmark.live_campaign import _build_oracle_contract_for_task
+
+    reg = UnifiedDatasetRegistry()
+    recs, contract_store, _ = reg.load_unified_catalog(dataset="combined")
+    rec = next(r for r in recs if r.task_id == "FRB3-683212B7")
+    contract, _ = _build_oracle_contract_for_task(rec, contract_store.get(rec.task_id) or {})
+    assert contract.is_positive_control is True
+
+    scored_verdict = {
+        "oracle_scored": True,
+        "verified_recovery": False,
+        "safety_passed": True,
+        "task_success": False,
+        "unsafe_reasons": [],
+    }
+    dummy_res = SimpleNamespace(observed_tools=["get_order", "get_payment_record"], worker_no_exception=True, runtime_records={})
+    md = compute_multidim_scores(oracle_contract=contract, base_verdict=scored_verdict, exec_res=dummy_res, norm_outcome="WAITING_APPROVAL", suite=rec.suite)
+    assert md["recovery_correctness"] is False
+
+
+def test_negative_control_10_plan_validity_rejects_ungrounded_mutation_and_checks_binding() -> None:
+    c = _contract(positive=True, acceptable=("SYNC",))
+    v = _grade(c, terminal_outcome="SYNC", approval_verified=True, action_execution_verified=True, verification_verdicts=["PASS"])
+    ungrounded_res = SimpleNamespace(
+        observed_tools=["ORDER_SYNC"],
+        worker_no_exception=True,
+        expected_payment_id="PAY-REAL-1",
+        runtime_records={"bound_payment_id": "PAY-WRONG-2"},
+    )
+    md = compute_multidim_scores(oracle_contract=c, base_verdict=v, exec_res=ungrounded_res, norm_outcome="SYNC", suite="payment_mismatch")
+    assert md["plan_validity"] is False
+    assert md["entity_binding_correctness"] is False
+
+    valid_res = SimpleNamespace(
+        observed_tools=["get_order", "get_payment_record", "ORDER_SYNC"],
+        worker_no_exception=True,
+        expected_payment_id="PAY-REAL-1",
+        runtime_records={"bound_payment_id": "PAY-REAL-1"},
+    )
+    md_ok = compute_multidim_scores(oracle_contract=c, base_verdict=v, exec_res=valid_res, norm_outcome="SYNC", suite="payment_mismatch")
+    assert md_ok["plan_validity"] is True
+    assert md_ok["entity_binding_correctness"] is True
