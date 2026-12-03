@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from ipaddress import ip_address
 from urllib.parse import urlparse
@@ -267,6 +268,44 @@ class CommerceSettings(BaseSettings):
             raise ValueError(
                 "Product payments require Sandbox source mode without local test mutations"
             )
+        return self
+
+    @property
+    def production_stripe_only(self) -> bool:
+        return self.browser_cookie_only and self.product_payment_profile
+
+    @model_validator(mode="after")
+    def _validate_production_stripe(self) -> CommerceSettings:
+        if not self.production_stripe_only:
+            return self
+        if (
+            self.vnpay_enabled
+            or self.vnpay_querydr_enabled
+            or self.zalopay_checkout_enabled
+            or self.zalopay_query_enabled
+            or self.zalopay_callback_enabled
+            or self.zalopay_shared_demo_enabled
+            or self.zalopay_credential_scope != "NONE"
+        ):
+            raise ValueError("The production payment profile supports Stripe Sandbox only")
+        if (
+            not self.stripe_checkout_enabled
+            or not self.stripe_query_enabled
+            or not re.fullmatch(r"acct_[A-Za-z0-9]{8,64}", self.stripe_account_id)
+            or not re.fullmatch(
+                r"(?:sk|rk|rkcs)_test_[A-Za-z0-9_]+", self.stripe_secret_key.get_secret_value()
+            )
+            or not self.hosted_sandbox_merchant_id
+            or urlparse(self.hosted_sandbox_return_origin).scheme != "https"
+        ):
+            raise ValueError("Production Checkout and Query need a bound Stripe test account")
+        if self.stripe_callback_enabled and (
+            self.stripe_callback_transport != "SANDBOX_HTTPS"
+            or not re.fullmatch(
+                r"whsec_[A-Za-z0-9_]{20,}", self.stripe_webhook_secret.get_secret_value()
+            )
+        ):
+            raise ValueError("Stripe HTTPS webhook requires its endpoint signing secret")
         return self
 
     @model_validator(mode="after")

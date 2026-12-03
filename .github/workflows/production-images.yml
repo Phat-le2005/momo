@@ -57,6 +57,10 @@ jobs:
               COMMERCE_TEST_MERCHANT_PASSWORD UOI_DELEGATION_SECRET UOI_PLATFORM_PASSWORD; do
             export "$name=$(openssl rand -hex 32)"
           done
+          # Use isolated fixture bindings for readiness without contacting Stripe.
+          export COMMERCE_STRIPE_ACCOUNT_ID="acct_Ci$(openssl rand -hex 8)"
+          export COMMERCE_STRIPE_SECRET_KEY="sk_test_$(openssl rand -hex 24)"
+          export COMMERCE_STRIPE_CALLBACK_ENABLED=false
           export COMMERCE_TEST_MERCHANT_USERNAME=ci_operator
           export UOI_HOST_METRICS_DIR="$RUNNER_TEMP/finresolve-host-metrics"
           mkdir -p "$UOI_HOST_METRICS_DIR"

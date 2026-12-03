@@ -42,7 +42,7 @@ def assert_cookie_only(
     assert "; domain=" not in attributes and "no-store" in response.headers["cache-control"]
 
 
-def run(port: int, certificate: Path) -> None:
+def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -> None:
     original_lookup = socket.getaddrinfo
     tls = ssl.create_default_context(cafile=str(certificate))
 
@@ -118,8 +118,16 @@ def run(port: int, certificate: Path) -> None:
             403,
         )
 
-        for callback_path in ("stripe/webhook", "zalopay/callback"):
-            expect(shop.post(f"/api/v1/payments/{callback_path}", content=b"{}"), 404)
+        stripe_webhook = "/api/v1/payments/stripe/webhook"
+        expect(shop.get(stripe_webhook), 404)
+        expect(shop.post(stripe_webhook, content=b"{}"), 400 if stripe_webhook_enabled else 404)
+        expect(shop.post("/api/v1/payments/zalopay/callback", content=b"{}"), 404)
+        for retired in (
+            "/api/v1/payments/vnpay/ipn", "/payment/vnpay/return", "/payment/zalopay/return"
+        ):
+            expect(shop.get(retired), 404)
+        methods = expect(shop.get("/api/v1/store/bootstrap"), 200).json()["payment_methods"]
+        assert [(method["id"], method["available"]) for method in methods] == [("STRIPE_SANDBOX", True)]
 
         guest_path = "/api/v1/store/customers/guest"
         payload = {"display_name": "Synthetic HTTPS QA"}
@@ -163,7 +171,7 @@ def run(port: int, certificate: Path) -> None:
         expect(merchant.get("/api/v1/merchant/auth/me"), 401)
         print(json.dumps({
             "routing": "pass", "live_video_range": "pass", "roles": "pass",
-            "cookie_csrf": "pass", "merchant_workspace": "pass", "hosted_callbacks_hidden": "pass",
+            "cookie_csrf": "pass", "merchant_workspace": "pass", "stripe_only": "pass",
             "platform_admin": "pass", "prod_test_payment_denied": "pass",
         }))
 
@@ -172,5 +180,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--ca", type=Path, required=True)
+    parser.add_argument("--stripe-webhook-enabled", action="store_true")
     options = parser.parse_args()
-    run(options.port, options.ca)
+    run(options.port, options.ca, stripe_webhook_enabled=options.stripe_webhook_enabled)

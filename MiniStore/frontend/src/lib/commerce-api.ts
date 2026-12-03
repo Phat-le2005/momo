@@ -19,6 +19,7 @@ const COOKIE_ONLY = process.env.NEXT_PUBLIC_FINSHOP_COOKIE_ONLY === "true";
 const CUSTOMER_TOKEN_STORAGE_KEY = "finshop_customer_token_v2";
 const MERCHANT_TOKEN_STORAGE_KEY = "finshop_merchant_token_v2";
 export const PRODUCT_MERCHANT_PORTAL = process.env.NEXT_PUBLIC_FINSHOP_PRODUCT_PORTAL === "true";
+export const STRIPE_ONLY = process.env.NEXT_PUBLIC_FINSHOP_STRIPE_ONLY === "true";
 
 // Client-side view key for request fencing. The product credential is an HttpOnly cookie.
 let productViewKey: string | null = "check-cookie-session";
@@ -177,6 +178,7 @@ export interface PaymentDTO {
 }
 
 export function paymentCheckoutUrl(payment: PaymentDTO): string | null {
+  if (STRIPE_ONLY && payment.provider !== "STRIPE_SANDBOX") return null;
   const value = payment.redirect_url;
   if (payment.credential_scope !== "SHARED_SANDBOX" || !value) return value;
   if (!/^https:\/\/(sbgateway|qcgateway)\.zalopay\.vn\/openinapp\?/u.test(value)) return null;
@@ -186,6 +188,7 @@ export function paymentCheckoutUrl(payment: PaymentDTO): string | null {
 }
 
 export function hostedPaymentReturnPath(provider: string, orderId: string): string | null {
+  if (STRIPE_ONLY && provider !== "STRIPE_SANDBOX") return null;
   const slug = provider === "STRIPE_SANDBOX" ? "stripe" : provider === "ZALOPAY_SANDBOX" ? "zalopay" : null;
   return slug ? `/payment/${slug}/return?order_id=${encodeURIComponent(orderId)}` : null;
 }

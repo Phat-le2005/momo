@@ -2,7 +2,17 @@
 
 Ngày 03/12/2026 · nhánh `integration/finresolve-three-hosts`
 
-Hồ sơ EC2 đã được nghiệm thu trên Docker Desktop với dữ liệu giả lập. Để phát hành công khai, cần CI trên GitHub, đủ bốn image ở GHCR và smoke trên EC2 qua Cloudflare.
+## Hồ sơ Stripe Sandbox cho release
+
+Nhánh tích hợp đã chứa `efedb90` từ `feat/env-handoff-01`. Đã đọc `START_HERE.md` và dùng tài khoản Sandbox đã cấp để thử trong Compose QA cô lập. Stripe xác thực tài khoản và trả Checkout Session ở chế độ test. Bản production công bố một phương thức Stripe Sandbox. ZaloPay và VNPAY bị tắt trong cấu hình, API, callback, giao diện thao tác và worker. Dữ liệu lịch sử vẫn đọc được.
+
+Đường `POST https://shop.finresolve.online/api/v1/payments/stripe/webhook` đã được cấu hình cho Nginx. Tài khoản chưa có event destination cho URL này và ZIP chưa chứa signing secret. Callback để tắt lúc deploy đầu. Checkout và Query dùng Stripe Sandbox. Sau khi Shop có HTTPS thực tế, tạo event destination và cấu hình signing secret theo [runbook](DEPLOYMENT.md#stripe-sandbox).
+
+Bốn image QA build trên amd64 và 10/10 container healthy với cấu hình Stripe. Nginx qua kiểm tra cú pháp. HTTPS nội bộ đã kiểm tra ba portal, redirect, LIVE, UOI, RBAC, cookie, CSRF, Stripe-only và từ chối LOCAL_MOCK ở production. MiniStore backend qua 96 test. FinShop web qua lint, typecheck và 16 unit test.
+
+## Nghiệm thu nền trước thay đổi Stripe
+
+Các phần bên dưới ghi lại đợt nghiệm thu topology, Agentic AI, persistence và rollback của nhánh tích hợp trước khi thay đổi hồ sơ thanh toán.
 
 ## Đồng bộ và phạm vi thay đổi
 

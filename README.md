@@ -26,6 +26,8 @@ Mở FinShop ở `http://localhost:3100`, Merchant ở `http://localhost:3100/me
 
 Hai API chạy migration khi khởi động. Development có luồng LOCAL_MOCK và D01 để kiểm thử với dữ liệu giả lập. Merchant Operations và Platform Admin dùng profile UOI bảo vệ qua HTTPS trong cấu hình production.
 
+Production chỉ bật Stripe Sandbox. Thành viên được cấp ZIP bàn giao có thể đọc `START_HERE.md` và dùng profile Payment Sandbox trên loopback với tài khoản nhóm. Giữ ZIP và file env riêng bên ngoài repository. Cấu hình Checkout, Query và signing secret HTTPS cho EC2 có trong [runbook production](DEPLOYMENT.md#stripe-sandbox).
+
 Production dùng Compose base và overlay EC2. Các profile test provider, UOI pilot, ADC và nghiệm thu chuyên biệt có hướng dẫn riêng. [Runbook EC2](DEPLOYMENT.md) · [Cấu hình các profile thử nghiệm](FinResolve/infra/TEAM_SETUP.md)
 
 ## Tài liệu dự án

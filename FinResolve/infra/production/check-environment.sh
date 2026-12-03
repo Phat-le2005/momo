@@ -60,6 +60,25 @@ for name in ("commerce-api", "commerce-worker"):
     env = services[name]["environment"]
     if env.get("COMMERCE_RECOVERY_WRITE_ENABLED") != "false" or env.get("COMMERCE_ENABLE_MOCK_PAYMENT_TEST_API") != "false" or env.get("COMMERCE_SERVICE_WRITE_API_KEY") or env.get("COMMERCE_COMMAND_AUTH_SIGNING_SECRET"):
         sys.exit(f"{name}: production must fence Finance recovery and test writes")
+    if env.get("COMMERCE_SOURCE_MODE") != "SANDBOX" or env.get("COMMERCE_PRODUCT_PAYMENT_PROFILE") != "true":
+        sys.exit(f"{name}: production requires the Sandbox payment profile")
+    if any(env.get(f"COMMERCE_{flag}") != "false" for flag in (
+        "VNPAY_ENABLED", "VNPAY_QUERYDR_ENABLED", "VNPAY_REFUND_ENABLED",
+        "ZALOPAY_CHECKOUT_ENABLED", "ZALOPAY_QUERY_ENABLED", "ZALOPAY_CALLBACK_ENABLED",
+    )):
+        sys.exit(f"{name}: only Stripe Sandbox is supported")
+    if (
+        env.get("COMMERCE_STRIPE_CHECKOUT_ENABLED") != "true"
+        or env.get("COMMERCE_STRIPE_QUERY_ENABLED") != "true"
+        or not re.fullmatch(r"acct_[A-Za-z0-9]{8,64}", env.get("COMMERCE_STRIPE_ACCOUNT_ID", ""))
+        or not re.fullmatch(r"(sk|rk|rkcs)_test_[A-Za-z0-9_]+", env.get("COMMERCE_STRIPE_SECRET_KEY", ""))
+    ):
+        sys.exit(f"{name}: configure Stripe Sandbox Checkout and Query credentials")
+    if env.get("COMMERCE_STRIPE_CALLBACK_ENABLED") == "true" and (
+        env.get("COMMERCE_STRIPE_CALLBACK_TRANSPORT") != "SANDBOX_HTTPS"
+        or not re.fullmatch(r"whsec_[A-Za-z0-9_]{20,}", env.get("COMMERCE_STRIPE_WEBHOOK_SECRET", ""))
+    ):
+        sys.exit(f"{name}: provide the signing secret for the Stripe HTTPS endpoint")
 if not shop["COMMERCE_TEST_MERCHANT_USERNAME"].strip() or shop["COMMERCE_TEST_MERCHANT_USERNAME"] == "merchant_owner":
     sys.exit("Set a non-default merchant login")
 if api.get("MODEL_PROVIDER") and api.get("GEMINI_GATEWAY_ENABLED", "").lower() != "true":

@@ -26,6 +26,20 @@ check() {
 
 check 200 "http://127.0.0.1:$(port api 8000)/readyz"
 check 200 "http://127.0.0.1:$(port commerce-api 8100)/readyz"
+curl --silent --show-error --fail --max-time 15 \
+    "http://127.0.0.1:$(port commerce-api 8100)/api/v1/store/bootstrap" | python3 -c '
+import json, sys
+bootstrap = json.load(sys.stdin)
+methods = [method for method in bootstrap["payment_methods"] if method["available"]]
+if (
+    bootstrap["payment_context"]["data_source_mode"] != "SANDBOX"
+    or bootstrap["payment_context"]["customer_test_controls"]
+    or len(methods) != 1
+    or methods[0]["id"] != "STRIPE_SANDBOX"
+):
+    sys.exit("Expected Stripe Sandbox as the only available Checkout method")
+print("Stripe Sandbox Checkout capability is ready")
+'
 check 200 "http://127.0.0.1:$(port web 3000)/demo"
 check 200 "http://127.0.0.1:$(port commerce-web 3100)/merchant"
 
@@ -50,6 +64,9 @@ if [[ ${PRODUCTION_CHECK_EDGE:-true} == true ]]; then
     edge 404 shop.finresolve.online /api/v1/merchant/overview
     edge 404 shop.finresolve.online /api/v1/payments/stripe/webhook
     edge 404 shop.finresolve.online /api/v1/payments/zalopay/callback
+    edge 404 shop.finresolve.online /api/v1/payments/vnpay/ipn
+    edge 404 shop.finresolve.online /payment/zalopay/return
+    edge 404 shop.finresolve.online /payment/vnpay/return
     edge 200 merchant.finresolve.online /merchant
     edge 401 merchant.finresolve.online /api/v1/merchant/overview
     edge 401 merchant.finresolve.online /api/v1/merchant/operations/work

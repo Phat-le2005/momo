@@ -1,6 +1,6 @@
 # Triển khai FinResolve và FinShop trên EC2
 
-Môi trường đích là Ubuntu 24.04 amd64, EC2 tại `ap-southeast-2`, Nginx 1.24 trên host. Production bật Merchant Operations và Platform Admin theo profile UOI. Merchant có quyền đọc nguồn và tiếp nhận việc trong scope đã cấp. Luồng LOCAL_MOCK hoàn tất và phục hồi D01 chạy trong Development với dữ liệu giả lập. Bật một provider Sandbox cần phê duyệt và nghiệm thu riêng.
+Môi trường đích là Ubuntu 24.04 amd64, EC2 tại `ap-southeast-2`, Nginx 1.24 trên host. Production bật Merchant Operations và Platform Admin theo profile UOI. FinShop chỉ dùng Stripe Sandbox cho Checkout và Query. Luồng LOCAL_MOCK và phục hồi D01 dùng dữ liệu giả lập trong Development.
 
 ## 1. Phát hành image
 
@@ -23,6 +23,14 @@ Chạy bước cài file env một lần cho host mới. Tạo từng mật kh�
 Giữ `GEMINI_GATEWAY_ENABLED=false` khi kiểm tra lần đầu. Nếu bật Gemini, cấu hình project và model được cấp quyền qua các trường trong [env mẫu local](FinResolve/infra/.env.example), giữ quota cấp project và đặt ngân sách app phù hợp với tài khoản. Cấp riêng quyền quản trị Gateway bằng `GEMINI_GATEWAY_ADMIN_TOKEN`. Hồ sơ EC2 tắt discovery của key chưa map và research admission. Không đưa key ADC cá nhân hoặc dữ liệu thanh toán thật vào bản demo.
 
 `UOI_DELEGATION_SECRET` được dùng chung cho hai API nội bộ. `UOI_PLATFORM_PASSWORD` dành riêng cho tài khoản `platform` của Backend. Dùng credential `htpasswd` riêng cho FinResolve Experience, Demo và Policy. Có thể dùng collector UOI có sẵn để cập nhật số liệu host vào thư mục metrics chỉ đọc. Platform báo `UNAVAILABLE` khi chưa có snapshot hợp lệ. Không cấp Docker socket cho ứng dụng.
+
+### Stripe Sandbox
+
+Đọc `START_HERE.md` trong ZIP nội bộ. Từ file `.env.payment-sandbox`, lấy **`COMMERCE_STRIPE_ACCOUNT_ID`** và **`COMMERCE_STRIPE_SECRET_KEY`** của tài khoản Stripe Sandbox đã cấp. Nhập hai trường đó vào `/etc/finresolve/production.env` qua editor. Dùng template production để tạo các secret DB, phiên và UOI riêng cho EC2. Giữ ZIP và env có giá trị thực ngoài checkout, ngoài build context và ngoài GitHub.
+
+Lần deploy đầu để `COMMERCE_STRIPE_CALLBACK_ENABLED=false`. Stripe trả trình duyệt về `https://shop.finresolve.online/payment/stripe/return`. Commerce worker đọc trạng thái qua Stripe Query và hiện trạng thái đã xác minh trong Shop và Merchant.
+
+Sau khi Shop đã phục vụ HTTPS, tạo **Snapshot event destination trong Stripe Sandbox** cho `https://shop.finresolve.online/api/v1/payments/stripe/webhook`. Chọn `checkout.session.completed` và API version `2026-09-30.endive` hoặc `2026-11-18.endive` mà adapter hỗ trợ. Lấy signing secret của đúng đích HTTPS từ Stripe Dashboard, điền `COMMERCE_STRIPE_WEBHOOK_SECRET`, đặt `COMMERCE_STRIPE_CALLBACK_ENABLED=true` rồi chạy lại lệnh deploy cùng SHA. Stripe CLI cấp secret riêng cho listener local. Giữ nút callback tắt nếu chưa có signing secret của endpoint này. Kiểm tra giao dịch thử bằng thẻ test Stripe và kiểm tra sự kiện gửi thành công trên Dashboard. [Stripe webhook signatures](https://docs.stripe.com/webhooks/signature) · [Stripe testing](https://docs.stripe.com/testing)
 
 ```bash
 sudo python3 FinResolve/infra/uoi01/collect_host.py \
@@ -85,10 +93,10 @@ Chạy khối cài đặt với `set -e`. Nếu để Nginx cấu hình/Certbot 
 | --- | --- | --- |
 | `finresolve.online` | Redirect 308 sang `https://shop.finresolve.online/` | Redirect tại Nginx |
 | `admin.finresolve.online` | `/experience`, `/demo`, `/policies` và `/platform` trên 3000 | `/api/v1` tại 8000, khóa route nội bộ. Platform dùng xác thực riêng |
-| `shop.finresolve.online` | Storefront tại 3100 | `/api/v1/store/` và route IPN VNPAY tại 8100, provider tắt theo mặc định |
+| `shop.finresolve.online` | Storefront tại 3100 | `/api/v1/store/` và `POST /api/v1/payments/stripe/webhook` tại 8100 |
 | `merchant.finresolve.online` | `/merchant` tại 3100 với Merchant Operations | Allowlist Merchant và `GET /api/v1/store/live` trên 8100. Cookie `__Host-finshop_merchant` |
 
-Nginx đến Docker qua loopback với 3000, 3100, 8000 và 8100. Bridge gateway được Uvicorn tin phải đúng với danh sách IPAM trong Compose. Nếu đổi port hoặc CIDR để tránh xung đột host, cập nhật phần tương ứng và kiểm tra lại proxy. PostgreSQL, Supervisor, monitor và Commerce worker chạy nội bộ. Giữ 22 giới hạn IP quản trị. Kiểm tra từ ngoài host chỉ 80/443 truy cập công khai. Hồ sơ mặc định tắt các provider thanh toán bên ngoài. Nginx trả 404 cho webhook Stripe và callback ZaloPay trên Shop. Hai callback này dùng gateway cô lập của UOI pilot khi có phê duyệt và thông tin Sandbox đúng. [Cấu hình callback UOI](FinResolve/infra/TEAM_SETUP.md#uoi--ba-giao-diện-https)
+Nginx đến Docker qua loopback với 3000, 3100, 8000 và 8100. Bridge gateway được Uvicorn tin phải đúng với danh sách IPAM trong Compose. Nếu đổi port hoặc CIDR để tránh xung đột host, cập nhật phần tương ứng và kiểm tra lại proxy. PostgreSQL, Supervisor, monitor và Commerce worker chạy nội bộ. Giữ 22 giới hạn IP quản trị. Kiểm tra từ ngoài host chỉ 80/443 truy cập công khai. Đường webhook Stripe chỉ nhận POST và ứng dụng trả 404 khi callback tắt. Cloudflare cần chuyển nguyên body cùng header `Stripe-Signature` đến Nginx. Nginx trả 404 cho các callback và đường return cũ của VNPAY và ZaloPay.
 
 ## 4. Deploy và smoke
 
@@ -102,13 +110,22 @@ Lấy SHA 40 ký tự từ lần phát hành đã đưa đủ bốn image lên G
   git fetch origin main
   git merge-base --is-ancestor "$release" FETCH_HEAD
   git switch --detach "$release"
-  sudo bash FinResolve/infra/production/check-environment.sh "$release"
   sudo bash FinResolve/infra/production/deploy.sh "$release"
-  sudo bash FinResolve/infra/production/smoke.sh "$release"
 )
 ```
 
-Lệnh deploy lấy image trước khi dừng ứng dụng. Với một release đã ghi trạng thái, script tạm dừng các tiến trình ứng dụng, sao lưu hai DB và biên lai, khởi động image mới và kiểm tra 10 container cùng các route qua Nginx. Dự kiến có gián đoạn trong thời gian backup, migrate và startup. Smoke dùng SNI trên loopback. Từ ngoài EC2, kiểm tra ba portal và redirect domain gốc qua Cloudflare. Xác nhận video LIVE, đăng nhập Merchant, đọc kết nối workspace, Platform Admin và luồng Demo trong FinResolve. Checkout thanh toán cần provider Sandbox đã được duyệt.
+Lệnh deploy kiểm tra cấu hình và lấy image trước khi dừng ứng dụng. Với một release đã ghi trạng thái, script tạm dừng các tiến trình ứng dụng, sao lưu hai DB và biên lai, khởi động image mới, chạy migration rồi kiểm tra 10 container và các route Nginx. Dự kiến có gián đoạn trong thời gian backup, migrate và startup. Smoke dùng SNI trên loopback. Từ ngoài EC2, kiểm tra ba portal, redirect domain gốc, LIVE, workspace Merchant và Stripe Sandbox Checkout qua Cloudflare.
+
+Chạy lại healthcheck bằng `sudo bash FinResolve/infra/production/smoke.sh "$release"`. Đọc revision sau migration bằng các lệnh sau.
+
+```bash
+sudo bash -c '
+  source FinResolve/infra/production/common.sh
+  set_release "$(cat "$state_dir/current")"
+  compose exec -T api alembic current
+  compose exec -T commerce-api alembic current
+'
+```
 
 ### Cấp workspace Merchant
 

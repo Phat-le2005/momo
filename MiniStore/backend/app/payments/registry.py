@@ -66,7 +66,8 @@ def payment_context() -> dict[str, str | bool]:
 def _checkout_disabled(provider: str) -> bool:
     settings = get_settings()
     return (
-        (settings.vnpay_only_checkout and provider != PaymentProvider.VNPAY_SANDBOX.value)
+        (settings.production_stripe_only and provider != STRIPE)
+        or (settings.vnpay_only_checkout and provider != PaymentProvider.VNPAY_SANDBOX.value)
         or (settings.zalopay_shared_demo_enabled and provider != ZALOPAY)
         or (settings.product_payment_profile and provider not in HOSTED_SANDBOX_PROVIDERS)
         or (
@@ -120,6 +121,8 @@ def list_payment_methods(merchant_id: str | None = None) -> list[dict[str, Any]]
     settings = get_settings()
     methods: list[dict[str, Any]] = []
     for provider, (label, kind) in _METHOD_LABELS.items():
+        if settings.production_stripe_only and provider != STRIPE:
+            continue
         if settings.vnpay_only_checkout and provider in HOSTED_SANDBOX_PROVIDERS:
             continue
         available, scope = _checkout_availability(provider, merchant_id)
