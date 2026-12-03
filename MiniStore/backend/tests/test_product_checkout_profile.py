@@ -70,10 +70,21 @@ def test_product_profile_has_no_local_test_mutations_or_fallback(client, monkeyp
     _product(monkeypatch)
 
     assert _methods(client) == set()
+    assert (
+        client.post(
+            "/api/v1/store/cart/items",
+            headers=headers,
+            json={"variant_id": "VAR-FASH-01-M", "quantity": 1},
+        ).status_code
+        == 200
+    )
+    cart = client.get("/api/v1/store/cart", headers=headers).json()
+    assert cart["items"]
     before = _counts()
     for method, status in [(None, 403), ("LOCAL_MOCK", 403), (STRIPE, 503), (ZALOPAY, 503)]:
         response = _post(client, headers, "unavailable-product-profile", method)
         assert response.status_code == status, response.json()
+    assert client.get("/api/v1/store/cart", headers=headers).json() == cart
     assert _counts() == before
     replay = _post(client, headers, "legacy-product-profile", "LOCAL_MOCK")
     assert replay.status_code == 200

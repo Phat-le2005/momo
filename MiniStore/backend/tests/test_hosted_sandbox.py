@@ -629,10 +629,21 @@ def test_gateway_exact_signed_callback_routes(monkeypatch: pytest.MonkeyPatch) -
         path = "/api/v1/payments/stripe/webhook"
         assert gateway.post(path, content=b"{}").status_code == 403
         monkeypatch.setenv("COMMERCE_HOSTED_CALLBACK_GATEWAY_ENABLED", "true")
+        monkeypatch.setenv("COMMERCE_STRIPE_CALLBACK_ENABLED", "false")
+        get_settings.cache_clear()
+        assert gateway.post(path, headers={"Stripe-Signature": "fixture"}).status_code == 403
+        monkeypatch.setenv("COMMERCE_STRIPE_CALLBACK_ENABLED", "true")
+        monkeypatch.setenv("COMMERCE_STRIPE_CALLBACK_TRANSPORT", "SANDBOX_HTTPS")
         get_settings.cache_clear()
         assert gateway.get(path).status_code == 403
         assert gateway.post(path.replace("webhook", "%77ebhook")).status_code == 403
         assert gateway.post(path + "?fake=1").status_code == 400
+        assert gateway.post(path, content=b"{}").status_code == 400
+        monkeypatch.setenv("COMMERCE_STRIPE_CALLBACK_TRANSPORT", "CLI_FORWARDED")
+        get_settings.cache_clear()
+        assert gateway.post(path, headers={"Stripe-Signature": "fixture"}).status_code == 403
+        monkeypatch.setenv("COMMERCE_STRIPE_CALLBACK_TRANSPORT", "SANDBOX_HTTPS")
+        get_settings.cache_clear()
         assert gateway.post(path, headers={"Host": "evil.example.test"}).status_code == 403
         assert gateway.get("/api/v1/store/bootstrap").status_code == 403
         assert gateway.get("/api/v1/service/payments").status_code == 403
@@ -659,6 +670,53 @@ def test_gateway_exact_signed_callback_routes(monkeypatch: pytest.MonkeyPatch) -
             "cookie",
             "x-forwarded-for",
         }
+
+
+def test_gateway_allows_hosted_customer_routes_without_public_callbacks(monkeypatch):
+    for key, value in {
+        "PUBLIC_GATEWAY_ENABLED": "true",
+        "PUBLIC_BASE_URL": "https://shop.example.test",
+        "HOSTED_CALLBACK_GATEWAY_HOST": "callback.example.test",
+        "HOSTED_CALLBACK_GATEWAY_ENABLED": "false",
+        "STRIPE_CHECKOUT_ENABLED": "true",
+        "STRIPE_QUERY_ENABLED": "true",
+        "ZALOPAY_CHECKOUT_ENABLED": "false",
+        "ZALOPAY_QUERY_ENABLED": "false",
+    }.items():
+        monkeypatch.setenv("COMMERCE_" + key, value)
+    get_settings.cache_clear()
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        return httpx.Response(204)
+
+    transport = httpx.MockTransport(handler)
+    read = "/api/v1/store/orders/ORD-1/hosted-payment"
+    with TestClient(
+        create_gateway_app(api_transport=transport, web_transport=transport),
+        base_url="https://shop.example.test",
+    ) as gateway:
+        assert gateway.get("/payment/stripe/return?order_id=ORD-1").status_code == 204
+        assert gateway.get("/payment/zalopay/return").status_code == 403
+        assert gateway.get(read).status_code == 204
+        assert gateway.post(read + "/resume").status_code == 204
+        assert gateway.get(read + "/resume").status_code == 403
+        assert gateway.get(read, headers={"Host": "callback.example.test"}).status_code == 403
+        assert gateway.get(read, headers={"Host": "other.example.test"}).status_code == 403
+        assert (
+            gateway.post(
+                "/api/v1/payments/stripe/webhook",
+                headers={"Host": "callback.example.test", "Stripe-Signature": "fixture"},
+            ).status_code
+            == 403
+        )
+        monkeypatch.setenv("COMMERCE_STRIPE_CHECKOUT_ENABLED", "false")
+        monkeypatch.setenv("COMMERCE_STRIPE_QUERY_ENABLED", "false")
+        get_settings.cache_clear()
+        assert gateway.get(read).status_code == 403
+    assert calls == ["/payment/stripe/return", read, read + "/resume"]
+    get_settings.cache_clear()
 
 
 def test_late_lease_and_bounded_worker_query(

@@ -27,7 +27,8 @@ Independent live-commerce system (`Next.js + TypeScript + Tailwind CSS` frontend
 ## Environment Variables (Local Test Defaults)
 
 - `COMMERCE_DATABASE_URL`: PostgreSQL connection string (`finshop_commerce`).
-- `COMMERCE_SOURCE_MODE`: `MOCK` (only `LOCAL_MOCK` payment is supported in Prompt 10.1; VNPAY Sandbox is deferred to Prompt 11).
+- `COMMERCE_SOURCE_MODE`: Profile L dùng `MOCK` và LOCAL_MOCK. Profile P/UOI dùng `SANDBOX`, hỗ trợ Stripe Sandbox và ZaloPay Owned Sandbox khi cấu hình đúng quyền. VNPAY Limited và ZaloPay Shared dùng overlay cô lập riêng.
+- Khi chạy cả FinResolve và FinShop qua Docker, dùng [template và hướng dẫn dùng chung](../FinResolve/infra/TEAM_SETUP.md). File `backend/.env.example` dành cho chạy API trực tiếp.
 - `COMMERCE_TEST_MERCHANT_USERNAME`: default `merchant_owner`.
 - `COMMERCE_TEST_MERCHANT_PASSWORD`: local default `FinShopLocal!2026` (must be overridden in non-local envs).
 - `COMMERCE_MOCK_PROVIDER_SECRET`: server-side secret for `/api/v1/test-payments/mock/notify`.
