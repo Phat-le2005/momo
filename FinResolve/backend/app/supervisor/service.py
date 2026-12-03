@@ -1240,6 +1240,10 @@ def _build_execution_context(
             sess = gdb.get(DemoSession, session_id)
             if sess is None or not sess.is_active:
                 raise JobSupersededError("DemoSession expired or revoked during job execution")
+            if sess.managed_workspace and not get_settings().merchant_operations_read_only:
+                raise JobSupersededError(
+                    "Managed workspace execution requires the read-only profile"
+                )
             if state is None or state.world_epoch != world_epoch:
                 raise JobSupersededError("Session MOCK world was reset during job execution")
             if job is None or job.claim_token != claim_token:
@@ -1948,6 +1952,8 @@ def process_next_supervisor_job(
             )
             .order_by(SupervisorJob.priority.asc(), SupervisorJob.created_at.asc())
         )
+        if not get_settings().merchant_operations_read_only:
+            stmt = stmt.where(DemoSession.managed_workspace.is_(False))
         if session_id is not None:
             stmt = stmt.where(SupervisorJob.session_id == session_id)
 

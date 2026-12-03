@@ -336,6 +336,10 @@ class Settings(BaseSettings):
     sandbox_dedicated_mode: bool = False
     enable_independent_agent_runtime: bool = False
     autonomous_recovery_enabled: bool = True
+    merchant_operations_enabled: bool = False
+    merchant_delegation_secret: SecretStr = SecretStr("")
+    platform_admin_password: SecretStr = SecretStr("")
+    platform_metrics_path: str = ""
     commerce_write_key: SecretStr = SecretStr("")
     command_auth_signing_secret: SecretStr = SecretStr("")
     command_auth_key_id: str = "finresolve-policy-hmac-v1"
@@ -539,6 +543,14 @@ class Settings(BaseSettings):
                 "WORKER_HEARTBEAT_TTL_SECONDS"
             )
         return self
+
+    @property
+    def merchant_operations_read_only(self) -> bool:
+        return (
+            self.merchant_operations_enabled
+            and not self.autonomous_recovery_enabled
+            and not self.commerce_write_key.get_secret_value()
+        )
 
     @property
     def cors_origins(self) -> list[str]:

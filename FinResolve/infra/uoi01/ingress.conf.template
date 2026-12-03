@@ -1,0 +1,100 @@
+# HTTPS ends at the authorized edge. This listener binds to loopback in Compose.
+map $request_uri $unsafe_path {
+    default 1;
+    "~^[^?]*(//|/\\.\\.?(/|[?]|$))" 1;
+    "~^/[A-Za-z0-9_./~-]*(?:[?]|$)" 0;
+}
+map "$request_method:$uri" $merchant_api {
+    default 0;
+    "~^POST:/api/v1/merchant/auth/(login|logout)$" 1;
+    "~^GET:/api/v1/merchant/(auth/me|overview|products|orders|payments|refunds|vouchers|complaints|events)$" 1;
+    "~^GET:/api/v1/store/live$" 1;
+    "~^GET:/api/v1/merchant/operations/(summary|connection|work|incident(/[A-Za-z0-9_-]+)?)$" 1;
+    "~^GET:/api/v1/merchant/orders/[A-Za-z0-9_-]+/(operations|reconciliation/history)$" 1;
+    "~^GET:/api/v1/merchant/payments/[A-Za-z0-9_-]+/query-history$" 1;
+    "~^POST:/api/v1/merchant/(products(/[A-Za-z0-9_-]+/variants)?|vouchers|payments/[A-Za-z0-9_-]+/observe|operations/work/[a-f0-9]+/acknowledge)$" 1;
+    "~^PATCH:/api/v1/merchant/(products/[A-Za-z0-9_-]+|inventory/[A-Za-z0-9_-]+|orders/[A-Za-z0-9_-]+/status|complaints/[A-Za-z0-9_-]+|live/[A-Za-z0-9_-]+/products/[A-Za-z0-9_-]+)$" 1;
+}
+limit_req_zone $binary_remote_addr zone=portal_login:1m rate=12r/m;
+limit_req_zone $binary_remote_addr zone=platform_reads:1m rate=30r/m;
+server { listen 8080 default_server; server_name _; return 404; }
+
+server {
+    listen 8080;
+    server_name ${UOI_SHOP_HOST};
+    include /etc/nginx/uoi-proxy-headers.conf;
+    location = /edge-healthz { return 204; }
+    location ~ ^/merchant(?:/|$) { return 404; }
+    location / {
+        set $upstream http://uoi-gateway:8200;
+        proxy_pass $upstream;
+    }
+}
+server {
+    listen 8080;
+    server_name ${UOI_MERCHANT_HOST};
+    include /etc/nginx/uoi-proxy-headers.conf;
+    if ($unsafe_path) { return 404; }
+    set $commerce http://commerce-api:8100;
+    set $portal http://commerce-web:3100;
+    location = / { return 302 https://$host/merchant; }
+    location = /merchant {
+        if ($request_method !~ "^(GET|HEAD)$") { return 405; }
+        proxy_pass $portal;
+    }
+    location ^~ /_next/static/ {
+        if ($request_method !~ "^(GET|HEAD)$") { return 405; }
+        proxy_pass $portal;
+    }
+    location = /api/v1/merchant/auth/login {
+        if ($merchant_api = 0) { return 405; }
+        limit_req zone=portal_login burst=8 nodelay;
+        proxy_pass $commerce;
+    }
+    location /api/v1/ {
+        if ($merchant_api = 0) { return 404; }
+        proxy_pass $commerce;
+    }
+    location / { return 404; }
+}
+server {
+    listen 8080;
+    server_name ${UOI_ADMIN_HOST};
+    include /etc/nginx/uoi-proxy-headers.conf;
+    if ($unsafe_path) { return 404; }
+    set $control http://api:8000;
+    set $platform http://web:3000;
+    location = / { return 302 https://$host/platform; }
+    location = /_platform_access {
+        internal;
+        proxy_pass_request_body off;
+        proxy_pass $control/api/v1/platform/access;
+    }
+    location = /platform {
+        if ($request_method !~ "^(GET|HEAD)$") { return 405; }
+        auth_request /_platform_access;
+        proxy_pass $platform;
+    }
+    location ^~ /_next/static/ {
+        if ($request_method !~ "^(GET|HEAD)$") { return 405; }
+        proxy_pass $platform;
+    }
+    location = /api/v1/platform/status {
+        if ($request_method != GET) { return 405; }
+        limit_req zone=platform_reads burst=10 nodelay;
+        proxy_pass $control;
+    }
+    location / { return 404; }
+}
+server {
+    listen 8080;
+    server_name ${UOI_CALLBACK_HOST};
+    include /etc/nginx/uoi-proxy-headers.conf;
+    if ($unsafe_path) { return 404; }
+    location ~ ^/api/v1/payments/(stripe/webhook|zalopay/callback)$ {
+        if ($request_method != POST) { return 405; }
+        set $callback http://uoi-gateway:8200;
+        proxy_pass $callback;
+    }
+    location / { return 404; }
+}

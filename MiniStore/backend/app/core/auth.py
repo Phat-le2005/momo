@@ -168,6 +168,8 @@ def _extract_customer_token(request: Request) -> str:
 
 
 def _extract_merchant_token(request: Request) -> str:
+    if get_settings().merchant_portal_origin:
+        return request.cookies.get("__Host-finshop_merchant", "").strip()
     hdr = request.headers.get(MERCHANT_TOKEN_HEADER, "").strip()
     if hdr:
         return hdr
@@ -299,7 +301,7 @@ def get_current_merchant(
         merchant_id=merchant.id,
         commerce_session_id=csess.id,
         world_epoch=csess.world_epoch,
-        role=ms.role,
+        role=account.role if get_settings().merchant_portal_origin else ms.role,
         operator_id=ms.operator_id,
     )
 

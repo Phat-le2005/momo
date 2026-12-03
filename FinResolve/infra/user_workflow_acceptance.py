@@ -124,6 +124,8 @@ if __name__ == "__main__":
         "finresolve-riec01-adaptive-workflow",
         "finresolve-prpe01-legacy",
         "finresolve-prpe01-adaptive-workflow",
+        "finresolve-uoi01-legacy",
+        "finresolve-uoi01-adaptive-workflow",
     }:
         raise SystemExit("Requires the dedicated UW01 Compose project")
     observations = {

@@ -1,0 +1,98 @@
+{
+  "baseline_sha": "35ef11fe45b1af932d2849143eeb957c3bcf296b",
+  "baseline_tree": "6f145186827c0fc7b7d5cc99bb1ac0ecc6e9288f",
+  "implementation_sha": "ed824520c359308a5a803f5aa826296bb84693f4",
+  "implementation_tree": "42ce0dd4e47d9674f8d479f709c2f386c548c1f4",
+  "protected_path_differences": [],
+  "protected_scopes_checked": [
+    "Phuc",
+    "FinResolve/backend/app/ai_core",
+    "FinResolve/backend/app/policy",
+    "MiniStore/backend/app/payments",
+    "MiniStore/backend/alembic"
+  ],
+  "changed_paths": [
+    "FinResolve/backend/alembic/versions/20261203_0029_product_workspace.py",
+    "FinResolve/backend/app/api/v1/experience.py",
+    "FinResolve/backend/app/api/v1/router.py",
+    "FinResolve/backend/app/core/config.py",
+    "FinResolve/backend/app/core/session.py",
+    "FinResolve/backend/app/models/__init__.py",
+    "FinResolve/backend/app/models/session.py",
+    "FinResolve/backend/app/monitoring/service.py",
+    "FinResolve/backend/app/monitoring/worker.py",
+    "FinResolve/backend/app/product_operations/__init__.py",
+    "FinResolve/backend/app/product_operations/admin.py",
+    "FinResolve/backend/app/product_operations/api.py",
+    "FinResolve/backend/app/product_operations/cli.py",
+    "FinResolve/backend/app/product_operations/models.py",
+    "FinResolve/backend/app/product_operations/wire.py",
+    "FinResolve/backend/app/product_operations/workspace.py",
+    "FinResolve/backend/app/supervisor/service.py",
+    "FinResolve/backend/tests/test_uoi01_workspace.py",
+    "FinResolve/frontend/src/app/platform/page.tsx",
+    "FinResolve/frontend/src/components/AppShell.tsx",
+    "FinResolve/infra/caro_acceptance.py",
+    "FinResolve/infra/caro_batch_acceptance.py",
+    "FinResolve/infra/caro_recovery_acceptance.py",
+    "FinResolve/infra/uoi01/collect_host.py",
+    "FinResolve/infra/uoi01/docker-compose.yml",
+    "FinResolve/infra/uoi01/ingress.conf.template",
+    "FinResolve/infra/uoi01/proxy-headers.conf",
+    "FinResolve/infra/user_workflow_acceptance.py",
+    "FinResolve/infra/user_workflow_browser.cjs",
+    "FinResolve/infra/ux01_navigation.cjs",
+    "MiniStore/backend/app/api/merchant.py",
+    "MiniStore/backend/app/core/auth.py",
+    "MiniStore/backend/app/core/config.py",
+    "MiniStore/backend/app/main.py",
+    "MiniStore/backend/app/merchant_operations/__init__.py",
+    "MiniStore/backend/app/merchant_operations/api.py",
+    "MiniStore/backend/app/merchant_operations/wire.py",
+    "MiniStore/backend/app/schemas/commerce.py",
+    "MiniStore/frontend/Dockerfile",
+    "MiniStore/frontend/src/app/merchant/page.tsx",
+    "MiniStore/frontend/src/components/merchant-operations/MerchantOperations.tsx",
+    "MiniStore/frontend/src/lib/commerce-api.ts"
+  ],
+  "p0": {
+    "merged_main": "35ef11fe45b1af932d2849143eeb957c3bcf296b",
+    "prpe_head": "b6c52bc43627c521880953512fbecb8eb64170cc",
+    "verified_ci_checkout": "68b0a8b9909278f8787f1e7e02e48e2c88c1b673",
+    "merged_tree": "6f145186827c0fc7b7d5cc99bb1ac0ecc6e9288f",
+    "ci_runs": {
+      "FinResolve CI": [
+        47066163774,
+        2
+      ],
+      "Runtime Acceptance": [
+        47066164725,
+        1
+      ],
+      "Benchmark CI": [
+        47066163771,
+        1
+      ]
+    },
+    "ci_jobs_pass": 8,
+    "initial_vara_failure": "2 != 3 read counts",
+    "vara_focused_pass": 8,
+    "uoi_checkpoint": "69ad8d9da3b0363447a6f4db41840e8af2663602",
+    "uoi_sync_sha": "61293fbba642210f2d77ea9f0bd95ec25a0a433f",
+    "uoi_sync_tree": "14de6187cd3b72e395bbb6f6b85b73f3480d58f9",
+    "uoi_protected_paths": 33,
+    "baseline_paths_adopted": [
+      "FinResolve/backend/app/agent_console.py",
+      "FinResolve/backend/app/api/v1/case_workflow.py",
+      "FinResolve/backend/app/observability/explanation_benchmark.py",
+      "FinResolve/backend/tests/test_explainability_and_trace.py",
+      "FinResolve/frontend/src/components/AdaptiveReceipt.tsx",
+      "FinResolve/frontend/src/components/experience/CaseWorkflowPanel.tsx",
+      "FinResolve/frontend/src/lib/adaptive-receipt.test.mts",
+      "FinResolve/frontend/src/lib/adaptive-receipt.ts",
+      "FinResolve/frontend/src/lib/case-workflow-api.ts"
+    ]
+  },
+  "shared_backend_stage_no_live_calls": true,
+  "narrow_supervisor_lifecycle_hook": "Claim and cooperative guard reject managed jobs outside the read-only UOI profile; existing legacy claim, recovery and execution algorithms remain the same."
+}

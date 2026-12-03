@@ -48,6 +48,8 @@ class CommerceSettings(BaseSettings):
     )
     enable_mock_payment_test_api: bool = True
     product_payment_profile: bool = False
+    merchant_portal_origin: str = ""
+    merchant_delegation_secret: SecretStr = SecretStr("")
 
     # Configurable initial test merchant account (hashed with scrypt in DB)
     test_merchant_username: str = "merchant_owner"
@@ -227,6 +229,29 @@ class CommerceSettings(BaseSettings):
                 raise ValueError(
                     "COMMERCE_TEST_MERCHANT_PASSWORD must be overridden with a strong "
                     ">= 12-char password in deployed environments"
+                )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_merchant_portal(self) -> CommerceSettings:
+        if self.merchant_portal_origin:
+            origin = urlparse(self.merchant_portal_origin)
+            if (
+                origin.scheme != "https"
+                or not origin.hostname
+                or origin.username is not None
+                or origin.password is not None
+                or origin.path
+                or origin.query
+                or origin.fragment
+                or origin.netloc != origin.netloc.lower()
+                or len(self.merchant_delegation_secret.get_secret_value()) < 32
+                or self.recovery_write_enabled
+                or self.chaos_enabled
+                or self.enable_mock_payment_test_api
+            ):
+                raise ValueError(
+                    "Merchant portal requires HTTPS, isolated delegation and no test writes"
                 )
         return self
 

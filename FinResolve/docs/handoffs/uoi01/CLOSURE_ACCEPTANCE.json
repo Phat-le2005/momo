@@ -1,0 +1,158 @@
+{
+  "scope": "UOI-01 FOCUSED CLOSURE",
+  "parent": "0d9f8c7410c70a8e1ea6dbe684dbee3a34e1f598",
+  "main_at_test": "35ef11fe45b1af932d2849143eeb957c3bcf296b",
+  "pr": "https://github.com/Phat-le2005/momo/pull/15",
+  "target": {
+    "vcpu": 4,
+    "ram_gib": 8,
+    "ssd_gib": 80,
+    "websites": 3,
+    "frontend_apps": 2,
+    "backend_apis": 2,
+    "databases": 2
+  },
+  "gates": {
+    "BENCHMARK_SCHEMA": {
+      "status": "PASS",
+      "mode": "PostgreSQL, HTTP mock",
+      "failed_cases_now_passed": 4,
+      "related_guards_passed": 2,
+      "expected_alembic_head": "0029_product_workspace"
+    },
+    "WORKSPACE_LIFECYCLE": {
+      "status": "PASS",
+      "mode": "PostgreSQL",
+      "tests_passed": 10,
+      "coverage": [
+        "quota",
+        "renewal",
+        "expiry",
+        "epoch",
+        "revocation",
+        "profile safety",
+        "scoped dossier"
+      ]
+    },
+    "TWO_STOREFRONTS": {
+      "status": "PASS",
+      "mode": "HTTPS, Chromium, PostgreSQL",
+      "evidence": {
+        "shops": {
+          "a": {
+            "orders": 3,
+            "events": 9
+          },
+          "b": {
+            "orders": 1,
+            "events": 1
+          }
+        },
+        "kpi_scope": true,
+        "private_payload_excluded": true,
+        "current_epoch_only": true,
+        "callback_contract": true,
+        "admin_separated": true
+      }
+    },
+    "MERCHANT_INVESTIGATION": {
+      "status": "PASS",
+      "mode": "Supervisor, Commerce HTTP, PostgreSQL, Chromium, LOCAL_MOCK fixture",
+      "evidence": {
+        "case_state": "NEW",
+        "job_status": "COMPLETED",
+        "offers": 2,
+        "linked_cases": 1,
+        "source": "COMMERCE_HTTP",
+        "evidence": 2,
+        "policy_denied_commands": 1,
+        "provider_dispatches": 0,
+        "model_calls": 0,
+        "steps": [
+          "ADAPTIVE_TOOL_RESULT",
+          "ADAPTIVE_TOOL_RESULT",
+          "ADAPTIVE_TOOL_RESULT",
+          "ADAPTIVE_INVESTIGATION_FINISHED",
+          "AUTONOMOUS_RECOVERY_PLANNED",
+          "COMMERCE_RECOVERY_POLICY_DENIED"
+        ],
+        "verification": "STILL_INCONSISTENT",
+        "commerce_read_back": {
+          "orders": 2,
+          "order_state": "PENDING_PAYMENT",
+          "payments": 2,
+          "payment_state": "SUCCEEDED",
+          "synced_to_order": 0,
+          "refunded_vnd": 0
+        }
+      }
+    },
+    "COMMERCE_INTERRUPTION": {
+      "status": "PASS",
+      "mode": "Scoped read connector paused, storefront and Merchant remain available",
+      "evidence": {
+        "source": "UNAVAILABLE",
+        "verification": null,
+        "last_observed_verdict": "STILL_INCONSISTENT",
+        "history_visible": true,
+        "no_executions": true
+      }
+    },
+    "INGRESS_AND_ADMIN": {
+      "status": "PASS",
+      "mode": "Private TLS test ingress, Nginx and Admin API",
+      "evidence": {
+        "unsigned_stripe": 400,
+        "unsigned_zalopay_business_code": 2,
+        "wrong_callback_method": 405,
+        "wrong_hosts": [
+          403,
+          404
+        ],
+        "encoded_and_duplicate_slash": 404,
+        "unauthenticated_admin": 401,
+        "metrics": [
+          {
+            "scenario": "CURRENT",
+            "host": "CURRENT",
+            "commerce": "READY",
+            "api_status": 200
+          },
+          {
+            "scenario": "STALE",
+            "host": "STALE",
+            "commerce": "READY",
+            "api_status": 200
+          },
+          {
+            "scenario": "UNAVAILABLE",
+            "host": "UNAVAILABLE",
+            "commerce": "READY",
+            "api_status": 200
+          }
+        ]
+      }
+    },
+    "TARGETED_BUILD": {
+      "status": "PASS",
+      "evidence": "Ruff and mypy on backend changes. ESLint, TypeScript and both Next.js builds. Chromium screenshots of dossier, read-only journal and Platform Admin."
+    },
+    "FINAL_PR_CI": {
+      "status": "PARTIAL",
+      "evidence": "Local candidate tests completed before the single closure push. Exact checkout and outcomes recorded on PR checks after push.",
+      "url": "https://github.com/Phat-le2005/momo/pull/15/checks"
+    },
+    "PRIOR_UW01_UX01_CARO": {
+      "status": "INHERITED",
+      "evidence": "Prior evidence in ACCEPTANCE.json and HANDOFF.md. No new claim for J01–J08, N1–N5 or the full CARO suite."
+    },
+    "TARGET_HOST_AND_PROVIDERS": {
+      "status": "DEFERRED",
+      "evidence": "Deployment stage owns EC2, backup/restore and live provider verification."
+    },
+    "LONG_LOAD_AND_FULL_VISUAL_MATRIX": {
+      "status": "DEFERRED",
+      "evidence": "Focused scope. No new long load campaign or full route screenshot matrix."
+    }
+  }
+}

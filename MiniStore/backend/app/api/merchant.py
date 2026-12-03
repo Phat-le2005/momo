@@ -85,6 +85,7 @@ router = APIRouter(prefix="/merchant", tags=["merchant"])
 @router.post(
     "/auth/login",
     response_model=MerchantLoginResponse,
+    response_model_exclude_none=True,
     summary="Authenticate merchant operator with username/password and issue revocable session",
 )
 def merchant_login(
@@ -93,6 +94,8 @@ def merchant_login(
     _rl: None = Depends(enforce_auth_rate_limit),
     db: Session = Depends(get_db),
 ) -> MerchantLoginResponse:
+    settings = get_settings()
+    product_portal = bool(settings.merchant_portal_origin)
     username = payload.username.strip()
     account = db.scalar(select(MerchantAccount).where(MerchantAccount.username == username))
     if (
@@ -122,13 +125,12 @@ def merchant_login(
     ms, raw_token = create_merchant_session(db, account=account, commerce_session=csess)
     db.commit()
 
-    settings = get_settings()
     response.set_cookie(
-        key=MERCHANT_COOKIE_NAME,
+        key="__Host-finshop_merchant" if product_portal else MERCHANT_COOKIE_NAME,
         value=raw_token,
         httponly=True,
-        samesite="lax",
-        secure=not settings.is_local_env,
+        samesite="strict" if product_portal else "lax",
+        secure=product_portal or not settings.is_local_env,
         max_age=settings.merchant_session_ttl_seconds,
     )
     return MerchantLoginResponse(
@@ -137,7 +139,9 @@ def merchant_login(
         commerce_session_id=ms.commerce_session_id,
         role=ms.role,
         operator_id=ms.operator_id,
-        merchant_token=ms.id if settings.browser_cookie_only else raw_token,
+        merchant_token=(
+            None if product_portal else (ms.id if settings.browser_cookie_only else raw_token)
+        ),
         expires_at=ms.expires_at,
         source_mode=settings.source_mode,
     )
@@ -150,14 +154,19 @@ def merchant_logout(
     principal: MerchantPrincipal = Depends(get_current_merchant),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    raw = (
-        request.headers.get(MERCHANT_TOKEN_HEADER, "").strip()
-        or request.cookies.get(MERCHANT_COOKIE_NAME, "").strip()
-    )
+    if get_settings().merchant_portal_origin:
+        key = "__Host-finshop_merchant"
+        raw = request.cookies.get(key, "")
+        response.delete_cookie(key, secure=True, httponly=True, samesite="strict")
+    else:
+        raw = (
+            request.headers.get(MERCHANT_TOKEN_HEADER, "").strip()
+            or request.cookies.get(MERCHANT_COOKIE_NAME, "").strip()
+        )
+        response.delete_cookie(
+            MERCHANT_COOKIE_NAME, secure=not get_settings().is_local_env, httponly=True
+        )
     revoked = revoke_merchant_session(db, raw_token=raw) if raw else False
-    response.delete_cookie(
-        MERCHANT_COOKIE_NAME, secure=not get_settings().is_local_env, httponly=True
-    )
     return {"revoked": revoked, "session_id": principal.session_id}
 
 
@@ -553,6 +562,7 @@ def merchant_list_orders(
         pattern = f"%{q.strip()}%"
         stmt = stmt.where(
             or_(
+                Order.id == q.strip(),
                 Order.order_code.ilike(pattern),
                 Order.recipient_name.ilike(pattern),
                 Order.recipient_phone.ilike(pattern),
@@ -1322,14 +1332,16 @@ def merchant_list_events(
     principal: MerchantPrincipal = Depends(get_current_merchant),
     db: Session = Depends(get_db),
 ) -> list[CommerceEventItemResponse]:
-    events = list(
-        db.scalars(
-            select(CommerceEvent)
-            .where(CommerceEvent.merchant_id == principal.merchant_id)
-            .order_by(CommerceEvent.occurred_at.desc())
-            .limit(limit)
-        ).all()
-    )
+    product = bool(get_settings().merchant_portal_origin)
+    event_query = select(CommerceEvent).where(CommerceEvent.merchant_id == principal.merchant_id)
+    if product:
+        event_query = event_query.where(
+            CommerceEvent.commerce_session_id == principal.commerce_session_id,
+            CommerceEvent.world_epoch == principal.world_epoch,
+        )
+    events = db.scalars(
+        event_query.order_by(CommerceEvent.occurred_at.desc(), CommerceEvent.id.desc()).limit(limit)
+    ).all()
     ev_ids = [e.id for e in events]
     outbox_map: dict[str, EventOutbox] = {}
     if ev_ids:
@@ -1348,9 +1360,9 @@ def merchant_list_events(
             world_epoch=e.world_epoch,
             order_id=e.order_id,
             payment_id=e.payment_id,
-            correlation_id=e.correlation_id,
+            correlation_id="" if product else e.correlation_id,
             occurred_at=e.occurred_at,
-            payload_json=dict(e.payload_json or {}),
+            payload_json={} if product else dict(e.payload_json or {}),
             outbox_status=outbox_map[e.id].status if e.id in outbox_map else None,
             failure_category=outbox_map[e.id].failure_category if e.id in outbox_map else None,
             finresolve_mapped_type=(

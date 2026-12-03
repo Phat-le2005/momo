@@ -269,7 +269,7 @@ def _resolve_existing_active_session(
     if not session_token or not session_token.strip():
         return None
     sess = db.scalar(select(DemoSession).where(DemoSession.token == session_token.strip()))
-    if not _is_session_active(sess):
+    if sess is None or sess.managed_workspace or not _is_session_active(sess):
         return None
     return sess
 

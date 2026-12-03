@@ -87,6 +87,7 @@ def run() -> dict:
         f"finresolve-caro-c03-{lane}-rerun",
         f"finresolve-riec01-caro-{lane}",
         f"finresolve-prpe01-caro-{lane}",
+        f"finresolve-uoi01-caro-{lane}",
     }:
         raise SystemExit("Requires dedicated C03 Compose project and fresh volumes")
     settings = get_settings()

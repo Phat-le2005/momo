@@ -436,7 +436,7 @@ def test_v3_7_4_main_sync_pricebook_and_native_evidence() -> None:
         "95c1b2d2ea6f0ecf013c38600367ddeaab94d623",
         "fad694a09cbd508ce146b61a4e3c0c579ea4f356",
     }
-    assert EXPECTED_ALEMBIC_HEAD in {"0026_gemini_manual_project", "0028_caro_gemini_merge"}
+    assert EXPECTED_ALEMBIC_HEAD == "0029_product_workspace"
 
     # Unified pricebook matches product app.ai_core.pricebook
     cost_31, note_31 = estimate_model_cost_usd(
