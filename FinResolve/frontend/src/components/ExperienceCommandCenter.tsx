@@ -221,7 +221,7 @@ export function ExperienceCommandCenter() {
   const visualState = visualSnapshot.guardianState;
   const modelMode = guardian?.model_mode ?? bootstrap?.guardian.model_mode ?? "DEMO_RULES";
   const modelName = guardian?.model_name ?? bootstrap?.guardian.model_name ?? "deterministic-demo";
-  const storefrontUrl = bootstrap?.sandbox.storefront_url ?? "http://localhost:3100";
+  const storefrontUrl = bootstrap?.sandbox.storefront_url ?? process.env.NEXT_PUBLIC_FINSHOP_URL ?? "http://localhost:3100";
   const envName = bootstrap?.sandbox.environment_name ?? "FinShop LIVE Sandbox";
   const workspaceRole =
     overview?.workspace_role ??

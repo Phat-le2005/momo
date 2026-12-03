@@ -77,10 +77,6 @@ from app.schemas.commerce import (
     VoucherResponse,
 )
 from app.services.events import record_commerce_event
-from app.services.seed import (
-    DEFAULT_SESSION_ID,
-    seed_commerce_data,
-)
 from app.services.sync import sync_confirmed_payments_to_orders
 
 router = APIRouter(prefix="/merchant", tags=["merchant"])
@@ -119,12 +115,11 @@ def merchant_login(
             CommerceSession.is_active.is_(True),
         )
     )
-    if csess is None and not product_portal:
-        seed_commerce_data(db)
-        csess = db.get(CommerceSession, DEFAULT_SESSION_ID)
-    if csess is None:
+    if csess is None or account.role != "MERCHANT_OWNER":
         raise CommerceError(
-            ErrorCode.FORBIDDEN, "No active commerce session for merchant", status_code=403
+            ErrorCode.FORBIDDEN,
+            "No active commerce session for this merchant owner",
+            status_code=403,
         )
 
     ms, raw_token = create_merchant_session(db, account=account, commerce_session=csess)
@@ -144,7 +139,9 @@ def merchant_login(
         commerce_session_id=ms.commerce_session_id,
         role=ms.role,
         operator_id=ms.operator_id,
-        merchant_token=None if product_portal else raw_token,
+        merchant_token=(
+            None if product_portal else (ms.id if settings.browser_cookie_only else raw_token)
+        ),
         expires_at=ms.expires_at,
         source_mode=settings.source_mode,
     )
@@ -166,7 +163,9 @@ def merchant_logout(
             request.headers.get(MERCHANT_TOKEN_HEADER, "").strip()
             or request.cookies.get(MERCHANT_COOKIE_NAME, "").strip()
         )
-        response.delete_cookie(MERCHANT_COOKIE_NAME)
+        response.delete_cookie(
+            MERCHANT_COOKIE_NAME, secure=not get_settings().is_local_env, httponly=True
+        )
     revoked = revoke_merchant_session(db, raw_token=raw) if raw else False
     return {"revoked": revoked, "session_id": principal.session_id}
 

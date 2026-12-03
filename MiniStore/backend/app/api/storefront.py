@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.auth import (
     CUSTOMER_COOKIE_NAME,
     CustomerPrincipal,
+    customer_token_for_storage,
     generate_customer_token,
     get_current_customer,
     require_payment_demo_access,
@@ -120,6 +121,8 @@ router = APIRouter(tags=["storefront"])
 def _to_payment_response(p: Payment, *, include_checkout_url: bool = False) -> PaymentResponse:
     hosted = p.provider in {STRIPE, ZALOPAY}
     redirect = p.redirect_url
+    if get_settings().production_stripe_only and p.provider != STRIPE:
+        redirect = None
     if hosted and (p.status != "PENDING" or p.reconciliation_required):
         redirect = None
     if p.credential_scope == SHARED_SCOPE and redirect:
@@ -396,7 +399,7 @@ def _issue_guest_customer(
         phone=payload.phone.strip(),
         email=f"{cid.lower()}@finshop.test",
         default_address=payload.default_address.strip(),
-        session_token=tok,
+        session_token=customer_token_for_storage(tok),
         is_test_identity=True,
         token_expires_at=now + timedelta(seconds=settings.customer_session_ttl_seconds),
         revoked_at=None,
@@ -420,13 +423,15 @@ def _issue_guest_customer(
         phone=cust.phone,
         email=cust.email,
         default_address=cust.default_address,
-        session_token=cust.session_token,
+        session_token=cust.id if settings.browser_cookie_only else cust.session_token,
         is_test_identity=cust.is_test_identity,
     )
 
 
 @router.get("/store/demo-access", status_code=204, include_in_schema=False)
-def payment_demo_access(request: Request) -> Response:
+def payment_demo_access(request: Request, require_demo: bool = False) -> Response:
+    if require_demo and not get_settings().payment_product_demo_enabled:
+        return Response(status_code=403)
     require_payment_demo_access(request)
     return Response(status_code=204)
 
@@ -480,7 +485,7 @@ def get_my_customer_profile(
         phone=c.phone,
         email=c.email,
         default_address=c.default_address,
-        session_token=c.session_token,
+        session_token=c.id if get_settings().browser_cookie_only else c.session_token,
         is_test_identity=c.is_test_identity,
     )
 
@@ -493,7 +498,9 @@ def logout_customer_session(
 ) -> dict[str, Any]:
     principal.customer.revoked_at = datetime.now(UTC)
     db.commit()
-    response.delete_cookie(CUSTOMER_COOKIE_NAME)
+    response.delete_cookie(
+        CUSTOMER_COOKIE_NAME, secure=not get_settings().is_local_env, httponly=True
+    )
     return {"revoked": True, "customer_id": principal.customer.id}
 
 
@@ -1054,8 +1061,7 @@ def checkout_order(
         if not eff_voucher:
             eff_voucher = cart.applied_voucher_code
 
-    forwarded_for = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-    client_ip = forwarded_for or (request.client.host if request.client else "127.0.0.1")
+    client_ip = request.client.host if request.client else "127.0.0.1"
 
     order, payment, replay = create_order_from_items(
         db,
@@ -1095,6 +1101,7 @@ def checkout_order(
 def _owned_hosted_payment(
     db: Session, order_id: str, principal: CustomerPrincipal
 ) -> tuple[Order, Payment]:
+    providers = (STRIPE,) if get_settings().production_stripe_only else (STRIPE, ZALOPAY)
     row = db.execute(
         select(Order, Payment)
         .join(Payment, Payment.order_id == Order.id)
@@ -1106,7 +1113,7 @@ def _owned_hosted_payment(
             Order.world_epoch == principal.session.world_epoch,
             Payment.merchant_id == Order.merchant_id,
             Payment.commerce_session_id == Order.commerce_session_id,
-            Payment.provider.in_((STRIPE, ZALOPAY)),
+            Payment.provider.in_(providers),
         )
     ).first()
     if row is None:
@@ -1173,6 +1180,9 @@ async def stripe_sandbox_webhook(
     _rl: None = Depends(enforce_hosted_callback_rate_limit),
     db: Session = Depends(get_db),
 ) -> Response:
+    settings = get_settings()
+    if settings.production_stripe_only and not settings.stripe_callback_enabled:
+        return Response(status_code=404)
     try:
         await _hosted_callback(STRIPE, request, db)
     except ProtocolError as exc:

@@ -1,6 +1,6 @@
 # PPF-01 — Bàn giao thanh toán demo
 
-**Ready cho review offline. Nghiệm thu live còn mở.** Candidate kế thừa ENV-HANDOFF-01 tại `efedb907`. Checkout sản phẩm dùng cùng registry, durable intent, adapter, ledger và Commerce Worker cho Stripe và ZaloPay. Giữ profile Stripe-only, provider-off, LOCAL_MOCK và ZaloPay Shared loopback. [Issue #18](https://github.com/Phat-le2005/momo/issues/18)
+**Ready cho review offline. Nghiệm thu live còn mở.** Candidate kế thừa ENV-HANDOFF-01 tại `efedb907` và đã ghép main `c8e3b8d` sau khi PR #19 merge. Checkout sản phẩm dùng cùng registry, durable intent, adapter, ledger và Commerce Worker cho Stripe và ZaloPay. Giữ profile Stripe-only, provider-off, LOCAL_MOCK và ZaloPay Shared loopback. [Issue #18](https://github.com/Phat-le2005/momo/issues/18)
 
 ## Điều kiện chạy demo hai provider
 
@@ -11,9 +11,9 @@
 
 ## Ghép EC2 qua PR #19
 
-PR #19 chuyển sang Nginx trên host. Đã kiểm tra candidate gốc `caaa9ffe` và phiên bản Stripe-only `6e3371ef`. Gói local có `EC2_PPF01_6e3371e.patch`, chứa toàn bộ delta cần áp dụng **trên SHA 6e3371ef**, gồm thay đổi đã ghép với code Stripe-only, template và Compose production, Nginx, preflight, smoke và edge probe. Áp dụng bản patch này một lần trên worktree sạch sau khi xác nhận SHA. Cấu hình Stripe-only tiếp tục dùng mặc định. Khi bật demo, runtime phát cả hai phương thức và build args loại bỏ cờ chỉ hiển thị Stripe. Không chép thủ công riêng một phần patch hoặc áp nó sau khi đã merge các commit PPF. [PR #19](https://github.com/Phat-le2005/momo/pull/19)
+PR #19 chuyển sang Nginx trên host. Main `c8e3b8d` có cùng Git tree với candidate Stripe-only `6e3371ef`. Nhánh PPF đã ghép delta đã kiểm thử cho Nginx, Compose production, template, preflight, smoke và edge probe. Cấu hình Stripe-only tiếp tục dùng mặc định. Khi bật demo, runtime phát cả hai phương thức và build args bỏ cờ chỉ hiển thị Stripe. Gói local giữ patch để đối chiếu độc lập với SHA `6e3371ef`. [PR #19](https://github.com/Phat-le2005/momo/pull/19)
 
-Trên bản thử offline, preflight và 11 kiểm tra Nginx qua TLS cục bộ đạt, gồm chỉ nhận POST đúng path, chặn host/path khác, giữ raw body và signature, và xác thực shop riêng. Đã chạy suite Commerce trên cây ghép. Smoke script đã kiểm cú pháp; chưa chạy smoke trên máy EC2 hay chứng minh chain public của payment host.
+Trên bản thử offline, preflight và 11 kiểm tra Nginx qua TLS cục bộ đạt, gồm chỉ nhận POST đúng path, chặn host/path khác, giữ raw body và signature, và xác thực shop riêng. Cây ghép đạt 46 test Commerce và FinShop lint/typecheck/build. Compose profile EC2 cục bộ có 10/10 container healthy. Smoke kiểm HTTP loopback của host còn mở vì mạng test được cô lập. Chưa chạy smoke trên máy EC2 hay chứng minh chain public của payment host.
 
 ## Điều kiện mở nghiệm thu live
 

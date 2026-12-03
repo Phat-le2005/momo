@@ -7,7 +7,9 @@ Primary execution mechanism (Prompt 09.1):
 from __future__ import annotations
 
 import logging
+import os
 import signal
+import socket
 import threading
 import uuid
 
@@ -85,7 +87,7 @@ def stop_embedded_supervisor_worker() -> None:
 def run_standalone_worker(poll_interval_seconds: float = 1.0) -> None:
     """Primary standalone Autonomous Supervisor worker (`python -m app.supervisor.worker`)."""
     logging.basicConfig(level=logging.INFO)
-    worker_id = f"sup-wrk-{uuid.uuid4().hex[:8]}"
+    worker_id = f"sup-wrk-{socket.gethostname()}-{os.getpid()}"
     stop_flag = threading.Event()
 
     def _handle_signal(_signum: int, _frame: object) -> None:

@@ -2,4 +2,7 @@ node_modules
 .next
 .env
 .env.local
+.env.*
+**/*.pem
+**/*.key
 npm-debug.log*

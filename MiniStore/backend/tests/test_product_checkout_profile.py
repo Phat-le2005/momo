@@ -116,6 +116,47 @@ def test_product_capability_requires_owned_checkout_and_query(client, monkeypatc
     assert _counts() == before
 
 
+def test_production_product_profile_requires_stripe_test_credentials_and_https_signing(monkeypatch):
+    config = {
+        "app_env": "production",
+        "product_payment_profile": True,
+        "source_mode": "SANDBOX",
+        "enable_mock_payment_test_api": False,
+        "recovery_write_enabled": False,
+        "vnpay_querydr_enabled": False,
+        "auth_secret": "a" * 32,
+        "service_api_key": "b" * 32,
+        "mock_provider_secret": "c" * 32,
+        "test_merchant_password": "d" * 32,
+        "stripe_checkout_enabled": True,
+        "stripe_query_enabled": True,
+        "stripe_account_id": ACCOUNT,
+        "stripe_secret_key": "sk_test_" + "e" * 32,
+        "hosted_sandbox_merchant_id": DEFAULT_MERCHANT_ID,
+        "hosted_sandbox_return_origin": "https://shop.example.test",
+    }
+    settings = CommerceSettings.model_validate(config)
+    monkeypatch.setattr("app.payments.registry.get_settings", lambda: settings)
+    methods = list_payment_methods(DEFAULT_MERCHANT_ID)
+    assert [(method["id"], method["available"]) for method in methods] == [(STRIPE, True)]
+
+    for override in (
+        {"stripe_secret_key": "sk_" + "live_" + "e" * 32},
+        {"vnpay_enabled": True},
+        {"vnpay_querydr_enabled": True},
+        {"zalopay_query_enabled": True},
+        {"stripe_query_enabled": False},
+        {"stripe_callback_enabled": True},
+        {"stripe_callback_enabled": True, "stripe_webhook_secret": "whsec_fixture"},
+    ):
+        with pytest.raises(ValidationError):
+            CommerceSettings.model_validate(config | override)
+    webhook_settings = CommerceSettings.model_validate(
+        config | {"stripe_callback_enabled": True, "stripe_webhook_secret": "whsec_" + "f" * 32}
+    )
+    assert webhook_settings.stripe_callback_enabled
+
+
 def test_product_replays_checkout_without_redispatch(client, monkeypatch):
     _settings(monkeypatch)
     _product(monkeypatch)

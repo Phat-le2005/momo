@@ -149,3 +149,23 @@ def test_dual_demo_shared_query_once_scoped(client, admitted_demo, monkeypatch, 
         client.get(f"/api/v1/merchant/payments/{pid}/query-history", headers=merchant).status_code
         == 200
     )
+
+
+def test_ec2_production_opt_in_preserves_provider_binding(admitted_demo):
+    from app.payments.hosted_protocol import configured_binding
+
+    settings = CommerceSettings(
+        app_env="production",
+        database_url="postgresql+psycopg://fixture@localhost/finshop_payment_demo",
+        auth_secret="fixture-auth-" * 4,
+        service_api_key="fixture-read-" * 4,
+        mock_provider_secret="fixture-mock-" * 4,
+        test_merchant_password="fixture-merchant-" * 2,
+        vnpay_querydr_enabled=False,
+        stripe_callback_transport="SANDBOX_HTTPS",
+    )
+    assert settings.browser_cookie_only and not settings.production_stripe_only
+    stripe = configured_binding(settings, STRIPE)
+    zalo = configured_binding(settings, ZALOPAY)
+    assert stripe is not None and stripe.checkout and stripe.callback
+    assert zalo is not None and zalo.checkout and zalo.query and not zalo.callback

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from ipaddress import ip_address
 from urllib.parse import urlparse
@@ -21,12 +22,15 @@ class CommerceSettings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
+        hide_input_in_errors=True,
     )
 
     app_env: str = "local"
     app_name: str = "finshop-commerce-api"
     database_url: str = "postgresql+psycopg://finshop:finshop@localhost:5434/finshop_commerce"
     db_connect_timeout_seconds: int = Field(default=3, ge=1, le=30)
+    db_pool_size: int = Field(default=5, ge=1, le=50)
+    db_max_overflow: int = Field(default=10, ge=0, le=50)
     web_origin: str = "http://localhost:3100"
     source_mode: str = "MOCK"
 
@@ -269,6 +273,48 @@ class CommerceSettings(BaseSettings):
             )
         return self
 
+    @property
+    def production_stripe_only(self) -> bool:
+        return (
+            self.browser_cookie_only
+            and self.product_payment_profile
+            and not self.payment_product_demo_enabled
+        )
+
+    @model_validator(mode="after")
+    def _validate_production_stripe(self) -> CommerceSettings:
+        if not self.production_stripe_only:
+            return self
+        if (
+            self.vnpay_enabled
+            or self.vnpay_querydr_enabled
+            or self.zalopay_checkout_enabled
+            or self.zalopay_query_enabled
+            or self.zalopay_callback_enabled
+            or self.zalopay_shared_demo_enabled
+            or self.zalopay_credential_scope != "NONE"
+        ):
+            raise ValueError("The production payment profile supports Stripe Sandbox only")
+        if (
+            not self.stripe_checkout_enabled
+            or not self.stripe_query_enabled
+            or not re.fullmatch(r"acct_[A-Za-z0-9]{8,64}", self.stripe_account_id)
+            or not re.fullmatch(
+                r"(?:sk|rk|rkcs)_test_[A-Za-z0-9_]+", self.stripe_secret_key.get_secret_value()
+            )
+            or not self.hosted_sandbox_merchant_id
+            or urlparse(self.hosted_sandbox_return_origin).scheme != "https"
+        ):
+            raise ValueError("Production Checkout and Query need a bound Stripe test account")
+        if self.stripe_callback_enabled and (
+            self.stripe_callback_transport != "SANDBOX_HTTPS"
+            or not re.fullmatch(
+                r"whsec_[A-Za-z0-9_]{20,}", self.stripe_webhook_secret.get_secret_value()
+            )
+        ):
+            raise ValueError("Stripe HTTPS webhook requires its endpoint signing secret")
+        return self
+
     @model_validator(mode="after")
     def _validate_product_demo(self) -> CommerceSettings:
         if not self.payment_product_demo_enabled:
@@ -368,6 +414,10 @@ class CommerceSettings(BaseSettings):
     @property
     def is_local_env(self) -> bool:
         return self.app_env.strip().lower() in LOCAL_ENVS
+
+    @property
+    def browser_cookie_only(self) -> bool:
+        return self.app_env.strip().lower() == "production"
 
     @property
     def customer_mock_payment_available(self) -> bool:

@@ -16,6 +16,7 @@ from app.models.entities import (
     EventOutbox,
     Inventory,
     InventoryReservation,
+    MerchantAccount,
     Order,
 )
 from app.models.enums import OrderStatus, OutboxStatus, PaymentStatus
@@ -72,6 +73,29 @@ def _service_headers(
         "X-Commerce-Session-Id": session_id,
         "X-World-Epoch": world_epoch,
     }
+
+
+def test_merchant_session_loses_access_after_role_change(client: TestClient) -> None:
+    headers = _merchant_headers(client)
+    settings = get_settings()
+    with get_sessionmaker()() as db:
+        account = db.scalars(
+            select(MerchantAccount).where(
+                MerchantAccount.username == settings.test_merchant_username
+            )
+        ).one()
+        account.role = "MERCHANT_VIEWER"
+        db.commit()
+
+    assert client.get("/api/v1/merchant/overview", headers=headers).status_code == 403
+    login = client.post(
+        "/api/v1/merchant/auth/login",
+        json={
+            "username": settings.test_merchant_username,
+            "password": settings.test_merchant_password.get_secret_value(),
+        },
+    )
+    assert login.status_code == 403
 
 
 def test_end_to_end_shopping_cart_voucher_payment_sync_complaint_and_refund(

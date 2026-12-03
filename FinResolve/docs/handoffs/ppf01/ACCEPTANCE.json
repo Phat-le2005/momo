@@ -66,6 +66,8 @@
       "desktop",
       "mobile"
     ],
-    "external_provider_calls": 0
-  }
+    "external_provider_calls": 0,
+    "ec2_local_production_containers": "10/10 healthy; host HTTP smoke not completed on internal test network"
+  },
+  "integrated_main": "c8e3b8d03746eea9e5db201fe4d2f2599be69bae"
 }

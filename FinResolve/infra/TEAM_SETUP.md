@@ -98,7 +98,6 @@ Với ZaloPay 2554, đặt `COMMERCE_ZALOPAY_CREDENTIAL_SCOPE=SHARED_SANDBOX`,
 để trống callback URL. API xác minh bộ trial bằng fingerprint. Key2 chỉ là
 dữ liệu cấu hình. Giữ đúng merchant/session seed và epoch đã cấp cho profile.
 
-Target release EC2 có thể dùng cấu hình Nginx host từ PR #19 cộng delta trong
-handoff PPF. Giữ admin riêng, chỉ bật tuyến payment chính xác đã được phê duyệt
+Bản ghép PPF dùng cấu hình Nginx host từ PR #19 và các phần bổ sung đã tích hợp. Giữ admin riêng, chỉ bật tuyến payment chính xác đã được phê duyệt
 và giữ database/Commerce API bind loopback. Chạy preflight và smoke của hạ
 tầng trên bản đã ghép trước khi kiểm tra Stripe Dashboard.

@@ -125,7 +125,7 @@ services:
       retries: 10
 
   worker:
-    scale: ${SUPERVISOR_WORKER_REPLICAS:-1}
+    scale: ${SUPERVISOR_WORKER_REPLICAS:-2}
     build:
       context: ../backend
       dockerfile: Dockerfile
@@ -200,8 +200,8 @@ services:
       AUTONOMOUS_RECOVERY_ENABLED: "true"
       COMMERCE_SERVICE_BASE_URL: ${COMMERCE_SERVICE_BASE_URL:-http://commerce-api:8100}
       COMMERCE_SERVICE_KEY: ${COMMERCE_SERVICE_API_KEY:?COMMERCE_SERVICE_API_KEY must be set to a strong >=32-char secret}
-      COMMERCE_WRITE_KEY: ${COMMERCE_WRITE_KEY:?COMMERCE_WRITE_KEY must be set to a strong >=32-char secret}
-      COMMAND_AUTH_SIGNING_SECRET: ${COMMAND_AUTH_SIGNING_SECRET:?COMMAND_AUTH_SIGNING_SECRET must be set to a strong >=32-char secret}
+      COMMERCE_WRITE_KEY: ${COMMERCE_WRITE_KEY:-}
+      COMMAND_AUTH_SIGNING_SECRET: ${COMMAND_AUTH_SIGNING_SECRET:-}
       COMMERCE_MERCHANT_ID: ${COMMERCE_MERCHANT_ID:-MERCHANT_FINSHOP_01}
       COMMERCE_SESSION_ID: ${COMMERCE_SESSION_ID:-CSESS_FINSHOP_DEFAULT_01}
       COMMERCE_WORLD_EPOCH: ${COMMERCE_WORLD_EPOCH:-1}
@@ -220,7 +220,22 @@ services:
         - CMD
         - python
         - -c
-        - "import sys; from app.db.session import get_sessionmaker; from app.supervisor.service import get_worker_health; m = get_sessionmaker(); db = m(); h = get_worker_health(db); db.close(); sys.exit(0 if h['worker_healthy'] else 1)"
+        - |
+          import os
+          import socket
+          import sys
+          import psycopg
+
+          dsn = os.environ['DATABASE_URL'].replace('postgresql+psycopg:', 'postgresql:', 1)
+          worker_id = f'sup-wrk-{socket.gethostname()}-1'
+          ttl = int(os.environ['WORKER_HEARTBEAT_TTL_SECONDS'])
+          with psycopg.connect(dsn, connect_timeout=3) as db:
+              row = db.execute(
+                  "SELECT 1 FROM supervisor_workers WHERE worker_id = %s "
+                  "AND status <> 'STOPPED' AND last_heartbeat_at >= now() - make_interval(secs => %s)",
+                  (worker_id, ttl),
+              ).fetchone()
+          sys.exit(0 if row else 1)
       interval: 10s
       timeout: 5s
       start_period: 15s
@@ -243,7 +258,7 @@ services:
       CONTINUOUS_MONITOR_ENABLED: ${CONTINUOUS_MONITOR_ENABLED:-true}
       COMMERCE_SERVICE_BASE_URL: ${COMMERCE_SERVICE_BASE_URL:-http://commerce-api:8100}
       COMMERCE_SERVICE_KEY: ${COMMERCE_SERVICE_API_KEY:?COMMERCE_SERVICE_API_KEY must be set to a strong >=32-char secret}
-      COMMERCE_WRITE_KEY: ${COMMERCE_WRITE_KEY:?COMMERCE_WRITE_KEY must be set to a strong >=32-char secret}
+      COMMERCE_WRITE_KEY: ${COMMERCE_WRITE_KEY:-}
       COMMERCE_MERCHANT_ID: ${COMMERCE_MERCHANT_ID:-MERCHANT_FINSHOP_01}
       COMMERCE_SESSION_ID: ${COMMERCE_SESSION_ID:-CSESS_FINSHOP_DEFAULT_01}
       COMMERCE_WORLD_EPOCH: ${COMMERCE_WORLD_EPOCH:-1}
@@ -325,8 +340,8 @@ services:
       COMMERCE_AUTH_SECRET: ${COMMERCE_AUTH_SECRET:?COMMERCE_AUTH_SECRET must be set to a strong random >=32-char secret}
       COMMERCE_SERVICE_API_KEY: ${COMMERCE_SERVICE_API_KEY:?COMMERCE_SERVICE_API_KEY must be set to a strong random >=32-char secret}
       COMMERCE_RECOVERY_WRITE_ENABLED: "true"
-      COMMERCE_SERVICE_WRITE_API_KEY: ${COMMERCE_WRITE_KEY:?COMMERCE_WRITE_KEY must be set to a strong >=32-char secret}
-      COMMERCE_COMMAND_AUTH_SIGNING_SECRET: ${COMMAND_AUTH_SIGNING_SECRET:?COMMAND_AUTH_SIGNING_SECRET must be set to a strong >=32-char secret}
+      COMMERCE_SERVICE_WRITE_API_KEY: ${COMMERCE_WRITE_KEY:-}
+      COMMERCE_COMMAND_AUTH_SIGNING_SECRET: ${COMMAND_AUTH_SIGNING_SECRET:-}
       COMMERCE_RECEIPT_STORAGE_DIR: /var/lib/finshop/private_receipts
       COMMERCE_MOCK_PROVIDER_SECRET: ${COMMERCE_MOCK_PROVIDER_SECRET:?COMMERCE_MOCK_PROVIDER_SECRET must be set to a strong random >=32-char secret}
       COMMERCE_TEST_MERCHANT_USERNAME: ${COMMERCE_TEST_MERCHANT_USERNAME:-merchant_owner}
