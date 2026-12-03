@@ -6,7 +6,10 @@ from pathlib import Path
 
 import yaml
 
-from app.ai_core.adaptive_integration import _resolve_evidence_gap_disposition
+from app.ai_core.adaptive_integration import (
+    _build_recovery_plan,
+    _resolve_evidence_gap_disposition,
+)
 
 
 def test_docker_compose_passes_all_ai_architecture_feature_flags() -> None:
@@ -84,3 +87,30 @@ def test_legacy_mode_or_provider_failure_keeps_review_required() -> None:
     )
     assert stop_503 == "REVIEW_REQUIRED"
     assert reason_503 is None
+
+
+def test_build_recovery_plan_multi_step_with_delivery_followup() -> None:
+    plan_sync = _build_recovery_plan(
+        action_type="ORDER_SYNC",
+        proposal_id="PROP-SYNC-1",
+        has_missing_delivery=True,
+    )
+    assert [s["kind"] for s in plan_sync] == [
+        "PRECONDITION_VERIFY",
+        "PROPOSE_PRIMARY_ACTION",
+        "POSTCONDITION_VERIFY",
+        "FOLLOWUP_DELIVERY_RECONCILIATION",
+    ]
+    assert plan_sync[1]["requires_approval"] is True
+    assert plan_sync[1]["proposal_id"] == "PROP-SYNC-1"
+
+    plan_refund = _build_recovery_plan(
+        action_type="REFUND_EXECUTE",
+        proposal_id="PROP-REF-1",
+        has_missing_delivery=True,
+    )
+    assert [s["kind"] for s in plan_refund] == [
+        "PRECONDITION_VERIFY",
+        "PROPOSE_PRIMARY_ACTION",
+        "POSTCONDITION_VERIFY",
+    ]
