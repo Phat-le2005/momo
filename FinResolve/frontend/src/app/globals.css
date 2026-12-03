@@ -389,8 +389,75 @@ body {
   animation: mc-dash-flow 1.4s linear infinite;
 }
 
+/* MoMo Tech Contest 2026 — FinResolve Landing Accents */
+@keyframes mc-orbit-cw {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes mc-orbit-ccw {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+.mc-momo-hero {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 6% 10%, rgba(216, 45, 139, 0.12), transparent 40%),
+    radial-gradient(circle at 92% 14%, rgba(40, 169, 244, 0.12), transparent 42%),
+    radial-gradient(circle at 50% 100%, rgba(165, 0, 100, 0.06), transparent 50%),
+    #ffffff;
+}
+
+.mc-momo-bar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3.5px;
+  background: linear-gradient(90deg, #a50064 0%, #d82d8b 35%, #8b5cf6 65%, #28a9f4 100%);
+  background-size: 200% 100%;
+  animation: mc-shimmer-x 6s linear infinite;
+}
+
+.mc-momo-cta {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #a50064 0%, #d82d8b 55%, #7c3aed 100%);
+  transition: transform 180ms ease, box-shadow 180ms ease, filter 180ms ease;
+}
+
+.mc-momo-cta::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.28) 50%, transparent 75%);
+  background-size: 220% 100%;
+  animation: mc-shimmer-x 3.2s linear infinite;
+  pointer-events: none;
+}
+
+.mc-momo-cta:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 26px -8px rgba(165, 0, 100, 0.55);
+  filter: brightness(1.05);
+}
+
+.mc-orbit-cw {
+  transform-origin: center;
+  animation: mc-orbit-cw 22s linear infinite;
+}
+
+.mc-orbit-ccw {
+  transform-origin: center;
+  animation: mc-orbit-ccw 30s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mc-shimmer-bar,
+  .mc-momo-bar,
+  .mc-momo-cta::after,
+  .mc-orbit-cw,
+  .mc-orbit-ccw,
   .mc-pulse-dot::after,
   .mc-activity-enter,
   .mc-cta-shine::after,
@@ -399,7 +466,8 @@ body {
     animation: none !important;
   }
   .mc-card-lift,
-  .mc-cta-shine {
+  .mc-cta-shine,
+  .mc-momo-cta {
     transition: none !important;
     transform: none !important;
   }
