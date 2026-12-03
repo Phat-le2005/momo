@@ -163,7 +163,7 @@ def test_vectors_and_raw_body_guards() -> None:
     assert transaction_reference(ZALOPAY, "abcd", rollover) == "261130_abcd"
 
 
-def test_disabled_live_keys_and_public_zalopay_fail_closed(
+def test_live_stripe_key_rejected_and_public_zalopay_is_query_only(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -182,15 +182,24 @@ def test_disabled_live_keys_and_public_zalopay_fail_closed(
     monkeypatch.setenv("COMMERCE_ZALOPAY_APP_ID", "2554")
     get_settings.cache_clear()
     assert configured_binding(get_settings(), STRIPE) is None
-    assert configured_binding(get_settings(), ZALOPAY) is None
+    binding = configured_binding(get_settings(), ZALOPAY)
+    assert binding is not None and binding.query and not binding.callback
 
 
+@pytest.mark.parametrize(
+    ("callback_transport", "source"),
+    [("CLI_FORWARDED", "STRIPE_CLI_WEBHOOK"), ("SANDBOX_HTTPS", "STRIPE_WEBHOOK")],
+)
 def test_stripe_exact_resume_query_and_signed_event(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
     query_clock: Callable[[int], None],
+    callback_transport: str,
+    source: str,
 ) -> None:
     _settings(monkeypatch)
+    monkeypatch.setenv("COMMERCE_STRIPE_CALLBACK_TRANSPORT", callback_transport)
+    get_settings.cache_clear()
     customer = _create_guest_headers(client)
     other_customer = _create_guest_headers(client, "Khách thứ hai")
     create_bytes: list[bytes] = []
@@ -347,7 +356,7 @@ def test_stripe_exact_resume_query_and_signed_event(
         ).json()
         assert verified["observation_source"] == "STRIPE_QUERY"
         assert not verified["signature_verified"]
-        assert verified["verified_sources"] == ["STRIPE_QUERY", "STRIPE_CLI_WEBHOOK"]
+        assert verified["verified_sources"] == ["STRIPE_QUERY", source]
         capabilities = client.get(
             "/api/v1/service/payment-capabilities", headers=_service_headers()
         ).json()["hosted_sandbox"]
@@ -525,11 +534,11 @@ def test_zalopay_timeout_query_original_reference_and_late_callback(
         query = f"/api/v1/merchant/payments/{payment['id']}/observe"
         assert client.post(query, headers=merchant).status_code == 409
         assert len(sent) == 1
-        query_clock(16)
+        query_clock(2)
         assert client.post(query, headers=merchant).json()["status"] == "UNKNOWN"
         assert client.post(query, headers=merchant).status_code == 409
         reply = {"return_code": 2, "sub_return_code": -123}
-        query_clock(18)
+        query_clock(4)
         assert client.post(query, headers=merchant).json()["status"] == "UNKNOWN"
         reply = {
             "return_code": 1,
@@ -537,10 +546,10 @@ def test_zalopay_timeout_query_original_reference_and_late_callback(
             "amount": payment["amount_vnd"] + 1,
             "zp_trans_id": 7777,
         }
-        query_clock(21)
+        query_clock(6)
         assert client.post(query, headers=merchant).json()["status"] == "UNKNOWN"
         reply["amount"] = payment["amount_vnd"]
-        query_clock(46)
+        query_clock(8)
         assert client.post(query, headers=merchant).json()["observation_source"] == "ZALOPAY_QUERY"
         assert all(item["app_trans_id"] == payment["provider_ref"] for item in sent)
         callback = "/api/v1/payments/zalopay/callback"
@@ -701,6 +710,8 @@ def test_gateway_allows_hosted_customer_routes_without_public_callbacks(monkeypa
         assert gateway.get("/payment/zalopay/return").status_code == 403
         assert gateway.get(read).status_code == 204
         assert gateway.post(read + "/resume").status_code == 204
+        assert gateway.post("/api/v1/store/checkout/quote").status_code == 204
+        assert gateway.get("/api/v1/store/checkout/lookup").status_code == 204
         assert gateway.get(read + "/resume").status_code == 403
         assert gateway.get(read, headers={"Host": "callback.example.test"}).status_code == 403
         assert gateway.get(read, headers={"Host": "other.example.test"}).status_code == 403
@@ -715,7 +726,13 @@ def test_gateway_allows_hosted_customer_routes_without_public_callbacks(monkeypa
         monkeypatch.setenv("COMMERCE_STRIPE_QUERY_ENABLED", "false")
         get_settings.cache_clear()
         assert gateway.get(read).status_code == 403
-    assert calls == ["/payment/stripe/return", read, read + "/resume"]
+    assert calls == [
+        "/payment/stripe/return",
+        read,
+        read + "/resume",
+        "/api/v1/store/checkout/quote",
+        "/api/v1/store/checkout/lookup",
+    ]
     get_settings.cache_clear()
 
 

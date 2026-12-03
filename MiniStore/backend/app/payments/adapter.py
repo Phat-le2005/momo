@@ -47,7 +47,6 @@ from app.payments.hosted_protocol import (
     SHARED_METHOD,
     SHARED_QUERY_SOURCE,
     SHARED_SCOPE,
-    SHARED_SESSION_ID,
     SOURCES,
     configured_binding,
     hosted_credential_scope,
@@ -423,14 +422,14 @@ def apply_authoritative_payment_observation(
                 or binding.identity != expected_provider_binding
                 or order is None
                 or world is None
-                or world.id != SHARED_SESSION_ID
+                or not world.is_active
                 or world.merchant_id != merchant_id
                 or world.world_epoch != order.world_epoch
                 or not (payment.hosted_create or {}).get("dispatches")
                 or clean_nid is not None
             ):
                 raise CommerceError(
-                    ErrorCode.FORBIDDEN, "Shared demo scope mismatch", status_code=403
+                    ErrorCode.FORBIDDEN, "Hosted order scope mismatch", status_code=403
                 )
         valid_observations = (
             {(SHARED_METHOD, False, SHARED_QUERY_SOURCE)}

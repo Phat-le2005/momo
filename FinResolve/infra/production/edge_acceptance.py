@@ -19,6 +19,7 @@ APEX = "finresolve.online"
 ADMIN = f"admin.{APEX}"
 MERCHANT = f"merchant.{APEX}"
 SHOP = f"shop.{APEX}"
+PAYMENT = f"payment.{APEX}"
 
 
 def expect(response: httpx.Response, status: int) -> httpx.Response:
@@ -38,8 +39,14 @@ def assert_cookie_only(
     value = response.cookies[cookie]
     attributes = response.headers["set-cookie"].lower()
     assert len(value) >= 32 and value != marker
-    assert all(flag in attributes for flag in ("; httponly", "; secure", f"; samesite={same_site}"))
-    assert "; domain=" not in attributes and "no-store" in response.headers["cache-control"]
+    assert all(
+        flag in attributes
+        for flag in ("; httponly", "; secure", f"; samesite={same_site}")
+    )
+    assert (
+        "; domain=" not in attributes
+        and "no-store" in response.headers["cache-control"]
+    )
 
 
 def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -> None:
@@ -47,11 +54,12 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
     tls = ssl.create_default_context(cafile=str(certificate))
 
     def local_lookup(host, *args, **kwargs):
-        if host in {APEX, ADMIN, MERCHANT, SHOP}:
+        if host in {APEX, ADMIN, MERCHANT, SHOP, PAYMENT}:
             host = "127.0.0.1"
         return original_lookup(host, *args, **kwargs)
 
     with patch.object(socket, "getaddrinfo", local_lookup), ExitStack() as stack:
+
         def client(host: str, auth=None) -> httpx.Client:
             return stack.enter_context(
                 httpx.Client(
@@ -69,13 +77,17 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
         other = client(SHOP)
         merchant = client(MERCHANT)
         admin_public = client(ADMIN)
-        admin = client(ADMIN, (os.environ["EDGE_QA_ADMIN"], os.environ["EDGE_QA_PASSWORD"]))
+        admin = client(
+            ADMIN, (os.environ["EDGE_QA_ADMIN"], os.environ["EDGE_QA_PASSWORD"])
+        )
         platform = client(ADMIN, ("platform", os.environ["UOI_PLATFORM_PASSWORD"]))
         for path in ("/", "/demo", "/api/v1/public/policies/meta"):
             assert expect(apex.get(path), 308).headers["location"] == f"https://{SHOP}/"
         expect(shop.get("/"), 200)
         expect(shop.get("/live"), 200)
-        video = expect(shop.get("/videos/finshop-live.mp4", headers={"Range": "bytes=0-1023"}), 206)
+        video = expect(
+            shop.get("/videos/finshop-live.mp4", headers={"Range": "bytes=0-1023"}), 206
+        )
         assert len(video.content) == 1024
         expect(shop.get("/api/v1/merchant/overview"), 404)
         expect(merchant.get("/"), 302)
@@ -107,48 +119,76 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
         )
         assert auth.json().get("merchant_token") is None
         assert_cookie_only(auth, "__Host-finshop_merchant", None, "strict")
-        assert expect(merchant.get("/api/v1/merchant/auth/me"), 200).json()["role"] == "MERCHANT_OWNER"
+        assert (
+            expect(merchant.get("/api/v1/merchant/auth/me"), 200).json()["role"]
+            == "MERCHANT_OWNER"
+        )
         expect(merchant.get("/api/v1/merchant/overview"), 200)
         connection = expect(merchant.get("/api/v1/merchant/operations/connection"), 200)
         assert connection.json()["data"]["status"] == "ACTIVE"
         expect(merchant.get("/api/v1/merchant/operations/work"), 200)
         expect(merchant.post("/api/v1/merchant/payments/sync-now"), 404)
         expect(
-            merchant.get("/api/v1/merchant/overview", headers={"Origin": f"https://{SHOP}"}),
+            merchant.get(
+                "/api/v1/merchant/overview", headers={"Origin": f"https://{SHOP}"}
+            ),
             403,
         )
 
         stripe_webhook = "/api/v1/payments/stripe/webhook"
         expect(shop.get(stripe_webhook), 404)
-        expect(shop.post(stripe_webhook, content=b"{}"), 400 if stripe_webhook_enabled else 404)
+        expect(shop.post(stripe_webhook, content=b"{}"), 404)
+        if stripe_webhook_enabled:
+            payment = client(PAYMENT)
+            payment.headers.pop("Origin")
+            expect(payment.get(stripe_webhook), 405)
+            expect(
+                payment.post(stripe_webhook, content=b"{}"),
+                400 if stripe_webhook_enabled else 404,
+            )
+            expect(
+                payment.post("/api/v1/payments/zalopay/callback", content=b"{}"), 404
+            )
         expect(shop.post("/api/v1/payments/zalopay/callback", content=b"{}"), 404)
-        for retired in (
-            "/api/v1/payments/vnpay/ipn", "/payment/vnpay/return", "/payment/zalopay/return"
-        ):
+        for retired in ("/api/v1/payments/vnpay/ipn", "/payment/vnpay/return"):
             expect(shop.get(retired), 404)
-        methods = expect(shop.get("/api/v1/store/bootstrap"), 200).json()["payment_methods"]
-        assert [(method["id"], method["available"]) for method in methods] == [("STRIPE_SANDBOX", True)]
+        methods = expect(shop.get("/api/v1/store/bootstrap"), 200).json()[
+            "payment_methods"
+        ]
+        assert [method["id"] for method in methods if method["available"]] == [
+            "STRIPE_SANDBOX"
+        ]
 
         guest_path = "/api/v1/store/customers/guest"
         payload = {"display_name": "Synthetic HTTPS QA"}
         guest = expect(shop.post(guest_path, json=payload), 201)
-        assert_cookie_only(guest, "finshop_customer_token", guest.json()["session_token"], "lax")
+        assert_cookie_only(
+            guest, "finshop_customer_token", guest.json()["session_token"], "lax"
+        )
         second = expect(other.post(guest_path, json=payload), 201)
         profile = expect(shop.get("/api/v1/store/customers/me"), 200)
         assert profile.json()["id"] == guest.json()["id"] != second.json()["id"]
         expect(
             shop.post(
-                "/api/v1/store/customers/logout", headers={"Origin": f"https://{MERCHANT}"}
+                "/api/v1/store/customers/logout",
+                headers={"Origin": f"https://{MERCHANT}"},
             ),
             403,
         )
-        request_without_origin = shop.build_request("POST", "/api/v1/store/customers/logout")
+        request_without_origin = shop.build_request(
+            "POST", "/api/v1/store/customers/logout"
+        )
         request_without_origin.headers.pop("origin")
         expect(shop.send(request_without_origin), 403)
 
         products = expect(shop.get("/api/v1/store/products"), 200).json()
         variant = next(row["id"] for product in products for row in product["variants"])
-        expect(shop.post("/api/v1/store/cart/items", json={"variant_id": variant, "quantity": 1}), 200)
+        expect(
+            shop.post(
+                "/api/v1/store/cart/items", json={"variant_id": variant, "quantity": 1}
+            ),
+            200,
+        )
         test_checkout = expect(
             shop.post(
                 "/api/v1/store/checkout",
@@ -169,11 +209,20 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
         expect(shop.get("/api/v1/store/customers/me"), 401)
         expect(merchant.post("/api/v1/merchant/auth/logout"), 200)
         expect(merchant.get("/api/v1/merchant/auth/me"), 401)
-        print(json.dumps({
-            "routing": "pass", "live_video_range": "pass", "roles": "pass",
-            "cookie_csrf": "pass", "merchant_workspace": "pass", "stripe_only": "pass",
-            "platform_admin": "pass", "prod_test_payment_denied": "pass",
-        }))
+        print(
+            json.dumps(
+                {
+                    "routing": "pass",
+                    "live_video_range": "pass",
+                    "roles": "pass",
+                    "cookie_csrf": "pass",
+                    "merchant_workspace": "pass",
+                    "stripe_checkout": "pass",
+                    "platform_admin": "pass",
+                    "prod_test_payment_denied": "pass",
+                }
+            )
+        )
 
 
 if __name__ == "__main__":

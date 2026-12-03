@@ -51,8 +51,18 @@ def validate(profile: str, services: dict) -> list[str]:
     merchant = services["api"]["environment"]["COMMERCE_MERCHANT_ID"]
     if api["COMMERCE_HOSTED_SANDBOX_MERCHANT_ID"] != merchant:
         problems.append("Hosted merchant must match COMMERCE_MERCHANT_ID.")
-    if api["COMMERCE_ZALOPAY_CREDENTIAL_SCOPE"] not in {"NONE", "OWNED_SANDBOX"}:
-        problems.append("Use the dedicated loopback Compose file for Shared Sandbox.")
+    if any(
+        enabled(api, key)
+        for key in (
+            "COMMERCE_ZALOPAY_CHECKOUT_ENABLED",
+            "COMMERCE_ZALOPAY_QUERY_ENABLED",
+        )
+    ) and (
+        not enabled(api, "COMMERCE_ZALOPAY_QUERY_ENABLED")
+        or not re.fullmatch(r"[1-9][0-9]*", api.get("COMMERCE_ZALOPAY_APP_ID", ""))
+        or not api.get("COMMERCE_ZALOPAY_KEY1")
+    ):
+        problems.append("ZaloPay requires enabled Query, an App ID and Key1.")
     if enabled(api, "COMMERCE_STRIPE_CALLBACK_ENABLED") and not api[
         "COMMERCE_STRIPE_WEBHOOK_SECRET"
     ].startswith("whsec_"):

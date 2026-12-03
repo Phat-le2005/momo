@@ -120,8 +120,6 @@ router = APIRouter(tags=["storefront"])
 def _to_payment_response(p: Payment, *, include_checkout_url: bool = False) -> PaymentResponse:
     hosted = p.provider in {STRIPE, ZALOPAY}
     redirect = p.redirect_url
-    if get_settings().production_stripe_only and p.provider != STRIPE:
-        redirect = None
     if hosted and (p.status != "PENDING" or p.reconciliation_required):
         redirect = None
     if p.credential_scope == SHARED_SCOPE and redirect:
@@ -1078,7 +1076,7 @@ def checkout_order(
 def _owned_hosted_payment(
     db: Session, order_id: str, principal: CustomerPrincipal
 ) -> tuple[Order, Payment]:
-    providers = (STRIPE,) if get_settings().production_stripe_only else (STRIPE, ZALOPAY)
+    providers = (STRIPE, ZALOPAY)
     row = db.execute(
         select(Order, Payment)
         .join(Payment, Payment.order_id == Order.id)
@@ -1157,7 +1155,7 @@ async def stripe_sandbox_webhook(
     db: Session = Depends(get_db),
 ) -> Response:
     settings = get_settings()
-    if settings.production_stripe_only and not settings.stripe_callback_enabled:
+    if settings.browser_cookie_only and not settings.stripe_callback_enabled:
         return Response(status_code=404)
     try:
         await _hosted_callback(STRIPE, request, db)
@@ -1167,9 +1165,6 @@ async def stripe_sandbox_webhook(
         raise CommerceError(
             ErrorCode.BAD_REQUEST, "Stripe event not accepted", status_code=status_code
         ) from exc
-    except CommerceError as exc:
-        if exc.status_code != 404:
-            raise
     return Response(status_code=204)
 
 

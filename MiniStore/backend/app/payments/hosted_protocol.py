@@ -28,16 +28,6 @@ OWNED_SCOPE = "OWNED_SANDBOX"
 SHARED_SCOPE = "SHARED_SANDBOX"
 SHARED_METHOD = "SHARED_PROVIDER_API"
 SHARED_QUERY_SOURCE = "ZALOPAY_SHARED_QUERY"
-SHARED_APP_ID = 2554
-SHARED_SESSION_ID = "CSESS_FINSHOP_DEFAULT_01"
-# Fingerprints of the published trial keys (v2 Start, A.VI).
-SHARED_KEY1_SHA256 = "ba3a99a11b045643dfbda90bb5fd8e5ed71e508b3f4b81229175201dc9bb7b94"
-PUBLIC_ZALOPAY_KEY_DIGESTS = frozenset(
-    {
-        SHARED_KEY1_SHA256,
-        "5055cb27326dea2d6e18cff5afdfcceee489b8dd27a472d4bcd54ee04b19acc2",
-    }
-)
 SOURCES = {
     STRIPE: ("STRIPE_QUERY", "STRIPE_WEBHOOK", "STRIPE_CLI_WEBHOOK"),
     ZALOPAY: ("ZALOPAY_QUERY", "ZALOPAY_CALLBACK"),
@@ -161,27 +151,6 @@ def configured_binding(settings: CommerceSettings, provider: str) -> HostedBindi
         return None
     if urlsplit(origin).path or urlsplit(origin).query:
         return None
-    if settings.zalopay_shared_demo_enabled:
-        key = settings.zalopay_key1.get_secret_value()
-        if (
-            provider != ZALOPAY
-            or settings.zalopay_credential_scope != SHARED_SCOPE
-            or settings.zalopay_app_id != SHARED_APP_ID
-            or hashlib.sha256(key.encode()).hexdigest() != SHARED_KEY1_SHA256
-        ):
-            return None
-        return HostedBinding(
-            provider,
-            merchant,
-            str(SHARED_APP_ID),
-            key,
-            "",
-            origin,
-            settings.zalopay_checkout_enabled and settings.zalopay_query_enabled,
-            settings.zalopay_query_enabled,
-            False,
-            credential_scope=SHARED_SCOPE,
-        )
     if provider == STRIPE:
         key = settings.stripe_secret_key.get_secret_value()
         callback = settings.stripe_webhook_secret.get_secret_value()
@@ -208,35 +177,30 @@ def configured_binding(settings: CommerceSettings, provider: str) -> HostedBindi
         k1, k2 = settings.zalopay_key1.get_secret_value(), settings.zalopay_key2.get_secret_value()
         app_id, callback_url = settings.zalopay_app_id, settings.zalopay_callback_url
         callback_host = settings.hosted_callback_gateway_host.strip().lower()
-        if (
-            settings.zalopay_credential_scope != OWNED_SCOPE
-            or app_id <= 0
-            or app_id in PUBLIC_ZALOPAY_APPS
-            or not k1
-            or not k2
-            or k1 == k2
-            or any(
-                hashlib.sha256(key.encode()).hexdigest() in PUBLIC_ZALOPAY_KEY_DIGESTS
-                for key in (k1, k2)
-            )
-        ):
+        if app_id <= 0 or not k1:
             return None
+        # A public test app can settle demo orders but cannot authorize recovery.
+        public_app = app_id in PUBLIC_ZALOPAY_APPS
         return HostedBinding(
             provider,
             merchant,
             str(app_id),
             k1,
-            k2,
+            k2 if not public_app else "",
             origin,
-            settings.zalopay_checkout_enabled,
+            settings.zalopay_checkout_enabled and settings.zalopay_query_enabled,
             settings.zalopay_query_enabled,
             settings.zalopay_callback_enabled
+            and not public_app
+            and settings.zalopay_credential_scope == OWNED_SCOPE
+            and bool(k2 and k2 != k1)
             and re.fullmatch(r"[a-z0-9][a-z0-9.-]*\.[a-z]{2,63}", callback_host) is not None
             and _url(callback_url, hosts={callback_host})
             and urlsplit(callback_url).path == "/api/v1/payments/zalopay/callback"
             and not urlsplit(callback_url).query
             and not urlsplit(callback_url).fragment,
-            callback_url=callback_url,
+            callback_url=callback_url if not public_app else "",
+            credential_scope=SHARED_SCOPE if public_app else OWNED_SCOPE,
         )
     return None
 

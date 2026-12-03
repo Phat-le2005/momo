@@ -1,11 +1,11 @@
 # Cài đặt FinResolve và FinShop cho thành viên nhóm
 
-Chạy trong WSL 2 trên Windows hoặc trên Linux. Cần Git, Docker Engine, Docker Compose v2.24.4 trở lên để đọc `!override`, Python 3.10 trở lên và curl. Lượt build đầu cần tải image, dependency và font của frontend. Với Windows Docker Desktop, bật WSL integration trước. Nếu chỉ có PowerShell, mở Ubuntu bằng `wsl` rồi chạy các lệnh Bash bên dưới. Dùng một Compose project và volume riêng cho mỗi profile.
+Chạy trong WSL 2 trên Windows hoặc trên Linux. Cần Git, Docker Engine, Docker Compose v2.24.4 trở lên để đọc `!override`, Python 3.10 trở lên và curl. Lượt build đầu cần tải image, dependency và font của frontend. Với Windows Docker Desktop, bật WSL integration trước. Nếu chỉ có PowerShell, mở Ubuntu bằng `wsl` rồi chạy các lệnh Bash bên dưới. Khi cập nhật một môi trường đang chạy, giữ nguyên Compose project, ENV và volumes của môi trường đó.
 
 ## Clone và tạo cấu hình
 
 ```bash
-git clone --branch feat/env-handoff-01 https://github.com/Phat-le2005/momo.git
+git clone --branch feat/payment-product-finalization https://github.com/Phat-le2005/momo.git
 cd momo/FinResolve/infra
 test -e .env || cp .env.example .env
 ENV_FILE="$PWD/.env"
@@ -44,7 +44,7 @@ FinResolve ở `http://localhost:3000`. FinShop ở `http://localhost:3100`. M�
 
 ### P — Product Payment Sandbox trên loopback
 
-Stripe cần `COMMERCE_STRIPE_ACCOUNT_ID`, `COMMERCE_STRIPE_SECRET_KEY` và hai cờ Checkout/Query của Stripe. Nếu có ZaloPay **Owned Sandbox**, đặt `COMMERCE_ZALOPAY_CREDENTIAL_SCOPE=OWNED_SANDBOX`, điền App ID, Key1, Key2 và bật hai cờ Checkout/Query của ZaloPay. Dùng merchant seed mặc định hoặc cấu hình cùng ID cho liên kết FinResolve, checkout và dữ liệu Commerce thực tế. Shared 2554 chỉ chạy theo [runbook cô lập](../docs/handoffs/zalopay-shared-integration/LOCAL_RUNBOOK.md).
+Stripe cần Account ID, Secret Key và hai cờ Checkout/Query. ZaloPay cần App ID, Key1 và hai cờ Checkout/Query. Dùng cùng cấu hình trong Commerce API và Worker. Giữ các cờ callback tắt để chạy bằng Query. Bộ trial 2554 chỉ xác nhận đơn thử và không cấp thẩm quyền tài chính cho FinResolve. Có thể cập nhật credentials trong ENV rồi recreate API/worker. Cấu hình Merchant ID khớp với cửa hàng đang dùng.
 
 ```bash
 python3 preflight_env.py p --env-file "$ENV_FILE"

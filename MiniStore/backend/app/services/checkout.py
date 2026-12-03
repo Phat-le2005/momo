@@ -450,6 +450,10 @@ def create_order_from_items(
         )
 
     require_checkout_method(norm_pm, customer.merchant_id)
+    from app.payments.hosted_protocol import SHARED_SCOPE, ZALOPAY, configured_binding
+
+    zalo_binding = configured_binding(get_settings(), ZALOPAY) if norm_pm == ZALOPAY else None
+    shared_payment = zalo_binding is not None and zalo_binding.credential_scope == SHARED_SCOPE
 
     if not raw_items:
         raise CommerceError(
@@ -679,6 +683,7 @@ def create_order_from_items(
             world_epoch=session_obj.world_epoch,
             event_type="INVENTORY_RESERVED",
             order_id=order.id,
+            provenance=({"source_mode": SHARED_SCOPE} if shared_payment else None),
             correlation_id=corr_id,
             payload={
                 "variant_id": inv.variant_id,

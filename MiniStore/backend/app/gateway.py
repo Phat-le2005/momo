@@ -39,9 +39,9 @@ ZALOPAY_CALLBACK_PATH = "/api/v1/payments/zalopay/callback"
 HOSTED_CALLBACK_PATHS = {STRIPE_WEBHOOK_PATH, ZALOPAY_CALLBACK_PATH}
 HOSTED_STOREFRONT_ROUTES = {
     "GET": re.compile(
-        r"/(?:payment/(?:stripe|zalopay)/return|api/v1/store/orders/[^/]+/hosted-payment)"
+        r"/(?:payment/(?:stripe|zalopay)/return|api/v1/store/(?:checkout/lookup|orders/[^/]+/hosted-payment))"
     ),
-    "POST": re.compile(r"/api/v1/store/orders/[^/]+/hosted-payment/resume"),
+    "POST": re.compile(r"/api/v1/store/(?:checkout/quote|orders/[^/]+/hosted-payment/resume)"),
 }
 CANONICAL_PATH = re.compile(r"/[A-Za-z0-9_./~-]*")
 MAX_STOREFRONT_INFLIGHT = 24
@@ -382,7 +382,9 @@ def create_gateway_app(
         transport = api_transport if upstream_kind == "api" else web_transport
         try:
             async with httpx.AsyncClient(
-                timeout=15.0, transport=transport, trust_env=False
+                timeout=30.0 if path == STRIPE_WEBHOOK_PATH else 15.0,
+                transport=transport,
+                trust_env=False,
             ) as client:
                 upstream_resp = await client.request(
                     method=request.method,
