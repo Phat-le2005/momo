@@ -28,7 +28,7 @@ def test_docker_compose_passes_all_ai_architecture_feature_flags() -> None:
 
     _StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_dup_mapping)
     compose_path = Path(__file__).resolve().parents[2] / "infra" / "docker-compose.yml"
-    compose = yaml.load(compose_path.read_text(encoding="utf-8"), Loader=_StrictLoader)
+    compose = _StrictLoader(compose_path.read_text(encoding="utf-8")).get_single_data()
     required_flags = {
         "AGENT_SPECIALIST_B1_ENABLED",
         "AGENT_SHARED_READS_ENABLED",
