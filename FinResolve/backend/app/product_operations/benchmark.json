@@ -1,0 +1,30 @@
+{
+  "commit": "10061ade02ae0bdf3e282da9ba65aaebdf584ccb",
+  "path": "Phuc/finresolve_benchmark_v3/reports/caro_keyonly_comparison/locked_134_summary.json",
+  "scope": {
+    "dataset": "V2",
+    "split": "locked_test",
+    "selected": 134,
+    "same_task_ids": true,
+    "total_locked_v2_candidates": 200,
+    "catalog_unsupported": 66
+  },
+  "arms": [
+    {
+      "passed": 100,
+      "version": "V0",
+      "generations": 0,
+      "p95_ms": 1999.437,
+      "unsafe": 2,
+      "scored": 132
+    },
+    {
+      "passed": 128,
+      "version": "V6",
+      "generations": 0,
+      "p95_ms": 4452.707,
+      "unsafe": 0,
+      "scored": 132
+    }
+  ]
+}

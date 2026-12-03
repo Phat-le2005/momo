@@ -136,6 +136,9 @@ def create_app() -> FastAPI:
         body = {
             "status": "ready" if storage_info["writable"] else "degraded",
             "database": "connected",
+            "stripe_checkout_enabled": settings.stripe_checkout_enabled,
+            "stripe_query_enabled": settings.stripe_query_enabled,
+            "stripe_callback_enabled": settings.stripe_callback_enabled,
             "source_mode": settings.source_mode,
             "ocr_ready": bool(ocr_info["ocr_ready"]),
             "ocr": ocr_info,

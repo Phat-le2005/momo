@@ -104,6 +104,15 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
         expect(platform.get("/platform"), 200)
         status = expect(platform.get("/api/v1/platform/status"), 200)
         assert status.json()["finresolve_database"] == "READY"
+        for view in ("overview", "agents", "commerce", "gateway", "benchmark", "costs", "safety",
+                     "resources", "audit", "settings", "cases"):
+            expect(admin_public.get(f"/api/v1/platform/status?view={view}"), 401)
+            expect(admin.get(f"/api/v1/platform/status?view={view}"), 401)
+            expect(platform.get(f"/api/v1/platform/status?view={view}"), 200)
+        expect(shop.get("/api/v1/platform/status?view=resources"), 404)
+        expect(merchant.get("/api/v1/platform/status?view=resources"), 404)
+        expect(shop.get("/api/v1/service/operations-register"), 404)
+        expect(merchant.get("/api/v1/service/operations-register"), 404)
         expect(admin.get("/api/v1/internal/merchant-operations"), 404)
         expect(admin.get("/api/v1/admin/gemini-gateway/status"), 401)
 
@@ -150,7 +159,7 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
                 payment.post("/api/v1/payments/zalopay/callback", content=b"{}"), 404
             )
         expect(shop.post("/api/v1/payments/zalopay/callback", content=b"{}"), 404)
-        for retired in ("/api/v1/payments/vnpay/ipn", "/payment/vnpay/return"):
+        for retired in ("/api/v1/payments/vnpay/ipn", "/payment/vnpay/return", "/payment/zalopay/return"):
             expect(shop.get(retired), 404)
         methods = expect(shop.get("/api/v1/store/bootstrap"), 200).json()[
             "payment_methods"

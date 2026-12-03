@@ -33,6 +33,7 @@ include = ["app*"]
 
 [tool.setuptools.package-data]
 "app.knowledge" = ["policy_data/*.json", "policy_data/*.jsonl"]
+"app.product_operations" = ["benchmark.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

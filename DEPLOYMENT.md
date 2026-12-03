@@ -22,7 +22,7 @@ Chạy bước cài file env một lần cho host mới. Tạo từng mật kh�
 
 Giữ `GEMINI_GATEWAY_ENABLED=false` khi kiểm tra lần đầu. Nếu bật Gemini, cấu hình project và model được cấp quyền qua các trường trong [env mẫu local](FinResolve/infra/.env.example), giữ quota cấp project và đặt ngân sách app phù hợp với tài khoản. Cấp riêng quyền quản trị Gateway bằng `GEMINI_GATEWAY_ADMIN_TOKEN`. Hồ sơ EC2 tắt discovery của key chưa map và research admission. Không đưa key ADC cá nhân hoặc dữ liệu thanh toán thật vào bản demo.
 
-`UOI_DELEGATION_SECRET` được dùng chung cho hai API nội bộ. `UOI_PLATFORM_PASSWORD` dành riêng cho tài khoản `platform` của Backend. Dùng credential `htpasswd` riêng cho FinResolve Experience, Demo và Policy. Có thể dùng collector UOI có sẵn để cập nhật số liệu host vào thư mục metrics chỉ đọc. Platform báo `UNAVAILABLE` khi chưa có snapshot hợp lệ. Không cấp Docker socket cho ứng dụng.
+`UOI_DELEGATION_SECRET` được dùng chung cho hai API nội bộ. `UOI_PLATFORM_PASSWORD` dành riêng cho tài khoản `platform` của Backend. Dùng credential `htpasswd` riêng cho FinResolve Experience, Demo và Policy. Trang `/platform` đọc số liệu qua API cùng origin bằng vai trò `platform`. Màn hình cấu hình Gateway và phê duyệt dùng quyền thao tác riêng.
 
 ### Stripe Sandbox
 
@@ -30,13 +30,34 @@ Giữ `GEMINI_GATEWAY_ENABLED=false` khi kiểm tra lần đầu. Nếu bật Ge
 
 Lần deploy đầu để `COMMERCE_STRIPE_CALLBACK_ENABLED=false`. Stripe trả trình duyệt về `https://shop.finresolve.online/payment/stripe/return`. Commerce worker đọc trạng thái qua Stripe Query và hiện trạng thái đã xác minh trong Shop và Merchant.
 
-Sau khi Shop đã phục vụ HTTPS, tạo **Snapshot event destination trong Stripe Sandbox** cho `https://shop.finresolve.online/api/v1/payments/stripe/webhook`. Chọn `checkout.session.completed` và API version `2026-09-30.endive` hoặc `2026-11-18.endive` mà adapter hỗ trợ. Lấy signing secret của đúng đích HTTPS từ Stripe Dashboard, điền `COMMERCE_STRIPE_WEBHOOK_SECRET`, đặt `COMMERCE_STRIPE_CALLBACK_ENABLED=true` rồi chạy lại lệnh deploy cùng SHA. Stripe CLI cấp secret riêng cho listener local. Giữ nút callback tắt nếu chưa có signing secret của endpoint này. Kiểm tra giao dịch thử bằng thẻ test Stripe và kiểm tra sự kiện gửi thành công trên Dashboard. [Stripe webhook signatures](https://docs.stripe.com/webhooks/signature) · [Stripe testing](https://docs.stripe.com/testing)
+Sau khi Shop đã phục vụ HTTPS, tạo **Snapshot event destination trong Stripe Sandbox** cho `https://payment.finresolve.online/api/v1/payments/stripe/webhook`. Chọn `checkout.session.completed` và API version `2026-09-30.endive` hoặc `2026-11-18.endive` mà adapter hỗ trợ. Lấy signing secret của đúng đích HTTPS từ Stripe Dashboard, điền `COMMERCE_STRIPE_WEBHOOK_SECRET`, đặt `COMMERCE_STRIPE_CALLBACK_ENABLED=true` rồi chạy lại lệnh deploy cùng SHA. Stripe CLI cấp secret riêng cho listener local. Giữ nút callback tắt nếu chưa có signing secret của endpoint này. Kiểm tra giao dịch thử bằng thẻ test Stripe và kiểm tra sự kiện gửi thành công trên Dashboard. [Stripe webhook signatures](https://docs.stripe.com/webhooks/signature) · [Stripe testing](https://docs.stripe.com/testing)
 
 ```bash
 sudo python3 FinResolve/infra/uoi01/collect_host.py \
   --mount "$(sudo docker info --format '{{.DockerRootDir}}')" \
   --output-dir /var/lib/finresolve-metrics
 ```
+
+### System Health
+
+Lệnh lấy mẫu phía trên có thể dùng để chẩn đoán. Cài timer sau khi triển khai code tại `/opt/momo`. Nếu dùng checkout, project Docker hoặc thư mục metrics khác, sửa `ExecStart`, `ReadWritePaths` và `UOI_HOST_METRICS_DIR` theo cùng cấu hình trước khi bật timer. Đặt `--mount` tại filesystem chứa Docker data nếu Docker dùng đĩa riêng.
+
+```bash
+sudo install -d -m 755 /var/lib/finresolve-metrics
+sudo install -m 644 FinResolve/infra/production/finresolve-metrics.service /etc/systemd/system/
+sudo install -m 644 FinResolve/infra/production/finresolve-metrics.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now finresolve-metrics.timer
+sudo systemctl start finresolve-metrics.service
+sudo systemctl status finresolve-metrics.timer --no-pager
+sudo journalctl -u finresolve-metrics.service -n 15 --no-pager
+```
+
+Mỗi 15 giây, collector chạy trên host và ghi vào thư mục mount read-only của FinResolve API. Lịch sử giữ tối đa 240 mẫu trong một giờ. Docker CLI chạy trên host và giới hạn theo project Compose. GPU/VRAM có số liệu khi `nvidia-smi` hoạt động. Cảnh báo xuất hiện khi CPU, RAM hoặc filesystem đạt 90%.
+
+Mở `https://admin.finresolve.online/platform#health` với thông tin đăng nhập platform. Kiểm tra thời điểm cập nhật, danh sách container và trạng thái dịch vụ. Tắt collector bằng `sudo systemctl disable --now finresolve-metrics.timer`. Snapshot hết hiệu lực sau 45 giây.
+
+KPI Tổng quan dùng hồ sơ thuộc managed workspace theo ngày UTC. P95 đo từ lúc nhận hồ sơ đến lần xác minh thành công đầu tiên của hồ sơ đã giải quyết. Benchmark trích từ báo cáo đã ghim Git SHA. Chi phí ước tính lấy từ lượt sinh model có giá. Hóa đơn project hiển thị theo tháng và tiền tệ gốc.
 
 ## 3. Cài Nginx và kiểm tra TLS
 
@@ -93,7 +114,8 @@ Chạy khối cài đặt với `set -e`. Nếu để Nginx cấu hình/Certbot 
 | --- | --- | --- |
 | `finresolve.online` | Redirect 308 sang `https://shop.finresolve.online/` | Redirect tại Nginx |
 | `admin.finresolve.online` | `/experience`, `/demo`, `/policies` và `/platform` trên 3000 | `/api/v1` tại 8000, khóa route nội bộ. Platform dùng xác thực riêng |
-| `shop.finresolve.online` | Storefront tại 3100 | `/api/v1/store/` và `POST /api/v1/payments/stripe/webhook` tại 8100 |
+| `shop.finresolve.online` | Storefront tại 3100 | `/api/v1/store/` tại 8100 |
+| `payment.finresolve.online` | HTTPS callback Stripe Sandbox | `POST /api/v1/payments/stripe/webhook` tại 8100 |
 | `merchant.finresolve.online` | `/merchant` tại 3100 với Merchant Operations | Allowlist Merchant và `GET /api/v1/store/live` trên 8100. Cookie `__Host-finshop_merchant` |
 
 Nginx đến Docker qua loopback với 3000, 3100, 8000 và 8100. Bridge gateway được Uvicorn tin phải đúng với danh sách IPAM trong Compose. Nếu đổi port hoặc CIDR để tránh xung đột host, cập nhật phần tương ứng và kiểm tra lại proxy. PostgreSQL, Supervisor, monitor và Commerce worker chạy nội bộ. Giữ 22 giới hạn IP quản trị. Kiểm tra từ ngoài host chỉ 80/443 truy cập công khai. Đường webhook Stripe chỉ nhận POST và ứng dụng trả 404 khi callback tắt. Cloudflare cần chuyển nguyên body cùng header `Stripe-Signature` đến Nginx. Nginx trả 404 cho các callback và đường return cũ của VNPAY và ZaloPay.

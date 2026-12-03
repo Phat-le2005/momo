@@ -1,20 +1,23 @@
 """Private read-only platform operations, using bounded host snapshots."""
 
 import hmac
-import json
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
-from typing import Annotated, Any
+from threading import Lock
+from time import monotonic
+from typing import Annotated, Any, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.models import CommerceSourceBinding, GeminiAttempt, SupervisorJob
+from app.product_operations.governance import operations
+from app.product_operations.resources import resources
 from app.supervisor.service import get_worker_health
 
 router = APIRouter(prefix="/platform", tags=["platform-operations"])
@@ -35,43 +38,85 @@ def admin_authorized(creds: Annotated[HTTPBasicCredentials | None, Depends(basic
         )
 
 
-def metrics(path: str) -> dict[str, Any]:
-    if not path:
-        return {"state": "UNAVAILABLE"}
-    try:
-        with Path(path).open("rb") as stream:
-            data = json.loads(stream.read(4097))
-        measured = datetime.fromisoformat(data["measured_at"]).astimezone(UTC)
-        age = (datetime.now(UTC) - measured).total_seconds()
-        values = {
-            k: data[k]
-            for k in (
-                "cpu_percent",
-                "ram_total",
-                "ram_available",
-                "disk_capacity",
-                "disk_available",
-            )
+# Only the shared, role-independent service probes are cached. Access is checked on every request.
+_service_lock = Lock()
+_service_cache: tuple[float, dict[str, Any]] = (0, {})
+
+
+def service_status(db: Session) -> dict[str, Any]:
+    global _service_cache
+    with _service_lock:
+        expires, cached = _service_cache
+        if monotonic() < expires:
+            return cached
+        now = datetime.now(UTC)
+        result: dict[str, Any] = {
+            "observed_at": now,
+            "finresolve_database": "UNAVAILABLE",
+            "supervisor_healthy": None,
+            "supervisor_heartbeat_at": None,
+            "supervisor_queue": None,
+            "monitor_heartbeat_at": None,
+            "gateway_attempts_by_status_last_hour": {},
+            "gateway_billing": None,
+            "gateway_enabled": get_settings().gemini_gateway_enabled,
+            "commerce_readiness": "UNAVAILABLE",
+            "stripe": None,
+            "frontend": "UNAVAILABLE",
+            "backend": "READY",
         }
-        if not all(type(v) in (int, float) and v >= 0 for v in values.values()):
-            raise ValueError("Invalid metric value")
-        if (
-            data["source"] != "LINUX_HOST_PROCFS"
-            or not -2 <= age
-            or values["cpu_percent"] > 100
-            or values["ram_available"] > values["ram_total"]
-            or values["disk_available"] > values["disk_capacity"]
-        ):
-            raise ValueError("Invalid host snapshot")
-    except (OSError, KeyError, TypeError, ValueError, OverflowError):
-        return {"state": "UNAVAILABLE"}
-    return {
-        "state": "STALE" if age > 120 else "CURRENT",
-        "measured_at": measured,
-        "source": "LINUX_HOST_PROCFS",
-        "gpu": "UNKNOWN",
-        **values,
-    }
+        try:
+            db.execute(text("SELECT 1"))
+            worker = get_worker_health(db)
+            result.update(
+                finresolve_database="READY",
+                supervisor_healthy=worker["worker_healthy"],
+                supervisor_heartbeat_at=worker["latest_worker_heartbeat_at"],
+                supervisor_queue=db.scalar(
+                    select(func.count())
+                    .select_from(SupervisorJob)
+                    .where(SupervisorJob.status == "QUEUED")
+                ),
+                monitor_heartbeat_at=db.scalar(
+                    select(func.max(CommerceSourceBinding.last_heartbeat_at))
+                ),
+            )
+            result["gateway_attempts_by_status_last_hour"] = dict(
+                db.execute(
+                    select(GeminiAttempt.status, func.count())
+                    .where(GeminiAttempt.started_at >= (now - timedelta(hours=1)).timestamp())
+                    .group_by(GeminiAttempt.status)
+                )
+                .tuples()
+                .all()
+            )
+        except SQLAlchemyError:
+            result["finresolve_database"] = "UNAVAILABLE"
+        finally:
+            db.rollback()
+        with httpx.Client(timeout=1.5, follow_redirects=False, trust_env=False) as http:
+            try:
+                response = http.get("http://commerce-api:8100/readyz")
+                if response.status_code == 200:
+                    result["commerce_readiness"] = "READY"
+                    flags = response.json()
+                    if all(
+                        isinstance(flags.get("stripe_" + kind + "_enabled"), bool)
+                        for kind in ("checkout", "query", "callback")
+                    ):
+                        result["stripe"] = {
+                            kind: flags["stripe_" + kind + "_enabled"]
+                            for kind in ("checkout", "query", "callback")
+                        }
+            except (httpx.HTTPError, ValueError):
+                pass
+            try:
+                if http.head("http://web:3000/platform").status_code == 200:
+                    result["frontend"] = "READY"
+            except httpx.HTTPError:
+                pass
+        _service_cache = monotonic() + 15, result
+        return result
 
 
 @router.get("/access", dependencies=[Depends(admin_authorized)], status_code=204)
@@ -80,42 +125,32 @@ def access() -> Response:
 
 
 @router.get("/status", dependencies=[Depends(admin_authorized)])
-def platform_status(response: Response, db: Annotated[Session, Depends(get_db)]) -> dict[str, Any]:
+def platform_status(
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    view: Literal[
+        "status",
+        "resources",
+        "overview",
+        "cases",
+        "agents",
+        "commerce",
+        "gateway",
+        "costs",
+        "safety",
+        "audit",
+        "settings",
+        "benchmark",
+    ] = "status",
+    days: Literal["1", "7", "30"] = "7",
+    workspace: Annotated[str | None, Query(max_length=64)] = None,
+) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
-    db.execute(text("SELECT 1"))
-    worker = get_worker_health(db)
-    now = datetime.now(UTC)
-    result = {
-        "observed_at": now,
-        "host": metrics(get_settings().platform_metrics_path),
-        "finresolve_database": "READY",
-        "supervisor_healthy": worker["worker_healthy"],
-        "supervisor_heartbeat_at": worker["latest_worker_heartbeat_at"],
-        "supervisor_queue": db.scalar(
-            select(func.count()).select_from(SupervisorJob).where(SupervisorJob.status == "QUEUED")
-        ),
-        "monitor_heartbeat_at": db.scalar(
-            select(func.max(CommerceSourceBinding.last_heartbeat_at))
-        ),
-    }
-    attempts = (
-        db.execute(
-            select(GeminiAttempt.status, func.count())
-            .where(GeminiAttempt.started_at >= (now - timedelta(hours=1)).timestamp())
-            .group_by(GeminiAttempt.status)
-        )
-        .tuples()
-        .all()
-    )
-    db.rollback()
-    try:
-        with httpx.Client(timeout=1.5, follow_redirects=False, trust_env=False) as http:
-            commerce_ready = http.get("http://commerce-api:8100/readyz").status_code == 200
-    except httpx.HTTPError:
-        commerce_ready = False
-    return {
-        **result,
-        "commerce_readiness": "READY" if commerce_ready else "UNAVAILABLE",
-        "gateway_attempts_by_status_last_hour": dict(attempts),
-        "gateway_billing": None,
-    }
+    if view == "resources":
+        return resources(get_settings().platform_metrics_path)
+    if view == "status":
+        return {
+            **service_status(db),
+            "host": resources(get_settings().platform_metrics_path)["host"],
+        }
+    return operations(db, view, int(days), workspace)

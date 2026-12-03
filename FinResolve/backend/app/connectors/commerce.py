@@ -415,6 +415,12 @@ class CommerceReadConnector:
                 raise CommerceConnectorError("Source order scope mismatch", retryable=False)
         return self._envelope(raw, observed_at, endpoint=f"/api/v1/service/orders/{order_id}")
 
+    def operations_register(self, days: int) -> dict[str, Any]:
+        raw, _ = self._request_json("/api/v1/service/operations-register", params={"days": days})
+        if not isinstance(raw, dict):
+            raise CommerceConnectorError("Invalid commerce register", retryable=False)
+        return raw
+
     def list_payments(
         self,
         *,
