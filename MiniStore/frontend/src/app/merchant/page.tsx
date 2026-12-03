@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import {
   CommerceApiError,
   PRODUCT_MERCHANT_PORTAL,
+  STRIPE_ONLY,
   type CommerceEventDTO,
   type ComplaintDTO,
   type LiveSessionDTO,
@@ -418,8 +419,13 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {process.env.NEXT_PUBLIC_FINRESOLVE_WORKSPACE_URL && (
+              <Link href={process.env.NEXT_PUBLIC_FINRESOLVE_WORKSPACE_URL} className="fs-quiet-link">
+                FinResolve
+              </Link>
+            )}
             <Link
-              href="/"
+              href={process.env.NEXT_PUBLIC_FINSHOP_URL || "/"}
               className="rounded-xl border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-800 hover:border-[#fe2c55] hover:text-[#fe2c55]"
             >
               ← Về cửa hàng khách
@@ -810,7 +816,9 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex gap-1.5">
-                  {(["ALL", "LOCAL_MOCK", "VNPAY_SANDBOX", "STRIPE_SANDBOX", "ZALOPAY_SANDBOX"] as const).map((prov) => (
+                  {(["ALL", "LOCAL_MOCK", "VNPAY_SANDBOX", "STRIPE_SANDBOX", "ZALOPAY_SANDBOX"] as const)
+                    .filter(prov => !STRIPE_ONLY || prov === "ALL" || prov === "STRIPE_SANDBOX")
+                    .map((prov) => (
                     <button
                       key={prov}
                       type="button"
@@ -951,7 +959,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                                 )}
                               </>
                             )}
-                            {["STRIPE_SANDBOX", "ZALOPAY_SANDBOX"].includes(p.provider) &&
+                            {(p.provider === "STRIPE_SANDBOX" || (!STRIPE_ONLY && p.provider === "ZALOPAY_SANDBOX")) &&
                               ["INITIATED", "UNKNOWN", "PENDING"].includes(p.status) && (
                               <button
                                 type="button"

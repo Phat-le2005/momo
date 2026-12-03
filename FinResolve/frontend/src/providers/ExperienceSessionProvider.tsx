@@ -103,7 +103,7 @@ export function ExperienceSessionProvider({ children }: { children: ReactNode })
     exp.bootstrap?.sandbox.workspace_role ??
     "CONTROLLER";
   const isReadOnlyPreview = workspaceRole === "READ_ONLY_PREVIEW";
-  const storefrontUrl = exp.bootstrap?.sandbox.storefront_url ?? "http://localhost:3100";
+  const storefrontUrl = exp.bootstrap?.sandbox.storefront_url ?? process.env.NEXT_PUBLIC_FINSHOP_URL ?? "http://localhost:3100";
   const envName = exp.bootstrap?.sandbox.environment_name ?? "FinShop LIVE Sandbox (MOCK)";
 
   const value: ExperienceSessionContextValue = {

@@ -97,7 +97,7 @@ export function StoreShell({
           <span>FinShop</span>
         </Link>
         <nav aria-label="Điều hướng chính" className="fs-desktop-nav">{links}</nav>
-        {!VNPAY_SANDBOX_STOREFRONT && <Link href="/merchant" className="fs-quiet-link">Kênh Người Bán</Link>}
+        {!VNPAY_SANDBOX_STOREFRONT && <Link href={process.env.NEXT_PUBLIC_FINSHOP_MERCHANT_URL || "/merchant"} className="fs-quiet-link">Kênh Người Bán</Link>}
       </div>
     </header>
     <main id="store-content" className={wide ? "fs-main fs-main-wide" : "fs-main"} tabIndex={-1}>{children}</main>

@@ -49,7 +49,12 @@ MANAGED_HEX_SECRETS: tuple[str, ...] = (
     "COMMAND_AUTH_SIGNING_SECRET",
     "COMMERCE_MOCK_PROVIDER_SECRET",
     "EXPERIENCE_OPERATOR_TOKEN",
+    "UOI_DELEGATION_SECRET",
+    "UOI_PLATFORM_PASSWORD",
 )
+
+# Passwords for a database that already exists must be changed in PostgreSQL first.
+DATABASE_PASSWORDS = ("POSTGRES_PASSWORD", "COMMERCE_POSTGRES_PASSWORD")
 
 STATIC_DEFAULTS: dict[str, str] = {
     "COMMERCE_VNPAY_ENABLED": "false",
@@ -61,21 +66,31 @@ def _is_valid_secret(value: str, *, min_len: int = 32) -> bool:
     clean = value.strip()
     if len(clean) < min_len:
         return False
-    return clean.lower() not in KNOWN_INSECURE_VALUES
+    return clean.lower() not in KNOWN_INSECURE_VALUES and not clean.lower().startswith(
+        ("replace_with_", "replace-with-")
+    )
+
+
+def _assignment(line: str) -> tuple[str, str] | None:
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#") or "=" not in stripped:
+        return None
+    key, value = stripped.removeprefix("export ").split("=", 1)
+    value = value.strip()
+    if value.startswith(("'", '"')) and value.count(value[0]) >= 2:
+        value = value[1 : value.rfind(value[0])]
+    else:
+        value = value.split(" #", 1)[0].strip()
+    return key.strip(), value
 
 
 def _parse_env_file(path: Path) -> tuple[list[str], dict[str, str]]:
     if not path.exists():
         return [], {}
-    raw_lines = path.read_text(encoding="utf-8").splitlines()
-    existing: dict[str, str] = {}
-    for line in raw_lines:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-        k, v = stripped.split("=", 1)
-        existing[k.strip()] = v.strip()
-    return raw_lines, existing
+    raw_lines = path.read_text(encoding="utf-8-sig").splitlines()
+    return raw_lines, dict(
+        assignment for line in raw_lines if (assignment := _assignment(line))
+    )
 
 
 def generate_local_env(
@@ -102,6 +117,13 @@ def generate_local_env(
             summary[key] = "rotated" if (rotate and cur) else "generated"
         else:
             summary[key] = "preserved"
+
+    for key in DATABASE_PASSWORDS:
+        if existing.get(key):
+            summary[key] = "preserved"
+        else:
+            updated[key] = secrets.token_hex(32)
+            summary[key] = "generated"
 
     # Keep FinResolve read key strictly synchronized with MiniStore service read key
     if updated.get("COMMERCE_SERVICE_KEY") != updated["COMMERCE_SERVICE_API_KEY"]:
@@ -130,17 +152,15 @@ def generate_local_env(
     out_lines: list[str] = []
     written_keys: set[str] = set()
     for line in raw_lines:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
+        assignment = _assignment(line)
+        if assignment is None:
             out_lines.append(line)
             continue
-        k, _ = stripped.split("=", 1)
-        k_clean = k.strip()
-        if k_clean in updated:
-            out_lines.append(f"{k_clean}={updated[k_clean]}")
-            written_keys.add(k_clean)
-        else:
-            out_lines.append(line)
+        key, _ = assignment
+        out_lines.append(
+            f"{key}={updated[key]}" if updated[key] != existing[key] else line
+        )
+        written_keys.add(key)
 
     for k, v in updated.items():
         if k not in written_keys:
@@ -175,6 +195,9 @@ if __name__ == "__main__":
         action="store_true",
         help="Explicitly rotate existing strong managed secrets (preserves LLM & custom config).",
     )
+    parser.add_argument(
+        "--env-file", type=Path, help="Use this private file instead of infra/.env."
+    )
     args = parser.parse_args()
-    out, actions = generate_local_env(rotate=args.rotate)
+    out, actions = generate_local_env(args.env_file, rotate=args.rotate)
     print(f"Updated {out} (secrets redacted): {actions}")

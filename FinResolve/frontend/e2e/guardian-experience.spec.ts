@@ -11,14 +11,13 @@ import { expect, test } from "@playwright/test";
 
 const BASE_URL = process.env.FINRESOLVE_WEB_URL ?? "http://localhost:3000";
 
-test("Public Policy Center supports anonymous discovery and pinned versions", async ({ page, context }, info) => {
+test("Policy Center supports discovery and pinned versions without an application session", async ({ page, context }, info) => {
   const apiRequests: string[] = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/v1/")) apiRequests.push(request.url());
   });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(BASE_URL);
-  await page.getByRole("link", { name: "Mở kho tri thức" }).click();
+  await page.goto(`${BASE_URL}/policies`);
   await expect(page.getByRole("heading", { name: "Chính sách & tri thức" })).toBeVisible();
   await expect(page.getByText("60 kết quả nghiên cứu")).toBeVisible();
   await expect(page.getByText(/Agent tra cứu 57 bản ghi P0/)).toBeVisible();
@@ -72,18 +71,12 @@ test("Public Policy Center supports anonymous discovery and pinned versions", as
 });
 
 test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
-  test("Landing page navigates cleanly to focused /experience Overview", async ({ page }) => {
+  test("Root redirects to the Experience Overview", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
 
     await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Doanh nghiệp không ngừng vận hành.").first()).toBeVisible({
-      timeout: 15000,
-    });
-    await expect(page.getByText("Minh họa sản phẩm").first()).toBeVisible();
-
-    await page.getByRole("link", { name: /Trải nghiệm Guardian/i }).first().click();
-    await page.waitForURL("**/experience", { timeout: 15000 });
+    await expect(page).toHaveURL(`${BASE_URL}/experience`);
     await expect(page.getByText("Sức khỏe vận hành (Business Health)").first()).toBeVisible({
       timeout: 20000,
     });

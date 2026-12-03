@@ -96,17 +96,6 @@ body {
   }
 }
 
-@keyframes fr-fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 @keyframes fr-verify-ripple {
   0% {
     opacity: 0.7;
@@ -148,10 +137,6 @@ body {
   animation: fr-signal-flow 0.9s linear infinite;
 }
 
-.fr-fade-up {
-  animation: fr-fade-up 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
 .fr-verify-ring {
   animation: fr-verify-ripple 1.8s ease-out infinite;
 }
@@ -174,7 +159,6 @@ body {
   .fr-ambient-glow,
   .fr-signal-line,
   .fr-signal-line-fast,
-  .fr-fade-up,
   .fr-verify-ring {
     animation: none !important;
     transition: none !important;
