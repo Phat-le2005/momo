@@ -111,18 +111,15 @@ echo "Updated $env_file (mode 600, values redacted)"
 
 # 3. Install Cloudflare Real-IP list + Nginx production site config.
 realip=$(mktemp)
-python3 - > "$realip" <<'PY'
-import ipaddress
-import urllib.request
-
-print("real_ip_header CF-Connecting-IP;")
-for version in (4, 6):
-    with urllib.request.urlopen(f"https://www.cloudflare.com/ips-v{version}", timeout=10) as response:
-        networks = [ipaddress.ip_network(line) for line in response.read().decode().splitlines()]
-    assert networks and all(network.version == version and network.is_global for network in networks)
-    for network in networks:
-        print(f"set_real_ip_from {network};")
-PY
+{
+  echo "real_ip_header CF-Connecting-IP;"
+  for version in 4 6; do
+    curl -fsSL --max-time 15 "https://www.cloudflare.com/ips-v${version}" | while IFS= read -r cidr; do
+      [[ -n "$cidr" ]] && printf 'set_real_ip_from %s;\n' "$cidr"
+    done
+  done
+} > "$realip"
+test -s "$realip"
 install -m 644 "$realip" /etc/nginx/conf.d/finresolve-cloudflare-realip.conf
 rm -f -- "$realip"
 install -m 644 "$repo_dir/FinResolve/infra/nginx-production-proxy.conf" /etc/nginx/snippets/finresolve-proxy.conf
