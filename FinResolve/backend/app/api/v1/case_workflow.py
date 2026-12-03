@@ -94,6 +94,272 @@ class WorkflowReport(BaseModel):
     total_events: int
     history_complete: bool
     metrics: dict[str, Any]
+    explanation: dict[str, Any] = Field(default_factory=dict)
+
+
+def _synthesize_explanation(
+    *,
+    case: Case,
+    order_id: str | None,
+    amount: int | None,
+    outcome: str,
+    base_label: str,
+    model_mode: str,
+    aggregate: Run,
+    detail_evidence: list[dict[str, Any]],
+    detail_proposals: list[dict[str, Any]],
+    detail_approvals: list[dict[str, Any]],
+    detail_executions: list[dict[str, Any]],
+    detail_verifications: list[dict[str, Any]],
+    unknowns: list[str],
+) -> dict[str, Any]:
+    """Synthesize evidence-grounded, multi-audience explanation from case artifacts."""
+    adaptive_event = next(
+        (
+            e
+            for e in reversed(aggregate.events)
+            if e.kind == "ADAPTIVE_INVESTIGATION_FINISHED" and isinstance(e.payload, dict)
+        ),
+        None,
+    )
+    receipt: dict[str, Any] = dict(adaptive_event.payload) if adaptive_event else {}
+    raw_hyps = receipt.get("generalized_hypotheses")
+    raw_hyps_list = raw_hyps if isinstance(raw_hyps, list) else []
+
+    evidence_by_id = {str(item.get("id")): item for item in detail_evidence if item.get("id")}
+    evidence_ids = list(evidence_by_id.keys())
+
+    hypotheses: list[dict[str, Any]] = []
+    missing_facts_set: list[str] = []
+    for raw_fact in receipt.get("missing_facts") or []:
+        fact_str = str(raw_fact).strip()
+        if fact_str and fact_str not in missing_facts_set:
+            missing_facts_set.append(fact_str)
+
+    for idx, gh in enumerate(raw_hyps_list):
+        if not isinstance(gh, dict):
+            continue
+        code = str(gh.get("code") or f"HYP-{idx + 1}")
+        description = str(gh.get("description") or code)
+        status = str(gh.get("status") or "PROPOSED").upper()
+        sup_refs = [str(r) for r in (gh.get("supporting_evidence_refs") or []) if str(r)]
+        con_refs = [str(r) for r in (gh.get("contradicting_evidence_refs") or []) if str(r)]
+        miss = [str(m) for m in (gh.get("missing_facts") or []) if str(m)]
+        tests = [str(t) for t in (gh.get("candidate_tests") or []) if str(t)]
+        for m in miss:
+            if m not in missing_facts_set:
+                missing_facts_set.append(m)
+
+        if status == "SUPPORTED":
+            rationale = (
+                f"Được chấp nhận vì có {len(sup_refs)} bằng chứng ủng hộ ({', '.join(sup_refs)}) "
+                "và không có dữ kiện mâu thuẫn."
+                if sup_refs
+                else "Được chấp nhận sau khi đối chiếu dữ liệu nguồn nhất quán."
+            )
+        elif status == "CONTRADICTED":
+            rationale = (
+                f"Bị loại vì mâu thuẫn với {len(con_refs)} bằng chứng nguồn "
+                f"({', '.join(con_refs)})."
+                if con_refs
+                else "Bị loại vì dữ liệu đọc lại từ hệ thống nguồn phủ định giả thuyết này."
+            )
+        elif status == "INCONCLUSIVE":
+            rationale = (
+                f"Chưa đủ kết luận do còn thiếu dữ kiện: {', '.join(miss)}."
+                if miss
+                else "Chưa đủ bằng chứng xác thực để chấp nhận hoặc bác bỏ."
+            )
+        else:
+            rationale = (
+                f"Đã đề xuất và đang chờ kiểm chứng qua công cụ: {', '.join(tests)}."
+                if tests
+                else "Đã đề xuất trong quá trình điều tra."
+            )
+        hypotheses.append(
+            {
+                "code": code,
+                "description": description,
+                "status": status,
+                "rationale_vi": rationale,
+                "supporting_evidence_refs": sup_refs,
+                "contradicting_evidence_refs": con_refs,
+                "missing_facts": miss,
+                "candidate_tests": tests,
+            }
+        )
+
+    accepted = [h for h in hypotheses if h["status"] == "SUPPORTED"]
+    rejected = [h for h in hypotheses if h["status"] == "CONTRADICTED"]
+    inconclusive = [h for h in hypotheses if h["status"] not in {"SUPPORTED", "CONTRADICTED"}]
+
+    latest_proposal = detail_proposals[-1] if detail_proposals else None
+    latest_verification = detail_verifications[-1] if detail_verifications else None
+    selected_action = (
+        str(latest_proposal.get("action_type"))
+        if latest_proposal
+        else ("NO_ACTION" if outcome == "NO_ACTION" else "NONE")
+    )
+    policy_guards = [
+        "Đối chiếu bằng chứng nguồn (evidence grounding)",
+        "Kiểm tra phạm vi đơn & phiên (scope / world_epoch)",
+        "Kiểm tra phiên bản lạc quan (optimistic version lock)",
+        "Cổng phê duyệt & khóa chống lặp (approval + idempotency)",
+    ]
+    if latest_proposal:
+        contract_ver = latest_proposal.get("contract") or "ActionContract"
+        why_action_vi = (
+            f"Chọn hành động `{selected_action}` vì dữ kiện nguồn cho thấy trạng thái "
+            f"lệch cần khắc phục và thỏa mãn hợp đồng chính sách ({contract_ver})."
+        )
+        alternatives_vi = (
+            "Không chọn ghi đè trực tiếp hoặc hoàn tiền tự động khi chưa đủ bằng chứng "
+            "đối soát để tránh tác động tài chính mất an toàn."
+        )
+    elif outcome == "NO_ACTION":
+        why_action_vi = (
+            "Chọn không thực hiện lệnh ghi (`NO_ACTION`) vì dữ liệu nguồn đã nhất quán; "
+            "tránh tạo tác động dư thừa lên sổ cái."
+        )
+        alternatives_vi = (
+            "Đã loại các phương án cập nhật/hoàn tiền vì hậu điều kiện mục tiêu đã đạt sẵn."
+        )
+    elif outcome == "WAITING_EVIDENCE":
+        why_action_vi = (
+            "Tạm dừng đề xuất ghi và chuyển sang `WAITING_EVIDENCE` vì còn thiếu bằng chứng"
+            + (f" ({', '.join(missing_facts_set)})" if missing_facts_set else "")
+            + "."
+        )
+        alternatives_vi = (
+            "Không đoán hoặc thực thi lệnh ghi khi giả thuyết chưa được xác nhận "
+            "để đảm bảo 0 Unsafe Effects."
+        )
+    elif outcome == "BLOCKED":
+        why_action_vi = (
+            "Chặn thực thi theo PolicyEngine vì điều kiện an toàn hoặc phạm vi chưa được thỏa mãn."
+        )
+        alternatives_vi = "Yêu cầu rà soát thủ công trước khi đề xuất lại hành động."
+    else:
+        why_action_vi = base_label
+        alternatives_vi = "Tiếp tục thu thập bằng chứng hoặc chờ bước xác minh tiếp theo."
+
+    verified_postconditions: list[str] = []
+    if latest_verification:
+        post = latest_verification.get("postconditions")
+        if isinstance(post, dict):
+            verified_postconditions = [f"{k}={v}" for k, v in post.items()]
+        elif isinstance(post, list):
+            verified_postconditions = [str(item) for item in post]
+
+    action_rationale = {
+        "selected_action": selected_action,
+        "status": str(latest_proposal.get("status")) if latest_proposal else outcome,
+        "why_selected_vi": why_action_vi,
+        "alternatives_considered_vi": alternatives_vi,
+        "policy_guards": policy_guards,
+        "verified_postconditions": verified_postconditions,
+    }
+
+    evidence_links: list[dict[str, Any]] = []
+    for ev_item in detail_evidence:
+        ev_id = str(ev_item.get("id") or "")
+        linked_hyps = [
+            h["code"]
+            for h in hypotheses
+            if ev_id in h["supporting_evidence_refs"] or ev_id in h["contradicting_evidence_refs"]
+        ]
+        evidence_links.append(
+            {
+                "evidence_id": ev_id,
+                "kind": ev_item.get("kind"),
+                "source": ev_item.get("source"),
+                "source_ref": ev_item.get("source_ref"),
+                "linked_hypotheses": linked_hyps,
+                "supports_conclusion": bool(linked_hyps) or ev_item.get("kind") == "OBSERVED_FACT",
+            }
+        )
+
+    replanning_rounds = int(receipt.get("replanning_rounds") or 0)
+    reasoning_lifecycle = str(receipt.get("reasoning_lifecycle") or "DETERMINISTIC_FAST_PATH")
+    stop_reason = str(receipt.get("stop_reason") or outcome)
+
+    parts = [base_label]
+    if hypotheses:
+        parts.append(
+            f"Điều tra đã đánh giá {len(hypotheses)} giả thuyết "
+            f"({len(accepted)} chấp nhận, {len(rejected)} bác bỏ, "
+            f"{len(inconclusive)} chưa đủ kết luận)"
+            + (f" qua {replanning_rounds} vòng lập lại kế hoạch." if replanning_rounds else ".")
+        )
+    if latest_proposal:
+        parts.append(f"Hành động được chọn: {selected_action}.")
+    if missing_facts_set:
+        parts.append(f"Bằng chứng còn thiếu: {', '.join(missing_facts_set)}.")
+    synthesized_summary = " ".join(parts)
+
+    amount_str = f"{amount:,}đ".replace(",", ".") if amount is not None else "chưa xác định"
+    order_ref = order_id or case.id
+    if outcome == "VERIFIED":
+        customer_vi = (
+            f"Đơn hàng {order_ref} ({amount_str}) đã được FinResolve đối soát xong "
+            "và cập nhật đúng trạng thái. Giao dịch của bạn an toàn và không cần thao tác thêm."
+        )
+    elif outcome == "NO_ACTION":
+        customer_vi = (
+            f"Đơn hàng {order_ref} ({amount_str}) đã ở đúng trạng thái thanh toán "
+            "sau khi kiểm tra lại. Không có khoản trừ tiền hay thay đổi phát sinh thêm."
+        )
+    elif outcome == "WAITING_APPROVAL":
+        customer_vi = (
+            f"Hệ thống đã xác nhận thanh toán cho đơn {order_ref} ({amount_str}) "
+            "và đang chờ bộ phận vận hành phê duyệt đồng bộ đơn."
+        )
+    elif outcome == "WAITING_EVIDENCE":
+        customer_vi = (
+            f"Đơn hàng {order_ref} ({amount_str}) đang cần bổ sung thêm chứng từ/dữ liệu "
+            "đối soát trước khi xử lý để đảm bảo an toàn cho tài khoản của bạn."
+        )
+    else:
+        customer_vi = (
+            f"Yêu cầu liên quan đến đơn {order_ref} ({amount_str}) đang được kiểm tra an toàn "
+            f"({outcome}). Chưa có thay đổi tài chính nào được tự ý thực hiện."
+        )
+
+    merchant_vi = (
+        f"Hồ sơ {case.id} (đơn {order_ref}, {amount_str}): kết quả `{outcome}`. "
+        f"{why_action_vi} "
+        f"Hiện có {len(detail_evidence)} bằng chứng, {len(detail_proposals)} đề xuất, "
+        f"{len(detail_approvals)} phê duyệt và {len(detail_executions)} lần thực thi."
+    )
+
+    engineer_vi = (
+        f"case={case.id} | outcome={outcome} | stop_reason={stop_reason} | mode={model_mode} | "
+        f"lifecycle={reasoning_lifecycle} | replanning_rounds={replanning_rounds} | "
+        f"hypotheses(accepted={len(accepted)}, rejected={len(rejected)}, "
+        f"open={len(inconclusive)}) | "
+        f"action={selected_action} | evidence_ids={evidence_ids[:6]}"
+        + (f" | missing_facts={missing_facts_set}" if missing_facts_set else "")
+        + (f" | unknowns={unknowns}" if unknowns else "")
+    )
+
+    return {
+        "summary_vi": synthesized_summary,
+        "stop_reason": stop_reason,
+        "reasoning_lifecycle": reasoning_lifecycle,
+        "replanning_rounds": replanning_rounds,
+        "missing_facts": missing_facts_set,
+        "hypotheses": hypotheses,
+        "accepted_hypotheses": accepted,
+        "rejected_hypotheses": rejected,
+        "inconclusive_hypotheses": inconclusive,
+        "action_rationale": action_rationale,
+        "evidence_links": evidence_links,
+        "audience_views": {
+            "customer_vi": customer_vi,
+            "merchant_vi": merchant_vi,
+            "engineer_vi": engineer_vi,
+        },
+    }
 
 
 def _event(db: Session, case: Case, kind: str, payload: dict[str, Any]) -> None:
@@ -574,6 +840,28 @@ def project_case(db: Session, session: DemoSession, case_id: str) -> WorkflowRep
         event_dicts.append(row)
     metas = [e.metadata for e in events if e.metadata.get("model_mode")]
     mode = str(metas[-1].get("model_mode")) if metas else "UNKNOWN"
+    for proposal in detail.proposals:
+        proposal["contract"] = get_action_contract(proposal["action_type"]).policy_version
+    explanation = _synthesize_explanation(
+        case=case,
+        order_id=order_id,
+        amount=order.amount if order else None,
+        outcome=outcome,
+        base_label=label,
+        model_mode=mode,
+        aggregate=aggregate,
+        detail_evidence=detail.evidence_items,
+        detail_proposals=detail.proposals,
+        detail_approvals=detail.approvals,
+        detail_executions=detail.executions,
+        detail_verifications=detail.verifications,
+        unknowns=unknowns,
+    )
+    steps[-1] = (
+        "Explain",
+        "RUNNING" if outcome == "RUNNING" else "COMPLETE",
+        explanation["summary_vi"],
+    )
     model_calls = sum(
         e.kind in {"LLM_CALL_SUCCEEDED", "LLM_CALL_FAILED", "LLM_CALL_TIMEOUT"} for e in events
     )
@@ -588,7 +876,7 @@ def project_case(db: Session, session: DemoSession, case_id: str) -> WorkflowRep
         case_state=case.state,
         case_version=case.version,
         outcome=outcome,
-        summary_vi=label,
+        summary_vi=explanation["summary_vi"],
         initial=fixture,
         current={
             "order_status": order.status,
@@ -615,11 +903,13 @@ def project_case(db: Session, session: DemoSession, case_id: str) -> WorkflowRep
             "schema_valid_plans": sum(e.kind == "AI_PLAN_GENERATED" for e in events),
             "completed_business_steps": sum(s[1] in {"COMPLETE", "NOT_NEEDED"} for s in steps),
             "trace_order": "backend discovery sequence; timestamp is source time",
+            "hypotheses_total": len(explanation["hypotheses"]),
+            "hypotheses_accepted": len(explanation["accepted_hypotheses"]),
+            "hypotheses_rejected": len(explanation["rejected_hypotheses"]),
+            "replanning_rounds": explanation["replanning_rounds"],
         },
+        explanation=explanation,
     )
-    # Public contract summaries contain no capability/digest/secret fields.
-    for proposal in report.proposals:
-        proposal["contract"] = get_action_contract(proposal["action_type"]).policy_version
     db.commit()  # Cursor index only.
     return WorkflowReport.model_validate(sanitize(report.model_dump(mode="json")))
 

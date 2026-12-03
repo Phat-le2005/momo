@@ -55,6 +55,30 @@ function count(value: unknown) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+export type AdaptiveHypothesisSummary = {
+  code: string;
+  description: string;
+  status: string;
+  statusLabel: string;
+  supportingRefs: string[];
+  contradictingRefs: string[];
+  missingFacts: string[];
+};
+
+const hypothesisStatusLabels: Readonly<Record<string, string>> = {
+  SUPPORTED: "Được chấp nhận",
+  CONTRADICTED: "Bị bác bỏ",
+  INCONCLUSIVE: "Chưa đủ kết luận",
+  TESTING: "Đang kiểm chứng",
+  PROPOSED: "Đã đề xuất",
+};
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    : [];
+}
+
 export function describeAdaptiveReceipt(payload: JsonObject) {
   const missingEvidence = payload.stop_reason === "WAITING_EVIDENCE"
     && payload.evidence_gap_reason === "INCONCLUSIVE_HYPOTHESES_MISSING_EVIDENCE";
@@ -69,6 +93,23 @@ export function describeAdaptiveReceipt(payload: JsonObject) {
     })
     : [];
   const resources = isRecord(payload.resources) ? payload.resources : {};
+  const hypotheses: AdaptiveHypothesisSummary[] = Array.isArray(payload.generalized_hypotheses)
+    ? payload.generalized_hypotheses.flatMap((entry, idx) => {
+      if (!isRecord(entry)) return [];
+      const rawStatus = typeof entry.status === "string" ? entry.status.toUpperCase() : "PROPOSED";
+      const code = typeof entry.code === "string" && entry.code.trim() ? entry.code : `HYP-${idx + 1}`;
+      const description = typeof entry.description === "string" && entry.description.trim() ? entry.description : code;
+      return [{
+        code,
+        description,
+        status: rawStatus,
+        statusLabel: known(hypothesisStatusLabels, rawStatus) ?? rawStatus,
+        supportingRefs: stringList(entry.supporting_evidence_refs),
+        contradictingRefs: stringList(entry.contradicting_evidence_refs),
+        missingFacts: stringList(entry.missing_facts).map((key) => known(facts, key) ?? key),
+      }];
+    })
+    : [];
   return {
     admissions: count(resources.logical_admissions),
     charged: count(resources.logical_charged),
@@ -83,6 +124,9 @@ export function describeAdaptiveReceipt(payload: JsonObject) {
     logicalReads: count(payload.logical_reads),
     physicalReads: count(payload.physical_reads),
     modelCalls: count(payload.llm_calls),
+    replanningRounds: count(payload.replanning_rounds),
+    hypothesesResolved: count(payload.hypotheses_resolved),
+    hypotheses,
     plan,
   };
 }
