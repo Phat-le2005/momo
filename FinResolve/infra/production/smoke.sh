@@ -34,13 +34,22 @@ if [[ ${PRODUCTION_CHECK_EDGE:-true} == true ]]; then
         local expected=$1 host=$2 path=$3
         check "$expected" "https://$host$path" --resolve "$host:443:127.0.0.1"
     }
-    edge 200 finresolve.online /
-    edge 200 finresolve.online /api/v1/public/policies/meta
+    redirect=$(curl --silent --show-error --output /dev/null --max-time 15 \
+        --resolve finresolve.online:443:127.0.0.1 --write-out '%{http_code} %{redirect_url}' \
+        https://finresolve.online/)
+    [[ $redirect == '308 https://shop.finresolve.online/' ]] || {
+        echo "Apex redirect did not point to Shop" >&2
+        exit 1
+    }
     edge 401 admin.finresolve.online /experience
+    edge 401 admin.finresolve.online /platform
+    edge 401 admin.finresolve.online /api/v1/platform/status
     edge 401 admin.finresolve.online /api/v1/experience/overview
+    edge 404 admin.finresolve.online /api/v1/internal/merchant-operations
     edge 200 shop.finresolve.online /api/v1/store/bootstrap
     edge 404 shop.finresolve.online /api/v1/merchant/overview
     edge 200 merchant.finresolve.online /merchant
     edge 401 merchant.finresolve.online /api/v1/merchant/overview
+    edge 401 merchant.finresolve.online /api/v1/merchant/operations/work
     edge 404 merchant.finresolve.online /api/v1/service/orders
 fi

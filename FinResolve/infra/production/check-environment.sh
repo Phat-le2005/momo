@@ -38,9 +38,10 @@ required = {
     "DEMO_APPROVAL_SECRET": api.get("DEMO_APPROVAL_SECRET", ""),
     "JUDGE_ADMIN_SECRET": api.get("JUDGE_ADMIN_SECRET", ""),
     "EXPERIENCE_OPERATOR_TOKEN": api.get("EXPERIENCE_OPERATOR_TOKEN", ""),
+    "UOI_DELEGATION_SECRET": api.get("MERCHANT_DELEGATION_SECRET", ""),
+    "UOI_PLATFORM_PASSWORD": api.get("PLATFORM_ADMIN_PASSWORD", ""),
     **{name: shop.get(name, "") for name in (
-        "COMMERCE_AUTH_SECRET", "COMMERCE_SERVICE_API_KEY", "COMMERCE_SERVICE_WRITE_API_KEY",
-        "COMMERCE_COMMAND_AUTH_SIGNING_SECRET", "COMMERCE_MOCK_PROVIDER_SECRET",
+        "COMMERCE_AUTH_SECRET", "COMMERCE_SERVICE_API_KEY", "COMMERCE_MOCK_PROVIDER_SECRET",
         "COMMERCE_TEST_MERCHANT_PASSWORD",
     )},
 }
@@ -49,6 +50,16 @@ for name, value in required.items():
         sys.exit(f"{name}: set a strong unique value")
 if len(set(required.values())) != len(required):
     sys.exit("Use separate secrets for each purpose")
+if shop.get("COMMERCE_MERCHANT_DELEGATION_SECRET") != required["UOI_DELEGATION_SECRET"]:
+    sys.exit("Delegation credentials must match in the two APIs")
+for name in ("api", "worker", "monitor-worker"):
+    env = services[name]["environment"]
+    if env.get("MERCHANT_OPERATIONS_ENABLED") != "true" or env.get("AUTONOMOUS_RECOVERY_ENABLED") != "false" or env.get("COMMERCE_WRITE_KEY") or env.get("COMMAND_AUTH_SIGNING_SECRET"):
+        sys.exit(f"{name}: production requires the UOI read-only profile")
+for name in ("commerce-api", "commerce-worker"):
+    env = services[name]["environment"]
+    if env.get("COMMERCE_RECOVERY_WRITE_ENABLED") != "false" or env.get("COMMERCE_ENABLE_MOCK_PAYMENT_TEST_API") != "false" or env.get("COMMERCE_SERVICE_WRITE_API_KEY") or env.get("COMMERCE_COMMAND_AUTH_SIGNING_SECRET"):
+        sys.exit(f"{name}: production must fence Finance recovery and test writes")
 if not shop["COMMERCE_TEST_MERCHANT_USERNAME"].strip() or shop["COMMERCE_TEST_MERCHANT_USERNAME"] == "merchant_owner":
     sys.exit("Set a non-default merchant login")
 if api.get("MODEL_PROVIDER") and api.get("GEMINI_GATEWAY_ENABLED", "").lower() != "true":

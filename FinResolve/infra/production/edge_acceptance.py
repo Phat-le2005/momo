@@ -1,4 +1,4 @@
-"""Exercise the four production hostnames on an isolated LOCAL_MOCK stack."""
+"""Exercise three business portals and the apex redirect on isolated production QA."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import json
 import os
 import socket
 import ssl
-import time
 import uuid
 from contextlib import ExitStack
 from pathlib import Path
@@ -32,11 +31,13 @@ def expect(response: httpx.Response, status: int) -> httpx.Response:
     return response
 
 
-def assert_cookie_only(response: httpx.Response, cookie: str, marker: str) -> None:
+def assert_cookie_only(
+    response: httpx.Response, cookie: str, marker: str | None, same_site: str
+) -> None:
     value = response.cookies[cookie]
     attributes = response.headers["set-cookie"].lower()
     assert len(value) >= 32 and value != marker
-    assert all(flag in attributes for flag in ("; httponly", "; secure", "; samesite=lax"))
+    assert all(flag in attributes for flag in ("; httponly", "; secure", f"; samesite={same_site}"))
     assert "; domain=" not in attributes and "no-store" in response.headers["cache-control"]
 
 
@@ -68,18 +69,29 @@ def run(port: int, certificate: Path) -> None:
         merchant = client(MERCHANT)
         admin_public = client(ADMIN)
         admin = client(ADMIN, (os.environ["EDGE_QA_ADMIN"], os.environ["EDGE_QA_PASSWORD"]))
-        expect(apex.get("/"), 200)
-        expect(apex.get("/api/v1/public/policies/meta"), 200)
-        expect(apex.get("/api/v1/experience/overview"), 404)
+        platform = client(ADMIN, ("platform", os.environ["UOI_PLATFORM_PASSWORD"]))
+        for path in ("/", "/demo", "/api/v1/public/policies/meta"):
+            assert expect(apex.get(path), 308).headers["location"] == f"https://{SHOP}/"
         expect(shop.get("/"), 200)
+        expect(shop.get("/live"), 200)
+        video = expect(shop.get("/videos/finshop-live.mp4", headers={"Range": "bytes=0-1023"}), 206)
+        assert len(video.content) == 1024
         expect(shop.get("/api/v1/merchant/overview"), 404)
         expect(merchant.get("/"), 302)
         expect(merchant.get("/merchant"), 200)
         expect(merchant.get("/api/v1/service/orders"), 404)
         expect(merchant.get("/api/v1/merchant/overview"), 401)
         expect(admin_public.get("/experience"), 401)
+        expect(admin_public.get("/platform"), 401)
         expect(admin_public.get("/api/v1/experience/overview"), 401)
         expect(admin.get("/experience"), 200)
+        expect(admin.get("/api/v1/public/policies/meta"), 200)
+        expect(admin.get("/platform"), 401)
+        expect(platform.get("/experience"), 401)
+        expect(platform.get("/platform"), 200)
+        status = expect(platform.get("/api/v1/platform/status"), 200)
+        assert status.json()["finresolve_database"] == "READY"
+        expect(admin.get("/api/v1/internal/merchant-operations"), 404)
         expect(admin.get("/api/v1/admin/gemini-gateway/status"), 401)
 
         auth = expect(
@@ -92,9 +104,14 @@ def run(port: int, certificate: Path) -> None:
             ),
             200,
         )
-        assert_cookie_only(auth, "finshop_merchant_token", auth.json()["merchant_token"])
+        assert auth.json().get("merchant_token") is None
+        assert_cookie_only(auth, "__Host-finshop_merchant", None, "strict")
         assert expect(merchant.get("/api/v1/merchant/auth/me"), 200).json()["role"] == "MERCHANT_OWNER"
         expect(merchant.get("/api/v1/merchant/overview"), 200)
+        connection = expect(merchant.get("/api/v1/merchant/operations/connection"), 200)
+        assert connection.json()["data"]["status"] == "ACTIVE"
+        expect(merchant.get("/api/v1/merchant/operations/work"), 200)
+        expect(merchant.post("/api/v1/merchant/payments/sync-now"), 404)
         expect(
             merchant.get("/api/v1/merchant/overview", headers={"Origin": f"https://{SHOP}"}),
             403,
@@ -103,9 +120,10 @@ def run(port: int, certificate: Path) -> None:
         guest_path = "/api/v1/store/customers/guest"
         payload = {"display_name": "Synthetic HTTPS QA"}
         guest = expect(shop.post(guest_path, json=payload), 201)
-        assert_cookie_only(guest, "finshop_customer_token", guest.json()["session_token"])
-        expect(other.post(guest_path, json=payload), 201)
-        expect(shop.get("/api/v1/store/customers/me"), 200)
+        assert_cookie_only(guest, "finshop_customer_token", guest.json()["session_token"], "lax")
+        second = expect(other.post(guest_path, json=payload), 201)
+        profile = expect(shop.get("/api/v1/store/customers/me"), 200)
+        assert profile.json()["id"] == guest.json()["id"] != second.json()["id"]
         expect(
             shop.post(
                 "/api/v1/store/customers/logout", headers={"Origin": f"https://{MERCHANT}"}
@@ -119,39 +137,31 @@ def run(port: int, certificate: Path) -> None:
         products = expect(shop.get("/api/v1/store/products"), 200).json()
         variant = next(row["id"] for product in products for row in product["variants"])
         expect(shop.post("/api/v1/store/cart/items", json={"variant_id": variant, "quantity": 1}), 200)
-        checkout = expect(
+        test_checkout = expect(
             shop.post(
                 "/api/v1/store/checkout",
+                headers={"X-Idempotency-Key": str(uuid.uuid4())},
                 json={
                     "recipient_name": "Synthetic HTTPS QA",
                     "recipient_phone": "0900000000",
                     "shipping_address": "Synthetic local test only",
                     "payment_method": "LOCAL_MOCK",
-                    "idempotency_key": f"edge-qa-{uuid.uuid4().hex}",
                 },
             ),
-            201,
-        ).json()
-        order_path = f"/api/v1/store/orders/{checkout['order']['id']}"
-        expect(other.get(order_path), 404)
-        payment = expect(
-            shop.post(f"{order_path}/mock-pay", json={"outcome": "SUCCEEDED", "auto_sync_order": True}),
-            200,
-        ).json()
-        assert payment["payment"]["status"] == "SUCCEEDED"
-        deadline = time.monotonic() + 15
-        while True:
-            order = expect(shop.get(order_path), 200).json()["order"]
-            if order["status"] == "CONFIRMED":
-                break
-            assert time.monotonic() < deadline, order["status"]
-            time.sleep(1)
+            403,
+        )
+        assert test_checkout.json()["error"]["code"] == "FORBIDDEN"
+        assert expect(shop.get("/api/v1/store/orders"), 200).json() == []
 
         expect(shop.post("/api/v1/store/customers/logout"), 200)
         expect(shop.get("/api/v1/store/customers/me"), 401)
         expect(merchant.post("/api/v1/merchant/auth/logout"), 200)
         expect(merchant.get("/api/v1/merchant/auth/me"), 401)
-        print(json.dumps({"routing": "pass", "roles": "pass", "cookie_csrf": "pass", "mock_payment": "pass"}))
+        print(json.dumps({
+            "routing": "pass", "live_video_range": "pass", "roles": "pass",
+            "cookie_csrf": "pass", "merchant_workspace": "pass",
+            "platform_admin": "pass", "prod_test_payment_denied": "pass",
+        }))
 
 
 if __name__ == "__main__":

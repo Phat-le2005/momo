@@ -2,7 +2,7 @@ name: FinResolve CI
 
 on:
   push:
-    branches: [main, "feat/**", "research/b1-parallel-tool-calling", "research/b1-main-integration"]
+    branches: [main, "feat/**", "integration/**", "research/b1-parallel-tool-calling", "research/b1-main-integration"]
   pull_request:
     branches: [main]
 

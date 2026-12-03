@@ -1,6 +1,6 @@
 # Triển khai FinResolve và FinShop trên EC2
 
-Môi trường đích là Ubuntu 24.04 amd64, EC2 tại `ap-southeast-2`, Nginx 1.24 trên host. Hồ sơ mặc định phục vụ demo công khai với thanh toán LOCAL_MOCK và dữ liệu giả lập. Cấu hình EC2 sử dụng overlay riêng. Compose local vẫn chạy theo lệnh hiện có của nhóm.
+Môi trường đích là Ubuntu 24.04 amd64, EC2 tại `ap-southeast-2`, Nginx 1.24 trên host. Production bật Merchant Operations và Platform Admin theo profile UOI. Merchant có quyền đọc nguồn và tiếp nhận việc trong scope đã cấp. Luồng LOCAL_MOCK hoàn tất và phục hồi D01 chạy trong Development với dữ liệu giả lập. Bật một provider Sandbox cần phê duyệt và nghiệm thu riêng.
 
 ## 1. Phát hành image
 
@@ -13,6 +13,7 @@ Sau khi nhóm duyệt thay đổi và đưa commit vào `main`, chạy workflow 
 ```bash
 cd /opt/momo
 sudo install -d -m 700 /etc/finresolve /var/lib/finresolve-deploy
+sudo install -d -m 755 /var/lib/finresolve-metrics
 sudo install -m 600 FinResolve/infra/.env.production.example /etc/finresolve/production.env
 sudoedit /etc/finresolve/production.env
 ```
@@ -20,6 +21,14 @@ sudoedit /etc/finresolve/production.env
 Chạy bước cài file env một lần cho host mới. Tạo từng mật khẩu DB và từng secret độc lập bằng `openssl rand -hex 32`, nhập vào file qua editor và chọn username merchant riêng. Seed tạo tài khoản khi database thử nghiệm mới được khởi tạo. Đổi giá trị mật khẩu trong env không đổi mật khẩu tài khoản đã tạo. Giữ secret DB, mã ký lệnh, và secret phiên cùng bản sao mã hóa của cấu hình để có thể khôi phục. Thay đổi secret xác thực có thể làm hết hiệu lực phiên cũ.
 
 Giữ `GEMINI_GATEWAY_ENABLED=false` khi kiểm tra lần đầu. Nếu bật Gemini, cấu hình project và model được cấp quyền qua các trường trong [env mẫu local](FinResolve/infra/.env.example), giữ quota cấp project và đặt ngân sách app phù hợp với tài khoản. Cấp riêng quyền quản trị Gateway bằng `GEMINI_GATEWAY_ADMIN_TOKEN`. Hồ sơ EC2 tắt discovery của key chưa map và research admission. Không đưa key ADC cá nhân hoặc dữ liệu thanh toán thật vào bản demo.
+
+`UOI_DELEGATION_SECRET` được dùng chung cho hai API nội bộ. `UOI_PLATFORM_PASSWORD` dành riêng cho tài khoản `platform` của Backend. Dùng credential `htpasswd` riêng cho FinResolve Experience, Demo và Policy. Có thể dùng collector UOI có sẵn để cập nhật số liệu host vào thư mục metrics chỉ đọc. Platform báo `UNAVAILABLE` khi chưa có snapshot hợp lệ. Không cấp Docker socket cho ứng dụng.
+
+```bash
+sudo python3 FinResolve/infra/uoi01/collect_host.py \
+  --mount "$(sudo docker info --format '{{.DockerRootDir}}')" \
+  --output-dir /var/lib/finresolve-metrics
+```
 
 ## 3. Cài Nginx và kiểm tra TLS
 
@@ -73,10 +82,10 @@ Chạy khối cài đặt với `set -e`. Nếu để Nginx cấu hình/Certbot 
 
 | Domain | Web | API cùng origin |
 | --- | --- | --- |
-| `finresolve.online` | Landing, policy và demo mô phỏng tại `/demo` | Các phương thức và route demo/policy đã cho phép tới 8000 |
-| `admin.finresolve.online` | `/experience` tại 3000, HTTP Basic của Nginx | `/api/v1` tại 8000, giữ token Backend cho Controller/Gateway |
+| `finresolve.online` | Redirect 308 sang `https://shop.finresolve.online/` | Redirect tại Nginx |
+| `admin.finresolve.online` | `/experience`, `/demo`, `/policies` và `/platform` trên 3000 | `/api/v1` tại 8000, khóa route nội bộ. Platform dùng xác thực riêng |
 | `shop.finresolve.online` | Storefront tại 3100 | `/api/v1/store/` và các callback sandbox riêng tại 8100 |
-| `merchant.finresolve.online` | `/merchant` tại 3100, liên kết FinResolve | `/api/v1/merchant/` tại 8100, Merchant session và quyền nghiệp vụ Backend |
+| `merchant.finresolve.online` | `/merchant` tại 3100 với Merchant Operations | Allowlist Merchant và `GET /api/v1/store/live` trên 8100. Cookie `__Host-finshop_merchant` |
 
 Nginx đến Docker qua loopback với 3000, 3100, 8000 và 8100. Bridge gateway được Uvicorn tin phải đúng với danh sách IPAM trong Compose. Nếu đổi port hoặc CIDR để tránh xung đột host, cập nhật phần tương ứng và kiểm tra lại proxy. PostgreSQL, Supervisor, monitor và Commerce worker chạy nội bộ. Giữ 22 giới hạn IP quản trị. Kiểm tra từ ngoài host chỉ 80/443 truy cập công khai. Callback Stripe, ZaloPay và VNPAY nằm ở host Shop và giữ raw payload/query. Chỉ bật với credential Sandbox và URL đã đăng ký đúng nhà cung cấp. Hồ sơ mặc định tắt các connector thanh toán bên ngoài.
 
@@ -91,7 +100,21 @@ sudo bash FinResolve/infra/production/deploy.sh "$release"
 sudo bash FinResolve/infra/production/smoke.sh "$release"
 ```
 
-Lệnh deploy lấy image trước khi dừng ứng dụng. Với một release đã ghi trạng thái, script tạm dừng các tiến trình ứng dụng, sao lưu hai DB và biên lai, khởi động image mới và kiểm tra 10 container cùng các route qua Nginx. Dự kiến có gián đoạn trong thời gian backup, migrate và startup. Smoke dùng hostname và SNI thật trỏ về loopback của Nginx. Sau đó kiểm tra cả bốn hostname từ ngoài EC2 qua Cloudflare. Dùng tài khoản dành cho giám khảo để xác nhận checkout mô phỏng, Merchant Workspace và đăng nhập FinResolve. Phân phối mật khẩu riêng qua kênh phù hợp.
+Lệnh deploy lấy image trước khi dừng ứng dụng. Với một release đã ghi trạng thái, script tạm dừng các tiến trình ứng dụng, sao lưu hai DB và biên lai, khởi động image mới và kiểm tra 10 container cùng các route qua Nginx. Dự kiến có gián đoạn trong thời gian backup, migrate và startup. Smoke dùng SNI trên loopback. Từ ngoài EC2, kiểm tra ba portal và redirect domain gốc qua Cloudflare. Xác nhận video LIVE, đăng nhập Merchant, đọc kết nối workspace, Platform Admin và luồng Demo trong FinResolve. Checkout thanh toán cần provider Sandbox đã được duyệt.
+
+### Cấp workspace Merchant
+
+Lấy merchant ID, Commerce session ID và epoch từ phiên Merchant đã xác thực. Xác nhận service credential của FinResolve có quyền đọc đúng scope. Sau đó mới chạy CLI trên host.
+
+```bash
+sudo bash -c '
+  source FinResolve/infra/production/common.sh
+  set_release "$(cat "$state_dir/current")"
+  compose exec -T api python -m app.product_operations.cli install "$1" "$2" "$3"
+' _ "$MERCHANT_ID" "$COMMERCE_SESSION_ID" "$COMMERCE_EPOCH"
+```
+
+Giữ ID và revision mà CLI trả về để gia hạn hoặc thu hồi đúng grant. Trạng thái kết nối có thể chưa mới trong khoảng thời gian chờ monitor đọc nguồn lần đầu. [Vòng đời workspace UOI](FinResolve/docs/handoffs/uoi01/WORKSPACE_LIFECYCLE.md).
 
 ## 5. Backup, restore và rollback
 

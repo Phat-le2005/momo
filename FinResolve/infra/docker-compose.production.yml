@@ -25,7 +25,7 @@ x-postgres: &postgres
 
 x-resolve-env: &resolve-env
   APP_ENV: production
-  WEB_ORIGIN: https://finresolve.online,https://admin.finresolve.online
+  WEB_ORIGIN: https://admin.finresolve.online
   COMMERCE_PUBLIC_STOREFRONT_URL: https://shop.finresolve.online
   JUDGE_ADMIN_SECRET: ${JUDGE_ADMIN_SECRET:?set a dedicated judge secret}
   DB_POOL_SIZE: "5"
@@ -39,6 +39,10 @@ x-resolve-env: &resolve-env
   GEMINI_GATEWAY_RESEARCH_ENABLED: "false"
   GEMINI_GATEWAY_DISCOVER_UNMAPPED: "false"
   COMMERCE_SERVICE_BASE_URL: http://commerce-api:8100
+  MERCHANT_OPERATIONS_ENABLED: "true"
+  AUTONOMOUS_RECOVERY_ENABLED: "false"
+  COMMERCE_WRITE_KEY: ""
+  COMMAND_AUTH_SIGNING_SECRET: ""
 
 x-provider-env: &provider-env
   COMMERCE_APP_ENV: production
@@ -47,8 +51,11 @@ x-provider-env: &provider-env
   COMMERCE_DB_POOL_SIZE: "5"
   COMMERCE_DB_MAX_OVERFLOW: "3"
   COMMERCE_TEST_MERCHANT_USERNAME: ${COMMERCE_TEST_MERCHANT_USERNAME:?set a unique merchant username}
-  COMMERCE_ENABLE_MOCK_PAYMENT_TEST_API: ${COMMERCE_ENABLE_MOCK_PAYMENT_TEST_API:-true}
+  COMMERCE_ENABLE_MOCK_PAYMENT_TEST_API: "false"
   COMMERCE_CHAOS_ENABLED: "false"
+  COMMERCE_RECOVERY_WRITE_ENABLED: "false"
+  COMMERCE_SERVICE_WRITE_API_KEY: ""
+  COMMERCE_COMMAND_AUTH_SIGNING_SECRET: ""
   COMMERCE_PRODUCT_PAYMENT_PROFILE: ${COMMERCE_PRODUCT_PAYMENT_PROFILE:-false}
   COMMERCE_VNPAY_RETURN_URL: https://shop.finresolve.online/payment/vnpay/return
   COMMERCE_VNPAY_IPN_PUBLIC_URL: https://shop.finresolve.online/api/v1/payments/vnpay/ipn
@@ -81,7 +88,13 @@ services:
     <<: *app
     image: ${IMAGE_REPOSITORY:?set the GHCR image repository}/finresolve-api:${RELEASE_TAG:?set release tag}
     ports: !override ["127.0.0.1:${API_PORT:-8000}:8000"]
-    environment: *resolve-env
+    environment:
+      <<: *resolve-env
+      MERCHANT_DELEGATION_SECRET: ${UOI_DELEGATION_SECRET:?set a dedicated delegation secret}
+      PLATFORM_ADMIN_PASSWORD: ${UOI_PLATFORM_PASSWORD:?set a separate platform password}
+      PLATFORM_METRICS_PATH: /run/uoi-metrics/host.json
+    volumes:
+      - "${UOI_HOST_METRICS_DIR:-/var/lib/finresolve-metrics}:/run/uoi-metrics:ro"
     command:
       - sh
       - -ec
@@ -146,7 +159,10 @@ services:
   commerce-api:
     <<: *app
     image: ${IMAGE_REPOSITORY}/finshop-api:${RELEASE_TAG}
-    environment: *provider-env
+    environment:
+      <<: *provider-env
+      COMMERCE_MERCHANT_PORTAL_ORIGIN: https://merchant.finresolve.online
+      COMMERCE_MERCHANT_DELEGATION_SECRET: ${UOI_DELEGATION_SECRET:?set a dedicated delegation secret}
     ports: !override ["127.0.0.1:${COMMERCE_API_PORT:-8100}:8100"]
     command:
       - sh
@@ -180,6 +196,7 @@ services:
         NEXT_PUBLIC_COMMERCE_API_BASE_URL: ""
         NEXT_PUBLIC_FINSHOP_VNPAY_SANDBOX: "false"
         NEXT_PUBLIC_FINSHOP_COOKIE_ONLY: "true"
+        NEXT_PUBLIC_FINSHOP_PRODUCT_PORTAL: "true"
         NEXT_PUBLIC_FINSHOP_MERCHANT_URL: https://merchant.finresolve.online
         NEXT_PUBLIC_FINRESOLVE_WORKSPACE_URL: https://admin.finresolve.online/experience
         NEXT_PUBLIC_FINSHOP_URL: https://shop.finresolve.online
