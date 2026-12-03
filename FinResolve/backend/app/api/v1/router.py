@@ -21,9 +21,9 @@ from app.api.v1.public_policy import router as public_policy_router
 from app.api.v1.risks import router as risks_router
 from app.api.v1.sessions import router as sessions_router
 from app.api.v1.supervisor import router as supervisor_router
+from app.core.config import ModelMode, SourceMode, get_settings
 from app.product_operations.admin import router as platform_router
 from app.product_operations.api import router as merchant_operations_router
-from app.core.config import ModelMode, SourceMode, get_settings
 
 api_v1_router = APIRouter(prefix="/api/v1")
 api_v1_router.include_router(sessions_router)

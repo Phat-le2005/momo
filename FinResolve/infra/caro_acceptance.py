@@ -19,6 +19,7 @@ def run() -> dict:
         "finresolve-caro-integration",
         "finresolve-riec01-adaptive",
         "finresolve-prpe01-adaptive",
+        "finresolve-uoi01-adaptive",
     }:
         raise SystemExit("requires the isolated CARO Compose project")
     fin = "http://api:8000/api/v1/experience"

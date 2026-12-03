@@ -7,7 +7,7 @@ const FIN = "http://api:8000/api/v1";
 const hosts = new Set(["web", "api", "commerce-web", "commerce-api"]);
 const variant = process.argv[2];
 assert.ok(variant === "baseline" || variant === "candidate");
-assert.match(process.env.UX01_PROJECT || "", /^finresolve-(?:ux01-(?:baseline|candidate|candidate-workflow)|(?:riec01|prpe01)-adaptive-workflow)$/);
+assert.match(process.env.UX01_PROJECT || "", /^finresolve-(?:ux01-(?:baseline|candidate|candidate-workflow)|(?:riec01|prpe01|uoi01)-adaptive-workflow)$/);
 
 async function main() {
   const client = await request.newContext();

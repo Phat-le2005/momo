@@ -70,7 +70,6 @@ from app.models.supervisor import (
     SupervisorState,
     SupervisorWorker,
 )
-
 from app.product_operations.models import MerchantWorkspace, MerchantWorkspaceAudit
 
 __all__ = [

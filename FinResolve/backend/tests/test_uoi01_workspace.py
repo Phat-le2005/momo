@@ -1,13 +1,15 @@
 """Service-owned workspace boundaries on the existing PostgreSQL fixture."""
 
-from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
 import secrets
 import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 
+import pytest
 from app.core.config import get_settings
 from app.db.session import get_sessionmaker
 from app.models import CommerceSourceBinding, DemoSession, MerchantWorkspace, MerchantWorkspaceAudit
+from app.monitoring.service import StaleLeaseError, _assert_binding_lease_in_txn
 from app.monitoring.worker import run_monitor_tick
 from app.product_operations.wire import Delegation, sign
 from app.product_operations.workspace import provision, update_lifecycle
@@ -37,17 +39,30 @@ def _provision():
 
 def _delegation(**changes):
     now = int(time.time())
-    return Delegation.model_validate({
-        "audience": "finresolve-merchant-operations/v1", "operation": "connection",
-        "merchant": "merchant-a", "commerce_session": "scope-a", "commerce_epoch": 3,
-        "account": "account-a", "actor_session": "session-a", "operator": "operator-a",
-        "role": "MERCHANT_OWNER", "issued": now, "expires": now + 12,
-    } | changes)
+    return Delegation.model_validate(
+        {
+            "audience": "finresolve-merchant-operations/v1",
+            "operation": "connection",
+            "merchant": "merchant-a",
+            "commerce_session": "scope-a",
+            "commerce_epoch": 3,
+            "account": "account-a",
+            "actor_session": "session-a",
+            "operator": "operator-a",
+            "role": "MERCHANT_OWNER",
+            "issued": now,
+            "expires": now + 12,
+        }
+        | changes
+    )
 
 
 def _post(client, claim, signature):
-    return client.post("/api/v1/internal/merchant-operations", json=claim.model_dump(),
-                       headers={"X-UOI-Signature": signature})
+    return client.post(
+        "/api/v1/internal/merchant-operations",
+        json=claim.model_dump(),
+        headers={"X-UOI-Signature": signature},
+    )
 
 
 def test_workspace_provisioning_serializes_and_has_finite_quota(monkeypatch):
@@ -62,6 +77,20 @@ def test_workspace_provisioning_serializes_and_has_finite_quota(monkeypatch):
         assert partition.managed_workspace and partition.max_cases == 4
         assert datetime.now(UTC) < partition.expires_at < datetime.now(UTC) + timedelta(days=6)
         assert (binding.world_epoch, binding.commerce_world_epoch) == (1, 3)
+
+
+def test_workspace_provisioning_rolls_back_binding_and_partition(monkeypatch):
+    _configured(monkeypatch)
+    with get_sessionmaker()() as db:
+        workspace = provision(db, "merchant-a", "scope-a", 3, 5, 4)
+        workspace_id = workspace.id
+        binding_id = workspace.binding_id
+        session_id = db.get(CommerceSourceBinding, binding_id).session_id
+        db.rollback()
+    with get_sessionmaker()() as db:
+        assert db.get(MerchantWorkspace, workspace_id) is None
+        assert db.get(CommerceSourceBinding, binding_id) is None
+        assert db.get(DemoSession, session_id) is None
 
 
 def test_workspace_delegation_and_legacy_session_separation(client, monkeypatch):
@@ -93,7 +122,7 @@ def test_revocation_fences_partition_and_pending_scan(client, monkeypatch):
     with get_sessionmaker()() as db:
         binding = db.get(CommerceSourceBinding, binding_id)
         session_id = binding.session_id
-        binding.lease_token = "existing-test-lease"
+        binding.lease_token = secrets.token_hex(16)
         db.commit()
         update_lifecycle(db, workspace_id, 1, renew_days=None)
         db.commit()
@@ -103,3 +132,19 @@ def test_revocation_fences_partition_and_pending_scan(client, monkeypatch):
         assert db.scalar(select(func.count()).select_from(MerchantWorkspaceAudit)) == 2
     claims = _delegation()
     assert _post(client, claims, sign(secret, claims)).status_code == 404
+
+
+def test_partition_expiry_fences_a_claimed_scan(monkeypatch):
+    _configured(monkeypatch)
+    _, binding_id = _provision()
+    with get_sessionmaker()() as db:
+        binding = db.get(CommerceSourceBinding, binding_id)
+        partition = db.get(DemoSession, binding.session_id)
+        binding.lease_token = secrets.token_hex(16)
+        binding.locked_until = datetime.now(UTC) + timedelta(seconds=30)
+        partition.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        db.commit()
+        with pytest.raises(StaleLeaseError, match="Managed workspace is no longer active"):
+            _assert_binding_lease_in_txn(
+                db, binding_id=binding_id, lease_token=binding.lease_token, expected_world_epoch=1
+            )

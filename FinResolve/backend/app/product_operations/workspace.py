@@ -13,10 +13,10 @@ from app.monitoring.service import ensure_commerce_binding
 
 
 def lock_scope(db: Session, merchant: str, commerce_session: str, epoch: int) -> None:
-    db.execute(
-        text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
-        {"key": f"sandbox_owner:{merchant}:{commerce_session}:{epoch}"},
-    )
+    # The canonical workspace spans epochs. Also coordinate with legacy source ownership.
+    lock = text("SELECT pg_advisory_xact_lock(hashtext(:key))")
+    db.execute(lock, {"key": f"merchant_workspace:{merchant}:{commerce_session}"})
+    db.execute(lock, {"key": f"sandbox_owner:{merchant}:{commerce_session}:{epoch}"})
 
 
 def record_lifecycle(
@@ -95,8 +95,8 @@ def provision(
         merchant_id=merchant,
         commerce_session_id=commerce_session,
         commerce_world_epoch=epoch,
+        commit=False,
     )
-    db.flush()
     workspace = MerchantWorkspace(
         id=f"ws-{uuid4().hex}",
         merchant_id=merchant,
@@ -118,9 +118,11 @@ def update_lifecycle(
     if workspace is None or workspace.status != "ACTIVE" or workspace.revision != revision:
         raise ValueError("Workspace revision is no longer current")
     binding = db.get(CommerceSourceBinding, workspace.binding_id, with_for_update=True)
-    assert binding is not None
+    if binding is None:
+        raise ValueError("Workspace binding is missing")
     partition = db.get(DemoSession, binding.session_id, with_for_update=True)
-    assert partition is not None and partition.managed_workspace
+    if partition is None or not partition.managed_workspace:
+        raise ValueError("Managed workspace partition is missing")
     if renew_days is not None:
         if not 1 <= renew_days <= 90 or not binding.is_enabled or binding.world_reset_required:
             raise ValueError("Cannot renew a stale or disabled binding")

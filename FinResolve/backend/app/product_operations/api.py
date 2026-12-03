@@ -72,8 +72,8 @@ def _scope(
 
 
 def _confirm_actor(body: Delegation, secret: str) -> None:
-    # Dedicated Commerce endpoint rechecks the account, role and exact session after delegation.
-    # No FinResolve locks are held across this read.
+    # Commerce checks the current actor on its own DB. The UI transaction has already closed.
+    # The bounded read runs while FinResolve holds its workspace grant lock.
     try:
         with httpx.Client(timeout=2, follow_redirects=False, trust_env=False) as http:
             response = http.post(
@@ -240,9 +240,9 @@ def merchant_projection(
     if not valid(secret, body, x_uoi_signature):
         raise HTTPException(401, "DELEGATION_INVALID")
     write_action = body.operation == "acknowledge"
+    workspace, binding, partition = _scope(db, body, write_action)
     if write_action:
         _confirm_actor(body, secret)
-    workspace, binding, partition = _scope(db, body, write_action)
     if not valid(secret, body, x_uoi_signature):
         raise HTTPException(401, "DELEGATION_EXPIRED")
     response.headers["Cache-Control"] = "no-store"

@@ -67,6 +67,7 @@ services:
       # Workers share provider binding, but do not accept browser cookies.
       COMMERCE_MERCHANT_PORTAL_ORIGIN: ""
   uoi-gateway:
+    restart: unless-stopped
     build:
       context: ../../MiniStore/backend
     logging: *logs
@@ -89,6 +90,7 @@ services:
       timeout: 3s
       retries: 5
   uoi-ingress:
+    restart: unless-stopped
     image: nginx:alpine
     logging: *logs
     environment:
