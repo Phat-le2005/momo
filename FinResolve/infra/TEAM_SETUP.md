@@ -1,11 +1,11 @@
 # Cài đặt FinResolve và FinShop cho thành viên nhóm
 
-Chạy trong WSL 2 trên Windows hoặc trên Linux. Cần Git, Docker Engine, Docker Compose v2.24.4 trở lên để đọc `!override`, Python 3.10 trở lên và curl. Lượt build đầu cần tải image, dependency và font của frontend. Với Windows Docker Desktop, bật WSL integration trước. Nếu chỉ có PowerShell, mở Ubuntu bằng `wsl` rồi chạy các lệnh Bash bên dưới. Dùng một Compose project và volume riêng cho mỗi profile.
+Chạy trong WSL 2 trên Windows hoặc trên Linux. Cần Git, Docker Engine, Docker Compose v2.24.4 trở lên để đọc `!override`, Python 3.10 trở lên và curl. Lượt build đầu cần tải image, dependency và font của frontend. Với Windows Docker Desktop, bật WSL integration trước. Nếu chỉ có PowerShell, mở Ubuntu bằng `wsl` rồi chạy các lệnh Bash bên dưới. Khi cập nhật một môi trường đang chạy, giữ nguyên Compose project, ENV và volumes của môi trường đó.
 
 ## Clone và tạo cấu hình
 
 ```bash
-git clone --branch feat/env-handoff-01 https://github.com/Phat-le2005/momo.git
+git clone --branch feat/payment-product-finalization https://github.com/Phat-le2005/momo.git
 cd momo/FinResolve/infra
 test -e .env || cp .env.example .env
 ENV_FILE="$PWD/.env"
@@ -44,7 +44,7 @@ FinResolve ở `http://localhost:3000`. FinShop ở `http://localhost:3100`. M�
 
 ### P — Product Payment Sandbox trên loopback
 
-Stripe cần `COMMERCE_STRIPE_ACCOUNT_ID`, `COMMERCE_STRIPE_SECRET_KEY` và hai cờ Checkout/Query của Stripe. Nếu có ZaloPay **Owned Sandbox**, đặt `COMMERCE_ZALOPAY_CREDENTIAL_SCOPE=OWNED_SANDBOX`, điền App ID, Key1, Key2 và bật hai cờ Checkout/Query của ZaloPay. Dùng merchant seed mặc định hoặc cấu hình cùng ID cho liên kết FinResolve, checkout và dữ liệu Commerce thực tế. Shared 2554 chỉ chạy theo [runbook cô lập](../docs/handoffs/zalopay-shared-integration/LOCAL_RUNBOOK.md).
+Stripe cần Account ID, Secret Key và hai cờ Checkout/Query. ZaloPay cần App ID, Key1 và hai cờ Checkout/Query. Dùng cùng cấu hình trong Commerce API và Worker. Giữ các cờ callback tắt để chạy bằng Query. Bộ trial 2554 chỉ xác nhận đơn thử và không cấp thẩm quyền tài chính cho FinResolve. Có thể cập nhật credentials trong ENV rồi recreate API/worker. Cấu hình Merchant ID khớp với cửa hàng đang dùng.
 
 ```bash
 python3 preflight_env.py p --env-file "$ENV_FILE"
@@ -83,21 +83,3 @@ Trước lệnh collector, đặt `UOI_METRICS_DIR` bằng đường dẫn thư 
 ## Dừng và rollback
 
 Dùng `l stop`, `p stop` hoặc `uoi stop` đúng project. Giữ volume và env tương ứng. Khi cần quay lui, chọn lại image/commit đã nghiệm thu và cấu hình tương thích của chính môi trường. Chỉ thử hạ schema trên bản sao đã kiểm chứng. Giữ hai database tách biệt, cùng các receipt private và lịch sử xử lý.
-
-
-## Thanh toán demo Stripe và ZaloPay Shared
-
-Dùng profile UOI với project và volume mới cho dữ liệu mô phỏng. Đặt `COMMERCE_POSTGRES_DB=finshop_payment_demo` trước khi khởi động. Đặt
-`COMMERCE_PAYMENT_PRODUCT_DEMO_ENABLED=true`, sinh mật khẩu riêng bằng init,
-và cấp cho thành viên hoặc giám khảo đã được thông báo. Tên đăng nhập trình
-diễn là `demo`. Mật khẩu xác thực ở shop edge và Commerce API. Merchant và
-Admin vẫn dùng cơ chế riêng. Stripe callback không đi qua đăng nhập demo.
-
-Với ZaloPay 2554, đặt `COMMERCE_ZALOPAY_CREDENTIAL_SCOPE=SHARED_SANDBOX`,
-điền bộ trial vào App ID/Key1/Key2, bật Checkout và Query. Giữ Callback tắt,
-để trống callback URL. API xác minh bộ trial bằng fingerprint. Key2 chỉ là
-dữ liệu cấu hình. Giữ đúng merchant/session seed và epoch đã cấp cho profile.
-
-Bản ghép PPF dùng cấu hình Nginx host từ PR #19 và các phần bổ sung đã tích hợp. Giữ admin riêng, chỉ bật tuyến payment chính xác đã được phê duyệt
-và giữ database/Commerce API bind loopback. Chạy preflight và smoke của hạ
-tầng trên bản đã ghép trước khi kiểm tra Stripe Dashboard.

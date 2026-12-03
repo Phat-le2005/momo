@@ -90,9 +90,6 @@ class CommerceSettings(BaseSettings):
     zalopay_query_enabled: bool = False
     zalopay_callback_enabled: bool = False
     zalopay_shared_demo_enabled: bool = False
-    payment_product_demo_enabled: bool = False
-    payment_product_demo_password: SecretStr = SecretStr("")
-    payment_product_demo_epoch: int = Field(default=1, ge=1)
     zalopay_credential_scope: str = "NONE"
     zalopay_app_id: int = 0
     zalopay_key1: SecretStr = SecretStr("")
@@ -273,39 +270,25 @@ class CommerceSettings(BaseSettings):
             )
         return self
 
-    @property
-    def production_stripe_only(self) -> bool:
-        return (
-            self.browser_cookie_only
-            and self.product_payment_profile
-            and not self.payment_product_demo_enabled
-        )
-
     @model_validator(mode="after")
-    def _validate_production_stripe(self) -> CommerceSettings:
-        if not self.production_stripe_only:
+    def _validate_production_payments(self) -> CommerceSettings:
+        if not (self.browser_cookie_only and self.product_payment_profile):
             return self
-        if (
-            self.vnpay_enabled
-            or self.vnpay_querydr_enabled
-            or self.zalopay_checkout_enabled
-            or self.zalopay_query_enabled
-            or self.zalopay_callback_enabled
-            or self.zalopay_shared_demo_enabled
-            or self.zalopay_credential_scope != "NONE"
-        ):
-            raise ValueError("The production payment profile supports Stripe Sandbox only")
-        if (
-            not self.stripe_checkout_enabled
-            or not self.stripe_query_enabled
+        if self.vnpay_enabled or self.vnpay_querydr_enabled:
+            raise ValueError("VNPAY is disabled in the production payment profile")
+        if self.stripe_checkout_enabled and (
+            not self.stripe_query_enabled
             or not re.fullmatch(r"acct_[A-Za-z0-9]{8,64}", self.stripe_account_id)
             or not re.fullmatch(
                 r"(?:sk|rk|rkcs)_test_[A-Za-z0-9_]+", self.stripe_secret_key.get_secret_value()
             )
-            or not self.hosted_sandbox_merchant_id
+        ):
+            raise ValueError("Stripe Checkout needs a bound Stripe test account and Query")
+        if (self.stripe_checkout_enabled or self.zalopay_checkout_enabled) and (
+            not self.hosted_sandbox_merchant_id
             or urlparse(self.hosted_sandbox_return_origin).scheme != "https"
         ):
-            raise ValueError("Production Checkout and Query need a bound Stripe test account")
+            raise ValueError("Hosted Checkout needs its merchant binding and HTTPS return origin")
         if self.stripe_callback_enabled and (
             self.stripe_callback_transport != "SANDBOX_HTTPS"
             or not re.fullmatch(
@@ -313,102 +296,6 @@ class CommerceSettings(BaseSettings):
             )
         ):
             raise ValueError("Stripe HTTPS webhook requires its endpoint signing secret")
-        return self
-
-    @model_validator(mode="after")
-    def _validate_product_demo(self) -> CommerceSettings:
-        if not self.payment_product_demo_enabled:
-            return self
-        origin = urlparse(self.hosted_sandbox_return_origin)
-        if (
-            not self.product_payment_profile
-            or urlparse(self.database_url).path
-            != ("/finshop_commerce_test" if self.app_env == "test" else "/finshop_payment_demo")
-            or origin.scheme != "https"
-            or not origin.hostname
-            or self.hosted_sandbox_return_origin != f"https://{origin.netloc}"
-            or origin.username is not None
-            or origin.password is not None
-            or len(self.payment_product_demo_password.get_secret_value().strip()) < 32
-            or self.hosted_sandbox_merchant_id != "MERCHANT_FINSHOP_01"
-            or self.recovery_write_enabled
-            or self.service_write_api_key.get_secret_value()
-            or self.command_auth_signing_secret.get_secret_value()
-            or self.finresolve_api_base_url
-            or self.finresolve_service_token.get_secret_value()
-            or self.finresolve_session_token.get_secret_value()
-            or self.vnpay_enabled
-            or self.zalopay_shared_demo_enabled
-        ):
-            raise ValueError("Payment demo requires HTTPS, admission and read-only integration")
-        return self
-
-    @model_validator(mode="after")
-    def _validate_shared_deployment(self) -> CommerceSettings:
-        if (
-            not self.zalopay_shared_demo_enabled
-            and self.zalopay_credential_scope != "SHARED_SANDBOX"
-        ):
-            return self
-        if self.payment_product_demo_enabled:
-            from app.payments.hosted_protocol import SHARED_APP_ID, shared_trial_keys_match
-
-            if (
-                self.zalopay_app_id != SHARED_APP_ID
-                or not shared_trial_keys_match(self)
-                or self.zalopay_callback_enabled
-                or self.zalopay_callback_url
-            ):
-                raise ValueError(
-                    "Shared trial app and keys must match the documented Query-only binding"
-                )
-            return self
-
-        database = urlparse(self.database_url).path
-        isolated_database = database == "/finshop_zalopay_shared" or (
-            self.app_env == "test" and database == "/finshop_commerce_test"
-        )
-        if (
-            not self.zalopay_shared_demo_enabled
-            or self.zalopay_credential_scope != "SHARED_SANDBOX"
-            or self.product_payment_profile
-            or self.app_env not in {"local", "test"}
-            or self.source_mode != "SANDBOX"
-            or not isolated_database
-            or self.hosted_sandbox_merchant_id != "MERCHANT_FINSHOP_01"
-            or self.public_gateway_enabled
-            or self.hosted_callback_gateway_enabled
-            or self.zalopay_callback_enabled
-            or self.zalopay_callback_url
-            or self.zalopay_key2.get_secret_value()
-            or self.stripe_checkout_enabled
-            or self.stripe_query_enabled
-            or self.stripe_callback_enabled
-            or self.vnpay_enabled
-            or self.vnpay_refund_enabled
-            or self.vnpay_only_checkout
-            or self.recovery_write_enabled
-            or self.chaos_enabled
-            or self.enable_mock_payment_test_api
-            or self.service_write_api_key.get_secret_value()
-            or self.command_auth_signing_secret.get_secret_value()
-            or self.finresolve_api_base_url
-            or self.finresolve_service_token.get_secret_value()
-            or self.finresolve_session_token.get_secret_value()
-        ):
-            raise ValueError("Shared ZaloPay requires an isolated local demo deployment")
-        for origin in [*self.cors_origins, self.hosted_sandbox_return_origin]:
-            parsed = urlparse(origin)
-            if (
-                parsed.scheme != "http"
-                or parsed.hostname not in {"localhost", "127.0.0.1"}
-                or parsed.username is not None
-                or parsed.password is not None
-                or parsed.path
-                or parsed.query
-                or parsed.fragment
-            ):
-                raise ValueError("Shared ZaloPay requires loopback origins")
         return self
 
     @property

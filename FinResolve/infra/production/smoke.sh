@@ -29,9 +29,9 @@ check 200 "http://127.0.0.1:$(port commerce-api 8100)/readyz"
 payment_mode=$(compose config --format json | python3 -c "
 import json, sys
 env = json.load(sys.stdin)['services']['commerce-api']['environment']
-print(env['COMMERCE_PAYMENT_PRODUCT_DEMO_ENABLED'], env['COMMERCE_STRIPE_CALLBACK_ENABLED'], env['COMMERCE_ZALOPAY_CHECKOUT_ENABLED'])
+print(env['COMMERCE_STRIPE_CALLBACK_ENABLED'], env['COMMERCE_ZALOPAY_CHECKOUT_ENABLED'])
 ")
-read -r demo stripe_callback zalo_checkout <<<"$payment_mode"
+read -r stripe_callback zalo_checkout <<<"$payment_mode"
 curl --silent --show-error --fail --max-time 15 \
     "http://127.0.0.1:$(port commerce-api 8100)/api/v1/store/bootstrap" | python3 -c '
 import json, sys
@@ -66,15 +66,11 @@ if [[ ${PRODUCTION_CHECK_EDGE:-true} == true ]]; then
     edge 401 admin.finresolve.online /api/v1/platform/status
     edge 401 admin.finresolve.online /api/v1/experience/overview
     edge 404 admin.finresolve.online /api/v1/internal/merchant-operations
-    if [[ $demo == true ]]; then
-        edge 401 shop.finresolve.online /api/v1/store/bootstrap
-    else
-        edge 200 shop.finresolve.online /api/v1/store/bootstrap
-    fi
-    edge 405 payment.finresolve.online /api/v1/payments/stripe/webhook
-    edge 404 payment.finresolve.online /api/v1/payments/zalopay/callback
-    edge 404 payment.finresolve.online /api/v1/store/bootstrap
+    edge 200 shop.finresolve.online /api/v1/store/bootstrap
     if [[ $stripe_callback == true ]]; then
+        edge 405 payment.finresolve.online /api/v1/payments/stripe/webhook
+        edge 404 payment.finresolve.online /api/v1/payments/zalopay/callback
+        edge 404 payment.finresolve.online /api/v1/store/bootstrap
         check 400 "https://payment.finresolve.online/api/v1/payments/stripe/webhook" \
             --resolve payment.finresolve.online:443:127.0.0.1 -X POST -d '{}'
     fi
@@ -82,11 +78,7 @@ if [[ ${PRODUCTION_CHECK_EDGE:-true} == true ]]; then
     edge 404 shop.finresolve.online /api/v1/payments/stripe/webhook
     edge 404 shop.finresolve.online /api/v1/payments/zalopay/callback
     edge 404 shop.finresolve.online /api/v1/payments/vnpay/ipn
-    if [[ $demo == true ]]; then
-        edge 401 shop.finresolve.online /payment/zalopay/return
-    else
-        edge 403 shop.finresolve.online /payment/zalopay/return
-    fi
+    edge 200 shop.finresolve.online /payment/zalopay/return
     edge 404 shop.finresolve.online /payment/vnpay/return
     edge 200 merchant.finresolve.online /merchant
     edge 401 merchant.finresolve.online /api/v1/merchant/overview

@@ -165,10 +165,9 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
       setRefresh((value) => value + 1);
       return;
     }
-    const demo = paymentContext?.controlled_demo === true;
-    const recipient = demo ? "Khách FinShop Demo" : recipientName.trim();
-    const phone = demo ? "0900000000" : recipientPhone.trim();
-    const address = demo ? "Địa chỉ mô phỏng FinShop" : shippingAddress.trim();
+    const recipient = recipientName.trim();
+    const phone = recipientPhone.trim();
+    const address = shippingAddress.trim();
     if (recipient.length < 2 || phone.length < 6 || address.length < 5) {
       setError("Kiểm tra họ tên, số điện thoại và địa chỉ trước khi đặt hàng.");
       return;
@@ -397,12 +396,6 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
       ) : (
         <form onSubmit={handleCreateOrder} className="fs-order-grid">
           <div className="fs-card fs-checkout-form space-y-4 p-5">
-            {paymentContext?.controlled_demo ? (
-              <section aria-label="Phạm vi giao dịch" className="space-y-1">
-                <h2 className="text-base font-bold text-slate-900">Đơn trình diễn</h2>
-                <p className="text-sm text-slate-600">Dùng thông tin mẫu. Đơn này không giao hàng.</p>
-              </section>
-            ) : (<>
             <h2 className="text-base font-bold text-slate-900">Thông tin nhận hàng</h2>
             {customer && (
               <button type="button" className="text-xs font-bold text-blue-700" onClick={() => {
@@ -456,7 +449,6 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
               />
             </label>
 
-            </>)}
             <div className="border-t border-slate-100 pt-4">
               <h2 className="text-base font-bold text-slate-900">Phương thức thanh toán</h2>
               {paymentMethods.length === 0 ? (

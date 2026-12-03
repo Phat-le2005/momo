@@ -90,7 +90,6 @@ export interface PaymentContextDTO {
   profile: "PRODUCT_TEST" | "SHARED_TEST" | "INTERNAL";
   data_source_mode: "SANDBOX" | "MOCK";
   customer_test_controls: boolean;
-  controlled_demo?: boolean;
 }
 
 export interface PaymentMethodDTO {

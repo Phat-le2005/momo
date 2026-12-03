@@ -81,7 +81,7 @@ for name in ("commerce-api", "commerce-worker"):
     ):
         sys.exit(f"{name}: provide the signing secret for the Stripe HTTPS endpoint")
 worker = services["commerce-worker"]["environment"]
-prefixes = ("COMMERCE_STRIPE_", "COMMERCE_ZALOPAY_", "COMMERCE_HOSTED_", "COMMERCE_PAYMENT_PRODUCT_DEMO_")
+prefixes = ("COMMERCE_STRIPE_", "COMMERCE_ZALOPAY_", "COMMERCE_HOSTED_")
 if any(shop.get(k) != worker.get(k) for k in shop.keys() | worker.keys() if k.startswith(prefixes)):
     sys.exit("Commerce API and worker payment configuration differs")
 if shop["COMMERCE_STRIPE_CALLBACK_ENABLED"] == "true" and (
@@ -90,25 +90,12 @@ if shop["COMMERCE_STRIPE_CALLBACK_ENABLED"] == "true" and (
     or not shop["COMMERCE_STRIPE_WEBHOOK_SECRET"].startswith("whsec_")
 ):
     sys.exit("Stripe HTTPS needs the selected payment host and destination-specific signing secret")
-demo = shop["COMMERCE_PAYMENT_PRODUCT_DEMO_ENABLED"] == "true"
-if demo and (
-    len(shop["COMMERCE_PAYMENT_PRODUCT_DEMO_PASSWORD"]) < 32
-    or shop["COMMERCE_PAYMENT_PRODUCT_DEMO_PASSWORD"] in required.values()
-    or not shop["COMMERCE_DATABASE_URL"].endswith("/finshop_payment_demo")
-    or shop["COMMERCE_SOURCE_MODE"] != "SANDBOX"
-    or shop["COMMERCE_PRODUCT_PAYMENT_PROFILE"] != "true"
+if any(shop.get(k) == "true" for k in ("COMMERCE_ZALOPAY_CHECKOUT_ENABLED", "COMMERCE_ZALOPAY_QUERY_ENABLED")) and (
+    shop.get("COMMERCE_ZALOPAY_QUERY_ENABLED") != "true"
+    or not re.fullmatch(r"[1-9][0-9]*", shop.get("COMMERCE_ZALOPAY_APP_ID", ""))
+    or not shop.get("COMMERCE_ZALOPAY_KEY1")
 ):
-    sys.exit("Controlled demo requires its own password, clean synthetic DB and Sandbox Product profile")
-if not demo and any(shop.get(k) != "false" for k in (
-    "COMMERCE_ZALOPAY_CHECKOUT_ENABLED", "COMMERCE_ZALOPAY_QUERY_ENABLED"
-)):
-    sys.exit("ZaloPay can only be enabled for the controlled payment demo")
-if shop["COMMERCE_ZALOPAY_CREDENTIAL_SCOPE"] == "SHARED_SANDBOX" and (
-    not demo or shop["COMMERCE_ZALOPAY_APP_ID"] != "2554"
-    or shop["COMMERCE_ZALOPAY_CALLBACK_ENABLED"] != "false"
-    or shop["COMMERCE_ZALOPAY_CALLBACK_URL"]
-):
-    sys.exit("Shared ZaloPay uses App 2554 in the admitted Query-only demo")
+    sys.exit("ZaloPay requires enabled Query, an App ID and Key1")
 if not shop["COMMERCE_TEST_MERCHANT_USERNAME"].strip() or shop["COMMERCE_TEST_MERCHANT_USERNAME"] == "merchant_owner":
     sys.exit("Set a non-default merchant login")
 if api.get("MODEL_PROVIDER") and api.get("GEMINI_GATEWAY_ENABLED", "").lower() != "true":

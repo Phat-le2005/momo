@@ -19,7 +19,6 @@ from app.core.auth import (
     customer_token_for_storage,
     generate_customer_token,
     get_current_customer,
-    require_payment_demo_access,
     verify_mock_provider_secret,
 )
 from app.core.config import get_settings
@@ -121,8 +120,6 @@ router = APIRouter(tags=["storefront"])
 def _to_payment_response(p: Payment, *, include_checkout_url: bool = False) -> PaymentResponse:
     hosted = p.provider in {STRIPE, ZALOPAY}
     redirect = p.redirect_url
-    if get_settings().production_stripe_only and p.provider != STRIPE:
-        redirect = None
     if hosted and (p.status != "PENDING" or p.reconciliation_required):
         redirect = None
     if p.credential_scope == SHARED_SCOPE and redirect:
@@ -386,8 +383,6 @@ def _issue_guest_customer(
     if db.get(CommerceSession, DEFAULT_SESSION_ID) is None:
         seed_commerce_data(db)
     settings = get_settings()
-    if settings.payment_product_demo_enabled:
-        payload = CreateCustomerSessionRequest(display_name="Khách FinShop Demo")
     now = datetime.now(UTC)
     cid = f"CUST-{uuid.uuid4().hex[:8].upper()}"
     tok = generate_customer_token()
@@ -428,14 +423,6 @@ def _issue_guest_customer(
     )
 
 
-@router.get("/store/demo-access", status_code=204, include_in_schema=False)
-def payment_demo_access(request: Request, require_demo: bool = False) -> Response:
-    if require_demo and not get_settings().payment_product_demo_enabled:
-        return Response(status_code=403)
-    require_payment_demo_access(request)
-    return Response(status_code=204)
-
-
 @router.post(
     "/store/customers/session",
     response_model=CustomerIdentityResponse,
@@ -445,7 +432,6 @@ def payment_demo_access(request: Request, require_demo: bool = False) -> Respons
 def create_customer_session(
     payload: CreateCustomerSessionRequest,
     response: Response,
-    _demo: None = Depends(require_payment_demo_access),
     _rl: None = Depends(enforce_auth_rate_limit),
     db: Session = Depends(get_db),
 ) -> CustomerIdentityResponse:
@@ -461,7 +447,6 @@ def create_customer_session(
 def create_guest_customer_session(
     payload: CreateCustomerSessionRequest,
     response: Response,
-    _demo: None = Depends(require_payment_demo_access),
     _rl: None = Depends(enforce_auth_rate_limit),
     db: Session = Depends(get_db),
 ) -> CustomerIdentityResponse:
@@ -1018,20 +1003,10 @@ def checkout_order(
     request: Request,
     response: Response,
     idempotency_header: str | None = Header(default=None, alias="X-Idempotency-Key"),
-    _demo: None = Depends(require_payment_demo_access),
     _rl: None = Depends(enforce_checkout_rate_limit),
     principal: CustomerPrincipal = Depends(get_current_customer),
     db: Session = Depends(get_db),
 ) -> CheckoutResponse:
-    if get_settings().payment_product_demo_enabled:
-        payload = payload.model_copy(
-            update={
-                "recipient_name": "Khách FinShop Demo",
-                "recipient_phone": "0900000000",
-                "shipping_address": "Địa chỉ mô phỏng FinShop",
-                "customer_note": "",
-            }
-        )
     idemp_key = (idempotency_header or payload.idempotency_key or "").strip()
     if not idemp_key:
         raise CommerceError(
@@ -1101,7 +1076,7 @@ def checkout_order(
 def _owned_hosted_payment(
     db: Session, order_id: str, principal: CustomerPrincipal
 ) -> tuple[Order, Payment]:
-    providers = (STRIPE,) if get_settings().production_stripe_only else (STRIPE, ZALOPAY)
+    providers = (STRIPE, ZALOPAY)
     row = db.execute(
         select(Order, Payment)
         .join(Payment, Payment.order_id == Order.id)
@@ -1139,7 +1114,6 @@ def hosted_payment_status(
 @router.post("/store/orders/{order_id}/hosted-payment/resume")
 def hosted_payment_resume(
     order_id: str,
-    _demo: None = Depends(require_payment_demo_access),
     _rl: None = Depends(enforce_payment_rate_limit),
     principal: CustomerPrincipal = Depends(get_current_customer),
     db: Session = Depends(get_db),
@@ -1181,7 +1155,7 @@ async def stripe_sandbox_webhook(
     db: Session = Depends(get_db),
 ) -> Response:
     settings = get_settings()
-    if settings.production_stripe_only and not settings.stripe_callback_enabled:
+    if settings.browser_cookie_only and not settings.stripe_callback_enabled:
         return Response(status_code=404)
     try:
         await _hosted_callback(STRIPE, request, db)

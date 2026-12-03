@@ -138,22 +138,25 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
         stripe_webhook = "/api/v1/payments/stripe/webhook"
         expect(shop.get(stripe_webhook), 404)
         expect(shop.post(stripe_webhook, content=b"{}"), 404)
-        payment = client(PAYMENT)
-        payment.headers.pop("Origin")
-        expect(payment.get(stripe_webhook), 405)
-        expect(
-            payment.post(stripe_webhook, content=b"{}"),
-            400 if stripe_webhook_enabled else 404,
-        )
-        expect(payment.post("/api/v1/payments/zalopay/callback", content=b"{}"), 404)
+        if stripe_webhook_enabled:
+            payment = client(PAYMENT)
+            payment.headers.pop("Origin")
+            expect(payment.get(stripe_webhook), 405)
+            expect(
+                payment.post(stripe_webhook, content=b"{}"),
+                400 if stripe_webhook_enabled else 404,
+            )
+            expect(
+                payment.post("/api/v1/payments/zalopay/callback", content=b"{}"), 404
+            )
         expect(shop.post("/api/v1/payments/zalopay/callback", content=b"{}"), 404)
         for retired in ("/api/v1/payments/vnpay/ipn", "/payment/vnpay/return"):
             expect(shop.get(retired), 404)
         methods = expect(shop.get("/api/v1/store/bootstrap"), 200).json()[
             "payment_methods"
         ]
-        assert [(method["id"], method["available"]) for method in methods] == [
-            ("STRIPE_SANDBOX", True)
+        assert [method["id"] for method in methods if method["available"]] == [
+            "STRIPE_SANDBOX"
         ]
 
         guest_path = "/api/v1/store/customers/guest"
@@ -214,7 +217,7 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
                     "roles": "pass",
                     "cookie_csrf": "pass",
                     "merchant_workspace": "pass",
-                    "stripe_only": "pass",
+                    "stripe_checkout": "pass",
                     "platform_admin": "pass",
                     "prod_test_payment_denied": "pass",
                 }

@@ -163,7 +163,7 @@ def test_vectors_and_raw_body_guards() -> None:
     assert transaction_reference(ZALOPAY, "abcd", rollover) == "261130_abcd"
 
 
-def test_disabled_live_keys_and_public_zalopay_fail_closed(
+def test_live_stripe_key_rejected_and_public_zalopay_is_query_only(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -182,7 +182,8 @@ def test_disabled_live_keys_and_public_zalopay_fail_closed(
     monkeypatch.setenv("COMMERCE_ZALOPAY_APP_ID", "2554")
     get_settings.cache_clear()
     assert configured_binding(get_settings(), STRIPE) is None
-    assert configured_binding(get_settings(), ZALOPAY) is None
+    binding = configured_binding(get_settings(), ZALOPAY)
+    assert binding is not None and binding.query and not binding.callback
 
 
 @pytest.mark.parametrize(
@@ -533,11 +534,11 @@ def test_zalopay_timeout_query_original_reference_and_late_callback(
         query = f"/api/v1/merchant/payments/{payment['id']}/observe"
         assert client.post(query, headers=merchant).status_code == 409
         assert len(sent) == 1
-        query_clock(16)
+        query_clock(2)
         assert client.post(query, headers=merchant).json()["status"] == "UNKNOWN"
         assert client.post(query, headers=merchant).status_code == 409
         reply = {"return_code": 2, "sub_return_code": -123}
-        query_clock(18)
+        query_clock(4)
         assert client.post(query, headers=merchant).json()["status"] == "UNKNOWN"
         reply = {
             "return_code": 1,
@@ -545,10 +546,10 @@ def test_zalopay_timeout_query_original_reference_and_late_callback(
             "amount": payment["amount_vnd"] + 1,
             "zp_trans_id": 7777,
         }
-        query_clock(21)
+        query_clock(6)
         assert client.post(query, headers=merchant).json()["status"] == "UNKNOWN"
         reply["amount"] = payment["amount_vnd"]
-        query_clock(46)
+        query_clock(8)
         assert client.post(query, headers=merchant).json()["observation_source"] == "ZALOPAY_QUERY"
         assert all(item["app_trans_id"] == payment["provider_ref"] for item in sent)
         callback = "/api/v1/payments/zalopay/callback"

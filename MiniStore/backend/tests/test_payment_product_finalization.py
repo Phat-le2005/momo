@@ -1,12 +1,9 @@
-"""Integrated controlled payment demo with an offline transport."""
+"""Product Checkout and Query with an offline provider transport."""
 
-import base64
-import hashlib
 import json
 
 import httpx
 import pytest
-from pydantic import ValidationError
 from sqlalchemy import select
 from test_commerce_acceptance import _merchant_headers, _service_headers
 from test_hosted_sandbox import K1, K2, _checkout, _settings, _transport, query_clock  # noqa: F401
@@ -21,12 +18,9 @@ from app.services.sync import sync_confirmed_payments_to_orders
 
 
 @pytest.fixture
-def admitted_demo(monkeypatch):
+def payment_settings(monkeypatch):
     _settings(monkeypatch)
-    password = "synthetic-admission-fixture-" * 2
     values = SETTINGS | {
-        "PAYMENT_PRODUCT_DEMO_ENABLED": "true",
-        "PAYMENT_PRODUCT_DEMO_PASSWORD": password,
         "PRODUCT_PAYMENT_PROFILE": "true",
         "HOSTED_SANDBOX_RETURN_ORIGIN": "https://shop.example.test",
         "ZALOPAY_SHARED_DEMO_ENABLED": "false",
@@ -36,44 +30,21 @@ def admitted_demo(monkeypatch):
     }
     for name, value in values.items():
         monkeypatch.setenv(f"COMMERCE_{name}", value)
-    monkeypatch.setattr(
-        "app.payments.hosted_protocol.SHARED_KEY1_SHA256", hashlib.sha256(K1.encode()).hexdigest()
-    )
-    monkeypatch.setattr(
-        "app.payments.hosted_protocol.SHARED_KEY2_SHA256", hashlib.sha256(K2.encode()).hexdigest()
-    )
     get_settings.cache_clear()
-    yield {"Authorization": "Basic " + base64.b64encode(f"demo:{password}".encode()).decode()}
+    yield
     get_settings.cache_clear()
-    return password
 
 
-def test_product_shared_configuration_fail_closed(admitted_demo):
-    settings = get_settings()
-    assert settings.payment_product_demo_enabled
-    for patch in (
-        {"payment_product_demo_enabled": False},
-        {"zalopay_callback_enabled": True},
-        {"zalopay_key2": "different-key"},
-        {"stripe_checkout_enabled": False, "zalopay_key1": "different-key"},
-        {"recovery_write_enabled": True},
-        {"database_url": "postgresql+psycopg://test@localhost/existing_shop"},
-    ):
-        with pytest.raises(ValidationError):
-            CommerceSettings(**patch)
-
-
-def test_dual_demo_shared_query_once_scoped(client, admitted_demo, monkeypatch, query_clock):  # noqa: F811
+def test_dual_checkout_public_app_queries_once(client, payment_settings, monkeypatch, query_clock):  # noqa: F811
     methods = client.get("/api/v1/store/bootstrap").json()["payment_methods"]
     assert {x["id"] for x in methods if x["available"]} == {STRIPE, ZALOPAY}
     guest_path = "/api/v1/store/customers/guest"
-    guest_data = {"display_name": "Not persisted", "phone": "0777777777"}
-    assert client.get("/api/v1/store/demo-access").status_code == 401
-    assert client.get("/api/v1/store/demo-access", headers=admitted_demo).status_code == 204
-    assert client.post(guest_path, json=guest_data).status_code == 401
-    guest = client.post(guest_path, json=guest_data, headers=admitted_demo).json()
-    assert guest["display_name"] != guest_data["display_name"]
-    shopper = admitted_demo | {"X-Customer-Token": guest["session_token"]}
+    guest_data = {"display_name": "Checkout tester", "phone": "0777777777"}
+    response = client.post(guest_path, json=guest_data)
+    assert response.status_code == 201
+    guest = response.json()
+    assert guest["display_name"] == guest_data["display_name"]
+    shopper = {"X-Customer-Token": guest["session_token"]}
     merchant = _merchant_headers(client)
     service = _service_headers()
     requests = []
@@ -97,7 +68,8 @@ def test_dual_demo_shared_query_once_scoped(client, admitted_demo, monkeypatch, 
     monkeypatch.setattr(
         "app.payments.hosted.HostedClient", lambda binding, *_: _transport(binding, mock)
     )
-    blocked = _checkout(client, ZALOPAY, {"X-Customer-Token": guest["session_token"]}, "no-basic")
+    client.cookies.clear()
+    blocked = _checkout(client, ZALOPAY, {}, "no-customer")
     assert blocked.status_code == 401
     created = _checkout(client, ZALOPAY, shopper, "product-shared")
     assert created.status_code == 201, created.text
@@ -127,7 +99,7 @@ def test_dual_demo_shared_query_once_scoped(client, admitted_demo, monkeypatch, 
         assert reconcile_hosted_payments(db) == 0
         assert db.get(Payment, pid).credential_scope == SHARED_SCOPE
         order = db.get(Order, oid)
-        assert order.status == "CONFIRMED" and order.recipient_phone == "0900000000"
+        assert order.status == "CONFIRMED"
         assert (
             db.scalar(select(Inventory).where(Inventory.variant_id == "VAR-FASH-01-M")).on_hand_qty
             == stock_before - 1
@@ -151,21 +123,26 @@ def test_dual_demo_shared_query_once_scoped(client, admitted_demo, monkeypatch, 
     )
 
 
-def test_ec2_production_opt_in_preserves_provider_binding(admitted_demo):
+def test_ec2_production_opt_in_preserves_provider_binding(payment_settings):
     from app.payments.hosted_protocol import configured_binding
 
     settings = CommerceSettings(
         app_env="production",
-        database_url="postgresql+psycopg://fixture@localhost/finshop_payment_demo",
+        database_url="postgresql+psycopg://fixture@localhost/any_existing_database",
         auth_secret="fixture-auth-" * 4,
         service_api_key="fixture-read-" * 4,
         mock_provider_secret="fixture-mock-" * 4,
         test_merchant_password="fixture-merchant-" * 2,
         vnpay_querydr_enabled=False,
         stripe_callback_transport="SANDBOX_HTTPS",
+        zalopay_credential_scope="NONE",
+        zalopay_key1="rotated-zalo-fixture",
+        zalopay_key2="",
+        stripe_callback_enabled=False,
     )
-    assert settings.browser_cookie_only and not settings.production_stripe_only
+    assert settings.browser_cookie_only
     stripe = configured_binding(settings, STRIPE)
     zalo = configured_binding(settings, ZALOPAY)
-    assert stripe is not None and stripe.checkout and stripe.callback
+    assert stripe is not None and stripe.checkout and stripe.query and not stripe.callback
     assert zalo is not None and zalo.checkout and zalo.query and not zalo.callback
+    assert zalo.api_key == "rotated-zalo-fixture"

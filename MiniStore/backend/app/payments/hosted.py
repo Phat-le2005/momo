@@ -48,7 +48,6 @@ from app.payments.hosted_protocol import (
     configured_binding,
     create_parameters,
     hosted_credential_scope,
-    shared_world_matches,
     stripe_event,
     transaction_reference,
     zalo_event,
@@ -58,10 +57,10 @@ from app.payments.hosted_protocol import (
 CLAIM_TTL = timedelta(seconds=45)
 QUERY_MIN_INTERVAL = timedelta(minutes=1)
 QUERY_WINDOW = timedelta(hours=48)
-PRODUCT_SHARED_QUERY_OFFSETS = (*range(-14, 1), 1, 5, 30, 120)
-PRODUCT_SHARED_REQUESTS_PER_MINUTE = 12
+ZALOPAY_QUERY_OFFSETS = (*range(-14, 1), 1, 5, 30, 120)
+ZALOPAY_REQUESTS_PER_MINUTE = 12
 # Transaction advisory lock serializes admission across workers and merchant requests.
-PRODUCT_SHARED_QUERY_ADMISSION = 25540001
+ZALOPAY_QUERY_ADMISSION = 25540001
 # Offsets from the original provider deadline. At most one request consumes each checkpoint.
 QUERY_OFFSETS = {
     STRIPE: (-30, -15, 0, 5, 30),
@@ -184,11 +183,10 @@ def _next_query_checkpoint(
     parameters: dict[str, Any],
     *,
     after: datetime | None = None,
-    product_shared: bool = False,
 ) -> datetime | None:
     expires = _checkout_expires(provider, parameters)
-    offsets = PRODUCT_SHARED_QUERY_OFFSETS if product_shared else QUERY_OFFSETS[provider]
-    jitter = int(parameters["app_trans_id"][-2:], 16) % 6 if product_shared else 0
+    offsets = ZALOPAY_QUERY_OFFSETS if provider == ZALOPAY else QUERY_OFFSETS[provider]
+    jitter = int(parameters["app_trans_id"][-2:], 16) % 6 if provider == ZALOPAY else 0
     for minutes in offsets:
         checkpoint = expires + timedelta(minutes=minutes, seconds=jitter)
         if after is None or checkpoint > after:
@@ -250,11 +248,10 @@ class HostedSandboxAdapter:
         if (
             world is None
             or not world.is_active
-            or not shared_world_matches(get_settings(), world.id, world.world_epoch)
             or world.merchant_id != binding.merchant_id
             or world.world_epoch != order.world_epoch
         ):
-            raise _error("Hosted demo world unavailable")
+            raise _error("Hosted order scope unavailable")
 
     def create_payment(
         self,
@@ -351,8 +348,6 @@ class HostedSandboxAdapter:
             payment.querydr_next_attempt_at = _next_query_checkpoint(
                 binding.provider,
                 parameters,
-                product_shared=get_settings().payment_product_demo_enabled
-                and binding.credential_scope == SHARED_SCOPE,
             )
         db.commit()
 
@@ -529,7 +524,7 @@ class HostedSandboxAdapter:
         binding = self._matches(payment)
         self._assert_shared_world(db, order, binding)
         shared = binding.credential_scope == SHARED_SCOPE
-        product_shared = shared and get_settings().payment_product_demo_enabled
+        is_zalopay = binding.provider == ZALOPAY
         method = SHARED_METHOD if shared else QUERY_METHOD
         now = datetime.now(UTC)
         intent = payment.hosted_create or {}
@@ -544,7 +539,7 @@ class HostedSandboxAdapter:
             or now - _time(payment.created_at) >= QUERY_WINDOW
             or (payment.querydr_exhausted and payment.querydr_next_attempt_at is None)
             or (
-                product_shared
+                is_zalopay
                 and payment.querydr_next_attempt_at
                 and _time(payment.querydr_next_attempt_at) > now
             )
@@ -572,7 +567,6 @@ class HostedSandboxAdapter:
             binding.provider,
             parameters,
             after=_time(last_attempt) if last_attempt else None,
-            product_shared=product_shared,
         )
         if due is None or due > now:
             # Normalize legacy rows, including those whose old budget expired too early.
@@ -580,11 +574,9 @@ class HostedSandboxAdapter:
             payment.querydr_exhausted = due is None
             db.commit()
             raise _error("Hosted payment query unavailable or not yet eligible")
-        if product_shared:
-            if not db.scalar(
-                select(func.pg_try_advisory_xact_lock(PRODUCT_SHARED_QUERY_ADMISSION))
-            ):
-                raise _error("Shared provider query capacity is busy", 429)
+        if is_zalopay:
+            if not db.scalar(select(func.pg_try_advisory_xact_lock(ZALOPAY_QUERY_ADMISSION))):
+                raise _error("ZaloPay query capacity is busy", 429)
             recent = (
                 db.scalar(
                     select(func.count())
@@ -592,22 +584,21 @@ class HostedSandboxAdapter:
                     .where(
                         PaymentQueryAttempt.provider == ZALOPAY,
                         PaymentQueryAttempt.command == "hosted-query",
-                        PaymentQueryAttempt.observation_provenance == SHARED_SCOPE,
                         PaymentQueryAttempt.created_at > now - QUERY_MIN_INTERVAL,
                     )
                 )
                 or 0
             )
-            if recent >= PRODUCT_SHARED_REQUESTS_PER_MINUTE:
+            if recent >= ZALOPAY_REQUESTS_PER_MINUTE:
                 payment.querydr_next_attempt_at = now + QUERY_MIN_INTERVAL
                 db.commit()
-                raise _error("Shared provider query capacity exhausted", 429)
+                raise _error("ZaloPay query capacity exhausted", 429)
         token = uuid.uuid4().hex
         payment.querydr_claim_token = token
         payment.querydr_claimed_by = actor
         payment.querydr_locked_until = now + CLAIM_TTL
         payment.querydr_next_attempt_at = _next_query_checkpoint(
-            binding.provider, parameters, after=now, product_shared=product_shared
+            binding.provider, parameters, after=now
         )
         payment.querydr_exhausted = payment.querydr_next_attempt_at is None
         attempt_id, ref, amount = "PQA-" + token, payment.provider_ref, payment.amount_vnd
@@ -706,10 +697,7 @@ def reconcile_hosted_payments(db: Session, *, limit: int = 5) -> int:
         eligible = (
             Payment.remote_checkout_ref.is_not(None)
             if provider == STRIPE
-            else Payment.created_at <= now
-            if binding.credential_scope == SHARED_SCOPE
-            and get_settings().payment_product_demo_enabled
-            else Payment.created_at <= now - timedelta(minutes=15)
+            else Payment.provider_ref != ""
         )
         scopes.append(
             and_(
