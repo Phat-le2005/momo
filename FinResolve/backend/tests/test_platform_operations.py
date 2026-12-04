@@ -1,8 +1,11 @@
 import json
 from datetime import UTC, datetime, timedelta
 
+import bcrypt
 from fastapi.testclient import TestClient
 
+from app.api.v1.portal_auth import ORIGIN
+from app.core.config import get_settings
 from app.db.session import get_sessionmaker
 from app.models import Case, DemoSession, Verification
 from app.product_operations import admin
@@ -14,8 +17,6 @@ AUTH = ("platform", "isolated-test-platform-credential-long")
 
 def test_platform_is_private_and_reports_database_cases(monkeypatch, client: TestClient):
     monkeypatch.setenv("PLATFORM_ADMIN_PASSWORD", AUTH[1])
-    from app.core.config import get_settings
-
     get_settings.cache_clear()
     assert client.get(URL, params={"view": "overview"}).status_code == 401
     assert client.get(URL, auth=("operator", AUTH[1])).status_code == 401
@@ -66,6 +67,52 @@ def test_platform_is_private_and_reports_database_cases(monkeypatch, client: Tes
         "settings",
     ):
         assert client.get(URL, auth=AUTH, params={"view": view}).status_code == 200
+
+
+def test_portal_session_can_read_only_platform_summary(monkeypatch, client: TestClient, tmp_path):
+    accounts = tmp_path / "operators.htpasswd"
+    accounts.write_bytes(b"judge:" + bcrypt.hashpw(b"test-portal-password", bcrypt.gensalt(4)))
+    monkeypatch.setenv("PORTAL_HTPASSWD_PATH", str(accounts))
+    monkeypatch.setenv("PLATFORM_ADMIN_PASSWORD", AUTH[1])
+    get_settings.cache_clear()
+
+    now = datetime.now(UTC)
+
+    def overview(_db, view, days, workspace):
+        assert (view, days, workspace) == ("overview", 7, None)
+        return {
+            "series": [], "start": now, "days": days, "p95": None, "violations": 0,
+            "internal_field": "not a portal field",
+        }
+
+    monkeypatch.setattr(admin, "operations", overview)
+    monkeypatch.setattr(admin, "service_status", lambda _db: {
+        "observed_at": now,
+        "frontend": "READY",
+        "backend": "READY",
+        "commerce_readiness": "READY",
+        "supervisor_healthy": True,
+        "host": {"cpu_percent": 72},
+    })
+
+    url = "/api/v1/platform/summary"
+    assert client.get(url, auth=AUTH).status_code == 401
+    response = client.post(
+        ORIGIN + "/api/v1/portal/auth/login",
+        headers={"Origin": ORIGIN},
+        json={"username": "judge", "password": "test-portal-password"},
+    )
+    assert response.status_code == 204
+    summary = client.get(ORIGIN + url + "?view=resources")
+    assert summary.status_code == 200
+    assert summary.headers["Cache-Control"] == "no-store"
+    body = summary.json()
+    assert set(body) == {"overview", "services"}
+    assert set(body["overview"]) == {"series", "start", "days", "p95", "violations"}
+    assert set(body["services"]) == {
+        "observed_at", "frontend", "backend", "commerce_readiness", "supervisor_healthy",
+    }
+    assert client.get(ORIGIN + URL + "?view=resources").status_code == 401
 
 
 def test_host_unavailable_current_stale_and_invalid(tmp_path):

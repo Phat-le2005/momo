@@ -6,7 +6,8 @@ import { ExperienceShell } from "@/components/experience/ExperienceShell";
 import { ExperienceSessionProvider } from "@/providers/ExperienceSessionProvider";
 
 export default function ExperienceLayout({ children }: { children: ReactNode }) {
-  const platform = usePathname() === "/experience/operations";
+  const path = usePathname();
+  const platform = path === "/experience/operations" || path.startsWith("/experience/operations/");
 
   return (
     <ExperienceSessionProvider active={!platform}>

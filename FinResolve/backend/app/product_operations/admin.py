@@ -1,7 +1,7 @@
 """Private read-only platform operations, using bounded host snapshots."""
 
 import hmac
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from threading import Lock
 from time import monotonic
 from typing import Annotated, Any, Literal
@@ -9,10 +9,12 @@ from typing import Annotated, Any, Literal
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from pydantic import BaseModel
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.api.v1.portal_auth import require_portal_session
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.models import CommerceSourceBinding, DemoSession, GeminiAttempt, SupervisorJob
@@ -128,6 +130,46 @@ def service_status(db: Session) -> dict[str, Any]:
 @router.get("/access", dependencies=[Depends(admin_authorized)], status_code=204)
 def access() -> Response:
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+class PortalCaseDay(BaseModel):
+    day: date
+    received: int
+    resolved: int
+
+
+class PortalOverview(BaseModel):
+    series: list[PortalCaseDay]
+    start: datetime
+    days: int
+    p95: float | None
+    violations: int
+
+
+class PortalReadiness(BaseModel):
+    observed_at: datetime
+    frontend: Literal["READY", "UNAVAILABLE"]
+    backend: Literal["READY", "UNAVAILABLE"]
+    commerce_readiness: Literal["READY", "UNAVAILABLE"]
+    supervisor_healthy: bool | None
+
+
+class PortalOperationsSummary(BaseModel):
+    overview: PortalOverview
+    services: PortalReadiness
+
+
+@router.get("/summary", dependencies=[Depends(require_portal_session)])
+def portal_summary(
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    days: Literal["1", "7", "30"] = "7",
+) -> PortalOperationsSummary:
+    response.headers["Cache-Control"] = "no-store"
+    return PortalOperationsSummary(
+        overview=PortalOverview.model_validate(operations(db, "overview", int(days), None)),
+        services=PortalReadiness.model_validate(service_status(db)),
+    )
 
 
 @router.get("/status", dependencies=[Depends(admin_authorized)])

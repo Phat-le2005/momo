@@ -22,7 +22,7 @@ Chạy bước cài file env một lần cho host mới. Tạo từng mật kh�
 
 Giữ `GEMINI_GATEWAY_ENABLED=false` khi kiểm tra lần đầu. Nếu bật Gemini, cấu hình project và model được cấp quyền qua các trường trong [env mẫu local](FinResolve/infra/.env.example), giữ quota cấp project và đặt ngân sách app phù hợp với tài khoản. Cấp riêng quyền quản trị Gateway bằng `GEMINI_GATEWAY_ADMIN_TOKEN`. Hồ sơ EC2 tắt discovery của key chưa map và research admission. Không đưa key ADC cá nhân hoặc dữ liệu thanh toán thật vào bản demo.
 
-`UOI_DELEGATION_SECRET` được dùng chung cho hai API nội bộ. `UOI_PLATFORM_PASSWORD` dành riêng cho tài khoản `platform` của Backend. Dùng credential `htpasswd` riêng cho FinResolve Experience, Demo và Policy. Mục **Quản trị hệ thống** tại `/experience/operations` đọc số liệu qua API cùng origin bằng vai trò `platform`. Màn hình cấu hình Gateway và phê duyệt dùng quyền thao tác riêng.
+`UOI_DELEGATION_SECRET` được dùng chung cho hai API nội bộ. `UOI_PLATFORM_PASSWORD` dành riêng cho tài khoản `platform` của Backend. Mục **Quản trị hệ thống** tại `/experience/operations` dùng phiên Admin Portal để đọc số liệu tổng hợp và trạng thái dịch vụ. Trang chi tiết nội bộ `/experience/operations/internal` yêu cầu quyền `platform`. Màn hình cấu hình Gateway và phê duyệt dùng quyền thao tác riêng.
 
 ### Stripe Sandbox
 
@@ -55,7 +55,7 @@ sudo journalctl -u finresolve-metrics.service -n 15 --no-pager
 
 Mỗi 15 giây, collector chạy trên host và ghi vào thư mục mount read-only của FinResolve API. Lịch sử giữ tối đa 240 mẫu trong một giờ. Docker CLI chạy trên host và giới hạn theo project Compose. GPU/VRAM có số liệu khi `nvidia-smi` hoạt động. Cảnh báo xuất hiện khi CPU, RAM hoặc filesystem đạt 90%.
 
-Mở `https://admin.finresolve.online/experience/operations#health` với thông tin đăng nhập platform. Kiểm tra thời điểm cập nhật, danh sách container và trạng thái dịch vụ. Tắt collector bằng `sudo systemctl disable --now finresolve-metrics.timer`. Snapshot hết hiệu lực sau 45 giây.
+Mở `https://admin.finresolve.online/experience/operations/internal#health` với phiên Admin Portal và thông tin đăng nhập Platform. Kiểm tra thời điểm cập nhật, danh sách container và trạng thái dịch vụ. Tắt collector bằng `sudo systemctl disable --now finresolve-metrics.timer`. Snapshot hết hiệu lực sau 45 giây.
 
 KPI Tổng quan dùng hồ sơ thuộc managed workspace theo ngày UTC. P95 đo từ lúc nhận hồ sơ đến lần xác minh thành công đầu tiên của hồ sơ đã giải quyết. Benchmark trích từ báo cáo đã ghim Git SHA. Chi phí ước tính lấy từ lượt sinh model có giá. Hóa đơn project hiển thị theo tháng và tiền tệ gốc.
 

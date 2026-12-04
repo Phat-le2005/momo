@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode
 
 import bcrypt
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, SecretStr, ValidationError
@@ -144,16 +144,20 @@ def logout(request: Request) -> Response:
     return response
 
 
-@router.get("/session", status_code=204)
-def session(request: Request) -> Response:
+def require_portal_session(request: Request) -> None:
     accounts = _account_file()
     token = request.cookies.get(COOKIE, "")
     match = _TOKEN.fullmatch(token)
     if not match or int(match[1]) <= int(time.time()):
-        return Response(status_code=401, headers=NO_STORE)
+        raise HTTPException(401, "PORTAL_AUTH_REQUIRED", headers=NO_STORE)
     payload, _, signature = token.rpartition(".")
-    status_code = 204 if hmac.compare_digest(signature, _sign(payload, accounts)) else 401
-    return Response(status_code=status_code, headers=NO_STORE)
+    if not hmac.compare_digest(signature, _sign(payload, accounts)):
+        raise HTTPException(401, "PORTAL_AUTH_REQUIRED", headers=NO_STORE)
+
+
+@router.get("/session", status_code=204, dependencies=[Depends(require_portal_session)])
+def session() -> Response:
+    return Response(status_code=204, headers=NO_STORE)
 
 
 @router.api_route("/redirect", methods=["GET", "HEAD"])

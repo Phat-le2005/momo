@@ -105,7 +105,8 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
         expect(admin_public.get("/login"), 200)
         legacy = expect(admin_public.get("/platform"), 308)
         assert legacy.headers["location"].endswith("/experience/operations")
-        expect(admin_public.get("/experience/operations"), 200)
+        expect(admin_public.get("/experience/operations"), 302)
+        expect(admin_public.get("/api/v1/platform/summary"), 401)
         denied = expect(admin_public.get("/api/v1/experience/overview"), 401)
         assert "www-authenticate" not in denied.headers
         expect(admin_public.get("/api/v1/portal/auth/session"), 404)
@@ -116,8 +117,11 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
         expect(admin.get("/experience"), 200)
         expect(admin.get("/api/v1/public/policies/meta"), 200)
         expect(admin.get("/experience/operations"), 200)
+        summary = expect(admin.get("/api/v1/platform/summary"), 200).json()
+        assert set(summary) == {"overview", "services"}
+        assert "host" not in summary["services"]
         expect(platform.get("/experience"), 302)
-        expect(platform.get("/experience/operations"), 200)
+        expect(platform.get("/experience/operations"), 302)
         status = expect(platform.get("/api/v1/platform/status"), 200)
         assert status.json()["finresolve_database"] == "READY"
         for view in ("overview", "agents", "commerce", "gateway", "benchmark", "costs", "safety",

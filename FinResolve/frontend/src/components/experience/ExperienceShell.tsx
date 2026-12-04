@@ -239,6 +239,7 @@ export function ExperienceShell({ children, platform }: { children: ReactNode; p
               aria-haspopup="dialog" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen(true)}>Menu</button>
             <span>{title}</span>
           </div>
+          {platform && <div className="fr-toolbar-actions"><PortalSignOut /></div>}
           {!platform && <div className="fr-toolbar-actions">
             <PortalSignOut />
             {preview && <button type="button" className="fr-button" onClick={() => setOperatorModalOpen(true)}>Kích hoạt Operator</button>}

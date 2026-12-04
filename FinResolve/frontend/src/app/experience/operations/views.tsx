@@ -87,9 +87,13 @@ export function ServiceList({ data }: { data?: Health }) {
   </dl><p className={css.note}>Gemini dùng lượt sinh trong managed workspace. Stripe dùng lượt Query đã kết thúc trong 1 giờ qua.</p></section>;
 }
 
-type Overview = { series: { day: string; received: number; resolved: number }[]; start: string; days: number; p95: number | null; violations: number };
+export type Overview = { series: { day: string; received: number; resolved: number }[]; start: string; days: number; p95: number | null; violations: number };
 
-export function OverviewPanel({ data, health }: { data: Overview; health?: Health }) {
+export function OverviewPanel({ data, health, servicePanel }: {
+  data: Overview;
+  health?: Health;
+  servicePanel?: ReactNode;
+}) {
   const dates = Array.from({ length: data.days }, (_, i) => new Date(Date.parse(data.start) + i * 86400000).toISOString().slice(0, 10));
   const buckets = dates.map((day) => data.series.find((bucket) => bucket.day === day));
   const received = data.series.reduce((count, day) => count + day.received, 0);
@@ -104,7 +108,7 @@ export function OverviewPanel({ data, health }: { data: Overview; health?: Healt
     <div className={css.overviewGrid}><Trend title="Hiệu suất xử lý hồ sơ" labels={dates.map((d) => d.slice(8) + "/" + d.slice(5, 7))}
       series={[{ label: "Đã giải quyết", color: pink, values: buckets.map((b) => b?.resolved ?? 0) },
         { label: "Đã tiếp nhận", color: blue, values: buckets.map((b) => b?.received ?? 0) }]} />
-      <ServiceList data={health} /></div>
+      {servicePanel ?? <ServiceList data={health} />}</div>
   </>;
 }
 
