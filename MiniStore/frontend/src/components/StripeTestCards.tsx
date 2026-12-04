@@ -3,10 +3,17 @@
 import { useId, useState } from "react";
 
 const cards = [
-  { number: "4242 4242 4242 4242", label: "Thanh toán thành công", description: "Dành cho lần thử đầu tiên." },
-  { number: "4000 0000 0000 3220", label: "Xác thực 3D Secure", description: "Hoàn tất bước xác thực mẫu trên Stripe." },
-  { number: "4000 0000 0000 9995", label: "Không đủ số dư", description: "Stripe từ chối vì không đủ số dư." },
-  { number: "4000 0000 0000 0127", label: "Sai mã CVC", description: "Stripe báo lỗi CVC khi nhập 123." },
+  { number: "4242 4242 4242 4242", label: "Thanh toán thành công", description: "Dùng để thử đặt hàng thành công." },
+  { number: "4000 0000 0000 3220", label: "Xác thực 3D Secure", description: "Stripe yêu cầu xác thực thẻ." },
+  { number: "4000 0000 0000 9995", label: "Không đủ số dư", description: "Stripe từ chối giao dịch." },
+  { number: "4000 0000 0000 0127", label: "Sai mã CVC", description: "Stripe báo lỗi khi nhập CVC 123." },
+];
+
+const cardDetails = [
+  { label: "Hết hạn", value: "12/34" },
+  { label: "CVC", value: "123" },
+  { label: "Tên chủ thẻ", value: "NGUYEN VAN A" },
+  { label: "ZIP (nếu cần)", value: "10001" },
 ];
 
 export function StripeTestCards() {
@@ -25,43 +32,51 @@ export function StripeTestCards() {
   }
 
   return (
-    <fieldset className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 pb-3 sm:px-4">
-      <legend className="px-1 text-sm font-bold text-slate-900">Chọn thẻ thử Stripe</legend>
-      <p className="mb-3 mt-1 text-xs leading-relaxed text-slate-600">
-        Giao dịch kiểm thử. Không sử dụng tiền thật. Sao chép số thẻ để dán vào biểu mẫu của Stripe.
+    <fieldset className="min-w-0">
+      <legend className="text-lg font-bold text-[var(--fs-ink)] sm:text-xl">Chọn thẻ thử Stripe</legend>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--fs-muted)]">
+        Sao chép số thẻ để nhập trên Stripe. Giao dịch thử không trừ tiền thật.
       </p>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
         {cards.map((card) => (
-          <div key={card.number} className={`min-w-0 rounded-lg border bg-white p-2.5 ${
-            selected === card.number ? "border-[var(--fs-action)]" : "border-slate-200"
+          <div key={card.number} className={`@container min-w-0 rounded-xl border p-3.5 sm:p-4 ${
+            selected === card.number ? "border-[var(--fs-action)] bg-[#fff7f9]" : "border-[var(--fs-line)] bg-white"
           }`}>
             <label className="flex cursor-pointer items-start gap-2">
               <input type="radio" name={groupName} checked={selected === card.number}
-                className="mt-0.5 accent-[var(--fs-action)]" aria-label={card.label}
+                className="mt-1 size-4 shrink-0 accent-[var(--fs-action)]" aria-label={card.label}
+                aria-describedby={`${groupName}-${card.number.slice(-4)}`}
                 onChange={() => {
                   setSelected(card.number);
                   setCopyStatus("");
                 }} />
               <span>
-                <strong className="block text-xs text-slate-900">{card.label}</strong>
-                <span className="block text-xs text-slate-600">{card.description}</span>
+                <strong className="block text-sm text-[var(--fs-ink)] sm:text-base">{card.label}</strong>
+                <span id={`${groupName}-${card.number.slice(-4)}`} className="block text-xs text-[var(--fs-muted)] sm:text-sm">
+                  {card.description}
+                </span>
               </span>
             </label>
-            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2">
-              <code className="select-all whitespace-nowrap text-xs font-semibold text-slate-900">{card.number}</code>
-              <button type="button" aria-label={`Sao chép số thẻ ${card.label.toLowerCase()}`}
-                onClick={() => void copyCard(card)}
-                className="min-h-10 rounded-md px-1 text-xs font-bold text-blue-700 hover:underline">
-                Sao chép
-              </button>
-            </div>
+            <p className="my-3 select-all whitespace-nowrap text-[clamp(1.125rem,8.2cqi,1.5rem)] leading-tight font-bold tracking-tight tabular-nums text-[var(--fs-ink)]">
+              {card.number}
+            </p>
+            <button type="button" aria-label={`Sao chép số thẻ ${card.label.toLowerCase()}`}
+              onClick={() => void copyCard(card)}
+              className="min-h-10 rounded-lg border border-[var(--fs-line)] bg-white px-3 text-sm font-semibold text-[var(--fs-ink)] hover:border-[var(--fs-action)] hover:text-[var(--fs-action)]">
+              Sao chép số thẻ
+            </button>
           </div>
         ))}
       </div>
-      <p className="mt-3 text-xs leading-relaxed text-slate-700">
-        Hết hạn <strong>12/34</strong> · CVC <strong>123</strong> · Tên <strong>NGUYEN VAN A</strong> · ZIP <strong>10001</strong> nếu được hỏi.
-      </p>
-      <p role="status" className="text-xs font-semibold text-slate-800">{copyStatus}</p>
+      <p role="status" className="text-sm font-semibold text-[var(--fs-ink)] not-empty:mt-3">{copyStatus}</p>
+      <dl className="mt-4 grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-slate-50 px-3 py-3 sm:grid-cols-4 sm:px-4">
+        {cardDetails.map(({ label, value }) => (
+          <div key={label}>
+            <dt className="text-xs text-[var(--fs-muted)]">{label}</dt>
+            <dd className="mt-0.5 text-sm font-semibold text-[var(--fs-ink)]">{value}</dd>
+          </div>
+        ))}
+      </dl>
     </fieldset>
   );
 }

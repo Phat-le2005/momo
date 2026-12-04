@@ -40,6 +40,10 @@ type CheckoutSnapshot = { order: OrderDTO; payment: PaymentDTO; idempotent_repla
 type CheckoutPrice = Omit<CartDTO, "cart_id">;
 const checkoutEndpoint = "/api/v1/store/checkout";
 
+function focusStripeCheckoutHeading(heading: HTMLHeadingElement | null) {
+  heading?.focus();
+}
+
 function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existingOrderId }: {
   directVariantId: string | null;
   directQty: number;
@@ -59,7 +63,6 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
     method.available && method.id === selectedPaymentMethod,
   );
   const paymentMethod = selectedMethod?.id;
-  const stripeTestSelected = selectedMethod?.id === "STRIPE_SANDBOX" && selectedMethod.test_payment;
   const [scope, setScope] = useState<string | null>(null);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -205,7 +208,8 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
       });
       if (getStoredCustomerToken() !== token) return;
       const href = "/checkout?order_id=" + encodeURIComponent(result.order.id);
-      const redirect = paymentAffordances(result.order, result.payment).canOpenCheckout
+      const redirect = result.payment.provider !== "STRIPE_SANDBOX" &&
+        paymentAffordances(result.order, result.payment).canOpenCheckout
         ? paymentCheckoutUrl(result.payment) : null;
       window.history.replaceState(null, "", href);
       clearPendingCheckout(scope, key);
@@ -269,6 +273,38 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
     }
   }
 
+  if (!loading && createdOrder && createdPayment?.provider === "STRIPE_SANDBOX" && checkoutRedirect) {
+    return (
+      <StoreShell customerName={customer?.display_name}>
+        <section className="fs-card mx-auto max-w-3xl" aria-labelledby="stripe-checkout-heading">
+          <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-[var(--fs-line)] px-4 py-4 sm:px-6 sm:py-5">
+            <div>
+              <h1 id="stripe-checkout-heading" ref={focusStripeCheckoutHeading} tabIndex={-1}
+                className="fs-heading scroll-mt-20">Thanh toán qua Stripe</h1>
+              <p className="mt-1 text-sm text-[var(--fs-muted)]">Đơn hàng {createdOrder.order_code}</p>
+            </div>
+            <div>
+              <p className="text-sm text-[var(--fs-muted)]">Tổng thanh toán</p>
+              <p className="text-xl font-bold tabular-nums text-[var(--fs-ink)]">{formatVnd(createdOrder.total_vnd)}</p>
+            </div>
+          </header>
+
+          <div className="px-4 py-5 sm:px-6"><StripeTestCards /></div>
+
+          <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--fs-line)] px-4 py-4 sm:px-6">
+            <Link href={"/orders?order_id=" + encodeURIComponent(createdOrder.id)} className="fs-quiet-link">
+              Xem đơn hàng
+            </Link>
+            <a href={checkoutRedirect}
+              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-[var(--fs-action)] px-4 text-center text-sm font-bold text-white hover:bg-[#a91a3d]">
+              Mở trang thanh toán Stripe
+            </a>
+          </footer>
+        </section>
+      </StoreShell>
+    );
+  }
+
   return (
     <StoreShell customerName={customer?.display_name}>
       <h1 className="fs-heading mb-4">Thanh toán đơn hàng</h1>
@@ -329,7 +365,6 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
             </div>
           )}
 
-          {checkoutRedirect && createdPayment.provider === "STRIPE_SANDBOX" && <StripeTestCards />}
           {checkoutRedirect && (
             <a href={checkoutRedirect}
               className="inline-block rounded-xl bg-blue-700 px-4 py-2 text-xs font-bold text-white">
@@ -482,8 +517,7 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
                   ))}
                 </fieldset>
               )}
-              {stripeTestSelected && <div className="mt-3"><StripeTestCards /></div>}
-              {selectedMethod?.test_payment && !stripeTestSelected && (
+              {selectedMethod?.test_payment && (
                 <p className="mt-3 text-xs text-slate-600">Giao dịch kiểm thử. Không sử dụng tiền thật.</p>
               )}
               {paymentContext?.profile === "SHARED_TEST" && (
