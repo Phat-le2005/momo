@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { GuardianFocusMode } from "@/components/GuardianFocusMode";
 import { FinResolveBrand, NavIcon, TechnicalLinks, activeRoute, workspaceRoutes } from "@/components/WorkspaceNavigation";
 import { useExperienceSession } from "@/providers/ExperienceSessionProvider";
 import { PortalSignOut } from "@/components/auth/PortalSignOut";
+import { ReturnToWorkspace, WorkspaceReturnLink } from "@/components/WorkspaceReturnLink";
+import { toolWithReturnPath } from "@/lib/workspace-navigation";
 
 const sourceNames: Record<string, string> = {
   CONNECTED: "Nguồn đã kết nối",
@@ -37,6 +39,7 @@ function Modal({ label, drawer = false, onClose, children }: {
 
 export function ExperienceShell({ children, platform }: { children: ReactNode; platform: boolean }) {
   const pathname = usePathname() || "/experience";
+  const isSandbox = pathname === "/experience/sandbox";
   const router = useRouter();
   const { loading, error, bootstrap, overview, scanning, resetting, toasts, dismissToast, scanNow,
     resetSandbox, retryBootstrap, activateOperatorControl, isReadOnlyPreview, storefrontUrl,
@@ -102,20 +105,26 @@ export function ExperienceShell({ children, platform }: { children: ReactNode; p
               </svg>
             </summary>
             <ul className="fr-nav-list">
-              {secondaryRoutes.map((item) => (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    onClick={onNavigate}
-                    aria-current={activeRoute(pathname, item.href) ? "page" : undefined}
-                  >
-                    <NavIcon name={item.icon} />
-                    <span>{item.label}</span>
-                  </Link>
-                </li>
-              ))}
+              {secondaryRoutes.map((item) => {
+                const sandboxLink = item.icon === "sandbox";
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={sandboxLink && !isSandbox ? toolWithReturnPath(item.href, pathname) : item.href}
+                      onClick={(event) => {
+                        if (sandboxLink && isSandbox) event.preventDefault();
+                        onNavigate?.();
+                      }}
+                      aria-current={activeRoute(pathname, item.href) ? "page" : undefined}
+                    >
+                      <NavIcon name={item.icon} />
+                      <span>{item.label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
-            <TechnicalLinks pathname={pathname} guardian admin={canOperate} onNavigate={onNavigate} />
+            <TechnicalLinks pathname={pathname} returnTo={pathname} onNavigate={onNavigate} />
           </details>
           <ul className="fr-nav-list">
             <li>
@@ -233,10 +242,13 @@ export function ExperienceShell({ children, platform }: { children: ReactNode; p
         </div>
       </aside>
       <div className="fr-content">
-        <header className="fr-toolbar">
+        <header className={isSandbox ? "fr-toolbar fr-tool-toolbar" : "fr-toolbar"}>
           <div className="fr-toolbar-title">
             <button type="button" className="fr-button fr-menu-toggle" aria-label="Mở menu điều hướng"
               aria-haspopup="dialog" aria-expanded={mobileMenuOpen} onClick={() => setMobileMenuOpen(true)}>Menu</button>
+            {isSandbox && <Suspense fallback={<ReturnToWorkspace />}>
+              <WorkspaceReturnLink currentTool="/experience/sandbox" />
+            </Suspense>}
             <span>{title}</span>
           </div>
           {platform && <div className="fr-toolbar-actions"><PortalSignOut /></div>}

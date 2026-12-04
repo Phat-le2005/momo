@@ -39,18 +39,21 @@ export function useAgentConsole(initialRunId?: string | null, forcedSource?: Con
   const scope = useRef<string | null>(null);
   const eventsRef = useRef<TraceEventEnvelope[]>([]);
 
-  const selectRun = useCallback((id: string | null) => {
+  const restoreRun = useCallback((id: string | null) => {
     cursor.current = 0;
     eventsRef.current = [];
     setEvents([]); setRunDetail(null); setSelectedRunId(id);
     setSelectedEventId(null); setSelectedStepId("step_trigger");
     setIsReplayMode(false); setIsReplayPlaying(false); setReplayStepState(0);
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      if (id) url.searchParams.set("run", id); else url.searchParams.delete("run");
-      window.history.replaceState(null, "", url);
-    }
   }, []);
+
+  const selectRun = useCallback((id: string | null) => {
+    restoreRun(id);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("run") === id) return;
+    if (id) url.searchParams.set("run", id); else url.searchParams.delete("run");
+    window.history.replaceState(null, "", url);
+  }, [restoreRun]);
 
   useEffect(() => {
     let active = true;
@@ -58,7 +61,7 @@ export function useAgentConsole(initialRunId?: string | null, forcedSource?: Con
       if (!active) return;
       const currentUrl = new URL(window.location.href);
       const linked = currentUrl.searchParams.get("run");
-      if (linked) selectRun(linked);
+      if (linked) restoreRun(linked);
       const linkedCase = currentUrl.searchParams.get("case");
       if (linkedCase) updateSearch(linkedCase);
       const requestedSource = forcedSource ?? currentUrl.searchParams.get("source");
@@ -84,10 +87,10 @@ export function useAgentConsole(initialRunId?: string | null, forcedSource?: Con
         setToken(boot.session.token);
       }
     }).catch(e => { if (active) { setError(String(e)); setLoading(false); } });
-    const onPop = () => selectRun(new URL(window.location.href).searchParams.get("run"));
+    const onPop = () => restoreRun(new URL(window.location.href).searchParams.get("run"));
     window.addEventListener("popstate", onPop);
     return () => { active = false; window.removeEventListener("popstate", onPop); };
-  }, [selectRun, forcedSource]);
+  }, [restoreRun, forcedSource]);
 
   useEffect(() => {
     if (!token || isPaused || isReplayMode) return;

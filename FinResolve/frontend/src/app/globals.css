@@ -253,6 +253,9 @@ body {
 }
 @media (max-width: 560px) {
   .fr-toolbar { position: static; align-items: flex-start; }
+  .fr-toolbar.fr-tool-toolbar { position: sticky; flex-wrap: wrap; }
+  .fr-tool-toolbar .fr-toolbar-title { flex-basis: 100%; }
+  .fr-tool-toolbar .fr-toolbar-actions { justify-content: flex-start; }
   .fr-toolbar-title { flex: 1; min-height: 44px; }
   .fr-toolbar-title > span { white-space: normal; line-height: 1.25; }
   .fr-toolbar-actions .fr-button, .fr-menu-toggle { min-height: 44px; }

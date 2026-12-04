@@ -7,6 +7,8 @@ import { ApiHealthIndicator } from "./ApiHealth";
 import { MockBadge } from "./MockBadge";
 import { FinResolveBrand, TechnicalLinks } from "./WorkspaceNavigation";
 import { PortalSignOut } from "./auth/PortalSignOut";
+import { ReturnToWorkspace, WorkspaceReturnLink } from "./WorkspaceReturnLink";
+import { demoTabHref } from "@/lib/workspace-navigation";
 
 function DemoHeaderSwitcher() {
   const router = useRouter();
@@ -14,16 +16,8 @@ function DemoHeaderSwitcher() {
   const isAgentConsole = searchParams.get("tab") === "agent-console";
 
   function switchTab(next: "mission-control" | "agent-console") {
-    const params = new URLSearchParams(searchParams.toString());
-    params.set("tab", next);
-    if (next === "agent-console") {
-      params.set("source", "mission-control");
-      params.delete("run");
-    } else {
-      params.delete("source");
-      params.delete("run");
-    }
-    router.replace(`/demo?${params.toString()}`, { scroll: false });
+    if (isAgentConsole === (next === "agent-console")) return;
+    router.push(demoTabHref(searchParams.toString(), next), { scroll: false });
   }
 
   return (
@@ -71,9 +65,13 @@ export function SiteHeader({ technicalTrace = false }: { technicalTrace?: boolea
       <div className="fr-site-header-inner">
         <FinResolveBrand />
         <nav aria-label="Điều hướng FinResolve" className="ml-auto flex flex-wrap items-center gap-2">
-          <Link href="/experience" className="fr-button">
-            {technicalTrace ? "Vận hành" : "Không gian vận hành"}
-          </Link>
+          {onDemo || pathname === "/agent-console" ? (
+            <Suspense fallback={<ReturnToWorkspace />}><WorkspaceReturnLink /></Suspense>
+          ) : (
+            <Link href="/experience" className="fr-button">
+              {technicalTrace ? "Vận hành" : "Không gian vận hành"}
+            </Link>
+          )}
           {!technicalTrace && (
             <Link href="/policies" className="fr-button">
               Kho chính sách

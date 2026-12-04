@@ -194,14 +194,17 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
 
     await openTools();
     await nav.getByRole("link", { name: "Phòng thử nghiệm", exact: true }).click();
-    await page.waitForURL("**/experience/sandbox", { timeout: 15000 });
+    await page.waitForURL((url) => url.pathname === "/experience/sandbox");
+    await expect(page.getByRole("link", { name: "Quay về vận hành" })).toHaveAttribute(
+      "href", "/experience/reports",
+    );
     await expect(
       page.getByRole("heading", { name: "Nguyên tắc bảo mật Sandbox", exact: true }),
     ).toBeVisible();
 
     // 6. Reload preserves current route and session
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(page).toHaveURL(/\/experience\/sandbox$/);
+    await expect(page).toHaveURL(/\/experience\/sandbox\?returnTo=/);
     await expect(
       page.getByRole("heading", { name: "Nguyên tắc bảo mật Sandbox", exact: true }),
     ).toBeVisible({ timeout: 15000 });
@@ -212,6 +215,34 @@ test.describe("FinResolve Unified Workspace E2E (Prompt 15.5)", () => {
 
     expect(leakedSecrets).toEqual([]);
     expect(errors).toEqual([]);
+  });
+
+  test("Workspace tools retain the originating page across tabs and browser Back", async ({ page }) => {
+    await page.goto(`${BASE_URL}/experience/operations`, { waitUntil: "domcontentloaded" });
+    const nav = page.getByRole("navigation", { name: workspaceNav });
+    async function openTool(name: string) {
+      const link = nav.getByRole("link", { name, exact: true });
+      if (!await link.isVisible()) await nav.getByText("Thêm công cụ", { exact: true }).click();
+      await link.click();
+    }
+
+    await openTool("Agent Console");
+    await expect(page.getByRole("heading", { name: /Agent Console/ })).toBeVisible();
+    const back = page.getByRole("link", { name: "Quay về vận hành" });
+    await expect(back).toHaveAttribute("href", "/experience/operations");
+    await page.getByRole("tab", { name: "Mission Control" }).click();
+    await expect(page).toHaveURL(/tab=mission-control/);
+    await page.goBack();
+    await expect(page).toHaveURL(/tab=agent-console/);
+    await back.click();
+    await expect(page).toHaveURL(/\/experience\/operations$/);
+
+    await openTool("Phòng thử nghiệm");
+    await page.getByRole("link", { name: "Quy trình kiểm chứng" }).click();
+    await expect(page).toHaveURL(/view=workflow/);
+    await expect(back).toHaveAttribute("href", "/experience/operations");
+    await back.click();
+    await expect(page).toHaveURL(/\/experience\/operations$/);
   });
 
   test("Mobile viewport (390x844) renders cleanly without horizontal overflow", async ({ page }) => {

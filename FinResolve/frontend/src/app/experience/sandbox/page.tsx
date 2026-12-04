@@ -24,6 +24,7 @@ import {
   type SandboxTimelineEvent,
 } from "@/lib/experience-api";
 import { useExperienceSession } from "@/providers/ExperienceSessionProvider";
+import { toolWithReturnPath } from "@/lib/workspace-navigation";
 
 type PlaygroundMode = "LIVE_CONTROL" | "SCENARIO_BUILDER" | "BLIND_CHALLENGE" | "CUSTOMER_EXPERIENCE";
 type TimelineFilter = "ALL" | "JUDGE" | "GUARDIAN";
@@ -125,10 +126,13 @@ function SandboxRoute() {
   const params = useSearchParams();
   const workflow = params.get("view") === "workflow";
   const requestedCase = params.get("case");
+  const returnTo = params.get("returnTo") ?? undefined;
   return <div className="space-y-4">
     <nav aria-label="Chế độ thử nghiệm" className="fr-section-links">
-      <Link href="/experience/sandbox" aria-current={!workflow ? "page" : undefined}>Điều khiển Sandbox</Link>
-      <Link href="/experience/sandbox?view=workflow" aria-current={workflow ? "page" : undefined}>Quy trình kiểm chứng</Link>
+      <Link href={toolWithReturnPath("/experience/sandbox", returnTo)}
+        aria-current={!workflow ? "page" : undefined}>Điều khiển Sandbox</Link>
+      <Link href={toolWithReturnPath("/experience/sandbox?view=workflow", returnTo)}
+        aria-current={workflow ? "page" : undefined}>Quy trình kiểm chứng</Link>
     </nav>
     {workflow ? <section aria-labelledby="workflow-heading">
       <header className="fr-page-header"><h1 id="workflow-heading">Quy trình kiểm chứng</h1></header>

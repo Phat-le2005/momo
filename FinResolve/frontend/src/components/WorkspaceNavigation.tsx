@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { toolWithReturnPath } from "@/lib/workspace-navigation";
 import type { ReactNode } from "react";
 
 export type NavIconKey =
@@ -129,8 +130,8 @@ export function activeRoute(pathname: string, href: string) {
   return path === "/experience" ? pathname === path : pathname === path || pathname.startsWith(path + "/");
 }
 
-export function TechnicalLinks({ pathname, onNavigate }: {
-  pathname: string; guardian?: boolean; admin?: boolean; onNavigate?: () => void;
+export function TechnicalLinks({ pathname, onNavigate, returnTo }: {
+  pathname: string; onNavigate?: () => void; returnTo?: string;
 }) {
   const routes = [
     {
@@ -145,7 +146,7 @@ export function TechnicalLinks({ pathname, onNavigate }: {
       {routes.map((item) => (
         <li key={item.href}>
           <Link
-            href={item.href}
+            href={toolWithReturnPath(item.href, returnTo)}
             onClick={onNavigate}
             aria-current={activeRoute(pathname, item.href) ? "page" : undefined}
           >

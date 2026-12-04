@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { DemoDashboard } from "@/components/DemoDashboard";
 import { AgentConsoleStudio } from "@/components/agent-console/AgentConsoleStudio";
+import { demoTabHref } from "@/lib/workspace-navigation";
 
 export function DemoWorkbench() {
   const router = useRouter();
@@ -10,9 +11,7 @@ export function DemoWorkbench() {
   const isAgentConsole = searchParams.get("tab") === "agent-console";
 
   const switchToMissionControl = () => {
-    const params = new URLSearchParams(searchParams.toString());
-    params.set("tab", "mission-control");
-    router.replace(`/demo?${params.toString()}`, { scroll: false });
+    router.push(demoTabHref(searchParams.toString(), "mission-control"), { scroll: false });
   };
 
   if (isAgentConsole) {
