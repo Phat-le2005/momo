@@ -6,17 +6,19 @@ export function CredentialsForm({
   fixedUsername,
   busy,
   error,
+  fallback,
   onSubmit,
 }: {
   fixedUsername?: string;
   busy: boolean;
   error: string;
+  fallback?: { action: string; destination: string };
   onSubmit: FormEventHandler<HTMLFormElement>;
 }) {
   const [visible, setVisible] = useState(false);
 
   return (
-    <form method="post" className="fr-auth-form" onSubmit={onSubmit} aria-busy={busy}>
+    <form method="post" action={fallback?.action} className="fr-auth-form" onSubmit={onSubmit} aria-busy={busy}>
       <label htmlFor="sign-in-username">Tên đăng nhập</label>
       <input
         id="sign-in-username"
@@ -52,6 +54,7 @@ export function CredentialsForm({
       <button type="submit" className="fr-auth-submit" disabled={busy}>
         {busy ? "Đang đăng nhập…" : "Đăng nhập"}
       </button>
+      {fallback && <input type="hidden" name="next" value={fallback.destination} />}
     </form>
   );
 }

@@ -6,12 +6,13 @@ import re
 import secrets
 import time
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 import bcrypt
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, ValidationError
 
 from app.core.config import get_settings
 
@@ -64,9 +65,7 @@ def _safe_destination(value: str) -> str:
     return value
 
 
-@router.post("/login", status_code=204)
-def login(body: Credentials, request: Request) -> Response:
-    _same_origin(request)
+def _portal_token(body: Credentials) -> str:
     accounts = _account_file()
     username = body.username.strip().encode()
     password = body.password.get_secret_value().encode()
@@ -84,16 +83,57 @@ def login(body: Credentials, request: Request) -> Response:
     if not password_hash or not verified:
         raise HTTPException(401, "PORTAL_INVALID_CREDENTIALS")
     payload = f"{int(time.time()) + TTL_SECONDS}.{secrets.token_hex(16)}"
-    response = Response(status_code=204, headers=NO_STORE)
+    return f"{payload}.{_sign(payload, accounts)}"
+
+
+def _with_session(response: Response, token: str) -> Response:
     response.set_cookie(
         COOKIE,
-        f"{payload}.{_sign(payload, accounts)}",
+        token,
         max_age=TTL_SECONDS,
         secure=True,
         httponly=True,
         samesite="lax",
     )
     return response
+
+
+@router.post("/login", status_code=204)
+def login(body: Credentials, request: Request) -> Response:
+    _same_origin(request)
+    return _with_session(Response(status_code=204, headers=NO_STORE), _portal_token(body))
+
+
+@router.post("/form", status_code=303)
+async def login_form(request: Request) -> Response:
+    _same_origin(request)
+    content_type = request.headers.get("content-type", "").split(";", 1)[0]
+    raw = await request.body()
+    if content_type != "application/x-www-form-urlencoded" or len(raw) > 4096:
+        raise HTTPException(400, "PORTAL_INVALID_FORM")
+    try:
+        fields = parse_qs(raw.decode("ascii"), max_num_fields=4, errors="strict")
+    except ValueError:
+        raise HTTPException(400, "PORTAL_INVALID_FORM") from None
+    destination = _safe_destination(fields.get("next", [""])[0])
+    try:
+        body = Credentials.model_validate({
+            "username": fields.get("username", [""])[0],
+            "password": fields.get("password", [""])[0],
+        })
+        token = await run_in_threadpool(_portal_token, body)
+    except ValidationError:
+        error = "credentials"
+    except HTTPException as exc:
+        error = "credentials" if exc.status_code == 401 else "unavailable"
+    else:
+        response = RedirectResponse(destination, status_code=303, headers=NO_STORE)
+        return _with_session(response, token)
+    return RedirectResponse(
+        "/login?" + urlencode({"next": destination, "error": error}),
+        status_code=303,
+        headers=NO_STORE,
+    )
 
 
 @router.post("/logout", status_code=204)

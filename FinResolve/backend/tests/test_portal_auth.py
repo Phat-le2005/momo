@@ -43,6 +43,24 @@ def test_portal_login_cookie_and_expiration(monkeypatch, tmp_path):
         assert logout.status_code == 204
         assert client.get(f"{BASE}/session").status_code == 401
 
+        target = "/demo?tab=mission-control&source=workspace"
+        form = credentials | {"next": target}
+        rejected = client.post(f"{BASE}/form", headers={"Origin": "null"}, data=form)
+        assert rejected.status_code == 403
+        invalid_form = client.post(
+            f"{BASE}/form",
+            headers=origin,
+            data=form | {"password": "wrong"},
+            follow_redirects=False,
+        )
+        assert invalid_form.status_code == 303
+        error_location = urlsplit(invalid_form.headers["location"])
+        assert error_location.path == "/login"
+        assert parse_qs(error_location.query) == {"next": [target], "error": ["credentials"]}
+        native = client.post(f"{BASE}/form", headers=origin, data=form, follow_redirects=False)
+        assert native.status_code == 303 and native.headers["location"] == target
+        assert client.get(f"{BASE}/session").status_code == 204
+
         assert client.post(f"{BASE}/login", headers=origin, json=credentials).status_code == 204
         future = portal_auth.time.time() + portal_auth.TTL_SECONDS + 1
         monkeypatch.setattr(portal_auth.time, "time", lambda: future)
