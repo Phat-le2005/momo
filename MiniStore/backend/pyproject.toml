@@ -5,6 +5,8 @@ description = "FinShop LIVE — Independent Live-Commerce Backend (FastAPI + SQL
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115,<1.0",
+    # FastAPI 0.165.1 calls the logging API signature provided by OpenTelemetry 1.45.
+    "opentelemetry-api==1.45.3",
     "uvicorn[standard]>=0.30",
     "pydantic>=2.7,<3",
     "pydantic-settings>=2.3,<3",
