@@ -58,8 +58,10 @@ if [[ ${PRODUCTION_CHECK_EDGE:-true} == true ]]; then
     edge 200 finresolve.online /
     edge 302 finresolve.online /experience
     edge 302 finresolve.online /demo
-    edge 401 admin.finresolve.online /experience
-    edge 401 admin.finresolve.online /demo
+    edge 302 admin.finresolve.online /experience
+    edge 302 admin.finresolve.online '/demo?tab=mission-control'
+    edge 200 admin.finresolve.online /login
+    edge 404 admin.finresolve.online /api/v1/portal/auth/session
     edge 308 admin.finresolve.online /platform
     edge 200 admin.finresolve.online /experience/operations
     edge 401 admin.finresolve.online /api/v1/platform/status

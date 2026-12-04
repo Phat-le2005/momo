@@ -78,6 +78,8 @@ sudo chmod 640 /etc/nginx/finresolve-admin.htpasswd
 
 `htpasswd` thuộc `apache2-utils`. Dùng `-c` khi tạo file lần đầu. Nhập mật khẩu tại prompt. Thêm tài khoản sau đó bằng `htpasswd -B`. Bốn hostname phải nằm trong SAN và đầy đủ chuỗi chứng chỉ. Giữ file Let's Encrypt và renewal hiện có. Nếu Certbot dùng webroot riêng, đặt `root` của location ACME theo webroot đã cấu hình.
 
+Cổng vận hành dùng danh sách tài khoản bcrypt trong file trên và kiểm tra phiên đăng nhập qua Nginx `auth_request`. Sau khi thay file bằng `htpasswd`, để lần deploy kế tiếp tạo lại container `api` và nạp danh sách mới. Đổi danh sách tài khoản làm hết hiệu lực các phiên cổng vận hành đã cấp. Cổng Platform và Kênh Người Bán dùng thông tin đăng nhập riêng.
+
 Tạo danh sách Cloudflare đáng tin cậy từ danh sách CIDR chính thức. Nginx chỉ tin `CF-Connecting-IP` từ các mạng này. Kết nối trực tiếp dùng địa chỉ TCP của khách. Trong dashboard Cloudflare, kiểm tra Full (strict) và các Cache Rule không ghi đè `no-store` cho HTML, API và callback. [Khôi phục IP khách](https://developers.cloudflare.com/support/troubleshooting/restoring-visitor-ips/restoring-original-visitor-ips/), [dải mạng Cloudflare](https://www.cloudflare.com/ips/).
 
 ```bash
@@ -113,7 +115,7 @@ Chạy khối cài đặt với `set -e`. Nếu để Nginx cấu hình/Certbot 
 | Domain | Web | API cùng origin |
 | --- | --- | --- |
 | `finresolve.online` | Redirect 308 sang `https://shop.finresolve.online/` | Redirect tại Nginx |
-| `admin.finresolve.online` | `/experience` (gồm mục quản trị), `/demo` và `/policies` trên 3000 | `/api/v1` tại 8000, khóa route nội bộ. Platform dùng xác thực riêng |
+| `admin.finresolve.online` | `/login` cho cổng vận hành, `/experience`, `/demo` và `/policies` | `/api/v1` tại 8000, khóa route nội bộ. Platform dùng xác thực riêng |
 | `shop.finresolve.online` | Storefront tại 3100 | `/api/v1/store/` tại 8100 |
 | `payment.finresolve.online` | HTTPS callback Stripe Sandbox | `POST /api/v1/payments/stripe/webhook` tại 8100 |
 | `merchant.finresolve.online` | `/merchant` tại 3100 với Merchant Operations | Allowlist Merchant và `GET /api/v1/store/live` trên 8100. Cookie `__Host-finshop_merchant` |

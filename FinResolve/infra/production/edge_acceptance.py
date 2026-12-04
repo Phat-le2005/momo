@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise three business portals and the apex redirect on isolated production QA."""
+"""Exercise the business portals on isolated production QA."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import ssl
 import uuid
 from contextlib import ExitStack
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
 import httpx
@@ -77,12 +78,13 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
         other = client(SHOP)
         merchant = client(MERCHANT)
         admin_public = client(ADMIN)
-        admin = client(
-            ADMIN, (os.environ["EDGE_QA_ADMIN"], os.environ["EDGE_QA_PASSWORD"])
-        )
+        admin = client(ADMIN)
         platform = client(ADMIN, ("platform", os.environ["UOI_PLATFORM_PASSWORD"]))
-        for path in ("/", "/demo", "/api/v1/public/policies/meta"):
-            assert expect(apex.get(path), 308).headers["location"] == f"https://{SHOP}/"
+        expect(apex.get("/"), 200)
+        assert expect(apex.get("/demo"), 302).headers["location"] == f"https://{ADMIN}/demo"
+        assert expect(apex.get("/api/v1/public/policies/meta"), 302).headers["location"] == (
+            f"https://{SHOP}/api/v1/public/policies/meta"
+        )
         expect(shop.get("/"), 200)
         expect(shop.get("/live"), 200)
         video = expect(
@@ -94,15 +96,27 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
         expect(merchant.get("/merchant"), 200)
         expect(merchant.get("/api/v1/service/orders"), 404)
         expect(merchant.get("/api/v1/merchant/overview"), 401)
-        expect(admin_public.get("/experience"), 401)
+        target = "/demo?tab=mission-control&source=workspace"
+        redirect = expect(admin_public.get(target), 302)
+        location = urlsplit(redirect.headers["location"])
+        assert location.path == "/login" and location.netloc in {"", ADMIN, f"{ADMIN}:{port}"}
+        assert parse_qs(location.query)["next"] == [target]
+        assert "www-authenticate" not in redirect.headers
+        expect(admin_public.get("/login"), 200)
         legacy = expect(admin_public.get("/platform"), 308)
         assert legacy.headers["location"].endswith("/experience/operations")
         expect(admin_public.get("/experience/operations"), 200)
-        expect(admin_public.get("/api/v1/experience/overview"), 401)
+        denied = expect(admin_public.get("/api/v1/experience/overview"), 401)
+        assert "www-authenticate" not in denied.headers
+        expect(admin_public.get("/api/v1/portal/auth/session"), 404)
+        login = expect(admin.post("/api/v1/portal/auth/login", json={
+            "username": os.environ["EDGE_QA_ADMIN"], "password": os.environ["EDGE_QA_PASSWORD"],
+        }), 204)
+        assert_cookie_only(login, "__Host-finresolve_portal", None, "lax")
         expect(admin.get("/experience"), 200)
         expect(admin.get("/api/v1/public/policies/meta"), 200)
         expect(admin.get("/experience/operations"), 200)
-        expect(platform.get("/experience"), 401)
+        expect(platform.get("/experience"), 302)
         expect(platform.get("/experience/operations"), 200)
         status = expect(platform.get("/api/v1/platform/status"), 200)
         assert status.json()["finresolve_database"] == "READY"
@@ -118,6 +132,8 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
         expect(merchant.get("/api/v1/service/operations-register"), 404)
         expect(admin.get("/api/v1/internal/merchant-operations"), 404)
         expect(admin.get("/api/v1/admin/gemini-gateway/status"), 401)
+        expect(admin.post("/api/v1/portal/auth/logout"), 204)
+        expect(admin.get("/experience"), 302)
 
         auth = expect(
             merchant.post(
