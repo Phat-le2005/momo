@@ -580,7 +580,11 @@ def seed_commerce_data(db: Session) -> dict[str, Any]:
             )
     else:
         # Keep the default demo livestream & flash sale active across server restarts/days
-        if live.ends_at is None or live.ends_at < now + timedelta(days=1):
+        if (
+            live.status != LiveSessionStatus.LIVE.value
+            or live.ends_at is None
+            or live.ends_at < now + timedelta(days=1)
+        ):
             live.status = LiveSessionStatus.LIVE.value
             live.ends_at = now + timedelta(days=30)
             for lp in live.live_products:

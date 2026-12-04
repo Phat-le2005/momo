@@ -172,6 +172,32 @@ function lifecycleBadgeClass(state: string): string {
   return "border-blue-200 bg-blue-50 text-blue-800";
 }
 
+const LIVE_TO_CHALLENGE_FALLBACK: Record<
+  string,
+  { challenge_type: string; preset_id: string; label_vi: string }
+> = {
+  C01: {
+    challenge_type: "SUSPICIOUS_RECEIPT",
+    preset_id: "GENUINE_PAID_RECEIPT",
+    label_vi: "Đã trả tiền LIVE nhưng đơn chưa cập nhật",
+  },
+  C03: {
+    challenge_type: "DUPLICATE_REFUND",
+    preset_id: "LEGITIMATE_PARTIAL",
+    label_vi: "Hoàn tiền sau hủy đơn Livestream",
+  },
+  C06: {
+    challenge_type: "BULK_ORDER_SYNC",
+    preset_id: "SMALL_BATCH_SYNC",
+    label_vi: "Đồng bộ cụm đơn Flash Sale Livestream",
+  },
+  C07: {
+    challenge_type: "SUSPICIOUS_RECEIPT",
+    preset_id: "AMOUNT_MISMATCH",
+    label_vi: "Khách gửi biên lai giả lúc chưa trừ tiền",
+  },
+};
+
 export function ContinuousMonitorPanel({ session }: { session: DemoSession | null }) {
   const [status, setStatus] = useState<MonitoringStatus | null>(null);
   const [anomalies, setAnomalies] = useState<AnomalyItem[]>([]);
@@ -256,6 +282,39 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
       setStatus(st);
       setAnomalies(list);
     } catch (e: unknown) {
+      const fb = LIVE_TO_CHALLENGE_FALLBACK[family];
+      if (fb) {
+        try {
+          await apiRequest("/api/v1/challenges", {
+            session,
+            method: "POST",
+            body: {
+              challenge_type: fb.challenge_type,
+              preset_id: fb.preset_id,
+              parameters: {},
+            },
+          });
+          setLiveNotice(
+            `Đã kích hoạt kịch bản mô phỏng "${fb.label_vi}" trên Mission Control — theo dõi kết quả AI & 6 Agent ngay phía trên!`,
+          );
+          return;
+        } catch (fbErr: unknown) {
+          setErr(readableError(fbErr));
+          return;
+        }
+      }
+      if (family === "RESTORE") {
+        try {
+          await apiRequest("/api/v1/monitoring/scan-now", { session, method: "POST" });
+          const { st, list } = await loadData(session);
+          setStatus(st);
+          setAnomalies(list);
+          setLiveNotice("Đã quét đồng bộ lại trạng thái FinShop LIVE thành công.");
+          return;
+        } catch {
+          // fall through
+        }
+      }
       setErr(readableError(e));
     } finally {
       setTestingFamily(null);
