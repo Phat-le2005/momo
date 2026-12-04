@@ -6,6 +6,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/bin/bash /opt/momo/FinResolve/infra/production/ec2-auto-cd.sh
+Environment=HOME=/root
 Environment=FINRESOLVE_REPO_DIR=/opt/momo
 Environment=FINRESOLVE_CD_BRANCH=integration/finresolve-three-hosts
 StandardOutput=journal

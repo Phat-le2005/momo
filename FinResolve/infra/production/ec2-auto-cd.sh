@@ -54,7 +54,11 @@ if [[ $force_deploy != true ]]; then
 fi
 
 echo "[auto-cd] Deploying $branch @ $remote_sha (previous: ${current_sha:-none})"
-git switch --detach "$remote_sha" --quiet
+(
+  # Docker preserves checkout modes when copying source for non-root app users.
+  umask 022
+  git switch --detach "$remote_sha" --quiet
+)
 
 if ! bash FinResolve/infra/production/check-environment.sh "$remote_sha"; then
   printf '%s\n' "$remote_sha" > "$state_dir/last-failed"
