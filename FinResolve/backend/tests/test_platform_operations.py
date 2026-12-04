@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from app.api.v1.portal_auth import ORIGIN
 from app.core.config import get_settings
 from app.db.session import get_sessionmaker
-from app.models import Case, DemoSession, Verification
+from app.models import Case, CommerceSourceBinding, DemoSession, MerchantWorkspace, Verification
 from app.product_operations import admin
 from app.product_operations.resources import resources
 
@@ -113,6 +113,86 @@ def test_portal_session_can_read_only_platform_summary(monkeypatch, client: Test
         "observed_at", "frontend", "backend", "commerce_readiness", "supervisor_healthy",
     }
     assert client.get(ORIGIN + URL + "?view=resources").status_code == 401
+
+
+def test_portal_commerce_overview_requires_login_and_uses_configured_workspace(
+    monkeypatch, client: TestClient, tmp_path
+):
+    accounts = tmp_path / "operators.htpasswd"
+    accounts.write_bytes(b"judge:" + bcrypt.hashpw(b"test-portal-password", bcrypt.gensalt(4)))
+    monkeypatch.setenv("PORTAL_HTPASSWD_PATH", str(accounts))
+    get_settings.cache_clear()
+    settings = get_settings()
+    url = "/api/v1/platform/commerce-overview"
+    assert client.get(url).status_code == 401
+    assert (
+        client.post(
+            ORIGIN + "/api/v1/portal/auth/login",
+            headers={"Origin": ORIGIN},
+            json={"username": "judge", "password": "test-portal-password"},
+        ).status_code
+        == 204
+    )
+    assert client.get(ORIGIN + url).status_code == 503
+
+    with get_sessionmaker()() as db:
+        for merchant, binding_id in ((settings.commerce_merchant_id, "target"), ("other", "other")):
+            db.add(
+                DemoSession(
+                    id=binding_id,
+                    token=binding_id,
+                    managed_workspace=True,
+                    expires_at=datetime.now(UTC) + timedelta(hours=1),
+                )
+            )
+            db.flush()
+            db.add(
+                CommerceSourceBinding(
+                    id=binding_id,
+                    session_id=binding_id,
+                    merchant_id=merchant,
+                    commerce_session_id=settings.commerce_session_id,
+                    commerce_world_epoch=settings.commerce_world_epoch,
+                    base_url="http://commerce-api:8100",
+                )
+            )
+            db.flush()
+            db.add(
+                MerchantWorkspace(
+                    id=binding_id,
+                    merchant_id=merchant,
+                    commerce_session_id=settings.commerce_session_id,
+                    binding_id=binding_id,
+                )
+            )
+        db.commit()
+
+    expected = {
+        "order_code": "FS-NEW",
+        "status": "CONFIRMED",
+        "payment_status": "PAID",
+        "total_vnd": 274000,
+    }
+
+    class Connector:
+        def with_timeout(self, timeout):
+            assert timeout == 2
+            return self
+
+        def list_orders(self, *, limit, newest_first):
+            assert limit == 8
+            assert newest_first
+            return [dict(expected, recipient_phone="private")], datetime.now(UTC)
+
+    def connector_for_binding(binding):
+        assert binding.id == "target"
+        return Connector()
+
+    monkeypatch.setattr(admin, "build_connector_for_binding", connector_for_binding)
+    result = client.get(ORIGIN + url + "?merchant_id=other")
+    assert result.status_code == 200
+    assert result.headers["Cache-Control"] == "no-store"
+    assert result.json() == [expected]
 
 
 def test_host_unavailable_current_stale_and_invalid(tmp_path):

@@ -9,16 +9,24 @@ from typing import Annotated, Any, Literal
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.v1.portal_auth import require_portal_session
+from app.connectors.commerce import CommerceConnectorError
 from app.core.config import get_settings
 from app.db.session import get_db
-from app.models import CommerceSourceBinding, DemoSession, GeminiAttempt, SupervisorJob
-from app.product_operations.governance import operations
+from app.models import (
+    CommerceSourceBinding,
+    DemoSession,
+    GeminiAttempt,
+    MerchantWorkspace,
+    SupervisorJob,
+)
+from app.monitoring.service import build_connector_for_binding
+from app.product_operations.governance import active_commerce_sources, operations
 from app.product_operations.resources import resources
 from app.supervisor.service import get_worker_health
 
@@ -170,6 +178,50 @@ def portal_summary(
         overview=PortalOverview.model_validate(operations(db, "overview", int(days), None)),
         services=PortalReadiness.model_validate(service_status(db)),
     )
+
+
+class PortalCommerceOrder(BaseModel):
+    order_code: str
+    status: str
+    payment_status: str
+    total_vnd: int = Field(ge=0)
+
+
+_portal_orders = TypeAdapter(list[PortalCommerceOrder])
+
+
+@router.get("/commerce-overview", dependencies=[Depends(require_portal_session)])
+def portal_commerce_overview(
+    response: Response, db: Annotated[Session, Depends(get_db)]
+) -> list[PortalCommerceOrder]:
+    """Read recent orders from the configured, active merchant workspace."""
+    settings = get_settings()
+    active = db.execute(
+        active_commerce_sources(datetime.now(UTC))
+        .where(
+            MerchantWorkspace.merchant_id == settings.commerce_merchant_id,
+            MerchantWorkspace.commerce_session_id == settings.commerce_session_id,
+            CommerceSourceBinding.merchant_id == settings.commerce_merchant_id,
+            CommerceSourceBinding.commerce_session_id == settings.commerce_session_id,
+            CommerceSourceBinding.commerce_world_epoch == settings.commerce_world_epoch,
+        )
+        .limit(1)
+    ).first()
+    unavailable = HTTPException(
+        503, "COMMERCE_ORDERS_UNAVAILABLE", headers={"Cache-Control": "no-store"}
+    )
+    if active is None:
+        raise unavailable
+
+    connector = build_connector_for_binding(active[1]).with_timeout(2)
+    db.rollback()
+    try:
+        orders, _ = connector.list_orders(limit=8, newest_first=True)
+        result = _portal_orders.validate_python(orders)
+    except (CommerceConnectorError, ValidationError) as exc:
+        raise unavailable from exc
+    response.headers["Cache-Control"] = "no-store"
+    return result
 
 
 @router.get("/status", dependencies=[Depends(admin_authorized)])

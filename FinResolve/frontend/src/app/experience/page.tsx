@@ -11,7 +11,16 @@ import {
   listExperienceIncidents,
   type BusinessIncidentGroup,
 } from "@/lib/experience-api";
+import { formatVnd, labelOrderStatusVi, labelPaymentStatusVi } from "@/lib/experience-utils";
+import { IS_PRODUCTION_UI } from "@/lib/runtime-mode";
 import { useExperienceSession } from "@/providers/ExperienceSessionProvider";
+
+type PortalCommerceOrder = {
+  order_code: string;
+  status: string;
+  payment_status: string;
+  total_vnd: number;
+};
 
 const QUICK_WORKSPACES: ReadonlyArray<{
   href: string;
@@ -87,6 +96,7 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
   const [groups, setGroups] = useState<BusinessIncidentGroup[]>();
   const [groupError, setGroupError] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [portalOrders, setPortalOrders] = useState<PortalCommerceOrder[] | null>();
   const updatedAt = overview?.updated_at;
 
   useEffect(() => {
@@ -115,6 +125,21 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
     return () => controller.abort();
   }, [sessionToken, updatedAt, refresh]);
 
+  useEffect(() => {
+    if (!IS_PRODUCTION_UI) return;
+    const controller = new AbortController();
+    fetch("/api/v1/platform/commerce-overview", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Commerce overview unavailable");
+        const orders = (await response.json()) as PortalCommerceOrder[];
+        if (!controller.signal.aborted) setPortalOrders(orders);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPortalOrders(null);
+      });
+    return () => controller.abort();
+  }, [refresh]);
+
   const counts = incidentSummary?.counts;
   const health = overview?.business_health;
   const lastScan =
@@ -129,9 +154,11 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
   const pending = sourceAvailable ? counts?.needs_user : undefined;
   const sourceLabel = sourceAvailable
     ? "Đã đọc nguồn"
-    : waitingForSource
-      ? "Đang kiểm tra nguồn"
-      : "Chưa xác nhận dữ liệu";
+    : state.isReadOnlyPreview
+      ? "Phiên chỉ xem"
+      : waitingForSource
+        ? "Đang kiểm tra nguồn"
+        : "Chưa xác nhận dữ liệu";
 
   const stats: ReadonlyArray<{
     label: string;
@@ -200,6 +227,50 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
           )}
         </div>
       </header>
+
+      {IS_PRODUCTION_UI && (
+        <section className="fr-panel fr-panel-pad" aria-labelledby="finshop-orders-heading">
+          <h2 id="finshop-orders-heading" className="fr-section-heading">Đơn hàng FinShop gần đây</h2>
+          {portalOrders === undefined && (
+            <p className="fr-explainer mt-2" role="status">Đang đọc đơn hàng…</p>
+          )}
+          {portalOrders === null && (
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <p className="fr-explainer" role="alert">Chưa đọc được đơn hàng từ FinShop.</p>
+              <button className="fr-button" type="button" onClick={() => setRefresh((value) => value + 1)}>
+                Thử lại
+              </button>
+            </div>
+          )}
+          {portalOrders?.length === 0 && (
+            <p className="fr-explainer mt-2">Chưa có đơn hàng trong phạm vi FinShop đang theo dõi.</p>
+          )}
+          {!!portalOrders?.length && (
+            <div className="fr-table-scroll mt-3">
+              <table className="w-full text-left text-sm">
+                <thead className="text-[#6d6682]">
+                  <tr>
+                    <th className="py-2 pr-4" scope="col">Mã đơn</th>
+                    <th className="py-2 pr-4" scope="col">Trạng thái đơn</th>
+                    <th className="py-2 pr-4" scope="col">Thanh toán</th>
+                    <th className="whitespace-nowrap py-2 text-right" scope="col">Tổng tiền</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {portalOrders.map((order) => (
+                    <tr key={order.order_code} className="border-t border-[#ECE6F2]">
+                      <th className="py-2 pr-4 font-semibold" scope="row">{order.order_code}</th>
+                      <td className="py-2 pr-4">{labelOrderStatusVi(order.status)}</td>
+                      <td className="py-2 pr-4">{labelPaymentStatusVi(order.payment_status)}</td>
+                      <td className="whitespace-nowrap py-2 text-right tabular-nums">{formatVnd(order.total_vnd)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Always-Visible 3-KPI Strip (honest dash when source unverified) */}
       <dl className="fr-overview-stats" aria-label="Chỉ số trong phiên hiện tại">
@@ -293,7 +364,7 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
               </Link>
             ) : (
               <>
-                <Link href="/experience/sandbox" className="fr-button fr-primary">
+                <Link href="/demo?tab=mission-control" className="fr-button fr-primary">
                   Mở tình huống thử
                 </Link>
                 <button

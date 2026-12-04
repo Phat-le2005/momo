@@ -98,6 +98,38 @@ def test_operations_register_requires_service_scope(client: TestClient) -> None:
     assert client.get(path, headers=_service_headers()).status_code == 403
 
 
+def test_service_orders_can_page_newest_first(client: TestClient) -> None:
+    headers = _create_guest_headers(client)
+    order_ids = []
+    for index in range(2):
+        created = client.post(
+            "/api/v1/store/checkout",
+            headers={**headers, "X-Idempotency-Key": f"recency-order-{index}"},
+            json={
+                "recipient_name": "Nguyễn Minh Anh",
+                "recipient_phone": "0901234567",
+                "shipping_address": "123 Nguyễn Huệ, TP.HCM",
+                "direct_items": [{"variant_id": "VAR-FASH-01-L", "quantity": 1}],
+            },
+        )
+        assert created.status_code == 201
+        order_ids.append(created.json()["order"]["id"])
+
+    orders_url = "/api/v1/service/orders"
+    response = client.get(orders_url, headers=_service_headers())
+    assert [order["id"] for order in response.json()] == order_ids
+
+    params = {"newest_first": "true", "limit": 1}
+    latest = client.get(orders_url, headers=_service_headers(), params=params)
+    assert [order["id"] for order in latest.json()] == [order_ids[1]]
+    previous = client.get(
+        orders_url,
+        headers=_service_headers(),
+        params={**params, "after_id": order_ids[1]},
+    )
+    assert [order["id"] for order in previous.json()] == [order_ids[0]]
+
+
 def test_merchant_session_loses_access_after_role_change(client: TestClient) -> None:
     headers = _merchant_headers(client)
     settings = get_settings()

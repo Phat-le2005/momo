@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, tuple_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.auth import ServicePrincipal, get_service_principal
@@ -215,6 +215,7 @@ def service_list_orders(
     reconciliation_status: str | None = Query(default=None, max_length=32),
     after_id: str | None = Query(default=None, max_length=64),
     limit: int = Query(default=50, ge=1, le=200),
+    newest_first: bool = False,
     principal: ServicePrincipal = Depends(get_service_principal),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
@@ -248,15 +249,18 @@ def service_list_orders(
                 f"Invalid order cursor after_id '{after_id}'",
                 status_code=400,
             )
-        stmt = stmt.where(
-            or_(
-                Order.created_at > anchor.created_at,
-                and_(Order.created_at == anchor.created_at, Order.id > anchor.id),
-            )
+        cursor = tuple_(Order.created_at, Order.id)
+        boundary = (anchor.created_at, anchor.id)
+        stmt = stmt.where(cursor < boundary if newest_first else cursor > boundary)
+    ordering = (
+        (Order.created_at.desc(), Order.id.desc())
+        if newest_first
+        else (
+            Order.created_at.asc(),
+            Order.id.asc(),
         )
-    rows = list(
-        db.scalars(stmt.order_by(Order.created_at.asc(), Order.id.asc()).limit(limit)).all()
     )
+    rows = db.scalars(stmt.order_by(*ordering).limit(limit)).all()
     return [_to_order_response(o).model_dump() for o in rows]
 
 

@@ -115,6 +115,11 @@ def run(port: int, certificate: Path, *, stripe_webhook_enabled: bool = False) -
         }), 204)
         assert_cookie_only(login, "__Host-finresolve_portal", None, "lax")
         expect(admin.get("/experience"), 200)
+        expect(admin_public.get("/api/v1/platform/commerce-overview"), 401)
+        lab_redirect = expect(admin.get("/experience/sandbox?view=workflow"), 307)
+        location = urlsplit(lab_redirect.headers["location"])
+        assert location.path == "/demo"
+        assert parse_qs(location.query)["tab"] == ["mission-control"]
         expect(admin.get("/api/v1/public/policies/meta"), 200)
         expect(admin.get("/experience/operations"), 200)
         summary = expect(admin.get("/api/v1/platform/summary"), 200).json()

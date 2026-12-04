@@ -1,12 +1,14 @@
 """Bounded platform projections. Only managed workspace cases contribute to operations KPIs."""
 
+from __future__ import annotations
+
 import json
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Executable
 from sqlalchemy.sql.selectable import GenerativeSelect
@@ -45,6 +47,25 @@ def benchmark() -> dict[str, Any]:
 def rows(db: Session, query: GenerativeSelect) -> list[dict[str, Any]]:
     statement = cast(Executable, query.limit(50))
     return [dict(row) for row in db.execute(statement).mappings()]
+
+
+def active_commerce_sources(
+    now: datetime,
+) -> Select[MerchantWorkspace, CommerceSourceBinding]:
+    return (
+        select(MerchantWorkspace, CommerceSourceBinding)
+        .join(CommerceSourceBinding, MerchantWorkspace.binding_id == CommerceSourceBinding.id)
+        .join(DemoSession, CommerceSourceBinding.session_id == DemoSession.id)
+        .where(
+            MerchantWorkspace.status == "ACTIVE",
+            DemoSession.managed_workspace.is_(True),
+            DemoSession.status == "ACTIVE",
+            DemoSession.expires_at > now,
+            CommerceSourceBinding.is_enabled.is_(True),
+            CommerceSourceBinding.world_reset_required.is_(False),
+        )
+        .order_by(MerchantWorkspace.id)
+    )
 
 
 def operations(db: Session, view: str, days: int, workspace: str | None) -> dict[str, Any]:
@@ -302,20 +323,7 @@ def operations(db: Session, view: str, days: int, workspace: str | None) -> dict
             ),
         }
     if view == "commerce":
-        grants = (
-            select(MerchantWorkspace, CommerceSourceBinding)
-            .join(CommerceSourceBinding, MerchantWorkspace.binding_id == CommerceSourceBinding.id)
-            .join(DemoSession, CommerceSourceBinding.session_id == DemoSession.id)
-            .where(
-                MerchantWorkspace.status == "ACTIVE",
-                DemoSession.managed_workspace.is_(True),
-                DemoSession.status == "ACTIVE",
-                DemoSession.expires_at > now,
-                CommerceSourceBinding.is_enabled.is_(True),
-                CommerceSourceBinding.world_reset_required.is_(False),
-            )
-            .order_by(MerchantWorkspace.id)
-        )
+        grants = active_commerce_sources(now)
         available = db.execute(grants.limit(50)).all()
         options = [{"id": grant.id, "merchant": grant.merchant_id} for grant, _ in available]
         active = next(

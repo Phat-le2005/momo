@@ -9,6 +9,7 @@ import { useExperienceSession } from "@/providers/ExperienceSessionProvider";
 import { PortalSignOut } from "@/components/auth/PortalSignOut";
 import { ReturnToWorkspace, WorkspaceReturnLink } from "@/components/WorkspaceReturnLink";
 import { toolWithReturnPath } from "@/lib/workspace-navigation";
+import { IS_PRODUCTION_UI } from "@/lib/runtime-mode";
 
 const sourceNames: Record<string, string> = {
   CONNECTED: "Nguồn đã kết nối",
@@ -20,7 +21,9 @@ const sourceNames: Record<string, string> = {
 const secondaryRoutes = [
   { href: "/experience/monitoring", label: "Giám sát", icon: "monitoring" as const },
   { href: "/experience/guardian", label: "AI Guardian", icon: "guardian" as const },
-  { href: "/experience/sandbox", label: "Phòng thử nghiệm", icon: "sandbox" as const },
+  ...(!IS_PRODUCTION_UI ? [
+    { href: "/experience/sandbox", label: "Phòng thử nghiệm", icon: "sandbox" as const },
+  ] : []),
   { href: "/policies", label: "Kho chính sách", icon: "policies" as const },
 ] as const;
 

@@ -387,6 +387,7 @@ class CommerceReadConnector:
         reconciliation_status: str | None = None,
         after_id: str | None = None,
         limit: int = 100,
+        newest_first: bool = False,
     ) -> tuple[list[dict[str, Any]], datetime]:
         params: dict[str, Any] = {"limit": max(1, min(limit, 200))}
         if status:
@@ -395,6 +396,8 @@ class CommerceReadConnector:
             params["reconciliation_status"] = reconciliation_status
         if after_id:
             params["after_id"] = after_id
+        if newest_first:
+            params["newest_first"] = True
         raw, observed_at = self._request_json("/api/v1/service/orders", params=params)
         if not isinstance(raw, list):
             raise CommerceConnectorError("Invalid /service/orders response type", retryable=False)
