@@ -17,6 +17,7 @@ from app.api.v1.gemini_gateway import router as gemini_gateway_router
 from app.api.v1.incidents import router as incidents_router
 from app.api.v1.judge import router as judge_router
 from app.api.v1.monitoring import router as monitoring_router
+from app.api.v1.portal_auth import router as portal_auth_router
 from app.api.v1.public_policy import router as public_policy_router
 from app.api.v1.risks import router as risks_router
 from app.api.v1.sessions import router as sessions_router
@@ -43,6 +44,7 @@ api_v1_router.include_router(public_policy_router)
 api_v1_router.include_router(gemini_gateway_router)
 api_v1_router.include_router(merchant_operations_router)
 api_v1_router.include_router(platform_router)
+api_v1_router.include_router(portal_auth_router)
 
 
 class ApiMeta(BaseModel):

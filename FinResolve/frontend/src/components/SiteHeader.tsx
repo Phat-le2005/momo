@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ApiHealthIndicator } from "./ApiHealth";
 import { MockBadge } from "./MockBadge";
 import { FinResolveBrand, TechnicalLinks } from "./WorkspaceNavigation";
+import { PortalSignOut } from "./auth/PortalSignOut";
 
 function DemoHeaderSwitcher() {
   const router = useRouter();
@@ -96,6 +97,7 @@ export function SiteHeader({ technicalTrace = false }: { technicalTrace?: boolea
             </details>
           )}
         </nav>
+        <PortalSignOut />
         {!technicalTrace && (
           <div className="flex flex-wrap items-center gap-2">
             {!onDemo && <MockBadge compact />}

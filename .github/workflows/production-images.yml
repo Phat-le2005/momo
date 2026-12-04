@@ -64,6 +64,9 @@ jobs:
           export COMMERCE_TEST_MERCHANT_USERNAME=ci_operator
           export UOI_HOST_METRICS_DIR="$RUNNER_TEMP/finresolve-host-metrics"
           mkdir -p "$UOI_HOST_METRICS_DIR"
+          export FINRESOLVE_HTPASSWD_FILE="$RUNNER_TEMP/finresolve-qa.htpasswd"
+          touch "$FINRESOLVE_HTPASSWD_FILE"
+          chmod 644 "$FINRESOLVE_HTPASSWD_FILE"
           bash FinResolve/infra/production/check-environment.sh "$RELEASE_TAG"
           source FinResolve/infra/production/common.sh
           trap 'compose down' EXIT

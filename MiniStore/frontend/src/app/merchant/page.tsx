@@ -96,8 +96,9 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
   const [merchantToken, setMerchantToken] = useState<string | null>(null);
   const [operatorId, setOperatorId] = useState<string>("");
   const [authChecking, setAuthChecking] = useState(true);
-  const [loginUsername, setLoginUsername] = useState("merchant_owner");
+  const [loginUsername, setLoginUsername] = useState(PRODUCT_MERCHANT_PORTAL ? "" : "merchant_owner");
   const [loginPassword, setLoginPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
 
@@ -248,8 +249,14 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
     setLoggingIn(true);
     try {
       await loginMerchant(loginUsername.trim(), loginPassword);
+      setLoginPassword("");
     } catch (err) {
-      setLoginError(err instanceof Error ? err.message : "Đăng nhập thất bại");
+      const status = err instanceof CommerceApiError ? err.status : null;
+      setLoginError(status === 401 || status === 422
+        ? "Tên đăng nhập hoặc mật khẩu chưa đúng."
+        : status === 429
+          ? "Bạn đã thử nhiều lần. Vui lòng đợi một phút rồi thử lại."
+          : "Chưa đăng nhập được vào Kênh Người Bán. Vui lòng thử lại.");
     } finally {
       authWrite.current = false;
       setLoggingIn(false);
@@ -323,80 +330,66 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
 
   if (!merchantToken) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#f4f5f7] px-4 py-10 text-[#161823]">
-        <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-7 shadow-sm">
+      <main className="grid min-h-dvh place-items-center bg-[radial-gradient(ellipse_at_top_left,#ffe4ec,transparent_55%),#faf8fb] px-4 py-10 text-[#251924]">
+        <section aria-labelledby="merchant-sign-in" className="w-full max-w-md rounded-3xl border border-[#f0dce5] bg-white p-6 shadow-[0_24px_65px_#86234c20] sm:p-9">
           <div className="flex items-center gap-3">
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#161823] text-sm font-black text-white">
-              MC
+            <span aria-hidden="true" className="grid size-11 place-items-center rounded-xl bg-[#a51447] text-sm font-bold text-white">
+              FS
             </span>
-            <div>
-              <h1 className="text-lg font-extrabold">Đăng nhập Kênh Người Bán</h1>
-              <p className="text-xs text-slate-500">
-                FinShop LIVE Merchant Center · Xác thực phiên bảo mật
-              </p>
-            </div>
+            <span className="text-sm font-bold text-[#7e2144]">FinShop LIVE</span>
           </div>
-
+          <h1 id="merchant-sign-in" className="mt-6 text-2xl leading-tight font-bold">Đăng nhập Kênh Người Bán</h1>
+          <p className="mt-2 text-sm leading-relaxed text-[#665962]">Quản lý cửa hàng, theo dõi đơn hàng và đối soát giao dịch.</p>
           {loginError && (
-            <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+            <div id="merchant-sign-in-error" role="alert" className="mt-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800">
               {loginError}
             </div>
           )}
 
-          {signOutNotice && <p role="status" className="text-xs text-slate-600">{signOutNotice}</p>}
+          {signOutNotice && <p role="status" className="mt-3 text-sm text-slate-600">{signOutNotice}</p>}
           {storedToken ? (
             <div className="mt-4 flex gap-3 text-sm">
               <button className="underline" onClick={() => setAuthRevision(value => value + 1)}>Kiểm tra lại phiên</button>
               <button className="underline" onClick={() => void handleLogout()}>Đăng xuất</button>
             </div>
-          ) : <form onSubmit={handleLogin} className="mt-5 space-y-3.5">
-            <label className="block text-xs font-bold text-slate-700">
+          ) : <form method="post" onSubmit={handleLogin} aria-busy={loggingIn} className="mt-6 space-y-4">
+            <label className="block text-sm font-bold" htmlFor="merchant-username">
               Tên đăng nhập
-              <input
-                required
-                value={loginUsername}
-                onChange={(e) => setLoginUsername(e.target.value)}
-                autoComplete="username"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#fe2c55]"
-              />
+              <input id="merchant-username" name="username" required value={loginUsername}
+                onChange={(e) => setLoginUsername(e.target.value)} autoComplete="username"
+                autoCapitalize="none" spellCheck={false}
+                className="mt-1.5 min-h-12 w-full rounded-xl border border-[#bcafb8] px-3.5 text-base font-normal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a51447]" />
             </label>
-            <label className="block text-xs font-bold text-slate-700">
-              Mật khẩu
-              <input
-                required
-                type="password"
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                autoComplete="current-password"
-                placeholder="Nhập mật khẩu quản trị cửa hàng"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#fe2c55]"
-              />
-            </label>
+            <div>
+              <label className="block text-sm font-bold" htmlFor="merchant-password">Mật khẩu</label>
+              <div className="relative mt-1.5">
+                <input id="merchant-password" name="password" required
+                  type={showPassword ? "text" : "password"} value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)} autoComplete="current-password"
+                  aria-describedby={loginError ? "merchant-sign-in-error" : undefined}
+                  className="min-h-12 w-full rounded-xl border border-[#bcafb8] pr-[4.25rem] pl-3.5 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a51447]" />
+                <button type="button" aria-controls="merchant-password" onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                  className="absolute inset-y-0 right-1 min-w-13 rounded-lg text-sm font-bold text-[#a51447] focus-visible:outline-2">
+                  {showPassword ? "Ẩn" : "Hiện"}
+                </button>
+              </div>
+            </div>
             <button
               type="submit"
               disabled={loggingIn}
-              className="w-full rounded-xl bg-[#fe2c55] py-3 text-sm font-extrabold text-white transition hover:bg-[#e02047] disabled:bg-slate-300"
+              className="min-h-12 w-full rounded-xl bg-[#a51447] px-4 text-sm font-bold text-white hover:bg-[#851138] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a51447] disabled:opacity-70"
             >
-              {loggingIn ? "Đang xác thực..." : "Đăng nhập Kênh Người Bán"}
+              {loggingIn ? "Đang đăng nhập…" : "Đăng nhập"}
             </button>
           </form>}
 
-          <div className="mt-5 rounded-xl bg-slate-50 p-3 text-[11px] text-slate-600">
-            <p className="font-bold text-slate-800">Lưu ý môi trường thử nghiệm</p>
-            <p className="mt-0.5">
-              Tài khoản thử nghiệm mặc định được cấu hình qua biến môi trường{" "}
-              <code className="font-mono">COMMERCE_TEST_MERCHANT_USERNAME</code> /{" "}
-              <code className="font-mono">COMMERCE_TEST_MERCHANT_PASSWORD</code>.
-            </p>
-          </div>
-
-          <div className="mt-4 text-center">
-            <Link href="/" className="text-xs font-semibold text-slate-600 hover:text-[#fe2c55]">
-              ← Quay lại cửa hàng FinShop LIVE
-            </Link>
-          </div>
-        </div>
-      </div>
+          <Link href={process.env.NEXT_PUBLIC_FINSHOP_URL || "/"}
+            className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-[#a51447] hover:underline">
+            ← Về cửa hàng FinShop LIVE
+          </Link>
+        </section>
+      </main>
     );
   }
 

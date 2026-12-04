@@ -7,6 +7,9 @@ import { SiteHeader } from "./SiteHeader";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
+  if (path === "/login") {
+    return <main id="main">{children}</main>;
+  }
   if (path === "/") {
     return <><a className="fr-skip" href="#main">Đến nội dung chính</a>
       <main id="main" tabIndex={-1} className="min-h-screen min-w-0">{children}</main></>;

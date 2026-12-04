@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { GuardianFocusMode } from "@/components/GuardianFocusMode";
 import { FinResolveBrand, NavIcon, TechnicalLinks, activeRoute, workspaceRoutes } from "@/components/WorkspaceNavigation";
 import { useExperienceSession } from "@/providers/ExperienceSessionProvider";
+import { PortalSignOut } from "@/components/auth/PortalSignOut";
 
 const sourceNames: Record<string, string> = {
   CONNECTED: "Nguồn đã kết nối",
@@ -239,6 +240,7 @@ export function ExperienceShell({ children, platform }: { children: ReactNode; p
             <span>{title}</span>
           </div>
           {!platform && <div className="fr-toolbar-actions">
+            <PortalSignOut />
             {preview && <button type="button" className="fr-button" onClick={() => setOperatorModalOpen(true)}>Kích hoạt Operator</button>}
             {canOperate && <button type="button" className="fr-button" disabled={scanning || loading} onClick={() => void scanNow()}>
               {scanning ? "Đang quét..." : "Quét ngay"}

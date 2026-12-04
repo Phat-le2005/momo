@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
+import { CredentialsForm } from "@/components/auth/CredentialsForm";
 import { BenchmarkPanel, ExecutionGraph, HealthPanel, OverviewPanel, Table, type BenchmarkReport, type Health, type Resources, type Row } from "./views";
 import css from "./platform.module.css";
 
@@ -103,19 +104,11 @@ export default function PlatformOperations() {
 
   return <div className={css.workspace}>
     <header className={css.pageHead}><div><h1>Quản trị hệ thống</h1><p>Theo dõi agent, kiểm soát và tình trạng hệ thống.</p></div></header>
-    <section className={css.signIn} aria-labelledby="platform-sign-in">
+    <section className="fr-auth-card fr-auth-platform" aria-labelledby="platform-sign-in">
       <h2 id="platform-sign-in">Đăng nhập Platform</h2>
-      <p>Phần quản trị dùng mật khẩu Platform. Phiên Operator vẫn nằm trong không gian vận hành.</p>
-      <form onSubmit={signIn} className={css.signInForm}>
-        <input type="text" name="username" autoComplete="username" value="platform" readOnly hidden />
-        <label htmlFor="platform-password">Mật khẩu Platform</label>
-        <input id="platform-password" name="password" type="password" autoComplete="current-password" required />
-        {signInError && <p className={css.alert} role="alert">{signInError}</p>}
-        <div className={css.actions}>
-          <button className="fr-button fr-primary" type="submit" disabled={signingIn}>{signingIn ? "Đang xác thực…" : "Đăng nhập"}</button>
-          <Link className="fr-link" href="/experience">Về Tổng quan</Link>
-        </div>
-      </form>
+      <p>Dùng mật khẩu Platform được cấp cho quản trị hệ thống.</p>
+      <CredentialsForm fixedUsername="platform" busy={signingIn} error={signInError} onSubmit={signIn} />
+      <Link className="fr-auth-back" href="/experience">← Về không gian vận hành</Link>
     </section>
   </div>;
 }

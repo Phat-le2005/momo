@@ -339,6 +339,7 @@ class Settings(BaseSettings):
     merchant_operations_enabled: bool = False
     merchant_delegation_secret: SecretStr = SecretStr("")
     platform_admin_password: SecretStr = SecretStr("")
+    portal_htpasswd_path: str = ""
     platform_metrics_path: str = ""
     commerce_write_key: SecretStr = SecretStr("")
     command_auth_signing_secret: SecretStr = SecretStr("")

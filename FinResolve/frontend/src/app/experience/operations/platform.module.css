@@ -26,7 +26,7 @@
 }
 .pageHead h1 { font-size: clamp(1.55rem, 2.5vw, 2rem); line-height: 1.15; font-weight: 750; letter-spacing: -.035em; }
 .pageHead p, .note { color: var(--sub); font-size: .83rem; margin-top: .45rem; line-height: 1.5; }
-.contentHead h2, .signIn h2 { font-size: 1.15rem; font-weight: 720; letter-spacing: -.02em; }
+.contentHead h2 { font-size: 1.15rem; font-weight: 720; letter-spacing: -.02em; }
 .sectionNav, .subNav { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .sectionNav { padding: .4rem; background: #fff; border: 1px solid var(--edge); border-radius: var(--fr-radius); }
 .sectionNav a, .subNav a {
@@ -38,21 +38,6 @@
 }
 .sectionNav a[aria-current], .subNav a[aria-current] { font-weight: 720; }
 .subNav { padding-bottom: .45rem; border-bottom: 1px solid var(--edge); }
-.signIn {
-  width: min(100%, 31rem); margin: clamp(.5rem, 3vw, 1.75rem) auto 0;
-  display: grid; gap: .7rem; padding: clamp(1rem, 3vw, 1.7rem);
-  border: 1px solid var(--edge); border-top: 3px solid var(--fr-action);
-  border-radius: var(--fr-radius); background: white;
-  box-shadow: 0 14px 40px #193c6912;
-}
-.signIn p { color: var(--sub); font-size: .86rem; }
-.signInForm { display: grid; gap: .65rem; margin-top: .3rem; }
-.signInForm label { font-size: .85rem; font-weight: 680; }
-.signInForm input[type="password"] {
-  background: white; min-height: 44px; padding: .5rem .65rem;
-  border-radius: 8px; border: 1px solid #b8c8de; color: var(--ink);
-}
-.signInForm p[role="alert"] { color: #813700; }
 .notice { background: #fff3e3; border: 1px solid #efdbbc; padding: .65rem .8rem; border-radius: 8px; font-size: .84rem; color: #813700; }
 .filter { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--sub); flex-wrap: wrap; }
 .filter select { border: 1px solid var(--edge); border-radius: 8px; padding: 7px 20px 7px 9px; background: white; color: var(--ink); max-width: 100%; }

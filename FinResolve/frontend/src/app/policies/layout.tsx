@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { FinResolveBrand } from "@/components/WorkspaceNavigation";
+import { PortalSignOut } from "@/components/auth/PortalSignOut";
 import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
@@ -21,6 +22,7 @@ export default function PoliciesLayout({ children }: { children: ReactNode }) {
             <Link prefetch={false} href="/policies/playground">Mô phỏng</Link>
             <Link prefetch={false} href="/experience">Không gian vận hành</Link>
           </nav>
+          <PortalSignOut />
         </div>
       </header>
       <main id="main" className="mx-auto w-full max-w-6xl min-w-0 space-y-6 px-4 py-8 sm:px-6 sm:py-10">{children}</main>

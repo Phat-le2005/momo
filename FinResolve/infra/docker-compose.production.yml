@@ -99,8 +99,16 @@ services:
       MERCHANT_DELEGATION_SECRET: ${UOI_DELEGATION_SECRET:?set a dedicated delegation secret}
       PLATFORM_ADMIN_PASSWORD: ${UOI_PLATFORM_PASSWORD:?set a separate platform password}
       PLATFORM_METRICS_PATH: /run/uoi-metrics/host.json
+      PORTAL_HTPASSWD_PATH: /run/finresolve-portal.htpasswd
+    group_add: ["33"] # www-data can read the operator account file on Ubuntu
     volumes:
       - "${UOI_HOST_METRICS_DIR:-/var/lib/finresolve-metrics}:/run/uoi-metrics:ro"
+      - type: bind
+        source: ${FINRESOLVE_HTPASSWD_FILE:-/etc/nginx/finresolve-admin.htpasswd}
+        target: /run/finresolve-portal.htpasswd
+        read_only: true
+        bind:
+          create_host_path: false
     command:
       - sh
       - -ec
