@@ -148,6 +148,28 @@ def load_gemini_only_env(
         os.environ["GEMINI_GATEWAY_KEY_ONLY"] = "false"
     return imported_keys
 
+
+def key_only_gateway_env(env_path: Path | None) -> dict[str, str]:
+    """Load credentials and shared local ceilings for synthetic key-only runs."""
+    from dotenv import dotenv_values
+
+    raw = dict(os.environ)
+    if env_path is not None:
+        if not env_path.is_file():
+            raise LiveAuthorizationError("GEMINI_ENV_FILE_MISSING")
+        raw = dotenv_values(env_path, interpolate=False)
+    allowed = {
+        "GEMINI_API_KEYS", "GEMINI_GATEWAY_ENV_RPM", "GEMINI_GATEWAY_ENV_TPM", "GEMINI_GATEWAY_ENV_RPD",
+    }
+    config = {
+        name: value for name, value in raw.items()
+        if value and (name in allowed or re.fullmatch(r"GEMINI_API_KEY_[1-9][0-9]{0,3}", name))
+    }
+    single_key = raw.get("GEMINI_API_KEY")
+    if single_key and not any(name.startswith("GEMINI_API_KEY") for name in config):
+        config["GEMINI_API_KEY_1"] = single_key
+    return config
+
 # Synchronized with FinResolve/backend/app/ai_core/pricebook.py (Prompt 18.7.1 Section 6).
 # `estimate_model_cost_usd()` delegates to product `standard_text_rates()` when available
 # so there are NEVER two conflicting pricebooks!
@@ -325,6 +347,7 @@ class LiveAuthorizationContext:
     max_retry_attempts: int = 2
     respect_retry_after: bool = True
     native_env_pool_mode: bool = False
+    native_key_only_mode: bool = False
 
     def validate(self) -> list[str]:
         """Return list of missing/invalid preconditions; empty list means authorized."""
@@ -350,7 +373,12 @@ class LiveAuthorizationContext:
             errors.append("QUOTA_RPM_NOT_CONFIGURED")
         if self.quota_rpd is None or self.quota_rpd <= 0:
             errors.append("QUOTA_RPD_NOT_CONFIGURED")
-        if self.max_total_requests is None or self.max_total_requests <= 0:
+        if self.native_key_only_mode and not self.native_env_pool_mode:
+            errors.append("KEY_ONLY_REQUIRES_NATIVE_ENV_POOL")
+        if self.max_total_requests is None:
+            if not self.native_key_only_mode:
+                errors.append("MAX_TOTAL_REQUESTS_NOT_CONFIGURED")
+        elif self.max_total_requests <= 0:
             errors.append("MAX_TOTAL_REQUESTS_NOT_CONFIGURED")
         if self.max_total_tokens is None or self.max_total_tokens <= 0:
             errors.append("MAX_TOTAL_TOKENS_NOT_CONFIGURED")
@@ -391,6 +419,8 @@ class LedgerEntry:
     usage_status: str
     estimated_cost: float | None
     billing_status: str
+    thinking_tokens: int | None = None
+    cached_tokens: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -517,7 +547,7 @@ class QuotaGuard:
         tpm: int | None,
         rpd: int,
         daily_safety_margin: float = 0.1,
-        max_total_requests: int = 1000,
+        max_total_requests: int | None = 1000,
         max_total_tokens: int = 1_000_000,
         clock: Any | None = None,
     ) -> None:
@@ -527,7 +557,7 @@ class QuotaGuard:
         self.tpm = int(tpm) if tpm is not None and tpm > 0 else None
         self.rpd = int(rpd)
         self.effective_rpd = max(1, int(self.rpd * (1.0 - max(0.0, min(0.5, daily_safety_margin)))))
-        self.max_total_requests = int(max_total_requests)
+        self.max_total_requests = int(max_total_requests) if max_total_requests is not None else None
         self.max_total_tokens = int(max_total_tokens)
         self._clock = clock or time.monotonic
         self._lock = threading.Lock()
@@ -701,7 +731,8 @@ class QuotaGuard:
                     f"DAILY_QUOTA_EXHAUSTED: effective_rpd={self.effective_rpd} reached "
                     f"(used={self.daily_requests}, in_flight={len(self._in_flight)})"
                 )
-            if self.total_requests + len(self._in_flight) >= self.max_total_requests:
+            if (self.max_total_requests is not None
+                    and self.total_requests + len(self._in_flight) >= self.max_total_requests):
                 raise DailyQuotaExhaustedError(
                     f"CAMPAIGN_MAX_REQUESTS_REACHED:{self.max_total_requests}"
                 )
@@ -850,6 +881,12 @@ class AuthorizedGeminiLiveGateway:
         self._transport = transport
         self._timeout = float(timeout_seconds)
         self._sleep = sleep_fn or time.sleep
+        self._outbound_client = None
+        if self._transport is None and auth_context.native_key_only_mode:
+            from app.ai_core.gemini_gateway import pooled_client
+
+            # Capture before the runtime patches its internal client to use this transport.
+            self._outbound_client = pooled_client()
         self.quota_guard = QuotaGuard(
             project_scope=auth_context.project_scope,
             model_id=str(auth_context.model_id),
@@ -857,7 +894,7 @@ class AuthorizedGeminiLiveGateway:
             tpm=auth_context.quota_tpm,
             rpd=int(auth_context.quota_rpd or 1),
             daily_safety_margin=auth_context.daily_safety_margin,
-            max_total_requests=int(auth_context.max_total_requests or 1),
+            max_total_requests=auth_context.max_total_requests,
             max_total_tokens=int(auth_context.max_total_tokens or 1),
         )
         # Restore any previously recorded ledger usage on startup/resume (Section 12)
@@ -1186,6 +1223,7 @@ class AuthorizedGeminiLiveGateway:
         architecture_id: str = "FINRESOLVE_CURRENT_LIVE",
         agent_id: str = "managed_gemini_adapter",
         project_id: str | None = None,
+        request_timeout_seconds: float | None = None,
     ) -> httpx.Response:
         """Pass-through quota-guarded Gemini HTTP dispatch preserving 100% of product routing & credentials.
 
@@ -1212,8 +1250,11 @@ class AuthorizedGeminiLiveGateway:
             request_kind=actual_kind,
         )
 
+        deadline = time.monotonic() + request_timeout_seconds if request_timeout_seconds is not None else None
         res_id: str | None = None
-        for _ in range(5):
+        # Catalog operations can wait for one full shared RPM window. Model calls
+        # keep the shorter wait path under the investigation's own deadline.
+        for _ in range(14 if self.auth.native_key_only_mode and actual_kind == "listModels" else 5):
             try:
                 res_id, wait_ms = self.quota_guard.reserve(
                     request_kind=actual_kind,
@@ -1225,7 +1266,10 @@ class AuthorizedGeminiLiveGateway:
                 raise
             if res_id is not None:
                 break
-            self._sleep(min(wait_ms / 1000.0, 5.0))
+            delay = min(wait_ms / 1000.0, 5.0)
+            if deadline is not None and time.monotonic() + delay >= deadline:
+                raise httpx.PoolTimeout("Gemini quota wait exceeds the request deadline")
+            self._sleep(delay)
         if res_id is None:
             self.quota_exhausted_reason = "QUOTA_ADMISSION_TIMEOUT_AFTER_WAIT"
             raise DailyQuotaExhaustedError(self.quota_exhausted_reason)
@@ -1258,16 +1302,19 @@ class AuthorizedGeminiLiveGateway:
             outbound_headers["Content-Type"] = "application/json"
 
         try:
-            with httpx.Client(transport=self._transport, timeout=self._timeout) as client:
-                if req_method == "GET":
-                    resp = client.get(endpoint, headers=outbound_headers)
-                else:
-                    resp = client.request(
-                        req_method,
-                        endpoint,
-                        headers=outbound_headers,
-                        json=body_json,
-                    )
+            timeout = min(self._timeout, max(0.001, deadline - time.monotonic())) if deadline is not None else self._timeout
+            request_kwargs = {
+                "headers": outbound_headers,
+                "timeout": timeout,
+                "follow_redirects": False,
+            }
+            if body_json is not None:
+                request_kwargs["json"] = body_json
+            if self._outbound_client is not None:
+                resp = self._outbound_client.request(req_method, endpoint, **request_kwargs)
+            else:
+                with httpx.Client(transport=self._transport) as client:
+                    resp = client.request(req_method, endpoint, **request_kwargs)
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
             completion_ts = datetime.now(timezone.utc).isoformat()
@@ -1278,6 +1325,8 @@ class AuthorizedGeminiLiveGateway:
                 input_tokens=None,
                 output_tokens=None,
                 usage_status="UNKNOWN_USAGE",
+                project_id=project_id or self.auth.project_scope,
+                model_id=actual_model_id,
             )
             self.ledger.append(
                 LedgerEntry(
@@ -1306,6 +1355,10 @@ class AuthorizedGeminiLiveGateway:
                 ),
                 quota_snapshot=q_snap,
             )
+            if self.auth.native_key_only_mode:
+                if isinstance(exc, httpx.TimeoutException):
+                    raise httpx.ReadTimeout("Gemini provider timeout") from None
+                raise httpx.TransportError("Gemini provider transport error") from None
             raise ProviderGatewayError(f"TRANSPORT_ERROR:{type(exc).__name__}") from exc
 
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
@@ -1351,6 +1404,7 @@ class AuthorizedGeminiLiveGateway:
             project_id=project_id or self.auth.project_scope,
             model_id=actual_model_id,
         )
+        quota_error = classify_http_429(resp.text, dict(resp.headers)) if resp.status_code == 429 else None
         est_cost, _ = estimate_model_cost_usd(
             actual_model_id,
             input_tokens=in_tok,
@@ -1380,14 +1434,17 @@ class AuthorizedGeminiLiveGateway:
                 output_tokens=out_tok,
                 total_tokens=tot_tok,
                 latency_ms=latency_ms,
-                retry_reason=classify_http_429(resp.text, dict(resp.headers)) if resp.status_code == 429 else None,
+                retry_reason=quota_error,
                 usage_status=usage_status,
                 estimated_cost=est_cost,
                 billing_status="FREE_TIER_STATUS_OPERATOR_DECLARED",
+                thinking_tokens=thinking_tok if usage_status == "ACTUAL_PROVIDER_USAGE" else None,
+                cached_tokens=cached_tok if usage_status == "ACTUAL_PROVIDER_USAGE" else None,
             ),
             quota_snapshot=q_snap,
         )
-        if resp.status_code == 429 and classify_http_429(resp.text, dict(resp.headers)) == "DAILY_QUOTA_EXHAUSTED":
+        if quota_error == "DAILY_QUOTA_EXHAUSTED":
             self.quota_exhausted_reason = "PROVIDER_HTTP_429_DAILY_QUOTA_EXHAUSTED"
-            raise DailyQuotaExhaustedError(self.quota_exhausted_reason)
+            if not self.auth.native_key_only_mode:
+                raise DailyQuotaExhaustedError(self.quota_exhausted_reason)
         return resp

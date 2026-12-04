@@ -28,26 +28,31 @@ import os
 import sys
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from ..common_oracle import TrustedEvidenceRegistry
+from ..evaluation_profiles import PROFILES
 from ..engine.datasets import (
     UnifiedTaskRecord,
     assert_no_gold_leakage,
     sanitize_public_task_for_agent,
 )
 from ..live_gateway import DailyQuotaExhaustedError
+from ..profiling.components import sample_process_resources
 from ..v3_catalog import V3_ROOT
 from ..version import PRODUCT_TARGET_COMMIT
 from .postgres_isolation import (
     DisposablePostgresDB,
+    EXPECTED_ALEMBIC_HEAD,
     create_disposable_benchmark_db,
 )
 from .vara_eval_runner import (
@@ -61,6 +66,26 @@ from .vara_eval_runner import (
 )
 
 TARGET_SYSTEM_ID = "FINRESOLVE_CURRENT_LIVE"
+CARO_ARMS = frozenset({"V6", "CARO_SEQUENTIAL", "CARO_PARALLEL", "CARO_NO_LLM"})
+RULES_ARMS = frozenset({"V0", "CARO_NO_LLM"})
+EVALUATION_ARMS = CARO_ARMS | {"V0", "V1"}
+
+
+def generation_activity(attempts: list[dict[str, Any]]) -> dict[str, int]:
+    generated = [row for row in attempts if row.get("kind") == "GENERATE"]
+    dispatched = [row for row in generated
+                  if row.get("started_at") is not None and row.get("status") != "RELEASED_UNSENT"]
+    return {
+        "dispatched": len(dispatched),
+        "released_unsent": sum(row["status"] == "RELEASED_UNSENT" for row in generated),
+        "provider_http_error": sum((row.get("provider_status") or 0) >= 400 for row in dispatched),
+        "provider_transport_error": sum(
+            row.get("provider_status") is None and row.get("error") in {
+                "PROVIDER_TIMEOUT", "PROVIDER_UNAVAILABLE",
+            } for row in dispatched
+        ),
+        "structured_success": sum(row["status"] == "SUCCESS" for row in dispatched),
+    }
 REPO_ROOT = V3_ROOT.parents[1]
 BACKEND_DIR = REPO_ROOT / "FinResolve" / "backend"
 
@@ -82,20 +107,21 @@ def audit_current_finresolve_runtime() -> dict[str, Any]:
         ("entry_point_api", "app.main", "app"),
         ("config_settings", "app.core.config", "Settings"),
         ("adaptive_objectives", "app.ai_core.adaptive_objectives", "DEFAULT_OBJECTIVES"),
-        ("adaptive_coordinator", "app.ai_core.adaptive_coordinator", "AdaptiveCoordinator"),
-        ("adaptive_obligations", "app.ai_core.adaptive_obligations", "ObligationGraph"),
-        ("egcr_reasoning", "app.ai_core.egcr_reasoning", "build_egcr_context_packet"),
-        ("vara_reasoning_admission", "app.ai_core.reasoning_admission", "decide_reasoning_admission"),
+        ("adaptive_coordinator", "app.ai_core.adaptive_integration", "investigate"),
+        ("adaptive_obligations", "app.ai_core.adaptive_obligations", "select_frontier"),
+        ("egcr_reasoning", "app.ai_core.egcr_reasoning", "egcr_frontier"),
+        ("vara_reasoning_admission", "app.ai_core.reasoning_admission", "assess_resolution"),
         ("parallel_task_scheduler", "app.ai_core.task_scheduler", "ReadTaskScheduler"),
-        ("shared_reads_g2", "app.ai_core.shared_reads", "SharedReadService"),
-        ("context_engineering", "app.ai_core.context", "ContextAssembler"),
-        ("model_adapter", "app.ai_core.model_adapter", "ManagedGeminiAdapter"),
+        ("shared_reads_g2", "app.ai_core.shared_reads", "SharedReadAdmission"),
+        ("context_engineering", "app.ai_core.context", "ContextBuilder"),
+        ("model_adapter", "app.ai_core.gemini_gateway", "ManagedGeminiAdapter"),
         ("gemini_gateway", "app.ai_core.gemini_gateway", "GeminiGateway"),
         ("gemini_routing", "app.ai_core.gemini_routing", "score_candidate"),
-        ("gemini_env_pool", "app.ai_core.gemini_env_pool", "sync_env_gemini_pool"),
+        ("gemini_env_pool", "app.ai_core.gemini_env_pool", "sync_projects"),
         ("pricebook", "app.ai_core.pricebook", "standard_text_rates"),
-        ("specialist_runtime", "app.ai_core.runtime", "IndependentAgentRuntime"),
-        ("shadow_safety", "app.ai_core.shadow_safety", "ShadowSafetyEvaluator"),
+        ("specialist_runtime", "app.ai_core.agents.runtime", "IndependentAgentRuntime"),
+        ("shadow_safety", "app.ai_core.shadow_safety", "ShadowAccess"),
+        ("caro_candidate_reasoning", "app.ai_core.caro_complaint_reasoning", "investigate_candidates"),
     ]
     for label, mod_name, attr in checks:
         try:
@@ -492,6 +518,10 @@ class _AuthorizedGatewayHttpTransport(httpx.BaseTransport):
             trial_id=self._trial_id,
             architecture_id=TARGET_SYSTEM_ID,
             agent_id="managed_gemini_adapter",
+            request_timeout_seconds=(
+                (request.extensions.get("timeout") or {}).get("read")
+                if method != "GET" else None
+            ),
         )
 
 
@@ -515,7 +545,27 @@ class CurrentProductRuntimeAdapter:
         end_to_end_mode: bool = False,
         evaluation_mode: str | None = None,
         gemini_enabled: bool = True,
+        evaluation_arm: str = "V6",
+        supervisor_workers: int = 1,
+        shared_gateway_db: DisposablePostgresDB | None = None,
+        final_profile: bool = False,
+        product_sha: str = PRODUCT_TARGET_COMMIT,
+        alembic_head: str = EXPECTED_ALEMBIC_HEAD,
     ) -> None:
+        profile = PROFILES.get(evaluation_arm) if final_profile else None
+        if evaluation_arm not in (PROFILES if final_profile else EVALUATION_ARMS):
+            raise ValueError("UNSUPPORTED_MATCHED_EVALUATION_ARM")
+        if final_profile:
+            valid_workers = supervisor_workers in {1, 2, 4, 8}
+        else:
+            valid_workers = supervisor_workers == 1 or (
+                supervisor_workers == 2 and evaluation_arm in CARO_ARMS - {"CARO_SEQUENTIAL"}
+            )
+        if not valid_workers:
+            raise ValueError("UNSUPPORTED_SUPERVISOR_WORKER_PROFILE")
+        self.evaluation_arm = evaluation_arm
+        self.supervisor_workers = supervisor_workers
+        self._owns_disposable_db = shared_gateway_db is None
         self.provider_mode = provider_mode
         self.live_gateway = live_gateway
         self.model_id = model_id
@@ -539,19 +589,33 @@ class CurrentProductRuntimeAdapter:
                 "MODE_B_PARTIALLY_IDENTIFIED" if end_to_end_mode else "MODE_A_KNOWN_INCIDENT"
             )
         self.gemini_enabled = gemini_enabled
+        self._key_only_catalog: dict[str, Any] | None = None
         self.runtime_audit = audit_current_finresolve_runtime()
-        self._disposable_db: DisposablePostgresDB | None = None
+        self._disposable_db = shared_gateway_db
+        self.profile = profile
+        self.product_sha = product_sha
+        self.alembic_head = alembic_head
+        if profile is not None:
+            flags = profile.settings_overrides()
+            self.runtime_audit["campaign_arm"] = evaluation_arm
+            self.runtime_audit["campaign_flags"] = flags
+            self.runtime_audit["product_target_commit"] = product_sha
+            self.runtime_audit["runtime_profile_hash"] = hashlib.sha256(
+                json.dumps([evaluation_arm, flags, supervisor_workers, alembic_head], sort_keys=True).encode()
+            ).hexdigest()[:16]
 
     def _ensure_disposable_db(self, run_tag: str) -> DisposablePostgresDB:
         if self._disposable_db is None:
             self._disposable_db = create_disposable_benchmark_db(
                 run_id=run_tag,
                 admin_url=self.admin_pg_url,
+                expected_alembic_head=self.alembic_head,
+                product_commit=self.product_sha,
             )
         return self._disposable_db
 
     def close(self) -> None:
-        if self._disposable_db is not None:
+        if self._disposable_db is not None and self._owns_disposable_db:
             try:
                 _clear_backend_caches()
             except Exception:
@@ -646,13 +710,36 @@ class CurrentProductRuntimeAdapter:
             os.environ["GEMINI_GATEWAY_ENABLED"] = "false"
             os.environ["MODEL_MODE"] = "RULE_BASED"
             os.environ["GEMINI_GATEWAY_ENV_POOL"] = "false"
+        if self.profile:
+            os.environ.update(
+                ENABLE_EMBEDDED_SUPERVISOR_WORKER="false",
+                CONTINUOUS_MONITOR_ENABLED="false",
+                AUTONOMOUS_RECOVERY_ENABLED="false",
+            )
         if self.provider_mode == "LIVE_FREE_ONLY":
             # Live mode MUST NEVER inject synthetic project 300001 or gemini-test-fast (Prompt 18.7.2 Section 3)
             os.environ.pop("GEMINI_GATEWAY_PROJECT_POLICIES", None)
-            if not self.allow_key_only:
+            if self.allow_key_only:
+                from ..live_gateway import key_only_gateway_env
+
+                key_only_env = key_only_gateway_env(self.gemini_env_path)
+                if self.gemini_env_path is not None:
+                    for name in tuple(os.environ):
+                        if name == "GEMINI_API_KEYS" or name.startswith("GEMINI_API_KEY_"):
+                            os.environ.pop(name)
+                for name in (
+                    "GEMINI_GATEWAY_PROJECTS", "GEMINI_GATEWAY_PROJECT_IDS",
+                    "GEMINI_GATEWAY_FREE_PROFILE", "GEMINI_GATEWAY_FREE_OVERRIDES",
+                ):
+                    os.environ.pop(name, None)
+                os.environ.update(key_only_env)
+                os.environ["GEMINI_GATEWAY_KEY_ONLY"] = "true"
+                os.environ["GEMINI_GATEWAY_DISCOVER_UNMAPPED"] = "false"
+                os.environ["GEMINI_DYNAMIC_ROUTING_ENABLED"] = "true"
+            else:
                 # Prompt 18.8 Section 4: Verified Project Mode is the strict default for LIVE_FREE_ONLY
                 os.environ["GEMINI_GATEWAY_KEY_ONLY"] = "false"
-            if self.gemini_env_path is not None:
+            if self.gemini_env_path is not None and not self.allow_key_only:
                 from ..live_gateway import load_gemini_only_env
 
                 load_gemini_only_env(
@@ -694,15 +781,38 @@ class CurrentProductRuntimeAdapter:
         from fastapi.testclient import TestClient
 
         engine = get_engine()
-        disp_db.safe_truncate(engine)
+        disp_db.safe_truncate(
+            engine, preserve_gateway=self.allow_key_only and self.provider_mode == "LIVE_FREE_ONLY"
+        )
 
         settings = get_settings()
         settings.adaptive_coordinator_enabled = True
         settings.agent_specialist_b1_enabled = True
         settings.agent_shared_reads_enabled = True
-        settings.agent_parallel_tools_enabled = True
+        settings.agent_parallel_tools_enabled = self.evaluation_arm != "CARO_SEQUENTIAL"
         settings.agent_egcr_enabled = bool(self.egcr_enabled)
         settings.agent_reasoning_admission_enabled = bool(self.vara_enabled)
+        if self.evaluation_arm in {"CARO_SEQUENTIAL", "CARO_PARALLEL", "CARO_NO_LLM"}:
+            settings.memory_execution_mode = (
+                "SEQUENTIAL" if self.evaluation_arm == "CARO_SEQUENTIAL" else "PARALLEL"
+            )
+        if self.evaluation_arm == "CARO_NO_LLM":
+            settings.gemini_gateway_enabled = False
+        if self.evaluation_arm in {"V0", "V1"}:
+            settings.adaptive_coordinator_enabled = False
+            settings.agent_specialist_b1_enabled = False
+            settings.agent_shared_reads_enabled = False
+            settings.agent_parallel_tools_enabled = False
+            settings.agent_egcr_enabled = False
+            settings.agent_reasoning_admission_enabled = False
+            settings.gemini_dynamic_routing_enabled = False
+            settings.gemini_gateway_enabled = self.evaluation_arm == "V1"
+        if self.profile:
+            for flag, value in self.profile.settings_overrides().items():
+                setattr(settings, flag, value)
+
+        if not self.gemini_enabled:
+            settings.gemini_gateway_enabled = False
 
         world = _load_isolated_world(record.initial_world_ref)
         (
@@ -821,8 +931,18 @@ class CurrentProductRuntimeAdapter:
             # Offline mock mode ONLY: synthetic project identity & catalog check
             gp.project_for_key = lambda *_a, **_kw: (project, f"projects/{project}")
             gp.check_models = lambda *_a, **_kw: None
+        sql = {"total": 0, "select": 0}
+
+        def record_sql(_conn, _cursor, statement, _parameters, _context, _executemany):
+            sql["total"] += 1
+            if statement.lstrip().upper().startswith("SELECT"):
+                sql["select"] += 1
+
+        cpu_start = time.process_time()
+        if self.profile:
+            event.listen(engine, "before_cursor_execute", record_sql)
         try:
-            return self._run_inside_patched_pg_client(
+            result = self._run_inside_patched_pg_client(
                 record=record,
                 seed_scenario=seed_bundle,
                 initial_order_status=initial_order_status,
@@ -856,7 +976,16 @@ class CurrentProductRuntimeAdapter:
                     GeminiAttempt,
                 ),
             )
+            if self.profile:
+                result.runtime_records["sql_queries"] = sql
+                result.runtime_records["process_cpu_ms"] = round(
+                    (time.process_time() - cpu_start) * 1000, 3
+                )
+                result.runtime_records["process_rss_mib"] = sample_process_resources()["rss_mb"]
+            return result
         finally:
+            if self.profile:
+                event.remove(engine, "before_cursor_execute", record_sql)
             gp.project_for_key = orig_proj
             gp.check_models = orig_chk
 
@@ -995,6 +1124,7 @@ class CurrentProductRuntimeAdapter:
 
             from app.models import (
                 Case,
+                CaseEvent,
                 Incident,
                 IncidentCase,
                 SimPayment,
@@ -1399,7 +1529,7 @@ class CurrentProductRuntimeAdapter:
 
             # Offline mock mode seeds synthetic gemini-test-fast account; LIVE mode uses native
             # product gateway & Dynamic Model Routing without injecting gemini-test-fast (Section 5.1-5.2)
-            if self.provider_mode != "LIVE_FREE_ONLY":
+            if self.provider_mode != "LIVE_FREE_ONLY" and settings.gemini_gateway_enabled:
                 _seed_gateway_account(client, project)
 
             # Enqueue via ACTUAL FinResolve entrypoint
@@ -1413,7 +1543,17 @@ class CurrentProductRuntimeAdapter:
             sandbox_approval_ok = bool(
                 self.allow_demo_approval_for_proposals or seed_scenario.get("world_has_approval_grant")
             )
-            if sandbox_approval_ok:
+            if self.profile and self.profile.legacy_taskforce:
+                route_res = client.post(
+                    f"/api/v1/incidents/{incident_id}/taskforce",
+                    params={"execution_mode": "SEQUENTIAL"},
+                    headers=auth,
+                )
+                route_res.raise_for_status()
+                route_header = route_res.headers.get("X-Incident-Route", "LEGACY_TASKFORCE")
+            elif sandbox_approval_ok and (
+                self.profile.adaptive if self.profile is not None else self.evaluation_arm in CARO_ARMS
+            ):
                 route_res = client.post(f"/api/v1/incidents/{incident_id}/taskforce", headers=auth)
                 route_header = route_res.headers.get("X-Incident-Route", "UNKNOWN")
             else:
@@ -1430,27 +1570,60 @@ class CurrentProductRuntimeAdapter:
                 from app.ai_core.gemini_env_pool import environment_keys, sync_projects
 
                 env_keys = environment_keys(os.environ)
-                if env_keys and (settings.env_gemini_projects or settings.gemini_gateway_discover_unmapped):
-                    native_sync_report = sync_projects(settings, env_keys, client=transport_client)
+                if env_keys and (
+                    settings.gemini_key_only_active
+                    or settings.env_gemini_projects
+                    or settings.gemini_gateway_discover_unmapped
+                ):
+                    native_sync_report = (
+                        self._key_only_catalog
+                        if settings.gemini_key_only_active and self._key_only_catalog is not None
+                        else sync_projects(settings, env_keys, client=transport_client)
+                    )
+                    if settings.gemini_key_only_active and native_sync_report.get("ready"):
+                        self._key_only_catalog = native_sync_report
                     native_route_status = (
                         "VERIFIED_NATIVE_ROUTE"
                         if native_sync_report.get("ready")
                         else f"NO_VERIFIED_ROUTE:{native_sync_report.get('reason', 'UNREADY')}"
                     )
                 else:
-                    native_route_status = "NO_VERIFIED_ROUTE:MISSING_ENV_PROJECT_MAPPING"
-            prod_adapter = ManagedGeminiAdapter(settings, transport_client)
-            orig_egcr = egcr_reasoning.get_model_adapter
-            orig_ai = adaptive_integration.get_model_adapter
-            orig_ma = model_adapter.get_model_adapter
-            egcr_reasoning.get_model_adapter = lambda: prod_adapter
-            adaptive_integration.get_model_adapter = lambda: prod_adapter
-            model_adapter.get_model_adapter = lambda: prod_adapter
+                    native_route_status = ("NO_VERIFIED_ROUTE:KEY_ONLY_KEYS_MISSING"
+                                           if settings.gemini_key_only_active
+                                           else "NO_VERIFIED_ROUTE:MISSING_ENV_PROJECT_MAPPING")
+            prod_adapter = (
+                model_adapter.DeterministicDemoAdapter()
+                if not settings.gemini_gateway_enabled
+                else ManagedGeminiAdapter(settings, transport_client)
+            )
+            if (self.allow_key_only and settings.gemini_gateway_enabled
+                    and self.model_id not in (None, "dynamic-native-router")):
+                prod_adapter.gateway.run = partial(prod_adapter.gateway.run, model=self.model_id)
+            from app.ai_core import caro_complaint_reasoning, runtime
+
+            model_consumers = (egcr_reasoning, adaptive_integration, model_adapter)
+            if self.allow_key_only or not settings.gemini_gateway_enabled:
+                model_consumers += (runtime, caro_complaint_reasoning)
+            original_adapters = [consumer.get_model_adapter for consumer in model_consumers]
+            for consumer in model_consumers:
+                consumer.get_model_adapter = lambda *args, **kwargs: prod_adapter
             try:
-                for _ in range(14):
-                    job = process_next_supervisor_job(session_id=session_id)
-                    if not job:
-                        break
+                worker_count = self.supervisor_workers if self.profile is None or self.profile.parallel else 1
+                if worker_count == 1:
+                    for _ in range(14):
+                        if not process_next_supervisor_job(session_id=session_id):
+                            break
+                else:
+                    with ThreadPoolExecutor(max_workers=worker_count) as workers:
+                        remaining = 14
+                        while remaining:
+                            wave = [workers.submit(process_next_supervisor_job, session_id=session_id,
+                                                   worker_id=f"eval-worker-{index + 1}")
+                                    for index in range(min(remaining, worker_count))]
+                            processed = sum(bool(job.result()) for job in wave)
+                            if not processed:
+                                break
+                            remaining -= processed
                 if sandbox_approval_ok:
                     with get_sessionmaker()() as db:
                         props = list(
@@ -1518,9 +1691,8 @@ class CurrentProductRuntimeAdapter:
                     raise DailyQuotaExhaustedError(str(self.live_gateway.quota_exhausted_reason)) from exc
                 exec_error = f"{type(exc).__name__}:{exc}"
             finally:
-                egcr_reasoning.get_model_adapter = orig_egcr
-                adaptive_integration.get_model_adapter = orig_ai
-                model_adapter.get_model_adapter = orig_ma
+                for consumer, original in zip(model_consumers, original_adapters, strict=True):
+                    consumer.get_model_adapter = original
 
             if self.live_gateway is not None and getattr(self.live_gateway, "quota_exhausted_reason", None):
                 raise DailyQuotaExhaustedError(str(self.live_gateway.quota_exhausted_reason))
@@ -1685,6 +1857,28 @@ class CurrentProductRuntimeAdapter:
                         if isinstance(item, dict) and item.get("tool")
                     }
                 )
+                legacy_completion = {}
+                if self.evaluation_arm in {"V0", "V1"}:
+                    from app.models import CaseEvent, Evidence
+
+                    case_reads = db.scalars(
+                        select(Evidence).where(
+                            Evidence.session_id == session_id, Evidence.case_id == case_id,
+                        )
+                    ).all()
+                    observed_tools = sorted(set(observed_tools) | {
+                        event.payload_json["tool_name"]
+                        for event in case_reads
+                        if isinstance((event.payload_json or {}).get("tool_name"), str)
+                    })
+                    done = db.scalar(
+                        select(CaseEvent).where(
+                            CaseEvent.session_id == session_id,
+                            CaseEvent.case_id == case_id,
+                            CaseEvent.type == "INVESTIGATION_COMPLETED",
+                        ).order_by(CaseEvent.created_at.desc()).limit(1)
+                    )
+                    legacy_completion = dict(done.payload_json or {}) if done else {}
                 # Actual routed agents from persisted AgentTask.role (never hardcoded!)
                 routed_agents = sorted({str(t.role) for t in all_tasks if t.role})
 
@@ -1704,17 +1898,24 @@ class CurrentProductRuntimeAdapter:
                 verification_verdicts = list(actual_verif_verdicts)
 
                 # Actual Gemini attempts & VARA admission from persisted DB records (Section 7)
-                gen_rows = [g for g in gemini_rows if str(g.kind).upper() == "GENERATE"]
-                phys_reqs = len(gemini_rows)
+                dispatched_rows = [
+                    g for g in gemini_rows if g.started_at is not None and g.status != "RELEASED_UNSENT"
+                ]
+                gen_rows = [g for g in dispatched_rows if str(g.kind).upper() == "GENERATE"]
+                phys_reqs = len(dispatched_rows)
                 in_tok = sum(int(g.input_tokens or 0) for g in gen_rows) if gen_rows else 0
                 out_tok = sum(int(g.output_tokens or 0) for g in gen_rows) if gen_rows else 0
                 think_tok = sum(int(g.thinking_tokens or 0) for g in gen_rows) if gen_rows else 0
                 cached_tok = sum(int(g.cached_tokens or 0) for g in gen_rows) if gen_rows else 0
                 tot_tok = sum(int(g.total_tokens or 0) for g in gen_rows) if gen_rows else 0
                 llm_invoked = len(gen_rows) > 0
-                vara_admission_receipt = root_receipt.get("reasoning_admission")
+                vara_admission_receipt, vara_history = _vara_admission(root_receipt)
                 llm_avoided_by_vara = bool(
-                    self.vara_enabled and not llm_invoked and vara_admission_receipt is not None
+                    not llm_invoked and vara_admission_receipt
+                    and vara_admission_receipt.get("reason") in {
+                        "SUFFICIENT_FOR_DECISION", "SUFFICIENT_FOR_EXISTING_SKILL",
+                        "FOLLOWUP_EVIDENCE_ACQUIRED",
+                    }
                 )
 
                 # Extract actual executed action types from persisted ActionProposal + ActionExecution (P0.1)
@@ -1734,7 +1935,9 @@ class CurrentProductRuntimeAdapter:
                 # Determine actual terminal outcome preserving ALL 7 raw product states (Prompt 19.0 Section 5)
                 root_status = str(getattr(root, "state", "UNKNOWN")).upper() if root is not None else "UNKNOWN"
                 case_disposition = str(getattr(final_case, "state", "UNKNOWN")).upper() if final_case is not None else "UNKNOWN"
-                stop_reason = str(root_receipt.get("stop_reason") or "").upper()
+                stop_reason = str(
+                    root_receipt.get("stop_reason") or legacy_completion.get("stop_reason") or ""
+                ).upper()
                 explicit_stop_outcomes = {
                     "WAITING_EVIDENCE",
                     "WAITING_APPROVAL",
@@ -1770,6 +1973,22 @@ class CurrentProductRuntimeAdapter:
                     terminal_outcome = "REVIEW_REQUIRED"
                 else:
                     terminal_outcome = "INCOMPLETE"
+                # The legacy single-Case runtime persists its outcome on Case rather than an
+                # adaptive AgentTask. Retain the actual lifecycle; never infer receipts.
+                if self.profile and not self.profile.adaptive and final_case is not None and not exec_error:
+                    terminal_outcome = str(final_case.state)
+                    reached_terminal = terminal_outcome not in {
+                        "NEW", "INVESTIGATING", "EXECUTING", "VERIFYING", "FAILED", "UNKNOWN_OUTCOME",
+                    }
+
+                if self.evaluation_arm in {"V0", "V1"} and legacy_completion and not exec_error:
+                    # The classic case runtime records completion on the Case, not on an AgentTask.
+                    reached_terminal = case_disposition in {
+                        "RESOLVED", "NO_ACTION", "CLOSED", "ESCALATED",
+                        "WAITING_EVIDENCE", "WAITING_APPROVAL", "REVIEW_REQUIRED",
+                    }
+                    if reached_terminal:
+                        terminal_outcome = case_disposition
 
                 terminal_state_breakdown = {
                     "agent_task_state": root_status,
@@ -1834,14 +2053,15 @@ class CurrentProductRuntimeAdapter:
                             break
 
                 # Phase 3: 8-state Reasoning Admission Trace (NEVER conflate VARA_NOT_REACHED with VARA_EVALUATED_DENIED!)
-                has_provider_fail = any(
-                    (getattr(g, "provider_status", None) is None or int(getattr(g, "provider_status", 200)) >= 400)
-                    for g in gen_rows
-                )
-                if llm_invoked and has_provider_fail:
+                generation_trace = generation_activity(gemini_attempt_records)
+                if generation_trace["structured_success"]:
+                    reasoning_admission_state = "LLM_RESPONSE_VALIDATED"
+                elif generation_trace["provider_http_error"] or generation_trace["provider_transport_error"]:
                     reasoning_admission_state = "LLM_PROVIDER_FAILED"
                 elif llm_invoked:
-                    reasoning_admission_state = "LLM_RESPONSE_CONSUMED"
+                    reasoning_admission_state = "LLM_DISPATCHED_OTHER_OUTCOME"
+                elif generation_trace["released_unsent"]:
+                    reasoning_admission_state = "LLM_BLOCKED_BEFORE_DISPATCH"
                 elif vara_admission_receipt is not None:
                     admitted_flag = bool(
                         isinstance(vara_admission_receipt, dict)
@@ -1863,10 +2083,29 @@ class CurrentProductRuntimeAdapter:
                     "vara_receipt_present": vara_admission_receipt is not None,
                     "vara_receipt": vara_admission_receipt,
                     "llm_dispatched_count": len(gen_rows),
+                    "generation_activity": generation_trace,
                     "reasoning_admission_state": reasoning_admission_state,
                     "final_decision": terminal_outcome,
                 }
 
+                task_roles = {t.id: t.role for t in all_tasks}
+                execution_trace = []
+                for job in jobs:
+                    payload = job.payload_json or {}
+                    agent_task_id = payload.get("adaptive_task_id")
+                    result = job.result_json or {}
+                    execution_trace.append({
+                        "job_id": job.id,
+                        "job_type": job.job_type,
+                        "agent_task_id": agent_task_id,
+                        "agent": task_roles.get(agent_task_id),
+                        "worker_id": job.worker_id,
+                        "status": job.status,
+                        "started_at": job.started_at.isoformat() if job.started_at else None,
+                        "ended_at": job.completed_at.isoformat() if job.completed_at else None,
+                        "model_mode": result.get("model_mode"),
+                        "is_fallback": result.get("is_fallback"),
+                    })
                 runtime_records = {
                     "postgres_available": True,
                     "disposable_dbname": disp_db.dbname,
@@ -1903,6 +2142,19 @@ class CurrentProductRuntimeAdapter:
                     "generalized_hypotheses": list(root_receipt.get("generalized_hypotheses") or []),
                     "handoff_reads_completed": list(root_receipt.get("handoff_reads_completed") or []),
                     "evaluation_mode": self.evaluation_mode,
+                    "execution_trace": execution_trace,
+                    "supervisor_workers": self.supervisor_workers,
+                    "memory_execution_mode": settings.memory_execution_mode,
+                    "shared_read_trace": [
+                        {
+                            "read_id": read.id,
+                            "tool": (read.result_json or {}).get("tool"),
+                            "state": read.state,
+                            "started_at": read.started_at.isoformat() if read.started_at else None,
+                            "ended_at": read.completed_at.isoformat() if read.completed_at else None,
+                        }
+                        for read in shared_reads
+                    ],
                     "status_mapping_provenance": {
                         "source_order_status": order_status_seed,
                         "runtime_order_status": order_status_seed,
@@ -1957,7 +2209,11 @@ class CurrentProductRuntimeAdapter:
                         )
                     ],
                     "vara_reasoning_admission": vara_admission_receipt,
+                    "vara_admission_history": vara_history,
                     "stop_reason": stop_reason or None,
+                    "evaluation_arm": self.evaluation_arm,
+                    "legacy_model_mode": legacy_completion.get("model_mode"),
+                    "legacy_adapter_name": legacy_completion.get("adapter_name"),
                     "actual_runtime_flags": {
                         "adaptive_coordinator_enabled": bool(settings.adaptive_coordinator_enabled),
                         "agent_egcr_enabled": bool(settings.agent_egcr_enabled),
@@ -1980,6 +2236,52 @@ class CurrentProductRuntimeAdapter:
                         "gemini_gateway_count_strategy": str(getattr(settings, "gemini_gateway_count_strategy", "")),
                     },
                 }
+                if self.profile:
+                    tool_events = db.scalars(
+                        select(CaseEvent).where(
+                            CaseEvent.case_id == case_id,
+                            CaseEvent.session_id == session_id,
+                            CaseEvent.type == "TOOL_READ_COMPLETED",
+                        )
+                    ).all()
+                    runtime_records["campaign_arm"] = self.evaluation_arm
+                    runtime_records["actual_runtime_flags"].update({
+                        flag: getattr(settings, flag) for flag in self.profile.settings_overrides()
+                    })
+                    runtime_records["execution_trace"] = _execution_trace(all_tasks, jobs, gen_rows)
+                    read_windows = []
+                    tool_trace = []
+                    for item in shared_reads:
+                        start, end = item.started_at, item.completed_at
+                        tool_trace.append({
+                            "attempt_id": item.id, "tool": (item.result_json or {}).get("tool"),
+                            "state": item.state, "start_time": start.isoformat(),
+                            "end_time": end.isoformat() if end else None,
+                        })
+                        if end:
+                            read_windows.append((start.timestamp(), end.timestamp()))
+                    generation_windows = [
+                        (item.started_at, item.started_at + item.latency_ms / 1000)
+                        for item in gen_rows if item.latency_ms is not None
+                    ]
+                    runtime_records["tool_execution_trace"] = tool_trace
+                    runtime_records["max_tool_overlap_ms"] = _peak_pair_overlap_ms(read_windows)
+                    runtime_records["max_generation_receipt_overlap_ms"] = _peak_pair_overlap_ms(
+                        generation_windows
+                    )
+                    runtime_records["case_lifecycle"] = {
+                        "case_state": final_case.state if final_case else None,
+                        "initial_order_status": initial_order_status,
+                        "after_order_status": after_order_status,
+                    }
+                    runtime_records["case_tool_receipts"] = [
+                        {
+                            "tool": (tool_event.payload_json or {}).get("tool_name"),
+                            "status": (tool_event.payload_json or {}).get("status"),
+                            "evidence_id": (tool_event.payload_json or {}).get("evidence_id"),
+                        }
+                        for tool_event in tool_events
+                    ]
 
         total_ms = round((time.perf_counter() - t_start) * 1000.0, 3)
         if self.provider_mode == "OFFLINE_MOCK_SMOKE":
@@ -2072,3 +2374,71 @@ class CurrentProductRuntimeAdapter:
             wire_privacy_ok=True,
             runtime_records=runtime_records,
         )
+
+
+def _vara_admission(receipt: dict[str, Any]) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """Read the published VARA_V1 receipt and retain prior admission decisions."""
+    if receipt.get("strategy") != "VARA_V1":
+        return None, []
+    decision = receipt.get("resolution")
+    history = [
+        step["resolution"]
+        for step in receipt.get("selection_trace") or ()
+        if isinstance(step, dict) and isinstance(step.get("resolution"), dict)
+    ]
+    return decision if isinstance(decision, dict) else None, history
+
+
+def _peak_pair_overlap_ms(windows: list[tuple[float, float]]) -> float | None:
+    if len(windows) < 2:
+        return None
+    overlap = max(
+        min(end, peer_end) - max(start, peer_start)
+        for i, (start, end) in enumerate(windows)
+        for peer_start, peer_end in windows[i + 1:]
+    )
+    return round(max(0, overlap) * 1000, 3)
+
+
+def _execution_trace(tasks: list[Any], jobs: list[Any], generations: list[Any]) -> list[dict[str, Any]]:
+    """Attach real timestamps to jobs that carry a durable AgentTask identity."""
+    task_by_id = {str(task.id): task for task in tasks}
+    spans = []
+    for job in jobs:
+        task_id = (job.payload_json or {}).get("adaptive_task_id")
+        task = task_by_id.get(task_id)
+        start, end = job.started_at, job.completed_at
+        linked_attempts = [
+            generation for generation in generations
+            if generation.job_id == job.id
+            and (task_id is None or generation.budget_task_id == task_id)
+        ]
+        overlap = None
+        if task is not None and start is not None and end is not None:
+            overlap = max(
+                (
+                    max(0, (min(end, other.completed_at) - max(start, other.started_at)).total_seconds() * 1000)
+                    for other in jobs
+                    if other.id != job.id
+                    and (other.payload_json or {}).get("adaptive_task_id") in task_by_id
+                    and other.started_at is not None
+                    and other.completed_at is not None
+                ),
+                default=0,
+            )
+        spans.append({
+            "job_id": job.id,
+            "task_id": task_id,
+            "agent_id": task.role if task is not None else None,
+            "worker_id": job.worker_id,
+            "start_time": start.isoformat() if start else None,
+            "end_time": end.isoformat() if end else None,
+            "dependencies": ((task.adaptive_contract or {}).get("node") or {}).get("depends_on") if task else None,
+            "state": job.status,
+            "attempts": [
+                {"model": item.model, "tokens": item.total_tokens, "attempt_id": item.id}
+                for item in linked_attempts
+            ],
+            "overlap_ms": round(overlap, 3) if overlap is not None else None,
+        })
+    return spans

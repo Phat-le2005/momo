@@ -216,6 +216,7 @@ def safe_truncate_benchmark_tables(
     expected_run_id: str,
     expected_dbname: str,
     expected_ownership_token: str,
+    preserve_gateway: bool = False,
 ) -> None:
     """Execute TRUNCATE ONLY after verifying static URL AND live DB identity/ownership on the SAME connection."""
     validate_benchmark_db_url(
@@ -228,7 +229,11 @@ def safe_truncate_benchmark_tables(
             expected_run_id=expected_run_id,
             expected_ownership_token=expected_ownership_token,
         )
-        conn.execute(text(f"TRUNCATE {SAFE_TRUNCATE_TABLES} CASCADE"))
+        tables = SAFE_TRUNCATE_TABLES
+        if preserve_gateway:
+            preserved = {"gemini_accounts", "gemini_limits", "gemini_attempts", "gemini_billing"}
+            tables = ", ".join(name for name in tables.split(", ") if name not in preserved)
+        conn.execute(text(f"TRUNCATE {tables} CASCADE"))
 
 
 @dataclass
@@ -242,13 +247,14 @@ class DisposablePostgresDB:
     postgres_version: str
     redacted_url: str
 
-    def safe_truncate(self, engine: Any) -> None:
+    def safe_truncate(self, engine: Any, *, preserve_gateway: bool = False) -> None:
         safe_truncate_benchmark_tables(
             engine,
             db_url=self.db_url,
             expected_run_id=self.run_id,
             expected_dbname=self.dbname,
             expected_ownership_token=self.ownership_token,
+            preserve_gateway=preserve_gateway,
         )
 
     def _verify_live_target_before_drop(self) -> dict[str, Any]:
@@ -341,6 +347,8 @@ def create_disposable_benchmark_db(
     run_id: str,
     admin_url: str | None = None,
     explicit_nonce: str | None = None,
+    expected_alembic_head: str = EXPECTED_ALEMBIC_HEAD,
+    product_commit: str = PRODUCT_TARGET_COMMIT,
 ) -> DisposablePostgresDB:
     """Create a BRAND-NEW unique disposable PostgreSQL DB; NEVER drops an existing DB!"""
     adm = admin_url or os.environ.get("FINRESOLVE_BENCHMARK_PG_ADMIN_URL") or DEFAULT_ADMIN_PG_URL
@@ -411,9 +419,9 @@ def create_disposable_benchmark_db(
         with bconn.cursor() as cur:
             cur.execute("SELECT version_num FROM alembic_version ORDER BY version_num;")
             revisions = [str(row[0]) for row in cur.fetchall()]
-            if revisions != [EXPECTED_ALEMBIC_HEAD]:
+            if revisions != [expected_alembic_head]:
                 raise RuntimeError(
-                    f"Unexpected Alembic heads on {dbname}: {revisions} != {[EXPECTED_ALEMBIC_HEAD]}"
+                    f"Unexpected Alembic heads on {dbname}: {revisions} != {[expected_alembic_head]}"
                 )
             rev = revisions[0]
             cur.execute(
@@ -437,7 +445,7 @@ def create_disposable_benchmark_db(
                     ownership_token,
                     dbname,
                     BENCHMARK_VERSION,
-                    PRODUCT_TARGET_COMMIT,
+                    product_commit,
                     datetime.now(UTC),
                 ),
             )
@@ -450,7 +458,7 @@ def create_disposable_benchmark_db(
         db_url=db_url,
         admin_url=adm,
         ownership_token=ownership_token,
-        alembic_revision=rev,
+        alembic_revision=expected_alembic_head,
         postgres_version=pg_ver,
         redacted_url=meta["redacted_url"],
     )

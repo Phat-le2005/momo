@@ -18,6 +18,7 @@ import platform
 import statistics
 import subprocess
 import sys
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,6 +39,7 @@ from .engine.datasets import (
     UnifiedDatasetRegistry,
     UnifiedTaskRecord,
 )
+from .evaluation_profiles import PROFILES
 from .live_gateway import (
     AuthorizedGeminiLiveGateway,
     DailyQuotaExhaustedError,
@@ -46,10 +48,13 @@ from .live_gateway import (
 )
 from .module_telemetry import export_judge_evidence_package
 from .runtime_adapter.current_product_adapter import (
+    EVALUATION_ARMS,
+    RULES_ARMS,
     TARGET_SYSTEM_ID,
     CurrentProductExecutionResult,
     CurrentProductRuntimeAdapter,
 )
+from .runtime_adapter.postgres_isolation import EXPECTED_ALEMBIC_HEAD, DisposablePostgresDB
 from .v3_catalog import V3_ROOT
 from .version import BENCHMARK_VERSION, METRICS_VERSION, ORACLE_VERSION, PRODUCT_TARGET_COMMIT
 
@@ -407,7 +412,7 @@ def run_unified_campaign(
     dataset: DatasetName = "combined",
     split: str | None = None,
     limit: int | None = None,
-    task_ids: list[str] | None = None,
+    task_ids: list[str] | tuple[str, ...] | None = None,
     provider_mode: str = "OFFLINE_MOCK_SMOKE",
     model_id: str | None = None,
     auth_context: LiveAuthorizationContext | None = None,
@@ -420,8 +425,19 @@ def run_unified_campaign(
     gemini_env_path: Path | None = None,
     allow_unmapped_discovery: bool = False,
     allow_key_only: bool = False,
+    evaluation_arm: str = "V6",
+    supervisor_workers: int = 1,
+    shared_gateway_db: DisposablePostgresDB | None = None,
+    prior_ledgers: tuple[PersistentRequestLedger, ...] = (),
+    final_profile: bool = False,
+    product_sha: str = PRODUCT_TARGET_COMMIT,
+    alembic_head: str = EXPECTED_ALEMBIC_HEAD,
 ) -> dict[str, Any]:
     """Run or resume a unified FINRESOLVE_CURRENT_LIVE benchmark campaign."""
+    if evaluation_arm not in (PROFILES if final_profile else EVALUATION_ARMS):
+        raise ValueError("UNSUPPORTED_MATCHED_EVALUATION_ARM")
+    if evaluation_arm in RULES_ARMS and provider_mode != "OFFLINE_MOCK_SMOKE":
+        raise ValueError("RULES_ARM_REQUIRES_OFFLINE_PROVIDER")
     if int(concurrency) != 1:
         raise ValueError(
             f"CONCURRENCY_UNSUPPORTED_WITH_GLOBAL_ADAPTER_PATCHING: requested concurrency={concurrency}; "
@@ -437,10 +453,11 @@ def run_unified_campaign(
 
     reg = registry or UnifiedDatasetRegistry()
     records, contract_store, catalog_meta = reg.load_unified_catalog(dataset=dataset, split=split)
-    if task_ids:
-        wanted = set(task_ids)
-        order_map = {tid: i for i, tid in enumerate(task_ids)}
-        records = sorted([r for r in records if r.task_id in wanted], key=lambda r: order_map.get(r.task_id, 999999))
+    if task_ids is not None:
+        by_id = {row.task_id: row for row in records}
+        if len(task_ids) != len(set(task_ids)) or set(task_ids) - by_id.keys():
+            raise ValueError("Unknown or duplicate task ID in campaign manifest")
+        records = [by_id[task_id] for task_id in task_ids]
     reg.export_capability_matrix_csv(records, camp_dir / "capability_matrix.csv")
 
     from .metrics_engine import build_provenance_manifest
@@ -455,6 +472,9 @@ def run_unified_campaign(
         model_config={"model_id": model_id},
         dataset_meta=catalog_meta,
     )
+    prov_manifest["evaluation_arm"] = evaluation_arm
+    if supervisor_workers != 1:
+        prov_manifest["supervisor_workers"] = supervisor_workers
     (camp_dir / "provenance_manifest.json").write_text(
         json.dumps(prov_manifest, indent=2, ensure_ascii=False), encoding="utf-8"
     )
@@ -474,6 +494,8 @@ def run_unified_campaign(
             ledger=ledger,
             transport=transport,
         )
+        for prior in prior_ledgers:
+            live_gw.quota_guard.restore_from_ledger(prior)
 
     adapter = CurrentProductRuntimeAdapter(
         provider_mode=provider_mode,
@@ -482,6 +504,12 @@ def run_unified_campaign(
         gemini_env_path=gemini_env_path,
         allow_unmapped_discovery=allow_unmapped_discovery,
         allow_key_only=allow_key_only,
+        evaluation_arm=evaluation_arm,
+        supervisor_workers=supervisor_workers,
+        shared_gateway_db=shared_gateway_db,
+        final_profile=final_profile,
+        product_sha=product_sha,
+        alembic_head=alembic_head,
     )
 
     cfg_hash = hashlib.sha256(
@@ -489,10 +517,20 @@ def run_unified_campaign(
             {
                 "dataset": dataset,
                 "split": split,
+                **({"evaluation_arm": evaluation_arm} if evaluation_arm != "V6" else {}),
                 "provider_mode": provider_mode,
                 "model_id": model_id,
+                **({"native_key_only": True} if allow_key_only else {}),
+                **({"supervisor_workers": supervisor_workers} if supervisor_workers != 1 else {}),
                 "concurrency": concurrency,
                 "repetitions": repetitions,
+                **(
+                    {"final_profile": True, "evaluation_arm": evaluation_arm, "task_ids": task_ids,
+                     "alembic_head": alembic_head, "supervisor_workers": supervisor_workers,
+                     "product_sha": product_sha}
+                    if final_profile
+                    else {}
+                ),
             },
             sort_keys=True,
         ).encode("utf-8")
@@ -508,7 +546,7 @@ def run_unified_campaign(
     ).hexdigest()[:16]
 
     resume_contract = ResumeContract(
-        product_sha=PRODUCT_TARGET_COMMIT,
+        product_sha=product_sha,
         benchmark_sha=bench_sha,
         dataset_hash=ds_hash,
         model_id=model_id,
@@ -522,6 +560,21 @@ def run_unified_campaign(
     ckpt = CampaignCheckpointStore(camp_dir / "checkpoint_state.sqlite")
     if resume:
         ckpt.verify_resume_contract(cid, resume_contract)
+        if final_profile:
+            dispatched_tasks = {
+                row.get("task_id")
+                for row in ledger.load_entries()
+                if row.get("request_kind") == "generateContent" and row.get("http_status") != 429
+            }
+            for task_id in ckpt.list_resumable_task_ids(cid):
+                task_status = ckpt.get_task_status(cid, task_id)
+                if task_status == "RUNNING" or (
+                    task_status == "QUOTA_PAUSED" and task_id in dispatched_tasks
+                ):
+                    ckpt.update_task(
+                        campaign_id=cid, task_id=task_id, status="EXECUTION_ERROR",
+                        error_message="INTERRUPTED_OUTCOME_UNKNOWN_NO_REPLAY",
+                    )
         ckpt.update_campaign_status(cid, "RUNNING")
     else:
         if ckpt.get_campaign(cid) is not None:
@@ -551,6 +604,7 @@ def run_unified_campaign(
         exec_queue = exec_queue[:limit]
 
     paused_reason: str | None = None
+    progress_started = time.monotonic()
     trial_records: list[dict[str, Any]] = []
     latency_rows: list[dict[str, Any]] = []
     token_rows: list[dict[str, Any]] = []
@@ -600,7 +654,9 @@ def run_unified_campaign(
                 continue
 
             # P0.3 FAIL-CLOSED: dataset fidelity mismatch or blocked adapter MUST NOT be scored!
-            if exec_res.terminal_outcome in ("BLOCKED_RUNTIME_ADAPTER", "BLOCKED_DATASET_FIDELITY"):
+            if exec_res.terminal_outcome in {
+                "BLOCKED_RUNTIME_ADAPTER", "BLOCKED_DATASET_FIDELITY", "BLOCKED_POSTGRES_UNAVAILABLE",
+            }:
                 ckpt.update_task(
                     campaign_id=cid,
                     task_id=rec.task_id,
@@ -805,6 +861,20 @@ def run_unified_campaign(
                     "usage_status": exec_res.usage_status,
                 }
             )
+            if final_profile:
+                elapsed = max(time.monotonic() - progress_started, 0.001)
+                statuses = ckpt.get_status_counts(cid)
+                runtime = exec_res.runtime_records
+                print(json.dumps({
+                    "event": "TASK_RESULT", "arm": evaluation_arm, "task_id": rec.task_id,
+                    "oracle_verdict": verdict["verdict_code"], "states": statuses,
+                    "task_latency_ms": exec_res.latency_breakdown_ms.get("end_to_end_ms"),
+                    "process_cpu_ms": runtime.get("process_cpu_ms"),
+                    "process_rss_mib": runtime.get("process_rss_mib"),
+                    "wall_seconds_this_invocation": round(elapsed, 3),
+                    "case_provider_requests": exec_res.physical_requests,
+                    "case_tokens": exec_res.total_tokens,
+                }), flush=True)
     finally:
         adapter.close()
 
@@ -840,6 +910,15 @@ def run_unified_campaign(
     supported_tasks = catalog_meta["supported_tasks"]
     unsupported_tasks = catalog_meta["unsupported_tasks"]
     blocked_tasks = catalog_meta["blocked_tasks"]
+    if task_ids:
+        supported_tasks = sum(
+            r.runtime_compatibility in {"SUPPORTED_PREFLIGHT", "SUPPORTED_VERIFIED"} for r in records
+        )
+        unsupported_tasks = sum(
+            r.runtime_compatibility in {"UNSUPPORTED_OBJECTIVE", "UNSUPPORTED_EXECUTION_MODE"}
+            for r in records
+        )
+        blocked_tasks = st_counts.get("BLOCKED", 0)
     scored_trials = [r for r in trial_records if r.get("oracle_scored")]
     successful_trials = [r for r in scored_trials if r.get("task_success")]
     failed_trials = [r for r in scored_trials if not r.get("task_success")]
@@ -963,7 +1042,7 @@ def run_unified_campaign(
         "campaign_id": cid,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "target_system_id": TARGET_SYSTEM_ID,
-        "product_commit_sha": PRODUCT_TARGET_COMMIT,
+        "product_commit_sha": product_sha,
         "benchmark_commit_sha": bench_sha,
         "working_tree_dirty": dirty,
         "benchmark_version": BENCHMARK_VERSION,
