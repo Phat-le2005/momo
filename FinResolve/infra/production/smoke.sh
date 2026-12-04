@@ -67,6 +67,9 @@ if [[ ${PRODUCTION_CHECK_EDGE:-true} == true ]]; then
     edge 401 admin.finresolve.online /api/v1/platform/summary
     edge 401 admin.finresolve.online /api/v1/platform/commerce-overview
     edge 401 admin.finresolve.online /api/v1/platform/live-overview
+    edge 401 admin.finresolve.online /api/v1/platform/monitoring
+    curl -fsS --resolve admin.finresolve.online:443:127.0.0.1 \
+        https://admin.finresolve.online/healthz | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["service"]=="finresolve-api" and s["status"]=="ok" and s["database"]["status"]=="ok"'
     edge 401 admin.finresolve.online /api/v1/platform/status
     edge 401 admin.finresolve.online /api/v1/experience/overview
     edge 404 admin.finresolve.online /api/v1/internal/merchant-operations

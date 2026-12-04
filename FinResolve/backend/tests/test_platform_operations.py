@@ -128,10 +128,13 @@ def test_portal_commerce_overview_requires_login_and_uses_configured_workspace(
     accounts = tmp_path / "operators.htpasswd"
     accounts.write_bytes(b"judge:" + bcrypt.hashpw(b"test-portal-password", bcrypt.gensalt(4)))
     monkeypatch.setenv("PORTAL_HTPASSWD_PATH", str(accounts))
+    monkeypatch.setenv("CONTINUOUS_MONITOR_ENABLED", "true")
     get_settings.cache_clear()
     settings = get_settings()
     url = "/api/v1/platform/commerce-overview"
     live_url = "/api/v1/platform/live-overview"
+    monitor_url = "/api/v1/platform/monitoring"
+    assert client.get(monitor_url).status_code == 401
     assert client.get(url).status_code == 401
     assert client.get(live_url).status_code == 401
     assert (
@@ -254,6 +257,16 @@ def test_portal_commerce_overview_requires_login_and_uses_configured_workspace(
     assert incidents[0]["title_vi"] == "Hàng đợi đồng bộ tăng đột biến so với mức nền"
     assert incidents[0]["verified_at"]
     assert incidents[1]["verified_at"] is None
+
+    monitored = client.get(ORIGIN + monitor_url).json()
+    assert monitored["status"]["monitor_state"] == "ACTIVE"
+    assert monitored["status"]["active_anomalies_count"] == 3
+    assert monitored["status"]["last_successful_scan_at"]
+    assert not monitored["status"]["live_test"]["available"]
+    assert {item["id"] for item in monitored["anomalies"]} == {
+        "incident-0", "incident-1", "incident-2", "incident-3",
+    }
+    assert "evidence_refs" not in monitored["anomalies"][0]
 
 
 def test_host_unavailable_current_stale_and_invalid(tmp_path):

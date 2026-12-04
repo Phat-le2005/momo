@@ -199,6 +199,7 @@ export function useMissionControl() {
           ? `Đã tiếp nhận (202 Accepted) thử thách "${launched.title_vi}" — Supervisor Worker đang xử lý bất đồng bộ.`
           : `Đã xếp hàng đợi thử thách "${launched.title_vi}" trong PostgreSQL (lưu ý: cần bật Supervisor Worker nền để xử lý tự động).`,
       );
+      return launched;
     } catch (e) {
       setError(readableError(e));
     } finally {

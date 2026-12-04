@@ -40,6 +40,13 @@ def _require_chaos_admin(x_chaos_admin_key: str = Header(default="")) -> None:
         )
 
 
+@router.get("/live-test-status")
+def live_test_status(_: None = Depends(_require_chaos_admin)) -> dict[str, bool]:
+    settings = get_settings()
+    isolated_environment = settings.is_local_env or settings.app_env.strip().lower() == "docker"
+    return {"available": isolated_environment and settings.source_mode == "MOCK"}
+
+
 class ChaosInjectRequest(BaseModel):
     family: str = Field(..., min_length=3, max_length=32)
     seed: int = Field(default=42, ge=0, le=2_147_483_647)

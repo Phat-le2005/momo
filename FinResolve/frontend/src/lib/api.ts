@@ -13,9 +13,14 @@ export type HealthResponse = {
 };
 export type ApiErrorBody = { error?: { code?: string; message?: string; details?: unknown; request_id?: string | null } };
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number, readonly code: string) {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(message: string, status: number, code: string) {
     super(message);
     this.name = "ApiError";
+    this.status = status;
+    this.code = code;
   }
 }
 export type DemoSession = {
@@ -318,7 +323,7 @@ export const caseUrl = (caseId: string): string => `/cases?case=${encodeURICompo
 export const runKey = "finresolve_last_run_id_v1";
 export function readableError(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.status === 401 || err.status === 403) return `${err.message} — phiên có thể đã hết hạn. Hãy tạo phiên mới.`;
+    if (err.status === 401) return `${err.message} — phiên có thể đã hết hạn. Hãy tạo phiên mới.`;
     return `${err.message} (${err.code})`;
   }
   return err instanceof Error ? err.message : "Đã xảy ra lỗi không xác định";

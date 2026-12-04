@@ -907,7 +907,12 @@ export function DemoDashboard() {
         </div>
       </div>
 
-      <ContinuousMonitorPanel session={mc.session} />
+      <ContinuousMonitorPanel
+        key={mc.session?.session_id ?? "monitoring"}
+        session={mc.session}
+        runSimulation={(challengeType, preset) => mc.launchChallenge(challengeType, preset, {})}
+        simulationBusy={mc.busy}
+      />
     </div>
   );
 }

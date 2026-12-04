@@ -15,6 +15,11 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.api.v1.monitoring import (
+    MonitoringStatusResponse,
+    monitoring_anomaly_card,
+    read_monitoring_status,
+)
 from app.api.v1.portal_auth import require_portal_session
 from app.connectors.commerce import CommerceConnectorError
 from app.core.config import get_settings
@@ -355,6 +360,36 @@ def portal_live_overview(
         open_work=work_count or 0,
         business_health=_live_health(coverage),
         incidents=incidents,
+    )
+
+
+class PortalMonitoringSnapshot(BaseModel):
+    status: MonitoringStatusResponse
+    anomalies: list[dict[str, Any]]
+
+
+@router.get("/monitoring", dependencies=[Depends(require_portal_session)])
+def portal_monitoring(
+    response: Response, db: Annotated[Session, Depends(get_db)]
+) -> PortalMonitoringSnapshot:
+    binding = _configured_commerce_binding(db)
+    rows = db.scalars(
+        select(AnomalyObservation)
+        .where(
+            AnomalyObservation.source_binding_id == binding.id,
+            AnomalyObservation.session_id == binding.session_id,
+            AnomalyObservation.world_epoch == binding.world_epoch,
+            AnomalyObservation.merchant_id == binding.merchant_id,
+        )
+        .order_by(AnomalyObservation.last_observed_at.desc(), AnomalyObservation.id)
+        .limit(20)
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return PortalMonitoringSnapshot(
+        status=read_monitoring_status(
+            db, binding.session_id, binding.world_epoch, [binding], managed=True
+        ),
+        anomalies=[monitoring_anomaly_card(row) for row in rows],
     )
 
 

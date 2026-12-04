@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Panel } from "@/components/StatusPill";
-import { apiRequest, readableError, type DemoSession } from "@/lib/api";
+import { apiRequest, readableError, type ChallengeRunRecord, type DemoSession } from "@/lib/api";
+import { translateBusinessEventVi } from "@/lib/experience-utils";
+import { IS_PRODUCTION_UI } from "@/lib/runtime-mode";
 import {
   humanizeAnomalyRationale,
   labelAnomalyType,
@@ -15,7 +17,6 @@ type MonitoringBinding = {
   id: string;
   merchant_id: string;
   commerce_session_id: string;
-  base_url: string;
   is_enabled: boolean;
   connectivity_status: string;
   last_event_cursor: string | null;
@@ -39,6 +40,7 @@ type MonitoringStatus = {
   open_investigations_count: number;
   verified_recoveries_count: number;
   pending_reconciliation_count: number;
+  live_test: { available: boolean; blockers: Array<{ code: string; message_vi: string }> };
   bindings: MonitoringBinding[];
 };
 
@@ -51,6 +53,7 @@ type TimelineStage = {
 
 type AnomalyItem = {
   id: string;
+  title_vi?: string;
   detector_code: string;
   anomaly_type: string;
   severity: string;
@@ -67,14 +70,14 @@ type AnomalyItem = {
 };
 
 function fmtTime(iso: string | null): string {
-  if (!iso) return "—";
+  if (!iso) return "Chưa có";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString("vi-VN");
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("vi-VN");
 }
 
 const MONITOR_STATE_VI: Record<string, { label: string; cls: string; live?: boolean }> = {
   ACTIVE: {
-    label: "Đang giám sát trực tuyến",
+    label: "Đã kết nối FinShop",
     cls: "border-emerald-300 bg-emerald-50 text-emerald-900",
     live: true,
   },
@@ -96,8 +99,24 @@ const MONITOR_STATE_VI: Record<string, { label: string; cls: string; live?: bool
     cls: "border-amber-300 bg-amber-50 text-amber-900",
   },
   UNCONFIGURED: {
-    label: "Sẵn sàng kết nối FinShop LIVE",
+    label: "Chưa cấu hình nguồn FinShop",
     cls: "border-blue-200 bg-blue-50 text-blue-800",
+  },
+  DISABLED: {
+    label: "Giám sát liên tục đang tắt",
+    cls: "border-amber-300 bg-amber-50 text-amber-900",
+  },
+  AWAITING_FIRST_SCAN: {
+    label: "Chờ lần quét thành công đầu tiên",
+    cls: "border-blue-200 bg-blue-50 text-blue-800",
+  },
+  STALE: {
+    label: "Dữ liệu quét đã cũ",
+    cls: "border-amber-300 bg-amber-50 text-amber-900",
+  },
+  LOADING: {
+    label: "Đang kiểm tra kết nối FinShop",
+    cls: "border-slate-200 bg-slate-50 text-slate-700",
   },
 };
 
@@ -111,7 +130,7 @@ const LIVE_TEST_CASES = [
     badgeCls: "bg-blue-50 text-blue-800 border-blue-200",
     accent: "from-blue-600 to-indigo-500",
     title: "Đã trả tiền LIVE nhưng đơn chưa cập nhật",
-    desc: "Tạo đơn thật bên FinShop LIVE đã thanh toán thành công nhưng bị kẹt trạng thái chờ.",
+    desc: "Một khoản thanh toán trong sandbox đã xác nhận trong khi đơn vẫn chờ đồng bộ.",
   },
   {
     family: "C03",
@@ -174,150 +193,152 @@ function lifecycleBadgeClass(state: string): string {
 
 const LIVE_TO_CHALLENGE_FALLBACK: Record<
   string,
-  { challenge_type: string; preset_id: string; label_vi: string }
+  { challenge_type: string; preset_id: string }
 > = {
   C01: {
     challenge_type: "SUSPICIOUS_RECEIPT",
     preset_id: "GENUINE_PAID_RECEIPT",
-    label_vi: "Đã trả tiền LIVE nhưng đơn chưa cập nhật",
   },
   C03: {
     challenge_type: "DUPLICATE_REFUND",
     preset_id: "LEGITIMATE_PARTIAL",
-    label_vi: "Hoàn tiền sau hủy đơn Livestream",
   },
   C06: {
     challenge_type: "BULK_ORDER_SYNC",
     preset_id: "SMALL_BATCH_SYNC",
-    label_vi: "Đồng bộ cụm đơn Flash Sale Livestream",
   },
   C07: {
     challenge_type: "SUSPICIOUS_RECEIPT",
     preset_id: "AMOUNT_MISMATCH",
-    label_vi: "Khách gửi biên lai giả lúc chưa trừ tiền",
   },
 };
 
-export function ContinuousMonitorPanel({ session }: { session: DemoSession | null }) {
+const OPEN_STATES = new Set(["OBSERVED", "INVESTIGATING", "RECOVERY_PENDING", "ESCALATED"]);
+
+export function ContinuousMonitorPanel({
+  session,
+  runSimulation,
+  simulationBusy,
+}: {
+  session: DemoSession | null;
+  runSimulation: (challengeType: string, preset: string) => Promise<ChallengeRunRecord | undefined>;
+  simulationBusy: boolean;
+}) {
   const [status, setStatus] = useState<MonitoringStatus | null>(null);
   const [anomalies, setAnomalies] = useState<AnomalyItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [testingFamily, setTestingFamily] = useState<string | null>(null);
   const [lastTriggeredOrderId, setLastTriggeredOrderId] = useState<string | null>(null);
-  const [liveNotice, setLiveNotice] = useState<string | null>(null);
+  const [lastTriggeredAnomalyIds, setLastTriggeredAnomalyIds] = useState<string[]>([]);
+  const [liveNotice, setLiveNotice] = useState<{
+    mode: "LIVE" | "SIMULATION";
+    message: string;
+    events?: Array<{ id: string; type: string }>;
+  } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [showLiveEmbed, setShowLiveEmbed] = useState(false);
   const [showAllAnomalies, setShowAllAnomalies] = useState(false);
   const [showRecovered, setShowRecovered] = useState(false);
 
-  const loadData = useCallback(async (sess: DemoSession, signal?: AbortSignal) => {
+  const loadData = useCallback(async (signal?: AbortSignal) => {
+    if (IS_PRODUCTION_UI) {
+      const result = await apiRequest<{ status: MonitoringStatus; anomalies: AnomalyItem[] }>(
+        "/api/v1/platform/monitoring", { signal },
+      );
+      return { st: result.status, list: result.anomalies };
+    }
     const [st, list] = await Promise.all([
-      apiRequest<MonitoringStatus>("/api/v1/monitoring/status", { session: sess, signal }),
-      apiRequest<AnomalyItem[]>("/api/v1/monitoring/anomalies?limit=20", { session: sess, signal }),
+      apiRequest<MonitoringStatus>("/api/v1/monitoring/status", { session: session ?? undefined, signal }),
+      apiRequest<AnomalyItem[]>("/api/v1/monitoring/anomalies?limit=20", { session: session ?? undefined, signal }),
     ]);
     return { st, list };
-  }, []);
+  }, [session]);
+
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const { st, list } = await loadData(signal);
+      if (!signal?.aborted) {
+        setStatus(st);
+        setAnomalies(list);
+        setStatusError(null);
+      }
+    } catch (error: unknown) {
+      if (!signal?.aborted) setStatusError(readableError(error));
+    }
+  }, [loadData]);
 
   useEffect(() => {
-    if (!session) return;
-    const ctrl = new AbortController();
-    let active = true;
-
-    const refresh = () => {
-      loadData(session, ctrl.signal)
-        .then(({ st, list }) => {
-          if (!active) return;
-          setStatus(st);
-          setAnomalies(list);
-          setErr(null);
-        })
-        .catch((e: unknown) => {
-          if (!active || ctrl.signal.aborted) return;
-          setErr(readableError(e));
-        });
-    };
-
-    refresh();
-    const timer = setInterval(refresh, 8000);
+    if (!session && !IS_PRODUCTION_UI) return;
+    const controller = new AbortController();
+    const firstRead = window.setTimeout(() => void refresh(controller.signal), 0);
+    const timer = setInterval(() => void refresh(controller.signal), 8000);
     return () => {
-      active = false;
-      ctrl.abort();
+      controller.abort();
+      window.clearTimeout(firstRead);
       clearInterval(timer);
     };
-  }, [session, loadData]);
+  }, [session, refresh]);
 
-  const handleScanNow = async () => {
-    if (!session) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      await apiRequest("/api/v1/monitoring/scan-now", { session, method: "POST" });
-      const { st, list } = await loadData(session);
-      setStatus(st);
-      setAnomalies(list);
-    } catch (e: unknown) {
-      setErr(readableError(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const canLiveTest = !IS_PRODUCTION_UI && !statusError && !!status?.live_test.available;
 
   const handleLiveTest = async (family: string) => {
-    if (!session) return;
+    if (!session || !canLiveTest || testingFamily || simulationBusy) return;
     setTestingFamily(family);
     setErr(null);
     setLiveNotice(null);
     try {
-      const res = await apiRequest<{ message_vi: string; affected_order_id?: string | null }>(
-        "/api/v1/monitoring/live-test",
-        {
-          session,
-          method: "POST",
-          body: { family },
-        },
-      );
-      setLiveNotice(res.message_vi);
+      const res = await apiRequest<{
+        mode: "FINSHOP_LIVE_SANDBOX";
+        message_vi: string;
+        affected_order_id?: string | null;
+        related_events: Array<{ id: string; type: string }>;
+        anomaly_ids: string[];
+      }>("/api/v1/monitoring/live-test", { session, method: "POST", body: { family } });
+      if (res.mode !== "FINSHOP_LIVE_SANDBOX") {
+        throw new Error("Chưa xác nhận được kết quả thử nghiệm từ FinShop LIVE Sandbox.");
+      }
+      setLiveNotice({ mode: "LIVE", message: res.message_vi, events: res.related_events });
       setLastTriggeredOrderId(res.affected_order_id ?? null);
-      const { st, list } = await loadData(session);
-      setStatus(st);
-      setAnomalies(list);
+      setLastTriggeredAnomalyIds(res.anomaly_ids);
+      setShowRecovered(true);
     } catch (e: unknown) {
-      const fb = LIVE_TO_CHALLENGE_FALLBACK[family];
-      if (fb) {
-        try {
-          await apiRequest("/api/v1/challenges", {
-            session,
-            method: "POST",
-            body: {
-              challenge_type: fb.challenge_type,
-              preset_id: fb.preset_id,
-              parameters: {},
-            },
-          });
-          setLiveNotice(
-            `Đã kích hoạt kịch bản mô phỏng "${fb.label_vi}" trên Mission Control — theo dõi kết quả AI & 6 Agent ngay phía trên!`,
-          );
-          return;
-        } catch (fbErr: unknown) {
-          setErr(readableError(fbErr));
-          return;
-        }
-      }
-      if (family === "RESTORE") {
-        try {
-          await apiRequest("/api/v1/monitoring/scan-now", { session, method: "POST" });
-          const { st, list } = await loadData(session);
-          setStatus(st);
-          setAnomalies(list);
-          setLiveNotice("Đã quét đồng bộ lại trạng thái FinShop LIVE thành công.");
-          return;
-        } catch {
-          // fall through
-        }
-      }
       setErr(readableError(e));
     } finally {
       setTestingFamily(null);
+    }
+    await refresh();
+  };
+
+  const handleSimulation = async (family: string) => {
+    const simulation = LIVE_TO_CHALLENGE_FALLBACK[family];
+    if (!session || !simulation || testingFamily || simulationBusy) return;
+    setTestingFamily("simulation:" + family);
+    setErr(null);
+    setLiveNotice(null);
+    try {
+      const challenge = await runSimulation(simulation.challenge_type, simulation.preset_id);
+      if (challenge) {
+        setLiveNotice({
+          mode: "SIMULATION",
+          message: `Đã xếp hàng «${challenge.title_vi}» trong Mission Control (MOCK).`,
+        });
+      } else {
+        setErr("Chưa khởi chạy được kịch bản mô phỏng. Xem thông báo trong Mission Control.");
+      }
+    } catch (e: unknown) {
+      setErr(readableError(e));
+    } finally {
+      setTestingFamily(null);
+    }
+  };
+
+  const refreshNow = async () => {
+    setBusy(true);
+    try {
+      await refresh();
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -325,32 +346,37 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
   const sortedAnomalies = useMemo(() => {
     const base = showRecovered
       ? anomalies
-      : anomalies.filter((a) => a.lifecycle_state !== "RECOVERED");
+      : anomalies.filter((a) => OPEN_STATES.has(a.lifecycle_state));
     return [...base].sort((a, b) => {
       const score = (item: AnomalyItem) =>
-        (lastTriggeredOrderId && item.affected_order_id === lastTriggeredOrderId ? 100 : 0) +
+        (lastTriggeredAnomalyIds.includes(item.id) ||
+          (lastTriggeredOrderId && item.affected_order_id === lastTriggeredOrderId) ? 100 : 0) +
         (item.lifecycle_state !== "RECOVERED" ? 20 : 0) +
         (item.linked_case_id ? 6 : 0) +
         (item.anomaly_type !== "ORDER_STALLED" ? 4 : 0) +
         (item.lifecycle_state === "INVESTIGATING" ? 3 : 0);
       return score(b) - score(a);
     });
-  }, [anomalies, lastTriggeredOrderId, showRecovered]);
+  }, [anomalies, lastTriggeredOrderId, lastTriggeredAnomalyIds, showRecovered]);
 
   const activeCount = useMemo(
-    () => anomalies.filter((a) => a.lifecycle_state !== "RECOVERED").length,
+    () => anomalies.filter((a) => OPEN_STATES.has(a.lifecycle_state)).length,
     [anomalies],
   );
   const visibleAnomalies = showAllAnomalies ? sortedAnomalies : sortedAnomalies.slice(0, 5);
 
   const stateMeta =
-    MONITOR_STATE_VI[status?.monitor_state ?? "UNCONFIGURED"] ?? MONITOR_STATE_VI.UNCONFIGURED;
-  const isConnected = status?.connectivity_status === "CONNECTED";
+    MONITOR_STATE_VI[statusError ? "DEGRADED" : status?.monitor_state ?? (session || IS_PRODUCTION_UI ? "LOADING" : "UNCONFIGURED")] ??
+    MONITOR_STATE_VI.DEGRADED;
+  const currentScan = !statusError && status?.monitor_state === "ACTIVE" && !!status.last_successful_scan_at;
+  const blockers = status?.live_test.blockers ?? [];
 
   return (
     <Panel
       title="Giám sát Thương mại Liên tục — FinShop LIVE"
-      subtitle="Phát hiện & xử lý sự cố trực tiếp trên phiên bán hàng Livestream qua HTTP Read-Only (tuyệt đối không chạm DB cửa hàng)"
+      subtitle={IS_PRODUCTION_UI
+        ? "Theo dõi sự kiện, bất thường và kết quả xác minh từ workspace FinShop."
+        : "Theo dõi kết quả quét FinShop LIVE Sandbox và các sự cố của phiên hiện tại."}
       right={
         <div className="flex flex-wrap items-center gap-2">
           <span
@@ -378,14 +404,14 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
           >
             Mở tab mới ↗
           </a>
-          {session && status && status.bindings.length > 0 && (
+          {(session || IS_PRODUCTION_UI) && (
             <button
               type="button"
               disabled={busy || testingFamily !== null}
-              onClick={handleScanNow}
+              onClick={() => void refreshNow()}
               className="mc-cta-shine rounded-lg px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
             >
-              {busy ? "Đang quét…" : "↻ Quét ngay"}
+              {busy ? "Đang đọc trạng thái…" : "↻ Cập nhật trạng thái"}
             </button>
           )}
         </div>
@@ -406,14 +432,14 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
             </svg>
             <div className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 shadow-2xs">
               <span className="font-bold text-blue-800">HTTP Read-Only</span>
-              <span className="text-[10px] text-slate-500">quét 5s/lần</span>
+              <span className="text-[10px] text-slate-500">quét định kỳ</span>
             </div>
             <svg width="42" height="12" viewBox="0 0 42 12" className="text-emerald-500" aria-hidden="true">
               <line x1="2" y1="6" x2="37" y2="6" stroke="currentColor" strokeWidth="1.8" className="mc-flow-connector" />
               <path d="M33 2.5 L38.5 6 L33 9.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
             </svg>
             <div className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-white px-3 py-1.5 shadow-2xs">
-              <span className={`h-2 w-2 rounded-full ${isConnected ? "bg-emerald-500" : "bg-blue-500"}`} />
+              <span className={`h-2 w-2 rounded-full ${currentScan ? "bg-emerald-500" : "bg-blue-500"}`} />
               <span className="font-bold text-slate-900">FinResolve AI Guardian</span>
             </div>
           </div>
@@ -424,7 +450,7 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
               <strong className="font-mono text-slate-800">{fmtTime(status?.last_heartbeat_at ?? null)}</strong>
             </span>
             <span>
-              • Quét cuối:{" "}
+              • Quét thành công gần nhất:{" "}
               <strong className="font-mono text-slate-800">{fmtTime(status?.last_successful_scan_at ?? null)}</strong>
             </span>
           </div>
@@ -435,21 +461,33 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-xs font-extrabold text-slate-900">
-                Thử nghiệm sự cố trực tiếp trên FinShop LIVE (1 cú bấm → Bơm lỗi thật &amp; AI bắt ngay)
+                Thử nghiệm sự cố
               </div>
               <div className="mt-0.5 text-[11px] text-slate-600">
-                Mỗi nút tạo giao dịch / sự cố thật trên cửa hàng Livestream (:8100), sau đó FinResolve quét Read-Only và phát hiện tức thì.
+                Kích sự cố LIVE chạy trên FinShop LIVE Sandbox (MOCK). Kịch bản mô phỏng chạy trong dữ liệu riêng của Mission Control.
               </div>
             </div>
-            <button
+            {canLiveTest && <button
               type="button"
-              disabled={!session || testingFamily !== null}
+              disabled={!session || testingFamily !== null || simulationBusy}
               onClick={() => void handleLiveTest("RESTORE")}
               className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50"
             >
-              {testingFamily === "RESTORE" ? "Đang khôi phục…" : "✓ Khôi phục FinShop LIVE sạch"}
-            </button>
+              {testingFamily === "RESTORE" ? "Đang khôi phục…" : "Khôi phục dữ liệu sandbox"}
+            </button>}
           </div>
+          {!canLiveTest && (
+            <div id="live-test-unavailable" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+              <p className="font-semibold">Kích sự cố LIVE chưa khả dụng</p>
+              {blockers.length > 0 ? (
+                <ul className="mt-1 list-disc pl-4">
+                  {blockers.map((blocker) => <li key={blocker.code}>{blocker.message_vi}</li>)}
+                </ul>
+              ) : (
+                <p className="mt-1">{statusError ? "Chưa đọc được trạng thái thử nghiệm." : "Đang chờ xác nhận cấu hình thử nghiệm."}</p>
+              )}
+            </div>
+          )}
 
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
             {LIVE_TEST_CASES.map((tc) => {
@@ -469,11 +507,20 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
                   </div>
                   <button
                     type="button"
-                    disabled={!session || testingFamily !== null}
+                    disabled={!session || !canLiveTest || testingFamily !== null || simulationBusy}
+                    aria-describedby={canLiveTest ? undefined : "live-test-unavailable"}
                     onClick={() => void handleLiveTest(tc.family)}
                     className="mt-3 inline-flex w-full items-center justify-center rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-blue-700 disabled:opacity-50"
                   >
-                    {isRunning ? "Đang kích & quét LIVE…" : "⚡ Kích sự cố LIVE ngay"}
+                    {isRunning ? "Đang kích & quét LIVE…" : "Kích sự cố LIVE"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!session || testingFamily !== null || simulationBusy}
+                    onClick={() => void handleSimulation(tc.family)}
+                    className="mt-2 inline-flex w-full items-center justify-center rounded-lg border border-slate-300 px-3 py-1.5 text-[11px] font-bold text-slate-800 disabled:opacity-50"
+                  >
+                    {testingFamily === "simulation:" + tc.family ? "Đang chạy mô phỏng…" : "Chạy mô phỏng"}
                   </button>
                 </div>
               );
@@ -486,10 +533,21 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
             role="status"
             className="mc-activity-enter rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-950"
           >
-            ✓ {liveNotice}
+            <span className="mr-1">{liveNotice.mode === "LIVE" ? "FinShop LIVE Sandbox" : "Mô phỏng"} ·</span>
+            {liveNotice.message}
+            {!!liveNotice.events?.length && (
+              <ul aria-label="Sự kiện FinShop của lần thử" className="mt-2 list-disc space-y-1 pl-4">
+                {liveNotice.events.map((event) => <li key={event.id}>{translateBusinessEventVi(event.type)}</li>)}
+              </ul>
+            )}
           </div>
         )}
 
+        {statusError && (
+          <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+            Chưa đọc được trạng thái giám sát. {statusError}
+          </p>
+        )}
         {err && (
           <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
             {err}
@@ -521,31 +579,31 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
           {[
             {
               label: "Sự kiện đã quan sát",
-              value: status ? status.events_observed_count : "—",
+              value: currentScan && status ? status.events_observed_count : "—",
               color: "text-slate-900",
               accent: "from-slate-400 to-slate-500",
             },
             {
               label: "Bất thường đang mở",
-              value: status ? status.active_anomalies_count : "—",
+              value: currentScan && status ? status.active_anomalies_count : "—",
               color: "text-amber-700",
               accent: "from-amber-400 to-orange-500",
             },
             {
               label: "Đang điều tra AI",
-              value: status ? status.open_investigations_count : "—",
+              value: currentScan && status ? status.open_investigations_count : "—",
               color: "text-indigo-700",
               accent: "from-blue-500 to-indigo-600",
             },
             {
               label: "Chờ đối soát tài chính",
-              value: status ? status.pending_reconciliation_count : "—",
+              value: currentScan && status ? status.pending_reconciliation_count : "—",
               color: "text-rose-700",
               accent: "from-rose-500 to-pink-500",
             },
             {
               label: "Đã xác minh phục hồi",
-              value: status ? status.verified_recoveries_count : "—",
+              value: currentScan && status ? status.verified_recoveries_count : "—",
               color: "text-emerald-700",
               accent: "from-emerald-500 to-teal-500",
             },
@@ -562,20 +620,12 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
         </div>
 
         {/* Clean Vietnamese Anomalies List */}
-        {visibleAnomalies.length === 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200/70 bg-emerald-50/40 px-4 py-3.5 text-xs">
-            <div className="flex items-center gap-2.5">
-              <span className="mc-pulse-dot h-2.5 w-2.5 rounded-full bg-emerald-500 text-emerald-500" />
-              <div>
-                <div className="font-bold text-slate-900">
-                  FinShop LIVE đang vận hành ổn định — Chưa có sự cố mở nào
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-600">
-                  Bấm 1 trong 4 thẻ <strong>⚡ Kích sự cố LIVE ngay</strong> phía trên để xem FinResolve phát hiện &amp; xử lý trực tiếp.
-                </div>
-              </div>
-            </div>
-          </div>
+        {anomalies.length === 0 ? (
+          <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-700">
+            {currentScan
+              ? "Lần quét gần nhất không ghi nhận bất thường."
+              : "Chưa có kết quả quét đã xác nhận để đánh giá tình trạng FinShop."}
+          </p>
         ) : (
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -617,8 +667,13 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
               )}
             </div>
 
+            {visibleAnomalies.length === 0 && (
+              <p className="text-xs text-slate-700">
+                {currentScan ? "Không có sự cố đang mở trong kết quả quét." : "Danh sách có thể chưa phản ánh trạng thái hiện tại."}
+              </p>
+            )}
             {visibleAnomalies.map((a) => {
-              const titleVi = labelAnomalyType(a.anomaly_type);
+              const titleVi = a.title_vi ?? labelAnomalyType(a.anomaly_type);
               const stateVi = labelLifecycleState(a.lifecycle_state);
               const sevVi = labelSeverity(a.severity);
               const descVi = humanizeAnomalyRationale(a.rationale, a.anomaly_type);
@@ -659,14 +714,16 @@ export function ContinuousMonitorPanel({ session }: { session: DemoSession | nul
                       </div>
                       <p className="text-xs leading-relaxed text-slate-600">{descVi}</p>
                     </div>
-                    {a.linked_case_id && (
+                    {a.linked_case_id && (IS_PRODUCTION_UI ? (
+                      <span className="text-xs font-mono text-slate-600">{a.linked_case_id}</span>
+                    ) : (
                       <Link
                         href={`/demo?tab=agent-console&source=mission-control&case=${encodeURIComponent(a.linked_case_id)}`}
                         className="mc-card-lift shrink-0 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-800 hover:bg-blue-100"
                       >
                         Xem luồng 6 Agent →
                       </Link>
-                    )}
+                    ))}
                   </div>
 
                   {/* Clean 5-Step Vietnamese Progress Bar */}
