@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { StoreShell } from "@/components/StoreShell";
+import { StripeTestCards } from "@/components/StripeTestCards";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CommerceApiError, commerceFetch, getStoredCustomerToken, paymentCheckoutUrl, subscribeCustomerSession, type PaymentDTO } from "@/lib/commerce-api";
@@ -108,6 +109,7 @@ function HostedStatusPanel({ path, expectedProvider, token }: {
   const shared = details?.payment.credential_scope === "SHARED_SANDBOX";
   const redirect = details && view?.canOpenCheckout && !error && !expired
     ? paymentCheckoutUrl(details.payment) : null;
+  const showStripeTestCards = details?.payment.provider === "STRIPE_SANDBOX" && (Boolean(redirect) || canResume);
 
   return (
     <StoreShell>
@@ -118,7 +120,7 @@ function HostedStatusPanel({ path, expectedProvider, token }: {
           ? "Đơn trình diễn. FinShop chỉ cập nhật kết quả sau khi đối chiếu với ZaloPay."
           : "FinShop xác nhận thanh toán sau khi kiểm tra kết quả từ nhà cung cấp."}
       </p>
-      <p className="text-xs text-slate-600">Giao dịch kiểm thử. Không sử dụng tiền thật.</p>
+      {!showStripeTestCards && <p className="text-xs text-slate-600">Giao dịch kiểm thử. Không sử dụng tiền thật.</p>}
       {(!path || !token || error) && <p role="alert">{error ?? (token
         ? "Thiếu thông tin để đọc trạng thái đơn hàng." : "Hãy mở bằng phiên mua hàng ban đầu.")}</p>}
       {path && token && !details && !error && <p role="status">Đang đọc trạng thái…</p>}
@@ -141,6 +143,7 @@ function HostedStatusPanel({ path, expectedProvider, token }: {
           {details.payment.reconciliation_required && <p>Cần đối soát trước khi xử lý tiếp.</p>}
         </div>
       )}
+      {showStripeTestCards && <StripeTestCards />}
       {redirect && <a href={redirect}>Mở phiên thanh toán</a>}
       {canResume && (
         <button type="button" className="rounded-lg bg-[var(--fs-action)] px-4 py-2 font-semibold text-white" onClick={() => void resume()} disabled={resuming}>

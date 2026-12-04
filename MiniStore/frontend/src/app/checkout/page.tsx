@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { StoreShell } from "@/components/StoreShell";
+import { StripeTestCards } from "@/components/StripeTestCards";
 import {
   type CartDTO,
   CommerceApiError,
@@ -54,9 +55,11 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
   const [paymentContext, setPaymentContext] = useState<PaymentContextDTO>();
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodDTO[]>([]);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState("");
-  const paymentMethod = paymentMethods.find((method) =>
+  const selectedMethod = paymentMethods.find((method) =>
     method.available && method.id === selectedPaymentMethod,
-  )?.id;
+  );
+  const paymentMethod = selectedMethod?.id;
+  const stripeTestSelected = selectedMethod?.id === "STRIPE_SANDBOX" && selectedMethod.test_payment;
   const [scope, setScope] = useState<string | null>(null);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -152,6 +155,8 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
     !pendingKey && !!cart?.items.length && !cart.voucher_error &&
     cart.items.every((line) => validQuantity(line.quantity, line.available_qty));
   const paymentView = createdOrder ? paymentAffordances(createdOrder, createdPayment) : null;
+  const checkoutRedirect = createdPayment && paymentView?.canOpenCheckout && !paymentUncertain
+    ? paymentCheckoutUrl(createdPayment) : null;
   const resumeHref = createdOrder && createdPayment
     ? hostedPaymentReturnPath(createdPayment.provider, createdOrder.id) : null;
   const localPaymentEnabled = paymentContext?.customer_test_controls === true &&
@@ -324,8 +329,9 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
             </div>
           )}
 
-          {paymentView?.canOpenCheckout && paymentCheckoutUrl(createdPayment) && !paymentUncertain && (
-            <a href={paymentCheckoutUrl(createdPayment) ?? undefined}
+          {checkoutRedirect && createdPayment.provider === "STRIPE_SANDBOX" && <StripeTestCards />}
+          {checkoutRedirect && (
+            <a href={checkoutRedirect}
               className="inline-block rounded-xl bg-blue-700 px-4 py-2 text-xs font-bold text-white">
               Mở phiên thanh toán hiện tại
             </a>
@@ -476,7 +482,8 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
                   ))}
                 </fieldset>
               )}
-              {paymentMethods.some((method) => method.id === paymentMethod && method.test_payment) && (
+              {stripeTestSelected && <div className="mt-3"><StripeTestCards /></div>}
+              {selectedMethod?.test_payment && !stripeTestSelected && (
                 <p className="mt-3 text-xs text-slate-600">Giao dịch kiểm thử. Không sử dụng tiền thật.</p>
               )}
               {paymentContext?.profile === "SHARED_TEST" && (
