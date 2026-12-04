@@ -549,7 +549,7 @@ def seed_commerce_data(db: Session) -> dict[str, Any]:
                 "Phiên LIVE mô phỏng (Simulated Live Commerce) — Không phải livestream thật"
             ),
             starts_at=now - timedelta(minutes=10),
-            ends_at=now + timedelta(hours=6),
+            ends_at=now + timedelta(days=30),
         )
         db.add(live)
         db.flush()
@@ -575,9 +575,17 @@ def seed_commerce_data(db: Session) -> dict[str, Any]:
                     flash_sale_reserved_qty=0,
                     flash_sale_sold_qty=0,
                     flash_sale_starts_at=now - timedelta(minutes=10),
-                    flash_sale_ends_at=now + timedelta(hours=3),
+                    flash_sale_ends_at=now + timedelta(days=30),
                 )
             )
+    else:
+        # Keep the default demo livestream & flash sale active across server restarts/days
+        if live.ends_at is None or live.ends_at < now + timedelta(days=1):
+            live.status = LiveSessionStatus.LIVE.value
+            live.ends_at = now + timedelta(days=30)
+            for lp in live.live_products:
+                if lp.flash_sale_ends_at is None or lp.flash_sale_ends_at < now + timedelta(days=1):
+                    lp.flash_sale_ends_at = now + timedelta(days=30)
     db.commit()
     return {
         "merchant_id": DEFAULT_MERCHANT_ID,
