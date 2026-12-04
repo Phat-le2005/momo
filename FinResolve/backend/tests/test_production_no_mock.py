@@ -1,4 +1,7 @@
-"""Verify production metadata and bootstrap labels avoid MOCK wording while keeping Judge demo routes working."""
+"""Verify production metadata and bootstrap labels avoid MOCK wording.
+
+Judge demo routes must keep working.
+"""
 
 from __future__ import annotations
 
