@@ -23,7 +23,7 @@ export default function ExperienceMonitoringPage() {
           <Link href="/experience/guardian" className="fr-link">Mở Guardian</Link>
         </div>
         {overview?.caro_available && (
-          <Link href="/experience/business/caro?view=health" className="mt-2 inline-block font-semibold text-blue-700">
+          <Link href="/experience/business/caro?view=health" className="mt-2 inline-block font-semibold text-[#A50064]">
             Cửa sổ nghiệp vụ MiniStore
           </Link>
         )}

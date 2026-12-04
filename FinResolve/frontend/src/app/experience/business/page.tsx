@@ -190,7 +190,7 @@ export default function ExperienceBusinessPage() {
               onClick={() => setTab(t.id)}
               className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
                 tab === t.id
-                  ? "bg-[#2563EB] text-white"
+                  ? "bg-[#A50064] text-white"
                   : "border border-[#E2E8F0] bg-white text-[#475569] hover:text-[#0B1739]"
               }`}
             >
@@ -280,7 +280,7 @@ export default function ExperienceBusinessPage() {
               <button
                 type="button"
                 onClick={() => setTab("orders")}
-                className="text-xs font-semibold text-[#2563EB] hover:underline"
+                className="text-xs font-semibold text-[#A50064] hover:underline"
               >
                 Xem toàn bộ đơn hàng →
               </button>
@@ -297,7 +297,7 @@ export default function ExperienceBusinessPage() {
                   setOrderPage(1);
                 }}
                 placeholder="Tìm mã đơn, tên khách hàng..."
-                className="w-full max-w-xs rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                className="w-full max-w-xs rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs focus:border-[#A50064] focus:bg-white focus:outline-none"
               />
               <select
                 value={orderStatus}
@@ -355,7 +355,7 @@ export default function ExperienceBusinessPage() {
                       <td className="py-2.5 pr-3">
                         <Link
                           href={`/experience/business/orders/${encodeURIComponent(o.order_id)}`}
-                          className="font-mono font-bold text-[#0B1739] hover:text-[#2563EB] hover:underline"
+                          className="font-mono font-bold text-[#0B1739] hover:text-[#A50064] hover:underline"
                         >
                           {o.order_id}
                         </Link>
@@ -391,7 +391,7 @@ export default function ExperienceBusinessPage() {
                       <td className="py-2.5 text-right">
                         <Link
                           href={`/experience/business/orders/${encodeURIComponent(o.order_id)}`}
-                          className="font-semibold text-[#2563EB] hover:underline"
+                          className="font-semibold text-[#A50064] hover:underline"
                         >
                           Chi tiết →
                         </Link>
@@ -449,7 +449,7 @@ export default function ExperienceBusinessPage() {
                 setPayPage(1);
               }}
               placeholder="Tìm mã giao dịch, mã đơn..."
-              className="w-full max-w-xs rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs focus:border-[#2563EB] focus:bg-white focus:outline-none"
+              className="w-full max-w-xs rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs focus:border-[#A50064] focus:bg-white focus:outline-none"
             />
           </div>
           <div className="mt-4 overflow-x-auto">
@@ -482,7 +482,7 @@ export default function ExperienceBusinessPage() {
                         {p.order_id ? (
                           <Link
                             href={`/experience/business/orders/${encodeURIComponent(p.order_id)}`}
-                            className="text-[#2563EB] hover:underline"
+                            className="text-[#A50064] hover:underline"
                           >
                             {p.order_id}
                           </Link>

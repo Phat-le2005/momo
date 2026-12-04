@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { GuardianFocusMode } from "@/components/GuardianFocusMode";
-import { FinResolveBrand, TechnicalLinks, activeRoute, workspaceRoutes } from "@/components/WorkspaceNavigation";
+import { FinResolveBrand, NavIcon, TechnicalLinks, activeRoute, workspaceRoutes } from "@/components/WorkspaceNavigation";
 import { useExperienceSession } from "@/providers/ExperienceSessionProvider";
 
 const sourceNames: Record<string, string> = {
@@ -15,10 +15,10 @@ const sourceNames: Record<string, string> = {
 };
 
 const secondaryRoutes = [
-  { href: "/experience/monitoring", label: "Giám sát" },
-  { href: "/experience/guardian", label: "AI Guardian" },
-  { href: "/experience/sandbox", label: "Phòng thử nghiệm" },
-  { href: "/policies", label: "Kho chính sách" },
+  { href: "/experience/monitoring", label: "Giám sát", icon: "monitoring" as const },
+  { href: "/experience/guardian", label: "AI Guardian", icon: "guardian" as const },
+  { href: "/experience/sandbox", label: "Phòng thử nghiệm", icon: "sandbox" as const },
+  { href: "/policies", label: "Kho chính sách", icon: "policies" as const },
 ] as const;
 
 function Modal({ label, drawer = false, onClose, children }: {
@@ -59,29 +59,78 @@ export function ExperienceShell({ children, platform }: { children: ReactNode; p
     pathname.startsWith("/experience/business/orders/") || pathname.startsWith("/experience/incidents/") || pathname === "/experience/business/caro";
 
   function nav(onNavigate?: () => void) {
-    return <nav className="fr-nav" aria-label="Điều hướng FinResolve">
-      <ul className="fr-nav-list">{workspaceRoutes.map(item => (
-        <li key={item.href}><Link href={item.href} onClick={onNavigate}
-          aria-current={activeRoute(pathname, item.href) ? "page" : undefined}
-          data-active={"related" in item && activeRoute(pathname, item.related)}>
-          {item.label}
-        </Link></li>
-      ))}</ul>
-      <div className="fr-nav-sub">
-        <details key={secondaryActive ? "secondary" : "primary"} open={secondaryActive}>
-          <summary>Thêm công cụ</summary>
-          <ul className="fr-nav-list">{secondaryRoutes.map(item => (
-            <li key={item.href}><Link href={item.href} onClick={onNavigate}
-              aria-current={activeRoute(pathname, item.href) ? "page" : undefined}>{item.label}</Link></li>
-          ))}</ul>
-          <TechnicalLinks pathname={pathname} guardian admin={canOperate} onNavigate={onNavigate} />
-        </details>
-        <ul className="fr-nav-list mt-1">
-          <li><Link href="/experience/operations" onClick={onNavigate}
-            aria-current={platform ? "page" : undefined}>Quản trị hệ thống</Link></li>
-        </ul>
-      </div>
-    </nav>;
+    return (
+      <nav className="fr-nav" aria-label="Điều hướng FinResolve">
+        <div>
+          <div className="fr-nav-label">Vận hành</div>
+          <ul className="fr-nav-list">
+            {workspaceRoutes.map((item) => (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  onClick={onNavigate}
+                  aria-current={activeRoute(pathname, item.href) ? "page" : undefined}
+                  data-active={"related" in item && activeRoute(pathname, item.related)}
+                >
+                  <NavIcon name={item.icon} />
+                  <span>{item.label}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="fr-nav-sub">
+          <div className="fr-nav-label">Mở rộng</div>
+          <details key={secondaryActive ? "secondary" : "primary"} open={secondaryActive}>
+            <summary>
+              <span className="inline-flex items-center gap-2.5">
+                <NavIcon name="tools" />
+                <span>Thêm công cụ</span>
+              </span>
+              <svg
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="fr-nav-chevron"
+                aria-hidden="true"
+              >
+                <path d="m6 4 4 4-4 4" />
+              </svg>
+            </summary>
+            <ul className="fr-nav-list">
+              {secondaryRoutes.map((item) => (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    onClick={onNavigate}
+                    aria-current={activeRoute(pathname, item.href) ? "page" : undefined}
+                  >
+                    <NavIcon name={item.icon} />
+                    <span>{item.label}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <TechnicalLinks pathname={pathname} guardian admin={canOperate} onNavigate={onNavigate} />
+          </details>
+          <ul className="fr-nav-list">
+            <li>
+              <Link
+                href="/experience/operations"
+                onClick={onNavigate}
+                aria-current={platform ? "page" : undefined}
+              >
+                <NavIcon name="operations" />
+                <span>Quản trị hệ thống</span>
+              </Link>
+            </li>
+          </ul>
+        </div>
+      </nav>
+    );
   }
 
   const closeOperator = () => {
@@ -152,9 +201,34 @@ export function ExperienceShell({ children, platform }: { children: ReactNode; p
       <aside className="fr-rail">
         <FinResolveBrand work />
         {nav()}
-        <div className="fr-rail-context space-y-2">
-          {!platform && <div>{envName}</div>}
-          <a className="fr-link inline-block" href={storefrontUrl} target="_blank" rel="noreferrer">Mở FinShop <span aria-hidden="true">↗</span></a>
+        <div className="fr-rail-context space-y-2.5">
+          {!platform && (
+            <div className="flex items-start gap-2">
+              <span
+                className={`mt-1 h-2 w-2 shrink-0 rounded-full ${
+                  source === "CONNECTED"
+                    ? "bg-emerald-500"
+                    : source === "DISCONNECTED"
+                      ? "bg-rose-500"
+                      : "bg-amber-500"
+                }`}
+              />
+              <div className="min-w-0">
+                <div className="truncate font-semibold text-[#161326]">{envName}</div>
+                <div className="text-[11px] text-[#6d6682]">
+                  {source ? sourceNames[source] ?? "Cần kiểm tra nguồn" : "Đang kiểm tra nguồn"}
+                </div>
+              </div>
+            </div>
+          )}
+          <a
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E7D8E5] bg-white px-3 py-1.5 text-xs font-semibold text-[#8F0057] transition-colors hover:border-[#D6A4C1] hover:bg-[#FDF1F7]"
+            href={storefrontUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Mở FinShop <span aria-hidden="true">↗</span>
+          </a>
         </div>
       </aside>
       <div className="fr-content">

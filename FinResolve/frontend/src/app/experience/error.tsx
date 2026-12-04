@@ -64,14 +64,14 @@ export default function ExperienceRouteError({
           <button
             type="button"
             onClick={() => reset()}
-            className="rounded-xl bg-[#2563EB] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1D4ED8]"
+            className="rounded-xl bg-[#A50064] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#880052]"
           >
             Thử tải lại ngay
           </button>
           <button
             type="button"
             onClick={handleResetSessionAndRetry}
-            className="rounded-xl border border-[#BFDBFE] bg-[#EAF3FF] px-4 py-2.5 text-sm font-semibold text-[#1D4ED8] transition hover:bg-[#DBEAFE]"
+            className="rounded-xl border border-[#F3C5DC] bg-[#FDF1F7] px-4 py-2.5 text-sm font-semibold text-[#880052] transition hover:bg-[#DBEAFE]"
           >
             Khôi phục phiên mới
           </button>

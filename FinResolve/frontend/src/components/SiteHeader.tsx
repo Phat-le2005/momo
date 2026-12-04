@@ -38,7 +38,7 @@ function DemoHeaderSwitcher() {
         onClick={() => switchTab("mission-control")}
         className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
           !isAgentConsole
-            ? "bg-[#1D4ED8] text-white shadow-xs"
+            ? "bg-[#A50064] text-white shadow-xs"
             : "text-slate-600 hover:text-slate-900"
         }`}
       >
@@ -51,7 +51,7 @@ function DemoHeaderSwitcher() {
         onClick={() => switchTab("agent-console")}
         className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
           isAgentConsole
-            ? "bg-[#1D4ED8] text-white shadow-xs"
+            ? "bg-[#A50064] text-white shadow-xs"
             : "text-slate-600 hover:text-slate-900"
         }`}
       >

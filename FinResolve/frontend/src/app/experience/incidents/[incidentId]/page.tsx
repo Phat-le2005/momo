@@ -200,7 +200,7 @@ export default function IncidentDetailPage() {
     <div className="space-y-5">
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-[#64748B]">
-        <Link href="/experience/incidents" className="font-semibold text-[#2563EB] hover:underline">
+        <Link href="/experience/incidents" className="font-semibold text-[#A50064] hover:underline">
           ← Quay lại Quản lý sự cố
         </Link>
         <span>/</span>
@@ -254,7 +254,7 @@ export default function IncidentDetailPage() {
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-[#EAF3FF] px-2.5 py-0.5 text-[11px] font-semibold text-[#1D4ED8]">
+                  <span className="rounded-full bg-[#FDF1F7] px-2.5 py-0.5 text-[11px] font-semibold text-[#8F0057]">
                     {inc?.category_label_vi ?? "Sự cố vận hành"}
                   </span>
                   <span className="rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-semibold text-[#334155]">
@@ -295,7 +295,7 @@ export default function IncidentDetailPage() {
                   <button
                     type="button"
                     onClick={() => setTab("investigation")}
-                    className="rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+                    className="rounded-xl bg-[#A50064] px-4 py-2 text-xs font-semibold text-white hover:bg-[#8F0057]"
                   >
                     Xem điều tra
                   </button>
@@ -347,8 +347,8 @@ export default function IncidentDetailPage() {
           {activeTab === "overview" && (
             <div className="space-y-4">
               {rec && (
-                <section className="rounded-2xl border border-[#BFDBFE] bg-[#EAF3FF]/60 p-5">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#1D4ED8]">
+                <section className="rounded-2xl border border-[#BFDBFE] bg-[#FDF1F7]/60 p-5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#8F0057]">
                     Bước tiếp theo · {rec.actor_label_vi}
                   </p>
                   <p className="mt-1 text-sm font-bold text-[#0B1739]">{rec.action_vi}</p>

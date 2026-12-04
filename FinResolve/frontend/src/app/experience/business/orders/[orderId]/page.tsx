@@ -97,7 +97,7 @@ export default function BusinessOrderDetailPage() {
         <nav aria-label="Breadcrumb" className="text-xs text-[#64748B]">
           <Link
             href="/experience/business?tab=orders"
-            className="font-semibold text-[#2563EB] hover:underline"
+            className="font-semibold text-[#A50064] hover:underline"
           >
             ← Quay lại Danh sách đơn hàng
           </Link>
@@ -360,7 +360,7 @@ export default function BusinessOrderDetailPage() {
                     <span className="text-[#475569]">{inc.title_vi}</span>
                     <Link
                       href={`/experience/incidents/${encodeURIComponent(inc.incident_id)}`}
-                      className="font-semibold text-[#2563EB] hover:underline"
+                      className="font-semibold text-[#A50064] hover:underline"
                     >
                       Xem lại →
                     </Link>

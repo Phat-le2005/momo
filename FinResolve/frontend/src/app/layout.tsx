@@ -11,9 +11,9 @@ const beVietnamPro = Be_Vietnam_Pro({
 });
 
 export const metadata: Metadata = {
-  title: "FinResolve AI — Autonomous Guardian for Payment & Commerce",
+  title: "FinResolve AI — Nền tảng AI điều tra & xử lý sự cố thanh toán",
   description:
-    "Doanh nghiệp vận hành. AI âm thầm bảo vệ. Giám sát giao dịch, phát hiện bất thường, điều tra dựa trên bằng chứng và phục hồi an toàn (Sandbox MOCK).",
+    "Giám sát giao dịch thời gian thực, điều tra đa tác tử dựa trên bằng chứng sổ cái, giữ chốt phê duyệt con người và kiểm chứng sau xử lý.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

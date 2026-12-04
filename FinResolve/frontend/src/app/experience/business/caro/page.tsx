@@ -161,7 +161,7 @@ function MerchantOperations({ sessionToken, isReadOnlyPreview, view }: {
         {readError} {data && "Đang hiển thị dữ liệu của lần đọc trước."}
       </p>}
       {canRefresh && sessionToken && <button type="button" disabled={pending}
-        className="text-sm font-semibold text-blue-700" onClick={() => setRefresh((value) => value + 1)}>
+        className="text-sm font-semibold text-[#A50064]" onClick={() => setRefresh((value) => value + 1)}>
         Tải lại công việc và đối soát
       </button>}
       {!data && !readError && <p role="status">Đang tải dữ liệu vận hành</p>}
@@ -178,14 +178,14 @@ function MerchantOperations({ sessionToken, isReadOnlyPreview, view }: {
                   <p className="text-sm text-slate-600">Kết quả nghiệp vụ {item.business_outcome ?? "chưa được kiểm chứng"}</p>
                 </div>
                 <div className="flex gap-3">
-                  {item.anomaly_id && <Link href={"/experience/incidents/" + encodeURIComponent(item.anomaly_id)} className="text-sm text-blue-700">Xem sự cố</Link>}
+                  {item.anomaly_id && <Link href={"/experience/incidents/" + encodeURIComponent(item.anomaly_id)} className="text-sm text-[#A50064]">Xem sự cố</Link>}
                   {!isReadOnlyPreview && item.state === "OPEN" && <button disabled={pending || !!readError} onClick={() => void acknowledge(item)} className="rounded-lg border px-3 py-1 text-sm">Tiếp nhận</button>}
                 </div>
               </article>
             ))}
             <div className="flex gap-3">
-              {offset > 0 && <button onClick={() => setOffset(offset - 25)} className="text-sm text-blue-700">Trang trước</button>}
-              {data.work.has_more && <button onClick={() => setOffset(offset + 25)} className="text-sm text-blue-700">Trang sau</button>}
+              {offset > 0 && <button onClick={() => setOffset(offset - 25)} className="text-sm text-[#A50064]">Trang trước</button>}
+              {data.work.has_more && <button onClick={() => setOffset(offset + 25)} className="text-sm text-[#A50064]">Trang sau</button>}
             </div>
           </section>
           <section hidden={isSingle && view !== "health"} className="fr-panel fr-panel-pad space-y-3" aria-labelledby="caro-health">
@@ -244,7 +244,7 @@ function MerchantOperations({ sessionToken, isReadOnlyPreview, view }: {
               <label>Mã chứng từ được thay thế <input name="replaces" maxLength={64} className={fieldStyle} /></label>
               <label>Tệp CSV <input required type="file" name="file" accept=".csv,text/csv" /></label>
               <label><input name="declared_complete" type="checkbox" /> Chứng từ khai báo đủ dữ liệu</label>
-              <button disabled={pending} className="rounded-lg bg-blue-700 px-4 py-2 font-medium text-white" type="submit">Nhập chứng từ</button>
+              <button disabled={pending} className="rounded-lg bg-[#A50064] px-4 py-2 font-medium text-white" type="submit">Nhập chứng từ</button>
               </form>
             </details>
             {data.settlements.items.map((statement) => (
