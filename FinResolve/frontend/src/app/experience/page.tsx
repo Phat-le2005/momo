@@ -22,6 +22,39 @@ type PortalCommerceOrder = {
   total_vnd: number;
 };
 
+type PortalLiveOverview = {
+  source_status: "CURRENT" | "STALE" | "UNAVAILABLE";
+  observed_at: string | null;
+  orders_observed: number | null;
+  active_incidents: number;
+  verified_recoveries: number;
+  open_work: number;
+  business_health: {
+    rps: number | null;
+    p95_latency_ms: number | null;
+    error_rate: number | null;
+    outbox_lag: number | null;
+  };
+  incidents: Array<{
+    id: string;
+    title_vi: string;
+    observed_at: string;
+    state: string;
+    case_id: string | null;
+    verified_at: string | null;
+  }>;
+};
+
+const incidentStatus: Record<string, string> = {
+  OBSERVED: "Đã ghi nhận",
+  INVESTIGATING: "Đang điều tra",
+  RECOVERY_PENDING: "Chờ phục hồi",
+  ESCALATED: "Cần xử lý",
+  RECOVERED: "Đã ghi nhận phục hồi",
+  CLOSED: "Đã đóng",
+  DISMISSED: "Đã loại trừ",
+};
+
 const QUICK_WORKSPACES: ReadonlyArray<{
   href: string;
   label: string;
@@ -97,10 +130,11 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
   const [groupError, setGroupError] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [portalOrders, setPortalOrders] = useState<PortalCommerceOrder[] | null>();
+  const [live, setLive] = useState<PortalLiveOverview | null>();
   const updatedAt = overview?.updated_at;
 
   useEffect(() => {
-    if (!sessionToken) return;
+    if (IS_PRODUCTION_UI || !sessionToken) return;
     const controller = new AbortController();
     listExperienceIncidents(
       sessionToken,
@@ -140,25 +174,56 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
     return () => controller.abort();
   }, [refresh]);
 
+  useEffect(() => {
+    if (!IS_PRODUCTION_UI) return;
+    const controller = new AbortController();
+    async function readLive() {
+      try {
+        const response = await fetch("/api/v1/platform/live-overview", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Live overview unavailable");
+        const summary = (await response.json()) as PortalLiveOverview;
+        if (!controller.signal.aborted) setLive(summary);
+      } catch {
+        if (!controller.signal.aborted) setLive(null);
+      }
+    }
+    void readLive();
+    const timer = window.setInterval(() => void readLive(), 30_000);
+    return () => {
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [refresh]);
+
   const counts = incidentSummary?.counts;
-  const health = overview?.business_health;
-  const lastScan =
-    overview?.freshness_meta?.last_successful_scan_at ?? overview?.guardian.last_scan_at;
-  const sourceAvailable =
-    !error &&
-    overview?.guardian.connectivity_status === "CONNECTED" &&
-    incidentSummary?.source_available === true &&
-    ["FRESH", "AGING"].includes(incidentSummary.freshness);
-  const waitingForSource =
-    !sourceAvailable && (loading || (!!overview && !incidentSummary && !groupError));
-  const pending = sourceAvailable ? counts?.needs_user : undefined;
+  const lastScan = IS_PRODUCTION_UI
+    ? live?.observed_at
+    : overview?.freshness_meta?.last_successful_scan_at ?? overview?.guardian.last_scan_at;
+  const sourceAvailable = IS_PRODUCTION_UI
+    ? live?.source_status === "CURRENT"
+    : !error &&
+      overview?.guardian.connectivity_status === "CONNECTED" &&
+      incidentSummary?.source_available === true &&
+      ["FRESH", "AGING"].includes(incidentSummary.freshness);
+  const waitingForSource = IS_PRODUCTION_UI
+    ? live === undefined
+    : !sourceAvailable && (loading || (!!overview && !incidentSummary && !groupError));
+  const health = IS_PRODUCTION_UI
+    ? (sourceAvailable ? live?.business_health : undefined)
+    : overview?.business_health;
+  const pending = sourceAvailable ? (IS_PRODUCTION_UI ? live?.open_work : counts?.needs_user) : undefined;
   const sourceLabel = sourceAvailable
-    ? "Đã đọc nguồn"
-    : state.isReadOnlyPreview
-      ? "Phiên chỉ xem"
+    ? (IS_PRODUCTION_UI ? "Đã đọc nguồn FinShop" : "Đã đọc nguồn")
+    : live?.source_status === "STALE"
+      ? "Dữ liệu giám sát đã cũ"
       : waitingForSource
         ? "Đang kiểm tra nguồn"
-        : "Chưa xác nhận dữ liệu";
+        : state.isReadOnlyPreview && !IS_PRODUCTION_UI
+          ? "Phiên chỉ xem"
+          : "Chưa xác nhận dữ liệu";
 
   const stats: ReadonlyArray<{
     label: string;
@@ -169,22 +234,24 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
   }> = [
     {
       label: "Sự cố đang mở",
-      value: sourceAvailable ? counts?.active : undefined,
-      href: "/experience/incidents",
+      value: sourceAvailable ? (IS_PRODUCTION_UI ? live?.active_incidents : counts?.active) : undefined,
+      href: IS_PRODUCTION_UI ? "#live-incidents" : "/experience/incidents",
       icon: "guardian",
-      sub: sourceAvailable ? "Đang theo dõi trong phiên" : "Chờ xác nhận dữ liệu nguồn",
+      sub: sourceAvailable
+        ? (IS_PRODUCTION_UI ? "Trong workspace FinShop" : "Đang theo dõi trong phiên")
+        : "Chờ xác nhận dữ liệu nguồn",
     },
     {
       label: "Đơn hàng quan sát",
-      value: sourceAvailable ? overview?.kpis.orders_observed : undefined,
-      href: "/experience/business",
+      value: sourceAvailable ? (IS_PRODUCTION_UI ? live?.orders_observed : overview?.kpis.orders_observed) : undefined,
+      href: IS_PRODUCTION_UI ? "#finshop-orders-heading" : "/experience/business",
       icon: "business",
       sub: sourceAvailable ? "Đồng bộ từ FinShop LIVE" : "Chờ xác nhận dữ liệu nguồn",
     },
     {
       label: "Đã xác minh phục hồi",
-      value: sourceAvailable ? counts?.verified_recovered : undefined,
-      href: "/experience/reports",
+      value: sourceAvailable ? (IS_PRODUCTION_UI ? live?.verified_recoveries : counts?.verified_recovered) : undefined,
+      href: IS_PRODUCTION_UI ? "#live-incidents" : "/experience/reports",
       icon: "reports",
       sub: sourceAvailable ? "Đạt kiểm chứng hậu điều kiện" : "Chờ xác nhận dữ liệu nguồn",
     },
@@ -200,6 +267,10 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
   const hasHealthMetrics = healthStats.some(([, measure]) => measure != null);
 
   const refreshSource = () => {
+    if (IS_PRODUCTION_UI) {
+      setRefresh((value) => value + 1);
+      return;
+    }
     if (!sessionToken) {
       void retryBootstrap();
       return;
@@ -294,6 +365,37 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
         ))}
       </dl>
 
+      {IS_PRODUCTION_UI && (
+        <section id="live-incidents" className="fr-panel fr-panel-pad" aria-labelledby="live-incidents-heading">
+          <h2 id="live-incidents-heading" className="fr-section-heading">Ghi nhận vận hành gần đây</h2>
+          {live === undefined && <p className="fr-explainer mt-2" role="status">Đang đọc ghi nhận…</p>}
+          {live === null && <p className="fr-explainer mt-2" role="alert">Chưa đọc được ghi nhận vận hành.</p>}
+          {live?.incidents.length === 0 && (
+            <p className="fr-explainer mt-2">Workspace FinShop chưa ghi nhận sự cố.</p>
+          )}
+          {!!live?.incidents.length && (
+            <ul className="mt-3 divide-y divide-[#ECE6F2]">
+              {live.incidents.map((incident) => (
+                <li key={incident.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
+                  <div>
+                    <h3 className="text-sm font-semibold">{incident.title_vi}</h3>
+                    <p className="fr-explainer mt-1 text-xs">
+                      {incident.case_id ?? incident.id} ·{" "}
+                      <time dateTime={incident.observed_at}>{new Date(incident.observed_at).toLocaleString("vi-VN")}</time>
+                    </p>
+                  </div>
+                  <span className="text-sm font-semibold">
+                    {incident.verified_at
+                      ? "Đã xác minh phục hồi"
+                      : incidentStatus[incident.state] ?? "Chưa xác định"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
       {/* Main 2-Column Operations Grid */}
       <div className="fr-overview-grid">
         <section className="fr-panel fr-priority" aria-labelledby="priority-heading">
@@ -304,10 +406,12 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
               </h2>
               <p>
                 {sourceAvailable
-                  ? incidentSummary?.executive_summary_vi
+                  ? (IS_PRODUCTION_UI
+                    ? (pending ? "FinShop có công việc đang chờ xử lý." : "FinShop hiện không có việc đang chờ xử lý.")
+                    : incidentSummary?.executive_summary_vi)
                   : waitingForSource
                     ? "Đang xác nhận trạng thái cửa hàng."
-                    : "Chưa thể xác nhận có việc mới. Kiểm tra nguồn hoặc mở một tình huống thử nghiệm."}
+                    : "Chưa xác nhận được công việc từ nguồn."}
               </p>
             </div>
             {pending !== undefined && (
@@ -326,7 +430,7 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
               </button>
             </div>
           )}
-          {!groups && !groupError && sourceAvailable && (
+          {!IS_PRODUCTION_UI && !groups && !groupError && sourceAvailable && (
             <p role="status" className="fr-priority-notice">
               Đang tải danh sách công việc…
             </p>
@@ -358,7 +462,11 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
             </ul>
           )}
           <div className="fr-priority-actions">
-            {sourceAvailable ? (
+            {IS_PRODUCTION_UI ? (
+              <button type="button" className="fr-button" onClick={refreshSource}>
+                Kiểm tra lại nguồn
+              </button>
+            ) : sourceAvailable ? (
               <Link href="/experience/approvals#can-ho-tro" className="fr-button fr-primary">
                 Mở danh sách việc
               </Link>
@@ -377,8 +485,8 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
                 </button>
               </>
             )}
-            <Link href="/experience/incidents" className="fr-link text-sm">
-              Tất cả sự cố
+            <Link href={IS_PRODUCTION_UI ? "#live-incidents" : "/experience/incidents"} className="fr-link text-sm">
+              {IS_PRODUCTION_UI ? "Ghi nhận gần đây" : "Tất cả sự cố"}
             </Link>
           </div>
         </section>
@@ -407,7 +515,7 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
           </dl>
           {!hasHealthMetrics && (
             <p className="fr-explainer mt-3 text-xs">
-              Chưa nhận được số liệu giám sát trong phiên này.
+              {IS_PRODUCTION_UI ? "Chưa có số liệu mới từ FinShop." : "Chưa nhận được số liệu giám sát trong phiên này."}
             </p>
           )}
         </section>

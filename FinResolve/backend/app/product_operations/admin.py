@@ -2,6 +2,7 @@
 
 import hmac
 from datetime import UTC, date, datetime, timedelta
+from math import isfinite
 from threading import Lock
 from time import monotonic
 from typing import Annotated, Any, Literal
@@ -18,14 +19,19 @@ from app.api.v1.portal_auth import require_portal_session
 from app.connectors.commerce import CommerceConnectorError
 from app.core.config import get_settings
 from app.db.session import get_db
+from app.incidents.taxonomy import classify_anomaly
 from app.models import (
+    AnomalyObservation,
     CommerceSourceBinding,
     DemoSession,
     GeminiAttempt,
+    MerchantWorkItem,
     MerchantWorkspace,
     SupervisorJob,
 )
+from app.monitoring.caro_workspace import work_scope
 from app.monitoring.service import build_connector_for_binding
+from app.product_operations.api import source_state
 from app.product_operations.governance import active_commerce_sources, operations
 from app.product_operations.resources import resources
 from app.supervisor.service import get_worker_health
@@ -190,11 +196,7 @@ class PortalCommerceOrder(BaseModel):
 _portal_orders = TypeAdapter(list[PortalCommerceOrder])
 
 
-@router.get("/commerce-overview", dependencies=[Depends(require_portal_session)])
-def portal_commerce_overview(
-    response: Response, db: Annotated[Session, Depends(get_db)]
-) -> list[PortalCommerceOrder]:
-    """Read recent orders from the configured, active merchant workspace."""
+def _configured_commerce_binding(db: Session) -> CommerceSourceBinding:
     settings = get_settings()
     active = db.execute(
         active_commerce_sources(datetime.now(UTC))
@@ -207,21 +209,153 @@ def portal_commerce_overview(
         )
         .limit(1)
     ).first()
-    unavailable = HTTPException(
-        503, "COMMERCE_ORDERS_UNAVAILABLE", headers={"Cache-Control": "no-store"}
-    )
     if active is None:
-        raise unavailable
+        raise HTTPException(
+            503, "COMMERCE_WORKSPACE_UNAVAILABLE", headers={"Cache-Control": "no-store"}
+        )
+    return active[1]
 
-    connector = build_connector_for_binding(active[1]).with_timeout(2)
+
+@router.get("/commerce-overview", dependencies=[Depends(require_portal_session)])
+def portal_commerce_overview(
+    response: Response, db: Annotated[Session, Depends(get_db)]
+) -> list[PortalCommerceOrder]:
+    """Read recent orders from the configured, active merchant workspace."""
+    connector = build_connector_for_binding(_configured_commerce_binding(db)).with_timeout(2)
     db.rollback()
     try:
         orders, _ = connector.list_orders(limit=8, newest_first=True)
         result = _portal_orders.validate_python(orders)
     except (CommerceConnectorError, ValidationError) as exc:
-        raise unavailable from exc
+        raise HTTPException(
+            503, "COMMERCE_ORDERS_UNAVAILABLE", headers={"Cache-Control": "no-store"}
+        ) from exc
     response.headers["Cache-Control"] = "no-store"
     return result
+
+
+class PortalLiveIncident(BaseModel):
+    id: str
+    title_vi: str
+    observed_at: datetime
+    state: str
+    case_id: str | None
+    verified_at: datetime | None
+
+
+class PortalLiveHealth(BaseModel):
+    rps: float | None
+    p95_latency_ms: float | None
+    error_rate: float | None
+    outbox_lag: float | None
+
+
+class PortalLiveOverview(BaseModel):
+    source_status: str
+    observed_at: datetime | None
+    orders_observed: int | None
+    active_incidents: int
+    verified_recoveries: int
+    open_work: int
+    business_health: PortalLiveHealth
+    incidents: list[PortalLiveIncident]
+
+
+def _live_health(coverage: dict[str, Any]) -> PortalLiveHealth:
+    telemetry = coverage.get("open_world")
+    signals = (
+        telemetry.get("signals")
+        if isinstance(telemetry, dict) and telemetry.get("telemetry_available")
+        else None
+    )
+
+    def metric(key: str) -> float | None:
+        value = signals.get(key) if isinstance(signals, dict) else None
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value):
+            return float(value)
+        return None
+
+    return PortalLiveHealth(
+        rps=metric("rps"),
+        p95_latency_ms=metric("p95_latency_ms"),
+        error_rate=metric("error_rate"),
+        outbox_lag=metric("outbox_lag"),
+    )
+
+
+@router.get("/live-overview", dependencies=[Depends(require_portal_session)])
+def portal_live_overview(
+    response: Response, db: Annotated[Session, Depends(get_db)]
+) -> PortalLiveOverview:
+    binding = _configured_commerce_binding(db)
+    scope = (
+        AnomalyObservation.source_binding_id == binding.id,
+        AnomalyObservation.session_id == binding.session_id,
+        AnomalyObservation.world_epoch == binding.world_epoch,
+        AnomalyObservation.merchant_id == binding.merchant_id,
+    )
+    active_count, verified_count = db.execute(
+        select(
+            func.count().filter(
+                AnomalyObservation.lifecycle_state.in_(
+                    ("OBSERVED", "INVESTIGATING", "RECOVERY_PENDING", "ESCALATED")
+                )
+            ),
+            func.count().filter(
+                AnomalyObservation.lifecycle_state == "RECOVERED",
+                AnomalyObservation.verification_verdict == "VERIFIED_RECOVERY",
+            ),
+        )
+        .select_from(AnomalyObservation)
+        .where(*scope)
+    ).one()
+    work_count = db.scalar(
+        select(func.count())
+        .select_from(MerchantWorkItem)
+        .where(*work_scope(binding), MerchantWorkItem.state == "OPEN")
+    )
+    rows = db.scalars(
+        select(AnomalyObservation)
+        .where(*scope)
+        .order_by(AnomalyObservation.last_observed_at.desc(), AnomalyObservation.id)
+        .limit(3)
+    )
+    incidents = []
+    for row in rows:
+        classified = classify_anomaly(
+            detector_code=row.detector_code,
+            anomaly_type=row.anomaly_type,
+            affected_order_id=row.affected_order_id,
+            affected_payment_id=row.affected_payment_id,
+            affected_entities=row.affected_entities_json,
+            evidence_refs=row.evidence_refs_json,
+        )
+        verified = (
+            row.lifecycle_state == "RECOVERED" and row.verification_verdict == "VERIFIED_RECOVERY"
+        )
+        incidents.append(
+            PortalLiveIncident(
+                id=row.id,
+                title_vi=classified.title_vi,
+                observed_at=row.last_observed_at,
+                state=row.lifecycle_state,
+                case_id=row.linked_case_id,
+                verified_at=row.verified_recovered_at if verified else None,
+            )
+        )
+    coverage = binding.last_scan_coverage_json or {}
+    scanned = coverage.get("orders_scanned")
+    response.headers["Cache-Control"] = "no-store"
+    return PortalLiveOverview(
+        source_status=source_state(binding),
+        observed_at=binding.last_successful_scan_at,
+        orders_observed=scanned if type(scanned) is int and scanned >= 0 else None,
+        active_incidents=active_count,
+        verified_recoveries=verified_count,
+        open_work=work_count or 0,
+        business_health=_live_health(coverage),
+        incidents=incidents,
+    )
 
 
 @router.get("/status", dependencies=[Depends(admin_authorized)])

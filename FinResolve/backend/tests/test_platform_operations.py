@@ -7,7 +7,14 @@ from fastapi.testclient import TestClient
 from app.api.v1.portal_auth import ORIGIN
 from app.core.config import get_settings
 from app.db.session import get_sessionmaker
-from app.models import Case, CommerceSourceBinding, DemoSession, MerchantWorkspace, Verification
+from app.models import (
+    AnomalyObservation,
+    Case,
+    CommerceSourceBinding,
+    DemoSession,
+    MerchantWorkspace,
+    Verification,
+)
 from app.product_operations import admin
 from app.product_operations.resources import resources
 
@@ -124,7 +131,9 @@ def test_portal_commerce_overview_requires_login_and_uses_configured_workspace(
     get_settings.cache_clear()
     settings = get_settings()
     url = "/api/v1/platform/commerce-overview"
+    live_url = "/api/v1/platform/live-overview"
     assert client.get(url).status_code == 401
+    assert client.get(live_url).status_code == 401
     assert (
         client.post(
             ORIGIN + "/api/v1/portal/auth/login",
@@ -134,7 +143,9 @@ def test_portal_commerce_overview_requires_login_and_uses_configured_workspace(
         == 204
     )
     assert client.get(ORIGIN + url).status_code == 503
+    assert client.get(ORIGIN + live_url).status_code == 503
 
+    now = datetime.now(UTC)
     with get_sessionmaker()() as db:
         for merchant, binding_id in ((settings.commerce_merchant_id, "target"), ("other", "other")):
             db.add(
@@ -154,6 +165,15 @@ def test_portal_commerce_overview_requires_login_and_uses_configured_workspace(
                     commerce_session_id=settings.commerce_session_id,
                     commerce_world_epoch=settings.commerce_world_epoch,
                     base_url="http://commerce-api:8100",
+                    connectivity_status="CONNECTED",
+                    last_successful_scan_at=now,
+                    last_scan_coverage_json={
+                        "orders_scanned": 2,
+                        "open_world": {
+                            "telemetry_available": True,
+                            "signals": {"outbox_lag": 0, "p95_latency_ms": 19.4},
+                        },
+                    },
                 )
             )
             db.flush()
@@ -163,6 +183,26 @@ def test_portal_commerce_overview_requires_login_and_uses_configured_workspace(
                     merchant_id=merchant,
                     commerce_session_id=settings.commerce_session_id,
                     binding_id=binding_id,
+                )
+            )
+        for idx in range(5):
+            binding_id = "target" if idx < 4 else "other"
+            merchant = settings.commerce_merchant_id if binding_id == "target" else "other"
+            recovered = idx == 3
+            db.add(
+                AnomalyObservation(
+                    id=f"incident-{idx}",
+                    fingerprint=f"observation-{idx}",
+                    session_id=binding_id,
+                    source_binding_id=binding_id,
+                    merchant_id=merchant,
+                    detector_code="OPEN_STAT",
+                    anomaly_type="UNKNOWN_OPERATIONAL_ANOMALY",
+                    affected_entities_json={"deviating_metrics": ["outbox_lag"]},
+                    lifecycle_state="RECOVERED" if recovered else "OBSERVED",
+                    verification_verdict="VERIFIED_RECOVERY" if recovered else None,
+                    verified_recovered_at=now if recovered else None,
+                    last_observed_at=now + timedelta(seconds=idx),
                 )
             )
         db.commit()
@@ -193,6 +233,27 @@ def test_portal_commerce_overview_requires_login_and_uses_configured_workspace(
     assert result.status_code == 200
     assert result.headers["Cache-Control"] == "no-store"
     assert result.json() == [expected]
+
+    live = client.get(ORIGIN + live_url + "?merchant_id=other")
+    assert live.status_code == 200
+    assert live.headers["Cache-Control"] == "no-store"
+    overview = live.json()
+    assert overview["source_status"] == "CURRENT"
+    assert overview["orders_observed"] == 2
+    assert overview["active_incidents"] == 3
+    assert overview["verified_recoveries"] == 1
+    assert overview["open_work"] == 0
+    assert overview["business_health"] == {
+        "rps": None,
+        "p95_latency_ms": 19.4,
+        "error_rate": None,
+        "outbox_lag": 0,
+    }
+    incidents = overview["incidents"]
+    assert [item["id"] for item in incidents] == ["incident-3", "incident-2", "incident-1"]
+    assert incidents[0]["title_vi"] == "Hàng đợi đồng bộ tăng đột biến so với mức nền"
+    assert incidents[0]["verified_at"]
+    assert incidents[1]["verified_at"] is None
 
 
 def test_host_unavailable_current_stale_and_invalid(tmp_path):
