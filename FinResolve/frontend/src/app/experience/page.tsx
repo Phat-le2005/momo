@@ -258,7 +258,7 @@ function Overview({ state }: { state: ReturnType<typeof useExperienceSession> })
   ];
 
   const healthStats = [
-    ["Lưu lượng", health?.rps, formatMetricOrEmpty(health?.rps, " req/s")],
+    ["Lưu lượng", health?.rps, formatMetricOrEmpty(health?.rps, " req/s", 2)],
     ["Độ trễ (p95)", health?.p95_latency_ms, formatMetricOrEmpty(health?.p95_latency_ms, " ms")],
     ["Tỷ lệ lỗi HTTP", health?.error_rate, formatPercentOrEmpty(health?.error_rate)],
     ["Hàng đợi đồng bộ", health?.outbox_lag, formatMetricOrEmpty(health?.outbox_lag, " sự kiện")],
