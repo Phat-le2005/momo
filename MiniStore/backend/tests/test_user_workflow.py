@@ -29,6 +29,33 @@ def counts() -> tuple[int, ...]:
         )
 
 
+def test_guest_and_checkout_reject_invalid_recipient_phones(client: TestClient) -> None:
+    for phone in ("abcxyz", "0901234", "0000000000", "0912345678ext9"):
+        result = client.post(
+            f"{STORE}/customers/guest", json={"display_name": "Số điện thoại sai", "phone": phone}
+        )
+        assert result.status_code == 422
+
+    headers = guest(client)
+    headers["X-Idempotency-Key"] = "validate-recipient-phone"
+    product = client.get(f"{STORE}/products", headers=headers).json()[0]
+    variant = next(item for item in product["variants"] if item["available_qty"])
+    payload = {**RECIPIENT, "direct_items": [{"variant_id": variant["id"], "quantity": 1}]}
+    before = counts()
+    invalid = client.post(
+        f"{STORE}/checkout", headers=headers, json={**payload, "recipient_phone": "abcdef"}
+    )
+    assert invalid.status_code == 422
+    assert counts() == before
+
+    phone = "+84 90 123 4567"
+    placed = client.post(
+        f"{STORE}/checkout", headers=headers, json={**payload, "recipient_phone": phone}
+    )
+    assert placed.status_code == 201, placed.text
+    assert placed.json()["order"]["recipient_phone"] == phone
+
+
 def test_direct_live_quote_is_read_only_and_checkout_checks_total(client: TestClient) -> None:
     headers = guest(client)
     live = client.get(f"{STORE}/live", headers=headers).json()

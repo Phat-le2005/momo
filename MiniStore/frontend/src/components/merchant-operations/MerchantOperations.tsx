@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CommerceApiError, clearStoredMerchantToken, commerceFetch } from "@/lib/commerce-api";
+import { CommerceApiError, clearStoredMerchantToken, commerceFetch, type OrderDTO } from "@/lib/commerce-api";
+import { formatVnd, orderStatusLabelVi } from "@/lib/commerce-utils";
+import { MerchantOrderItems } from "./MerchantOrderItems";
 
 type Item = { id: string; kind: string; state: string; version: number; anomaly_id?: string; can_acknowledge: boolean };
 type Incident = {
@@ -56,15 +58,15 @@ const label = (x: string | null | undefined) =>
 const date = (x: string | null | undefined) => x ? new Date(x).toLocaleString("vi-VN") : "Chưa có";
 const segment = encodeURIComponent;
 
-export function MerchantOperations({ summary = false, order, onOrder }: {
-  summary?: boolean; order?: string; onOrder?: (id: string) => void;
+export function MerchantOperations({ summary = false, order, orderDetails, onOrder, onClose }: {
+  summary?: boolean; order?: string; orderDetails?: OrderDTO; onOrder?: (id: string) => void; onClose?: () => void;
 }) {
   const [view, setView] = useState<"work" | "incident" | "connection">("work");
   const [id, setId] = useState("");
   const [page, setPage] = useState(0);
   const [generation, setGeneration] = useState(0);
-  const [result, setResult] = useState<{ path: string; value: Snapshot } | null>(null);
-  const [failure, setFailure] = useState<{ path: string; text: string } | null>(null);
+  const [result, setResult] = useState<{ path: string; generation: number; value: Snapshot } | null>(null);
+  const [failure, setFailure] = useState<{ path: string; generation: number; text: string } | null>(null);
   const [pending, setPending] = useState<{ code: string; notice: string } | null>(null);
   const busy = useRef(false);
   const action = useRef<AbortController | null>(null);
@@ -73,19 +75,20 @@ export function MerchantOperations({ summary = false, order, onOrder }: {
     : order ? root + "/orders/" + segment(order) + "/operations"
       : root + "/operations/" + (summary ? "summary" : view + (view === "work" ? "?offset=" + page * 20 : ""));
   const snapshot = result?.path === path ? result.value : null;
-  const error = failure?.path === path ? failure.text : null;
+  const error = failure?.path === path && failure.generation === generation ? failure.text : null;
+  const loading = !error && (result?.path !== path || result.generation !== generation);
 
   useEffect(() => {
     const controller = new AbortController();
     void commerceFetch<Snapshot>(path, { signal: controller.signal }).then((value) => {
       if (!controller.signal.aborted) {
-        setResult({ path, value });
+        setResult({ path, generation, value });
         setFailure(null);
       }
     }).catch((err: unknown) => {
       if (controller.signal.aborted) return;
       if (err instanceof CommerceApiError && err.status === 401) clearStoredMerchantToken();
-      else setFailure({ path, text: err instanceof CommerceApiError && err.status === 409
+      else setFailure({ path, generation, text: err instanceof CommerceApiError && err.status === 409
         ? "Phạm vi kết nối đã thay đổi. Liên hệ quản trị để kiểm tra kết nối."
         : err instanceof CommerceApiError && err.status === 404
           ? "Chưa có kết nối hoặc hồ sơ khả dụng trong phạm vi cửa hàng."
@@ -94,10 +97,10 @@ export function MerchantOperations({ summary = false, order, onOrder }: {
     return () => controller.abort();
   }, [path, generation]);
   useEffect(() => () => action.current?.abort(), []);
-  useEffect(() => { if (id) heading.current?.focus(); }, [id]);
+  useEffect(() => { if (id || order) heading.current?.focus(); }, [id, order]);
 
   async function acknowledge(item: Item) {
-    if (busy.current || !snapshot || error || !item.can_acknowledge) return;
+    if (busy.current || !snapshot || loading || error || !item.can_acknowledge) return;
     busy.current = true;
     const controller = new AbortController();
     action.current = controller;
@@ -124,11 +127,29 @@ export function MerchantOperations({ summary = false, order, onOrder }: {
   const connection = data && "lease_expires_at" in data ? data : null;
   const itemList = Array.isArray(data) ? data : null;
 
-  return <section aria-label="Vận hành FinResolve" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+  return <section id={order ? "merchant-order-incident" : undefined} aria-label={order ? "Sự cố đơn hàng" : "Vận hành FinResolve"}
+    className="fs-card space-y-4 p-4 sm:p-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 ref={heading} tabIndex={-1} className="text-base font-bold">{order ? "Sự cố của đơn " + order : summary ? "Vận hành FinResolve" : id ? "Hồ sơ sự cố" : "Bàn làm việc FinResolve"}</h2>
-      <button type="button" className={style} onClick={() => setGeneration(n => n + 1)}>Đọc lại</button>
+      <h2 ref={heading} tabIndex={-1} className="text-lg font-bold">
+        {id ? "Chi tiết sự cố" : order ? "Sự cố của đơn " + (orderDetails?.order_code ?? order) : summary ? "Vận hành FinResolve" : "Bàn làm việc FinResolve"}
+      </h2>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={style} disabled={loading} onClick={() => setGeneration(n => n + 1)}>
+          {loading ? "Đang cập nhật…" : "Cập nhật dữ liệu"}
+        </button>
+        {onClose && <button type="button" className="fs-quiet-link" onClick={onClose}>Đóng bảng sự cố</button>}
+      </div>
     </div>
+    {orderDetails && <section aria-label="Thông tin đơn hàng" className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
+      <dl className="grid gap-3 text-sm sm:grid-cols-3">
+        <div><dt className="fs-caption">Đơn hàng</dt><dd className="font-semibold">{orderDetails.order_code}</dd>
+          <dd className="text-xs text-slate-600">{orderStatusLabelVi(orderDetails.status)} · {formatVnd(orderDetails.total_vnd)}</dd></div>
+        <div><dt className="fs-caption">Người nhận</dt><dd className="break-words font-semibold">{orderDetails.recipient_name}</dd>
+          <dd className="text-xs text-slate-600">{orderDetails.recipient_phone}</dd></div>
+        <div><dt className="fs-caption">Mã khách hàng</dt><dd className="break-all font-semibold">{orderDetails.customer_id}</dd></div>
+      </dl>
+      <MerchantOrderItems items={orderDetails.items} />
+    </section>}
     {!summary && !order && !id && <nav className="flex flex-wrap gap-2" aria-label="Phạm vi vận hành">
       {([["work", "Việc cần làm"], ["incident", "Sự cố"], ["connection", "Kết nối"]] as const).map(([key, text]) =>
         <button type="button" className={style} key={key} aria-current={view === key ? "page" : undefined}
@@ -136,9 +157,12 @@ export function MerchantOperations({ summary = false, order, onOrder }: {
     </nav>}
     {id && <button type="button" className={style} onClick={() => setId("")}>Quay lại danh sách</button>}
     {error && <p role="alert" className="text-sm text-amber-900">{error}{snapshot && " Đang hiển thị lần đọc trước."}</p>}
-    {!error && !snapshot && <p role="status">Đang đọc dữ liệu vận hành…</p>}
-    {snapshot && <p className="text-sm text-slate-600">Đọc nguồn gần nhất · {date(snapshot.observed_at)}
-      {snapshot.source_status !== "CURRENT" && " · Nguồn chưa cập nhật"}</p>}
+    <p role="status" className="text-sm text-slate-600">
+      {loading ? "Đang lấy dữ liệu mới nhất…" : snapshot ? <>
+        {generation > 0 && !error && snapshot.source_status === "CURRENT" ? "Đã cập nhật. " : ""}
+        Nguồn cập nhật {date(snapshot.observed_at)}{snapshot.source_status !== "CURRENT" && " · Nguồn chưa cập nhật"}
+      </> : null}
+    </p>
     {pending?.notice && <p role="status" className="text-sm">{pending.notice}</p>}
     {work && <>
       <p className="text-sm">Việc đang mở · {work.counts_by_work_state.OPEN ?? (snapshot?.source_status === "CURRENT" ? 0 : "—")}</p>
@@ -148,7 +172,7 @@ export function MerchantOperations({ summary = false, order, onOrder }: {
           <span>{label(item.kind)} · {label(item.state)}</span>
           <div className="flex flex-wrap gap-2">
             {item.anomaly_id && <button type="button" className={style} onClick={() => setId(item.anomaly_id ?? "")}>Xem sự cố</button>}
-            {!error && item.can_acknowledge && <button type="button" className={style} disabled={!!pending?.code} onClick={() => void acknowledge(item)}>Tiếp nhận</button>}
+            {!error && item.can_acknowledge && <button type="button" className={style} disabled={loading || !!pending?.code} onClick={() => void acknowledge(item)}>Tiếp nhận</button>}
           </div>
         </li>)}</ul>}
       {!summary && <div className="flex gap-2">
@@ -157,14 +181,22 @@ export function MerchantOperations({ summary = false, order, onOrder }: {
       </div>}
     </>}
     {itemList && (itemList.length ? <ul className="divide-y divide-slate-200">{itemList.map(item =>
-      <li key={item.id} className="py-2"><button type="button" className={style} onClick={() => setId(item.id)}>{label(item.kind)}{item.order ? " · Đơn " + item.order : ""} · {date(item.observed_at)}</button></li>)}</ul>
+      <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+        <div><p className="font-semibold">{label(item.kind)}</p>
+          <p className="fs-caption">{!order && item.order ? "Đơn " + item.order + " · " : ""}{date(item.observed_at)}</p></div>
+        <button type="button" className={style} onClick={() => setId(item.id)}>Xem chi tiết</button>
+      </li>)}</ul>
       : <p className="text-sm">{snapshot?.source_status === "CURRENT" ? "Chưa ghi nhận sự cố trong phạm vi này." : "Chưa có dữ liệu nguồn để kết luận."}</p>)}
     {incident && <div className="space-y-2 text-sm">
-      <h3 className="font-semibold">{label(incident.kind)}</h3>
-      <p>{label(incident.state)} · {date(incident.observed_at)}</p>
+      <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+        <h3 className="text-base font-bold text-amber-950">{label(incident.kind)}</h3>
+        <p className="mt-1 text-sm text-amber-950">{label(incident.state)} · {date(incident.observed_at)}</p>
+      </div>
       {incident.order && onOrder && <button type="button" className={style} onClick={() => onOrder(incident.order!)}>Mở đơn {incident.order}</button>}
-      <p>Hồ sơ · {incident.case ? label(incident.case.state) : "Chưa có"}</p>
-      <p>Kiểm chứng · {label(incident.verification)}</p>
+      <dl className="grid gap-2 rounded-xl bg-slate-50 p-3 sm:grid-cols-2">
+        <div><dt className="fs-caption">Hồ sơ xử lý</dt><dd className="font-semibold">{incident.case ? label(incident.case.state) : "Chưa mở hồ sơ"}</dd></div>
+        <div><dt className="fs-caption">Kết quả kiểm chứng</dt><dd className="font-semibold">{label(incident.verification)}</dd></div>
+      </dl>
       {snapshot?.source_status !== "CURRENT" && incident.last_verification && (
         <p>Kết quả lần đọc trước · {label(incident.last_verification)}</p>
       )}
@@ -176,15 +208,14 @@ export function MerchantOperations({ summary = false, order, onOrder }: {
           ))}
         </ol>
       </section>}
-      <dl className="space-y-1">
-        <dt className="font-semibold">Bằng chứng đã ghi nhận</dt>
-        <dd>{incident.evidence?.length ? incident.evidence.map(x => <p key={x.id}>{label(x.kind)} · {date(x.observed_at)}</p>) : "Chưa có dữ liệu"}</dd>
-        <dt className="font-semibold">Đề xuất</dt>
-        <dd>{incident.proposals?.length ? incident.proposals.map(x => <p key={x.id}>{label(x.state)} · {date(x.created_at)}</p>) : "Chưa có dữ liệu"}</dd>
-        <dt className="font-semibold">Theo dõi xử lý</dt>
-        <dd>{incident.recovery?.length ? incident.recovery.map(x => <p key={x.id}>{label(x.state)} · {date(x.observed_at)}</p>) : "Chưa có dữ liệu"}</dd>
+      <dl className="grid gap-3 pt-2 md:grid-cols-3">
+        <div className="rounded-lg border border-slate-200 p-3"><dt className="font-semibold">Bằng chứng</dt>
+          <dd className="mt-1 text-slate-600">{incident.evidence?.length ? incident.evidence.map(x => <p key={x.id}>{label(x.kind)} · {date(x.observed_at)}</p>) : "Chưa ghi nhận bằng chứng."}</dd></div>
+        <div className="rounded-lg border border-slate-200 p-3"><dt className="font-semibold">Đề xuất</dt>
+          <dd className="mt-1 text-slate-600">{incident.proposals?.length ? incident.proposals.map(x => <p key={x.id}>{label(x.state)} · {date(x.created_at)}</p>) : "Chưa có đề xuất xử lý."}</dd></div>
+        <div className="rounded-lg border border-slate-200 p-3"><dt className="font-semibold">Theo dõi xử lý</dt>
+          <dd className="mt-1 text-slate-600">{incident.recovery?.length ? incident.recovery.map(x => <p key={x.id}>{label(x.state)} · {date(x.observed_at)}</p>) : "Chưa ghi nhận bước xử lý."}</dd></div>
       </dl>
-      <p className="text-slate-600">Diễn biến chỉ gồm các bản ghi đã có. Hồ sơ có thể còn thiếu dữ liệu.</p>
     </div>}
     {connection && <div className="space-y-1 text-sm">
       <p>Kết nối đã cấp · Đến {date(connection.lease_expires_at)}</p>

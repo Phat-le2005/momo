@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { MerchantOperations } from "@/components/merchant-operations/MerchantOperations";
+import { MerchantOrderItems } from "@/components/merchant-operations/MerchantOrderItems";
+import { ProductThumbnail } from "@/components/merchant-operations/ProductThumbnail";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   CommerceApiError,
@@ -30,6 +32,7 @@ import {
   paymentProviderLabelVi, paymentStatusLabelVi,
   reconciliationLabelVi,
 } from "@/lib/commerce-utils";
+import { DEFAULT_LIVE_POSTER_URL } from "@/lib/live-helpers";
 
 type TabKey =
   | "overview"
@@ -79,6 +82,16 @@ const writeReads: Record<TabKey, DataKey[]> = {
 };
 
 const visible = (status?: DataStatus) => status === "ready" || status === "stale" || status === "refreshing";
+const liveStatusLabels: Record<string, string> = { LIVE: "Đang phát", SCHEDULED: "Sắp phát", ENDED: "Đã kết thúc" };
+
+function paymentCheckError(error: unknown) {
+  if (error instanceof CommerceApiError) {
+    if (error.status === 409) return "Giao dịch chưa thể kiểm tra lúc này. Hãy xem lại trạng thái và lịch kiểm tra.";
+    if (error.status === 429) return "Đang có nhiều yêu cầu kiểm tra. Vui lòng thử lại sau.";
+    if (error.status === 404) return "Giao dịch không còn trong phiên đang quản lý.";
+  }
+  return "Chưa kiểm tra được giao dịch. Vui lòng thử lại sau.";
+}
 
 export default function MerchantCenterPage() {
   const token = useSyncExternalStore(subscribeMerchantSession, getStoredMerchantToken, () => null);
@@ -107,12 +120,14 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
   const [orders, setOrders] = useState<OrderDTO[]>([]);
   const [orderSearch, setOrderSearch] = useState("");
   const [operationsOrder, setOperationsOrder] = useState("");
+  const incidentTrigger = useRef<HTMLButtonElement | null>(null);
   const [payments, setPayments] = useState<PaymentDTO[]>([]);
   const [sharedHistory, setSharedHistory] = useState<{
     id: string;
     rows: { id: string; actor?: string | null; provider_response_code: string | null }[];
   } | null>(null);
   const [providerFilter, setProviderFilter] = useState<string>("ALL");
+  const [paymentFeedback, setPaymentFeedback] = useState<Record<string, string | null>>({});
   const [refunds, setRefunds] = useState<RefundRequestDTO[]>([]);
   const [complaints, setComplaints] = useState<ComplaintDTO[]>([]);
   const [vouchers, setVouchers] = useState<VoucherDTO[]>([]);
@@ -274,7 +289,9 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
     }
   }
 
-  async function runAction(fn: () => Promise<unknown>, successMsg: string, resource: string = tab, parts: DataKey[] = writeReads[tab]) {
+  async function runAction<T>(fn: () => Promise<T>, message: string | ((value: T) => string),
+    resource: string = tab, parts: DataKey[] = writeReads[tab], report: (text: string | null) => void = setNotice,
+    describeError?: (error: unknown) => string) {
     const token = merchantToken;
     if (!token || getStoredMerchantToken() !== token || writes.current.has(resource)) return;
     if (uncertainWrites.current.has(resource) && !window.confirm(
@@ -282,19 +299,23 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
     )) return;
     writes.current.add(resource);
     setBusyWrites(Array.from(writes.current));
-    setNotice(null);
+    report(null);
+    let result: T;
     try {
-      await fn();
+      result = await fn();
       if (getStoredMerchantToken() !== token) return;
       uncertainWrites.current.delete(resource);
     } catch (err) {
       if (getStoredMerchantToken() !== token) return;
       if (mutationOutcomeUnknown(err)) {
         uncertainWrites.current.add(resource);
-        setNotice("Chưa xác định kết quả thao tác. Đang đọc lại từ nguồn.");
-        await Promise.all(parts.map((key) => loadSection(key, token)));
+        report("Chưa xác định kết quả thao tác. Đang tải lại dữ liệu…");
+        const refreshed = await Promise.all(parts.map((key) => loadSection(key, token)));
+        if (getStoredMerchantToken() === token) report(refreshed.every(Boolean)
+          ? "Chưa xác định kết quả thao tác. Bảng đã được cập nhật từ nguồn."
+          : "Chưa xác định kết quả thao tác. Vui lòng tải lại dữ liệu trước khi thử lại.");
       } else {
-        setNotice(err instanceof Error ? err.message : "Thao tác bị từ chối.");
+        report(describeError?.(err) ?? (err instanceof Error ? err.message : "Thao tác bị từ chối."));
         if (err instanceof CommerceApiError && err.status === 409) {
           await Promise.all(parts.map((key) => loadSection(key, token)));
         }
@@ -305,10 +326,11 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
     }
     if (getStoredMerchantToken() !== token) return;
     try {
-      setNotice(successMsg);
+      const successMsg = typeof message === "function" ? message(result) : message;
+      report(successMsg);
       const refreshed = await Promise.all(parts.map((key) => loadSection(key, token)));
       if (getStoredMerchantToken() === token && refreshed.some((ok) => !ok)) {
-        setNotice(successMsg + " Chưa tải lại được một phần dữ liệu. Dùng nút tải lại.");
+        report(successMsg + " Chưa cập nhật được bảng. Hãy tải lại mục này.");
       }
     } finally {
       writes.current.delete(resource);
@@ -317,8 +339,19 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
   }
 
   const activeSections = sectionKeys[tab];
+  const sectionBusy = activeSections.some((key) => statuses[key] === "loading" || statuses[key] === "refreshing");
+  const selectedOrder = orders.find((order) => order.id === operationsOrder);
   const partialRead = activeSections.some((key) => statuses[key] === "stale" || statuses[key] === "error");
   const showPanel = tab === "operations" || activeSections.some((key) => visible(statuses[key]));
+
+  function openMerchantOrder(id: string) {
+    incidentTrigger.current = null;
+    setOperationsOrder(id);
+    orderQuery.current = id;
+    setOrderSearch(id);
+    setNotice(null);
+    setTab("orders");
+  }
 
   if (authChecking) {
     return (
@@ -441,7 +474,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
               <h2>{group.label}</h2>
               {group.tabs.map(key => {
                 const item = SIDEBAR_TABS.find(entry => entry.key === key)!;
-                return <button key={key} type="button" onClick={() => setTab(key)} aria-current={tab === key ? "page" : undefined}>
+                return <button key={key} type="button" onClick={() => { setNotice(null); setTab(key); }} aria-current={tab === key ? "page" : undefined}>
                   <span>{item.label}</span>
                   {key === "orders" && !!overview?.reconciliation_required_count &&
                     <span className="fs-order-count">{overview.reconciliation_required_count}</span>}
@@ -454,9 +487,13 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
         <main className="fs-merchant-content space-y-4">
           <header className="fs-merchant-page-heading">
             <h1 className="fs-heading">{SIDEBAR_TABS.find(item => item.key === tab)?.label}</h1>
-            {tab !== "operations" && <button type="button" className="fs-quiet-link"
-              onClick={() => void Promise.all(activeSections.map((key) => loadSection(key, merchantToken)))}>
-              Tải lại mục này
+            {tab !== "operations" && <button type="button" className="fs-quiet-link" disabled={sectionBusy}
+              onClick={async () => {
+                if ((await Promise.all(activeSections.map((key) => loadSection(key, merchantToken)))).every(Boolean)) {
+                  setNotice("Đã cập nhật dữ liệu mục này.");
+                }
+              }}>
+              {sectionBusy ? "Đang tải…" : "Tải lại mục này"}
             </button>}
           </header>
           {partialRead && <p role="alert" className="text-xs text-rose-700">
@@ -470,12 +507,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
           )}
 
           {PRODUCT_MERCHANT_PORTAL && tab === "overview" && <MerchantOperations summary />}
-          {PRODUCT_MERCHANT_PORTAL && tab === "operations" && <MerchantOperations onOrder={(id) => {
-            setOperationsOrder(id);
-            orderQuery.current = id;
-            setOrderSearch(id);
-            setTab("orders");
-          }} />}
+          {PRODUCT_MERCHANT_PORTAL && tab === "operations" && <MerchantOperations onOrder={openMerchantOrder} />}
           {tab === "overview" && overview && (
             <div className="space-y-4">
               <p className="fs-caption">{overview.metrics_note_vi}</p>
@@ -556,43 +588,38 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                 </button>
               </form>
 
-              <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-                <table className="fs-merchant-table w-full text-left">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                    <tr>
-                      <th className="p-3">Sản phẩm</th>
-                      <th className="p-3">Danh mục</th>
-                      <th className="p-3">Giá bán</th>
-                      <th className="p-3">Khả dụng</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {products.map((p) => (
-                      <tr key={p.id}>
-                        <td className="p-3 font-bold">{p.title}</td>
-                        <td className="p-3 text-slate-600">{p.category}</td>
-                        <td className="p-3 font-semibold text-[#fe2c55]">
-                          {formatVnd(p.min_price_vnd)}
-                        </td>
-                        <td className="p-3">{p.total_available_qty}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              {!products.length && <p className="fs-card p-4 text-sm text-slate-600">Chưa có sản phẩm. Bạn có thể thêm sản phẩm ở trên.</p>}
+              <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" aria-label="Danh sách sản phẩm">
+                {products.map((product) => <li key={product.id} className="fs-card overflow-hidden">
+                  <ProductThumbnail src={product.image_urls.find(Boolean) || product.variants.find(variant => variant.image_url)?.image_url}
+                    className="aspect-[4/3] w-full" />
+                  <div className="space-y-2 p-3.5">
+                    <p className="text-xs font-medium text-slate-600">{product.category}</p>
+                    <h2 className="text-sm font-bold text-slate-900">{product.title}</h2>
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                      <p className="font-bold text-[var(--fs-action)]">
+                        {product.min_price_vnd !== product.max_price_vnd ? "Từ " : ""}{formatVnd(product.min_price_vnd)}
+                      </p>
+                      <p className={`text-xs font-semibold ${product.total_available_qty ? "text-slate-600" : "text-amber-800"}`}>
+                        {product.total_available_qty ? `${product.total_available_qty} có sẵn` : "Hết hàng"}
+                      </p>
+                    </div>
+                  </div>
+                </li>)}
+              </ul>
             </div>
           )}
 
           {PRODUCT_MERCHANT_PORTAL && tab === "orders" && operationsOrder && (
-            <div className="space-y-2">
-              <button type="button" className="fs-quiet-link" onClick={() => {
-                setOperationsOrder("");
+            <MerchantOperations key={operationsOrder} order={operationsOrder} orderDetails={selectedOrder} onClose={() => {
+              setOperationsOrder("");
+              if (incidentTrigger.current?.isConnected) incidentTrigger.current.focus();
+              else {
                 orderQuery.current = "";
                 setOrderSearch("");
                 void loadSection("orders", merchantToken);
-              }}>Bỏ chọn đơn</button>
-              <MerchantOperations key={operationsOrder} order={operationsOrder} />
-            </div>
+              }
+            }} />
           )}
           {showPanel && tab === "orders" && (
             <div className="space-y-3">
@@ -633,7 +660,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                         : "border-slate-200"
                     }`}
                   >
-                    <div>
+                    <div className="min-w-0 flex-1 basis-56 space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-black text-slate-900">
                           {o.order_code} · {formatVnd(o.total_vnd)}
@@ -644,10 +671,11 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                           </span>
                         )}
                       </div>
-                      <p className="text-slate-600">
-                        {o.recipient_name} ({o.recipient_phone}) — {o.shipping_address}
+                      <MerchantOrderItems items={o.items} compact />
+                      <p className="break-words text-slate-600">
+                        Người nhận <strong className="text-slate-800">{o.recipient_name}</strong> · {o.recipient_phone} · {o.shipping_address}
                       </p>
-                      <p className="mt-1">
+                      <p>
                         Đơn: <strong>{orderStatusLabelVi(o.status)}</strong> · Thanh toán:{" "}
                         <strong>{paymentStatusLabelVi(o.payment_status, o.payment?.provider, o.payment?.credential_scope)}</strong>
                       </p>
@@ -659,7 +687,11 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {PRODUCT_MERCHANT_PORTAL && <button type="button" className="fs-quiet-link"
-                        onClick={() => setOperationsOrder(o.id)}>Xem sự cố của đơn</button>}
+                        aria-expanded={operationsOrder === o.id} aria-controls={operationsOrder === o.id ? "merchant-order-incident" : undefined}
+                        onClick={(event) => {
+                          incidentTrigger.current = event.currentTarget;
+                          setOperationsOrder(operationsOrder === o.id ? "" : o.id);
+                        }}>{operationsOrder === o.id ? "Đóng chi tiết sự cố" : "Xem sự cố của đơn"}</button>}
                       {!PRODUCT_MERCHANT_PORTAL && o.reconciliation_status === "RECONCILIATION_REQUIRED" && (
                         <button
                           type="button"
@@ -807,14 +839,15 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
 
           {showPanel && tab === "payments" && (
             <div className="space-y-3">
+              <p className="fs-caption">Kiểm tra tình trạng giao dịch với cổng thanh toán. Cột cuối cho biết kết quả và tình trạng cập nhật vào đơn hàng.</p>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex gap-1.5">
+                {!STRIPE_ONLY && <div className="flex flex-wrap gap-1.5" aria-label="Lọc theo cổng thanh toán">
                   {(["ALL", "LOCAL_MOCK", "VNPAY_SANDBOX", "STRIPE_SANDBOX", "ZALOPAY_SANDBOX"] as const)
-                    .filter(prov => !STRIPE_ONLY || prov === "ALL" || prov === "STRIPE_SANDBOX")
                     .map((prov) => (
                     <button
                       key={prov}
                       type="button"
+                      aria-pressed={providerFilter === prov}
                       onClick={() => setProviderFilter(prov)}
                       className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
                         providerFilter === prov
@@ -825,7 +858,7 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                       {prov === "ALL" ? "Tất cả cổng" : paymentProviderLabelVi(prov)}
                     </button>
                   ))}
-                </div>
+                </div>}
                 {!PRODUCT_MERCHANT_PORTAL && <button
                   type="button"
                   onClick={() =>
@@ -847,11 +880,11 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                 <table className="fs-merchant-table w-full text-left">
                   <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
                     <tr>
-                      <th className="p-3">Cổng / Môi trường</th>
-                      <th className="p-3">Mã GD / TxnNo</th>
-                      <th className="p-3">Số tiền / Đã hoàn</th>
-                      <th className="p-3">Trạng thái & Nguồn</th>
-                      <th className="p-3">Đồng bộ / Thao tác</th>
+                      <th className="p-3">Cổng thanh toán</th>
+                      <th className="p-3">Mã giao dịch</th>
+                      <th className="p-3">Số tiền</th>
+                      <th className="p-3">Trạng thái giao dịch</th>
+                      <th className="p-3">Cập nhật đơn hàng</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -861,15 +894,11 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                         <tr key={p.id}>
                           <td className="p-3">
                             <span className="font-bold">{paymentProviderLabelVi(p.provider)}</span>
-                            <p className="text-[10px] text-slate-500">{p.provider_environment}</p>
+                            <p className="text-xs text-slate-600">Thử nghiệm</p>
                           </td>
                           <td className="p-3 font-mono text-[11px]">
                             <p>{p.provider_ref}</p>
-                            {p.provider_txn_no && (
-                              <p className="text-[10px] text-slate-500">
-                                TxnNo: {p.provider_txn_no}
-                              </p>
-                            )}
+                            {p.provider_txn_no && <p className="text-xs text-slate-600">Mã từ cổng: {p.provider_txn_no}</p>}
                           </td>
                           <td className="p-3">
                             <p className="font-bold">{formatVnd(p.amount_vnd)}</p>
@@ -881,11 +910,10 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                           </td>
                           <td className="p-3">
                             <p className="font-semibold">{paymentStatusLabelVi(p.status, p.provider, p.credential_scope)}</p>
-                            <p className="text-[10px] text-slate-500">
-                              {p.observation_source} ·{" "}
+                            <p className="text-xs text-slate-600">
                               {p.verification_method === "AUTHENTICATED_PROVIDER_API"
-                                ? "Đã xác minh qua API"
-                                : p.signature_verified ? "Chữ ký hợp lệ" : "Chưa xác thực chữ ký"}
+                                ? "Đã đối chiếu trực tiếp với cổng thanh toán"
+                                : p.signature_verified ? "Đã xác thực thông báo từ cổng" : "Chờ dữ liệu xác thực từ cổng"}
                             </p>
                             {p.credential_scope === "SHARED_SANDBOX" && (
                               <p className="text-[11px] text-amber-900">
@@ -901,9 +929,11 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                           <td className="p-3 space-y-1">
                             <div>
                               {p.reconciliation_required ? (
-                                <span className="rounded-full bg-amber-100 px-2 py-0.5 font-bold text-amber-900">
-                                  Cần đối soát
-                                </span>
+                                <div className="space-y-1">
+                                  <p className="font-bold text-amber-900">Cần đối soát</p>
+                                  {PRODUCT_MERCHANT_PORTAL && <button type="button" className="font-semibold text-blue-700 underline"
+                                    onClick={() => openMerchantOrder(p.order_id)}>Xem đơn cần đối soát</button>}
+                                </div>
                               ) : p.is_synced_to_order ? (
                                 "Đã đồng bộ"
                               ) : (
@@ -956,17 +986,22 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                               ["INITIATED", "UNKNOWN", "PENDING"].includes(p.status) && (
                               <button
                                 type="button"
+                                disabled={busyWrites.includes(p.id)}
                                 onClick={() => void runAction(
-                                  () => commerceFetch(`/api/v1/merchant/payments/${p.id}/observe`, {
+                                  () => commerceFetch<{ status: string }>(`/api/v1/merchant/payments/${encodeURIComponent(p.id)}/observe`, {
                                     method: "POST", merchantToken,
                                   }),
-                                  "Đã đọc kết quả đối soát",
+                                  (result) => `Kết quả từ ${paymentProviderLabelVi(p.provider)}: ${paymentStatusLabelVi(result.status, p.provider, p.credential_scope)}.`,
+                                  p.id, writeReads.payments,
+                                  (message) => setPaymentFeedback(previous => ({ ...previous, [p.id]: message })),
+                                  paymentCheckError,
                                 )}
-                                className="rounded-lg border border-blue-300 bg-blue-50 px-2 py-1 text-[10px] font-bold text-blue-800"
+                                className="fs-quiet-link bg-white disabled:opacity-60"
                               >
-                                Truy vấn Sandbox
+                                {busyWrites.includes(p.id) ? "Đang kiểm tra…" : `Kiểm tra với ${paymentProviderLabelVi(p.provider)}`}
                               </button>
                             )}
+                            <p role="status" className="max-w-60 text-xs text-slate-700">{paymentFeedback[p.id]}</p>
                           </td>
                         </tr>
                       ))}
@@ -1175,29 +1210,38 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
           )}
 
           {showPanel && tab === "live" && live && (
-            <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
-              <h2 className="text-sm font-extrabold">{live.title}</h2>
-              <p className="text-xs text-slate-500">{live.media_label_vi}</p>
-              <div className="space-y-2">
+            <div className="space-y-4">
+              <section className="fs-card grid gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:p-5" aria-label="Tổng quan phiên LIVE">
+                <ProductThumbnail src={DEFAULT_LIVE_POSTER_URL} className="aspect-video w-full" />
+                <div className="space-y-2 self-center">
+                  <p className="text-sm font-bold text-[var(--fs-action)]">{liveStatusLabels[live.status] ?? "Phiên LIVE"}</p>
+                  <h2 className="text-xl font-bold text-slate-900">{live.title}</h2>
+                  <p className="fs-caption">{live.media_label_vi}</p>
+                  <p className="text-sm text-slate-700">{live.products.length} sản phẩm · {live.session_orders_count} đơn trong phiên</p>
+                  <Link href={`${process.env.NEXT_PUBLIC_FINSHOP_URL || ""}/live`} className="fs-quiet-link">Xem trang LIVE của khách</Link>
+                </div>
+              </section>
+              <section aria-label="Sản phẩm trong phiên LIVE" className="fs-card space-y-3 p-4 sm:p-5">
+                <h2 className="text-lg font-bold">Sản phẩm trong phiên</h2>
+                {live.products.length === 0 && <p className="fs-caption">Phiên này chưa có sản phẩm.</p>}
                 {live.products.map((lp) => (
                   <div
                     key={lp.id}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-xs"
                   >
-                    <div>
-                      <p className="font-bold">
-                        {lp.is_pinned ? "[ĐANG GHIM] " : ""}
-                        {lp.product_title} ({lp.variant_title})
-                      </p>
-                      <p className="text-slate-500">
-                        Giá LIVE: <strong>{formatVnd(lp.effective_price_vnd)}</strong> · Giữ chỗ:{" "}
-                        {lp.flash_sale_reserved_qty} · Đã bán: {lp.flash_sale_sold_qty}/
-                        {lp.flash_sale_stock_limit ?? "∞"}
-                      </p>
+                    <div className="flex min-w-0 flex-1 basis-52 items-center gap-3">
+                      <ProductThumbnail src={lp.image_url} className="size-16 sm:size-20" />
+                      <div className="space-y-0.5">
+                        <h3 className="break-words text-sm font-bold">{lp.product_title}</h3>
+                        <p className="text-slate-600">{lp.variant_title}</p>
+                        <p className="text-slate-600"><strong className="text-[var(--fs-action)]">{formatVnd(lp.effective_price_vnd)}</strong>
+                          {` · Giữ chỗ ${lp.flash_sale_reserved_qty} · Đã bán ${lp.flash_sale_sold_qty}`}
+                          {lp.flash_sale_stock_limit !== null && `/${lp.flash_sale_stock_limit}`}</p>
+                      </div>
                     </div>
                     <button
                       type="button"
-                      disabled={lp.is_pinned}
+                      disabled={lp.is_pinned || busyWrites.includes("live")}
                       onClick={() =>
                         void runAction(
                           () =>
@@ -1214,11 +1258,11 @@ function MerchantCenter({ storedToken, signOutNotice, setSignOutNotice }: {
                       }
                       className="rounded-lg bg-[#fe2c55] px-3 py-1.5 font-bold text-white disabled:bg-slate-300"
                     >
-                      {lp.is_pinned ? "Đang ghim" : "Ghim lên LIVE"}
+                      {lp.is_pinned ? "Đang ghim" : busyWrites.includes("live") ? "Đang cập nhật…" : "Ghim lên LIVE"}
                     </button>
                   </div>
                 ))}
-              </div>
+              </section>
             </div>
           )}
 

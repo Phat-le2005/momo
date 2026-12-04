@@ -22,6 +22,7 @@ import {
 import {
   formatVnd,
   orderStatusLabelVi,
+  paymentProviderLabelVi,
   paymentStatusLabelVi,
   reconciliationLabelVi,
 } from "@/lib/commerce-utils";
@@ -81,6 +82,9 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const lock = useRef(false);
+  const complaintOrder = detail && detail.order.id === activeComplaintOrder
+    ? detail.order : orders?.find(order => order.id === activeComplaintOrder);
+  const transactionRef = complaintOrder?.payment?.provider_txn_no;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -192,7 +196,7 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
         : { category: "PAYMENT_OR_ORDER", description: complaintText.trim(), claimed_receipt_ref: receiptRef.trim() || null },
       (result) => {
         const message = supplementId ? "Đã bổ sung mã cho hồ sơ " + supplementId + "."
-          : "Đã tiếp nhận khiếu nại " + (result.id ?? "") + " dưới dạng lời khai (CLAIM).";
+          : "Đã gửi khiếu nại " + (result.id ?? "") + ". Bạn có thể xem phản hồi trong chi tiết đơn hàng.";
         setSupplementId(null);
         setActiveComplaintOrder(null);
         setComplaintText("");
@@ -319,7 +323,7 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
                 <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => showDetail(ord.id)}
                     className="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-semibold">
-                    {ord.id === orderId ? "Đọc lại chi tiết" : "Xem chi tiết đơn"}
+                  {ord.id === orderId ? "Cập nhật chi tiết" : "Xem chi tiết đơn"}
                   </button>
                   {view.canSimulate || view.canOpenCheckout || view.canResumeSameAttempt ? (
                     <Link href={hostedPaymentReturnPath(ord.payment?.provider ?? "", ord.id) ??
@@ -359,6 +363,10 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
                     <p role="status">Đang đọc chi tiết đơn…</p>
                   ) : <>
                     <p>Giao cho {detail.order.recipient_name} · {detail.order.shipping_address}</p>
+                    {detail.order.payment?.provider_txn_no && <p className="break-all">
+                      Mã giao dịch từ {paymentProviderLabelVi(detail.order.payment.provider)}{" "}
+                      <strong className="select-all font-mono">{detail.order.payment.provider_txn_no}</strong>
+                    </p>}
                     {detail.order.payment && <p>Đã hoàn theo nguồn: {formatVnd(detail.order.payment.refunded_amount_vnd)}
                       {" · "}Còn có thể yêu cầu: {formatVnd(detail.order.payment.refundable_remaining_vnd)}</p>}
                     <h3 className="font-bold">Lịch sử đơn</h3>
@@ -408,28 +416,40 @@ function OrdersWorkspace({ orderId }: { orderId: string | null }) {
             onSubmit={handleSubmitComplaint}
             className="space-y-3"
           >
-            <h2 className="text-sm font-extrabold">{supplementId ? "Bổ sung mã giao dịch" : "Gửi khiếu nại đơn hàng"}</h2>
-            <p className="text-[11px] text-slate-500">
-              Nội dung khiếu nại và mã biên lai đính kèm được lưu dưới dạng lời khai (CLAIM), không
-              tự động xác thực thanh toán.
-            </p>
-            {!supplementId && <textarea
-              required
-              minLength={5} maxLength={2000}
-              rows={3}
-              value={complaintText}
-              onChange={(e) => setComplaintText(e.target.value)}
-              aria-label="Mô tả vấn đề" placeholder="Mô tả vấn đề bạn gặp phải..."
-              className="w-full rounded-xl border border-slate-300 p-2.5 text-xs outline-none focus:border-[#fe2c55]"
-            />}
-            <input
-              required={Boolean(supplementId)}
-              maxLength={128}
-              value={receiptRef}
-              onChange={(e) => setReceiptRef(e.target.value)}
-              aria-label="Mã biên lai tham chiếu" placeholder="Mã biên lai tham chiếu (tùy chọn, VD: RCPT-MOCK-01)"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none"
-            />
+            <h2 className="text-base font-extrabold">{supplementId ? "Bổ sung mã giao dịch" : "Gửi khiếu nại đơn hàng"}</h2>
+            {complaintOrder && <p className="text-sm text-slate-600">Đơn {complaintOrder.order_code} · {formatVnd(complaintOrder.total_vnd)}</p>}
+            {!supplementId && <label className="block text-sm font-semibold">
+              Mô tả vấn đề
+              <textarea
+                required
+                minLength={5} maxLength={2000}
+                rows={3}
+                value={complaintText}
+                onChange={(e) => setComplaintText(e.target.value)}
+                placeholder="Ví dụ: Tôi đã thanh toán nhưng đơn vẫn đang chờ xác nhận."
+                className="mt-1 w-full rounded-xl border border-slate-300 p-2.5 text-sm font-normal"
+              />
+            </label>}
+            <div>
+              <label className="block text-sm font-semibold">
+                {supplementId ? "Mã giao dịch" : "Mã giao dịch (không bắt buộc)"}
+                <input
+                  required={Boolean(supplementId)}
+                  maxLength={128}
+                  value={receiptRef}
+                  onChange={(e) => setReceiptRef(e.target.value)}
+                  aria-describedby="complaint-reference-help"
+                  placeholder="Nhập mã nếu bạn có"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <p id="complaint-reference-help" className="mt-1 text-xs text-slate-600">
+                {supplementId ? "Tìm mã trong biên lai hoặc thông báo thanh toán."
+                  : "Nếu có biên lai hoặc thông báo thanh toán, bạn có thể lấy mã ở đó. Bạn vẫn gửi được khiếu nại khi chưa có mã."}
+              </p>
+              {transactionRef && <button type="button" className="mt-1 text-xs font-bold text-blue-700 hover:underline"
+                onClick={() => setReceiptRef(transactionRef)}>Dùng mã giao dịch của đơn này</button>}
+            </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"

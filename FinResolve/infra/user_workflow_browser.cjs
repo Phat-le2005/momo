@@ -426,14 +426,14 @@ async function supportProof(page) {
   await card.waitFor();
   await card.getByRole("button", { name: "Gửi khiếu nại" }).click();
   const modal = page.getByRole("dialog", { name: "Khiếu nại đơn hàng" });
-  await modal.getByPlaceholder("Mô tả vấn đề").fill("UW01 khách cần hỗ trợ đơn thử nghiệm");
+  await modal.getByLabel("Mô tả vấn đề", { exact: true }).fill("UW01 khách cần hỗ trợ đơn thử nghiệm");
   await modal.getByRole("button", { name: "Gửi khiếu nại" }).evaluate(node => { node.click(); node.click(); });
-  await page.getByText(/Đã tiếp nhận khiếu nại CMP-/).waitFor();
+  await page.getByText(/Đã gửi khiếu nại CMP-/).waitFor();
   const detail = await sourceDetail(customer.token, order.id);
   assert.equal(detail.complaints.length, 2);
   const target = detail.complaints.find(row => row.description.startsWith("UW01 khách"));
   await card.getByRole("button", { name: "Bổ sung mã cho " + target.id }).click();
-  await modal.getByPlaceholder("Mã biên lai tham chiếu", { exact: false }).fill("UW01-EXACT-CLAIM");
+  await modal.getByLabel("Mã giao dịch", { exact: true }).fill("UW01-EXACT-CLAIM");
   await modal.getByRole("button", { name: "Lưu mã giao dịch" }).click();
   await page.getByText("Mã đã khai: UW01-EXACT-CLAIM").waitFor();
   await card.getByRole("button", { name: "Yêu cầu hoàn tiền" }).click();

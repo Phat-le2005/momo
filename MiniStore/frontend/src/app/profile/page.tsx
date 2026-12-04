@@ -11,11 +11,14 @@ import {
   getStoredCustomerToken,
   subscribeCustomerSession,
 } from "@/lib/commerce-api";
+import { phoneHint, validVietnamesePhone } from "@/lib/phone";
 
 export default function ProfilePage() {
   const [active, setActive] = useState<CustomerIdentityDTO | null>(null);
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
+  const [phoneError, setPhoneError] = useState(false);
+  const phoneInput = useRef<HTMLInputElement>(null);
   const [newAddress, setNewAddress] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,6 +42,11 @@ export default function ProfilePage() {
   async function createNewGuestCustomer(e: React.FormEvent) {
     e.preventDefault();
     if (!newName.trim() || writePending.current) return;
+    if (!validVietnamesePhone(newPhone)) {
+      setPhoneError(true);
+      phoneInput.current?.focus();
+      return;
+    }
     const original = getStoredCustomerToken();
     if (original && !window.confirm("Chuyển phiên sẽ mất quyền truy cập giỏ và đơn hàng của phiên hiện tại trên trình duyệt này. Tiếp tục?")) return;
     writePending.current = true;
@@ -153,13 +161,21 @@ export default function ProfilePage() {
               placeholder="Tên hiển thị (VD: Lê Quốc Bảo)"
               className="rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-[#fe2c55]"
             />
-            <input
-              required
-              value={newPhone}
-              onChange={(e) => setNewPhone(e.target.value)}
-              placeholder="Số điện thoại"
-              className="rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-[#fe2c55]"
-            />
+            <div>
+              <input
+                ref={phoneInput}
+                required
+                type="tel" autoComplete="tel" maxLength={32}
+                value={newPhone}
+                onChange={(e) => { setNewPhone(e.target.value); setPhoneError(false); }}
+                aria-label="Số điện thoại"
+                aria-invalid={phoneError}
+                aria-describedby={phoneError ? "profile-phone-error" : undefined}
+                placeholder="Số điện thoại"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-[#fe2c55]"
+              />
+              {phoneError && <p id="profile-phone-error" className="mt-1 text-xs text-rose-700">{phoneHint}</p>}
+            </div>
           </div>
           <input
             required

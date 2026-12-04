@@ -22,6 +22,7 @@ import {
   subscribeCustomerSession,
 } from "@/lib/commerce-api";
 import { formatVnd, orderStatusLabelVi, paymentStatusLabelVi } from "@/lib/commerce-utils";
+import { phoneHint, validVietnamesePhone } from "@/lib/phone";
 
 import { checkoutScope, clearPendingCheckout, getPendingCheckout, paymentAffordances, retainPendingCheckout, validQuantity } from "@/lib/user-workflow";
 
@@ -54,6 +55,8 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
   const [cart, setCart] = useState<CheckoutPrice | null>(null);
   const [recipientName, setRecipientName] = useState("");
   const [recipientPhone, setRecipientPhone] = useState("");
+  const [phoneError, setPhoneError] = useState(false);
+  const phoneInput = useRef<HTMLInputElement>(null);
   const [shippingAddress, setShippingAddress] = useState("");
   const [customerNote, setCustomerNote] = useState("");
   const [paymentContext, setPaymentContext] = useState<PaymentContextDTO>();
@@ -176,8 +179,13 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
     const recipient = recipientName.trim();
     const phone = recipientPhone.trim();
     const address = shippingAddress.trim();
-    if (recipient.length < 2 || phone.length < 6 || address.length < 5) {
-      setError("Kiểm tra họ tên, số điện thoại và địa chỉ trước khi đặt hàng.");
+    if (!validVietnamesePhone(phone)) {
+      setPhoneError(true);
+      phoneInput.current?.focus();
+      return;
+    }
+    if (recipient.length < 2 || address.length < 5) {
+      setError("Kiểm tra họ tên và địa chỉ trước khi đặt hàng.");
       return;
     }
 
@@ -442,6 +450,7 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
               <button type="button" className="text-xs font-bold text-blue-700" onClick={() => {
                 setRecipientName(customer.display_name);
                 setRecipientPhone(customer.phone);
+                setPhoneError(Boolean(customer.phone) && !validVietnamesePhone(customer.phone));
                 setShippingAddress(customer.default_address);
               }}>
                 Dùng thông tin trong hồ sơ{customer.is_test_identity ? " (khách thử nghiệm)" : ""}
@@ -458,16 +467,26 @@ function CheckoutWorkspace({ directVariantId, directQty, liveSessionId, existing
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#fe2c55]"
                 />
               </label>
-              <label className="block text-xs font-semibold text-slate-700">
-                Số điện thoại
+              <div className="text-xs text-slate-700">
+                <label htmlFor="checkout-phone" className="block font-semibold">Số điện thoại</label>
                 <input
+                  id="checkout-phone"
+                  ref={phoneInput}
                   required
-                  minLength={6} maxLength={32}
+                  type="tel" autoComplete="tel" maxLength={32}
                   value={recipientPhone}
-                  onChange={(e) => setRecipientPhone(e.target.value)}
+                  onChange={(e) => {
+                    setRecipientPhone(e.target.value);
+                    setPhoneError(false);
+                  }}
+                  onBlur={() => setPhoneError(Boolean(recipientPhone) && !validVietnamesePhone(recipientPhone))}
+                  aria-invalid={phoneError}
+                  aria-describedby={phoneError ? "checkout-phone-error" : undefined}
+                  placeholder="090 123 4567"
                   className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#fe2c55]"
                 />
-              </label>
+                {phoneError && <span id="checkout-phone-error" className="mt-1 block font-normal text-rose-700">{phoneHint}</span>}
+              </div>
             </div>
             <label className="block text-xs font-semibold text-slate-700">
               Địa chỉ giao hàng

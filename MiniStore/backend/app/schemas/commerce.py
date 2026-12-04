@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
+
+
+def _validate_vietnamese_phone(value: str) -> str:
+    phone = value.strip()
+    digits = re.sub(r"[ .-]", "", phone)
+    if not re.fullmatch(r"(?:0|\+84)(?:[35789][0-9]{8}|2[0-9]{9})", digits):
+        raise ValueError("Nhập số điện thoại Việt Nam, ví dụ 090 123 4567 hoặc +84 90 123 4567.")
+    return phone
+
+
+VietnamesePhone = Annotated[str, Field(max_length=32), AfterValidator(_validate_vietnamese_phone)]
 
 
 class VariantResponse(BaseModel):
@@ -72,7 +84,7 @@ class CustomerIdentityResponse(BaseModel):
 
 class CreateCustomerSessionRequest(BaseModel):
     display_name: str = Field(..., min_length=2, max_length=120)
-    phone: str = Field(default="0900000111", max_length=32)
+    phone: VietnamesePhone = "0900000111"
     default_address: str = Field(default="TP. Hồ Chí Minh", max_length=300)
 
 
@@ -144,7 +156,7 @@ class CheckoutQuoteResponse(BaseModel):
 class CheckoutRequest(BaseModel):
     idempotency_key: str | None = Field(default=None, max_length=128)
     recipient_name: str = Field(..., min_length=2, max_length=120)
-    recipient_phone: str = Field(..., min_length=6, max_length=32)
+    recipient_phone: VietnamesePhone
     shipping_address: str = Field(..., min_length=5, max_length=300)
     customer_note: str = Field(default="", max_length=500)
     voucher_code: str | None = Field(default=None, max_length=64)
